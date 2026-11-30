@@ -105,7 +105,9 @@ migrated too, never an explicit List choice.
 Two-column cards share their row's tallest content height; the full card
 remains tappable. A card names its title, its tab number and its status; the
 workspace is already given by the section, rail or scope. A split tab's card
-ends its status line with a chevron: a tap opens the pane picker.
+ends its status line with a chevron: a tap opens the pane picker. In List, a
+tab row's second line also gives its tab number, and a tap on a split tab
+shows its panes beneath it; Open in its menu goes to the whole tab.
 
 The phone header has three rows: Tabs and Close; View and New tab; host and
 totals. Below 368 dp or at large fonts, New tab becomes a 48 dp icon-only

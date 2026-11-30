@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -841,14 +842,14 @@ private fun WorkspaceMenu(workspace: Workspace, style: RowStyle, label: String) 
     }
 }
 
-/** Line 2 of a tab row: its label, then agent kinds, then a status when the tab has one. */
+/** Line 2 of a tab row, as on a card: its tab number, then agent kinds, then a status when the tab has one. */
 @Composable
 private fun tabDetail(target: SwitchTarget.TabRow): String? {
     val kinds = target.agents.mapNotNull { it.agent ?: it.name }.distinct()
     val statusText = target.agents.singleOrNull()?.status?.let { statusLabel(it) }
         ?: target.agents.map { it.status }.distinct().singleOrNull()?.let { statusLabel(it) }
     return listOfNotNull(
-        target.tab.label.takeIf { it.isNotBlank() },
+        stringResource(R.string.overview_tab_n, target.tab.number),
         kinds.joinToString(" + ").takeIf { it.isNotEmpty() },
         statusText,
         shellNote(target, kinds.isEmpty() && statusText == null),
@@ -909,7 +910,8 @@ private fun TargetRow(
             accent = style.accent,
             indent = 14.dp,
             minHeight = 56.dp,
-            onClick = { style.actions.go(target) },
+            // As on a card, a split tab's tap offers its panes; Open in its menu still goes to the whole tab.
+            onClick = { if (target.panes > 1 && onToggle != null) onToggle() else style.actions.go(target) },
             leading = { StatusGlyph(target.tab.status, 10.dp, Modifier.unseenMark(changed != null, 10.dp, halo, markColor), slot = 24.dp, tint = glyphTint) },
             status = target.tab.status,
             held = held,
@@ -941,6 +943,9 @@ private fun TargetRow(
             pinned = pinned,
             tag = "tab-row:${target.tab.id}",
             menu = { close ->
+                if (target.panes > 1) {
+                    GlassMenuItem(stringResource(R.string.overview_open), Icons.Default.PlayArrow, onClick = { close(); style.actions.go(target) })
+                }
                 GlassMenuItem(pinLabel, Icons.Default.Star, onClick = { close(); style.actions.pin(target.key) })
                 for (agent in target.agents) {
                     GlassMenuItem(
