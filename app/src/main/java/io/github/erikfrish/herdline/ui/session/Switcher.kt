@@ -99,6 +99,7 @@ import io.github.erikfrish.herdline.data.DraftStore
 import io.github.erikfrish.herdline.data.Node
 import io.github.erikfrish.herdline.data.SheetSection
 import io.github.erikfrish.herdline.data.SheetSections
+import io.github.erikfrish.herdline.data.TabsView
 import io.github.erikfrish.herdline.data.TargetOrder
 import io.github.erikfrish.herdline.ui.components.NodeAvatar
 import io.github.erikfrish.herdline.ui.components.SheetCloseButton
@@ -164,8 +165,6 @@ fun Switcher(
     here: String? = view?.focusedPane,
     /** Chat: the here row says "Reading here" and Herdr's focused row "On desktop" to TalkBack. */
     reading: Boolean = false,
-    /** The phone sheet's "Show as two columns" in the header (TB1); null where the list is the only view. */
-    onShowGrid: (() -> Unit)? = null,
     /**
      * Whether this list applies the saved start filter when it first shows.
      * The phone sheet applies it once per open itself, so Two columns ⇄ List
@@ -182,6 +181,8 @@ fun Switcher(
     onScope: ((String?) -> Unit)? = null,
     /** The phone sheet's visible way out (U-1 #7); null in the sidebar, which has no sheet to close. */
     onClose: (() -> Unit)? = null,
+    /** The phone sheet's direct view choice; null in the sidebar, which has only the list. */
+    onTabsView: ((TabsView) -> Unit)? = null,
     /** The phone sheet's host label, qualified like Two columns' (hostLabels); the sidebar's host line names [node]. */
     host: String = node.title,
 ) {
@@ -289,17 +290,16 @@ fun Switcher(
             Modifier.fillMaxWidth().testTag("switcher"),
             contentPadding = PaddingValues(horizontal = TABS_SHEET_INSET),
         ) {
-            // The phone sheet has the toggle and Close: it takes the Tabs sheet's one header (H1). The sidebar keeps
-            // its host line with New tab, which takes its own row, right-aligned, before its label would be cut.
+            // The phone sheet takes the Tabs sheet's one header (H1). The sidebar keeps its host line with New tab,
+            // which takes its own row, right-aligned, before its label would be cut.
             val header: @Composable () -> Unit = {
-                if (onClose != null && onShowGrid != null) {
-                    val toggle = TabsViewToggle(GridIcon, stringResource(R.string.overview_as_columns), "switcher:as-columns", onShowGrid)
-                    TabsHeader(host, view, state, scoped.chosen, scoped.gone, actions.newTab, actions.newWorkspace, toggle, onClose, tag = "switcher")
+                if (onClose != null && onTabsView != null) {
+                    TabsHeader(host, view, state, scoped.chosen, scoped.gone, actions.newTab, TabsView.List, onTabsView, onClose, tag = "switcher")
                 } else BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val listWidth = maxWidth
                     val live = state is Connection.State.Connected
                     // New workspace's icon is always in the host line, whatever fits beside it.
-                    val icons = 58.dp + (if (onShowGrid != null) 58.dp else 0.dp) + (if (onClose != null) 58.dp else 0.dp)
+                    val icons = 58.dp + (if (onClose != null) 58.dp else 0.dp)
                     // Avatar and gaps, the host text's least room, then the button and the icons.
                     val inline = listWidth >= 28.dp + 10.dp + HEADER_TITLE_MIN + 10.dp + newTabButtonWidth() + icons
                     val newTab: @Composable () -> Unit = {
@@ -309,11 +309,6 @@ fun Switcher(
                         HostLine(node, view, state) {
                             if (inline) newTab()
                             NewWorkspaceButton(actions.newWorkspace, tag = "switcher:new-workspace")
-                            if (onShowGrid != null) {
-                                IconButton(onClick = onShowGrid, modifier = Modifier.testTag("switcher:as-columns")) {
-                                    Icon(GridIcon, stringResource(R.string.overview_as_columns), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
                             if (onClose != null) SheetCloseButton(onClose, tag = "switcher:close")
                         }
                         if (!inline) Box(Modifier.fillMaxWidth().padding(bottom = 4.dp), contentAlignment = Alignment.CenterEnd) { newTab() }
@@ -328,7 +323,7 @@ fun Switcher(
                 item(key = "header") { header() }
             }
             item(key = "search") {
-                SearchField(query, onQuery, stringResource(R.string.switcher_search), minHeight = if (onClose != null && onShowGrid != null) tabsSearchMinHeight() else 44.dp)
+                SearchField(query, onQuery, stringResource(R.string.switcher_search), minHeight = if (onClose != null && onTabsView != null) tabsSearchMinHeight() else 44.dp)
             }
             // W10152: the workspace scope and one Filter control (Order and the status choices) share one row,
             // so the first tab row starts high; the control's line wraps rather than cuts a long label. With
@@ -348,7 +343,7 @@ fun Switcher(
                             itemVerticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (scopeShown && view != null && onScope != null) {
-                                ScopeSelector(view, groups, scoped.chosen, scoped.gone, onScope)
+                                ScopeSelector(view, groups, scoped.chosen, scoped.gone, onScope, onNewWorkspace = actions.newWorkspace)
                             }
                             if (filterShown) {
                                 FilterControl(
@@ -430,14 +425,17 @@ fun Switcher(
             if (browsing && !revealed && hiding.count > 0) {
                 item(key = "hidden") { HiddenFooter(hiding.count) { showHidden = true } }
             }
-            // New workspace is there whatever the list, search or filter; the header has it too.
-            item(key = "new") {
-                GlassButton(
-                    stringResource(R.string.new_workspace),
-                    onClick = actions.newWorkspace,
-                    icon = Icons.Default.Add,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp).heightIn(min = 48.dp).testTag("switcher:new-workspace:end"),
-                )
+            // With no workspace, New workspace is the list's one way forward; otherwise it is in the scope menu
+            // on the phone and in the host line on the sidebar.
+            if (view?.workspaces?.isEmpty() == true) {
+                item(key = "new") {
+                    GlassButton(
+                        stringResource(R.string.new_workspace),
+                        onClick = actions.newWorkspace,
+                        icon = Icons.Default.Add,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp).heightIn(min = 48.dp).testTag("switcher:new-workspace:end"),
+                    )
+                }
             }
             // Room for the Update order pill, so it never covers the last row.
             item(key = "end") { Spacer(Modifier.height(if (flat && changed > 0) 72.dp else 24.dp)) }

@@ -29,9 +29,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.rememberScrollableState
-import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -93,7 +90,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -135,10 +132,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.isContainer
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.selection.selectableGroup
@@ -159,7 +153,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -2019,61 +2012,24 @@ fun SessionScreen(
                 snapshotFlow { switcherSheet.currentValue }.dropWhile { it == SheetValue.Hidden }.first { it == SheetValue.Hidden }
                 switcherOpen = false
             }
-            // U-1 #7: the header's Close slides the sheet out as a swipe does; Back, the scrim and swipe-down are unchanged.
-            // A hide that ran to its end drops the sheet even if M3 left it short of the Hidden anchor (INVIS-SHEET).
-            // A hide cut short while the sheet shows keeps it; the effect above drops it once it reaches Hidden.
-            // In this opening's scope: a sheet dropped mid-hide (Back) cancels it, so it cannot close the next opening.
+            // Scope the explicit Close animation to this opening so it cannot close a later one.
             val sheetScope = rememberCoroutineScope()
             val closeSwitcher: () -> Unit = {
                 sheetScope.launch { switcherSheet.hide() }.invokeOnCompletion { cause ->
                     if (cause == null || !switcherSheet.isVisible) switcherOpen = false
                 }
             }
-            // INVIS-4: the upward velocity a swipe leaves over, the sheet staying Expanded, ends here. Unconsumed, it reached
-            // the sheet's connection (outside this content), whose onPostFling settles with it on a velocity-aware spring
-            // from the anchor: the spring overshoots above Expanded, the one move that took the sheet above its anchor
-            // and left it animating, so its drag took the next Close down. Upward deltas still reach the sheet (clamped
-            // there) and the list's overscroll; downward deltas and flings (swipe-to-close) and a sheet moving to Hidden
-            // pass as before.
-            val sheetFlingStop = remember(switcherSheet) {
-                object : NestedScrollConnection {
-                    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
-                        if (available.y < 0f && switcherSheet.targetValue == SheetValue.Expanded) Velocity(0f, available.y) else Velocity.Zero
-                }
-            }
-            // INVIS-4b: the header, search and chips above the lists, and the drag handle row, are swiped through nested
-            // scroll too: a scrollable that moves nothing, inside sheetFlingStop. Their drags no longer reach the sheet's
-            // own draggable, whose drag stop settles with the same velocity; downward they move and dismiss the sheet as before.
-            val sheetContent = Modifier.fillMaxWidth().nestedScroll(sheetFlingStop)
-                .scrollable(rememberScrollableState { 0f }, Orientation.Vertical)
-            val dismissLabel = stringResource(androidx.compose.material3.R.string.m3c_bottom_sheet_dismiss_description)
             ModalBottomSheet(
                 onDismissRequest = { switcherOpen = false },
                 sheetState = switcherSheet,
+                sheetGesturesEnabled = false,
+                properties = ModalBottomSheetProperties(shouldDismissOnClickOutside = false),
                 containerColor = menuColor(),
                 modifier = Modifier.testTag("switcher:sheet"),
-                // INVIS-5 (T2'): M3's handle slot is only as wide as the pill (about 32 x 48 dp); the rest of the top strip
-                // went to the sheet's draggable, whose drag stop settles upward past Expanded. Our handle row is full width
-                // inside sheetContent, so the whole strip drags through sheetFlingStop like the header.
                 dragHandle = null,
             ) {
-                Column(sheetContent) {
-                    // M3's slot wrapper (ModalBottomSheet L383-393), on the pill only, as before: a tap on Expanded dismisses,
-                    // on Hidden shows; TalkBack gets "Drag handle" and the dismiss action with M3's label. Its expand and
-                    // collapse actions need a PartiallyExpanded state, which skipPartiallyExpanded never has.
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                        Box(
-                            Modifier
-                                .clickable {
-                                    if (switcherSheet.currentValue == SheetValue.Expanded) closeSwitcher()
-                                    else sheetScope.launch { switcherSheet.show() }
-                                }
-                                .semantics(mergeDescendants = true) { dismiss(dismissLabel) { closeSwitcher(); true } },
-                        ) {
-                            BottomSheetDefaults.DragHandle()
-                        }
-                    }
-                    // TB1: the overview, or today's list; either one's header switches to the other.
+                Column(Modifier.fillMaxWidth()) {
+                    // TB1: every view shares one header, whose chooser switches views directly.
                     val showAs: (TabsView) -> Unit = { picked -> app.settings.update { it.copy(tabsView = picked) } }
                     // One qualified host label for the one header in every view (H1).
                     val sheetHost = hostLabels(app.connections.value.values.map { it.node })[node.id] ?: node.title
@@ -2094,8 +2050,7 @@ fun SessionScreen(
                             scope = tabsScope,
                             onScope = { tabsScope = it },
                             actions = actions,
-                            onShowList = { showAs(TabsView.List) },
-                            onShowRails = { showAs(TabsView.Rails) },
+                            onTabsView = showAs,
                             modifier = Modifier.fillMaxWidth(),
                             here = focusedPane,
                             reading = chatMode,
@@ -2122,7 +2077,7 @@ fun SessionScreen(
                             here = focusedPane,
                             reading = chatMode,
                             unseen = unseenTabs,
-                            onShowGrid = { showAs(TabsView.TwoColumns) },
+                            onTabsView = showAs,
                             appliesStartFilter = false,
                             scope = tabsScope,
                             onScope = { tabsScope = it },

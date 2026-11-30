@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -47,7 +48,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -118,6 +119,7 @@ import io.github.erikfrish.herdline.ui.components.statusSpoken
 import io.github.erikfrish.herdline.ui.glass.GlassMenu
 import io.github.erikfrish.herdline.ui.glass.GlassMenuItem
 import io.github.erikfrish.herdline.ui.glass.GlassButton
+import io.github.erikfrish.herdline.data.TabsView
 
 /**
  * The phone Tabs sheet's compact overview (TB1): a header, search, a
@@ -151,9 +153,8 @@ fun TabsOverview(
     scope: String?,
     onScope: (String?) -> Unit,
     actions: SwitcherActions,
-    onShowList: () -> Unit,
-    /** Two columns' toggle: the next view in the cycle, List → Two columns → Rails → List. */
-    onShowRails: () -> Unit,
+    /** The phone sheet's direct view choice. */
+    onTabsView: (TabsView) -> Unit,
     /** The phone sheet's visible way out (U-1 #7). */
     onClose: () -> Unit,
     /** The tabs marked changed since the user looked ([rememberUnseenTabs]); required, as the strip's (SN-2). */
@@ -225,26 +226,21 @@ fun TabsOverview(
         Column(Modifier.fillMaxWidth().testTag("overview")) {
             // The Tabs sheet's one header (H1), at the List's inset; the search pill keeps the overview's own.
             Box(Modifier.padding(horizontal = TABS_SHEET_INSET)) {
-                // The toggle shows the next view in the Settings order: Rails after Two columns, List after Rails.
-                val toggle = if (rails != null) {
-                    TabsViewToggle(Icons.AutoMirrored.Filled.List, stringResource(R.string.overview_as_list), "overview:as-list", onShowList)
-                } else {
-                    TabsViewToggle(RailsIcon, stringResource(R.string.overview_as_rails), "overview:as-rails", onShowRails)
-                }
-                TabsHeader(host, view, state, chosen, scoped.gone, actions.newTab, actions.newWorkspace, toggle, onClose, tag = "overview")
+                val current = if (rails != null) TabsView.Rails else TabsView.TwoColumns
+                TabsHeader(host, view, state, chosen, scoped.gone, actions.newTab, current, onTabsView, onClose, tag = "overview")
             }
             Box(Modifier.padding(horizontal = TABS_SHEET_INSET)) {
                 SearchField(query, onQuery, stringResource(R.string.switcher_search), minHeight = tabsSearchMinHeight())
             }
-            BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = TABS_SHEET_INSET)) {
                 val menuWidth = maxWidth
-                // W10152: the scope and one Filter control in place of four chips that scrolled off at a large font.
-                Row(
+                // W10152: the scope and one Filter control; one that does not fit wraps, as in the List.
+                FlowRow(
                     Modifier.fillMaxWidth().testTag("overview:filters"),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (view != null) ScopeSelector(view, groups, chosen, scoped.gone, onScope, menuWidth)
+                    if (view != null) ScopeSelector(view, groups, chosen, scoped.gone, onScope, menuWidth, onNewWorkspace = actions.newWorkspace)
                     if (filtersShown) {
                         FilterControl(
                             filter = filter,
@@ -254,7 +250,6 @@ fun TabsOverview(
                             order = null,
                             onOrder = null,
                             tagPrefix = "overview",
-                            modifier = Modifier.weight(1f, fill = false),
                         )
                     }
                 }
@@ -524,6 +519,8 @@ private fun OverviewRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 2.dp),
             )
+            // The workspace is the section, rail or scope already; the card names only its tab.
+            Text(place, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (status != null) {
                     StatusGlyph(card.tab.status, 8.dp, Modifier.unseenMark(changed, 8.dp, scheme.surfaceContainerHigh, scheme.onSurface))
@@ -538,9 +535,11 @@ private fun OverviewRow(
                     color = scheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
+                // A split tab opens its pane picker: the chevron says a choice follows.
+                if (card.split) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp), tint = scheme.onSurfaceVariant)
             }
-            Text(where, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         IconButton(onClick = { menu = true }, modifier = Modifier.align(Alignment.TopEnd).testTag("overview:card:${card.tab.id}:menu")) {
             Icon(Icons.Default.MoreVert, moreLabel, tint = scheme.onSurfaceVariant)
@@ -761,7 +760,15 @@ class RailsScroll private constructor(
  * one only filters. A [gone] choice reads as a closed workspace, not All.
  */
 @Composable
-internal fun ScopeSelector(view: ShellView, groups: List<WorkspaceGroup>, chosen: String?, gone: Boolean, onScope: (String?) -> Unit, dropdownWidth: Dp = Dp.Unspecified) {
+internal fun ScopeSelector(
+    view: ShellView,
+    groups: List<WorkspaceGroup>,
+    chosen: String?,
+    gone: Boolean,
+    onScope: (String?) -> Unit,
+    dropdownWidth: Dp = Dp.Unspecified,
+    onNewWorkspace: (() -> Unit)? = null,
+) {
     var open by remember { mutableStateOf(false) }
     val suffixes = remember(view.workspaces) { workspaceSuffixes(view.workspaces) }
     val picked = groups.firstOrNull { it.workspace.id == chosen }?.workspace
@@ -799,6 +806,18 @@ internal fun ScopeSelector(view: ShellView, groups: List<WorkspaceGroup>, chosen
                     open = false
                     onScope(workspace.id)
                 }
+            }
+            if (onNewWorkspace != null) {
+                HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.new_workspace)) },
+                    leadingIcon = { Icon(Icons.Default.Add, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    onClick = {
+                        open = false
+                        onNewWorkspace()
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("overview:scope:new-workspace"),
+                )
             }
         }
     }
@@ -863,7 +882,7 @@ internal fun ScopeGone(onShowAll: () -> Unit) {
 }
 
 /*
- * Material Symbols `grid_view` for Show as two columns and Choose pane. The
+ * Material Symbols `grid_view` for Choose pane and Whole tab. The
  * path is copied from material-icons-extended (Icons.Filled.GridView,
  * Copyright The Android Open Source Project, Apache-2.0); the app keeps only
  * the core icons.
@@ -872,24 +891,6 @@ internal val GridIcon: ImageVector by lazy {
     ImageVector.Builder(name = "GridView", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
         .addPath(
             pathData = addPathNodes("M3,3v8h8V3H3zM13,3v8h8V3H13zM3,13v8h8v-8H3zM13,13v8h8v-8H3z"),
-            pathFillType = PathFillType.NonZero,
-            fill = SolidColor(Color.Black),
-        )
-        .build()
-}
-
-/**
- * Show as workspace rails: three full-width rows of short tiles, one row per
- * workspace, drawn as [GridIcon] is (a 24 dp path, no extended icons).
- */
-internal val RailsIcon: ImageVector by lazy {
-    ImageVector.Builder(name = "Rails", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
-        .addPath(
-            pathData = addPathNodes(
-                "M3,4h8v4H3zM13,4h8v4H13z" +
-                    "M3,10h5v4H3zM10,10h4v4H10zM16,10h5v4H16z" +
-                    "M3,16h11v4H3zM16,16h5v4H16z",
-            ),
             pathFillType = PathFillType.NonZero,
             fill = SolidColor(Color.Black),
         )

@@ -19,11 +19,10 @@ import io.github.erikfrish.herdline.R
  *
  * This is an ✕ icon spoken as "Close", not a "Done" text button. In Material 3
  * a sheet's "Done" or "Save" confirms what was edited in it. The Tabs sheet
- * edits nothing; it only navigates, so leaving it is closing, the same as the
- * drag handle, a tap on the scrim or Back, which all keep working.
+ * edits nothing; it only navigates, so leaving it is closing, the same as Back.
  *
- * [onClose] must hide the sheet first and drop it after, as a swipe does, also
- * when the hide ends short of the Hidden anchor (INVIS-SHEET):
+ * [onClose] animates the sheet out before unmounting it, even when the animation
+ * ends short of the Hidden anchor (INVIS-SHEET):
  * `scope.launch { state.hide() }.invokeOnCompletion { cause -> if (cause == null || !state.isVisible) open = false }`.
  * A hide cut short with the sheet still up keeps it; then the sheet must also be
  * dropped once it reaches Hidden after it has shown, since M3's anchor-change

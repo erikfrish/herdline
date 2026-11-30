@@ -5,8 +5,6 @@ import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -26,6 +24,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -38,6 +37,7 @@ import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.erikfrish.herdline.R
+import io.github.erikfrish.herdline.data.TabsView
 import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.core.Connection
 import io.github.erikfrish.herdline.core.ShellView
@@ -56,9 +56,9 @@ import java.util.Locale
  * Chinese, with 10 and 100 tabs: the host keeps at least a third of the line
  * less its 8 dp gap, the counts stay within two thirds and two lines and show
  * whole, every action is a 48 dp target with its full label, New tab
- * opens for this host's chosen workspace only, and New workspace is there
- * and reaches only its own host. Two headers (two hosts) share the screen
- * so a tap on one is seen not to reach the other.
+ * opens for this host's chosen workspace only, and the view chooser writes
+ * only a different view. Two headers (two hosts) share the screen so a tap on
+ * one is seen not to reach the other.
  */
 class TabsHeaderTest {
     @get:Rule
@@ -83,10 +83,8 @@ class TabsHeaderTest {
     fun hostCountsAndActionsKeepTheirRoomAndNewTabStaysOnItsHost() {
         val openedA = mutableListOf<Workspace>()
         val openedB = mutableListOf<Workspace>()
-        var toggled = 0
+        val picked = mutableListOf<TabsView>()
         var closed = 0
-        var workspacesAsked = 0
-        var otherWorkspacesAsked = 0
         compose.setContent {
             val config = remember(locale) {
                 Configuration(base.resources.configuration).apply {
@@ -105,19 +103,16 @@ class TabsHeaderTest {
                 HerdlineTheme(dark = false) {
                     Box(Modifier.width(width.dp)) {
                         Column {
-                            val toggleLabel = localized.getString(R.string.overview_as_list)
                             TabsHeader(
                                 host = hostA, view = viewA(tabCount), state = LIVE, chosen = "a2", gone = false,
                                 newTab = { openedA += it },
-                                newWorkspace = { workspacesAsked++ },
-                                toggle = TabsViewToggle(Icons.Default.Add, toggleLabel, "a:toggle") { toggled++ },
+                                tabsView = TabsView.List, onTabsView = { picked += it },
                                 onClose = { closed++ }, tag = "a",
                             )
                             TabsHeader(
                                 host = hostB, view = viewB(), state = LIVE, chosen = null, gone = false,
                                 newTab = { openedB += it },
-                                newWorkspace = { otherWorkspacesAsked++ },
-                                toggle = TabsViewToggle(Icons.Default.Add, toggleLabel, "b:toggle") { toggled++ },
+                                tabsView = TabsView.List, onTabsView = { picked += it },
                                 onClose = { closed++ }, tag = "b",
                             )
                         }
@@ -166,8 +161,6 @@ class TabsHeaderTest {
                     assertNull("$case: workspace labels are unique", workspaceSuffixes(workspacesA)[workspacesA[1].id])
                     val actions = listOf(
                         "a:new-tab" to newTabLabel,
-                        "a:toggle" to res.getString(R.string.overview_as_list),
-                        "a:new-workspace" to res.getString(R.string.new_workspace),
                         "a:close" to res.getString(R.string.close),
                     )
                     for ((tag, label) in actions) {
@@ -187,16 +180,24 @@ class TabsHeaderTest {
                     assertEquals("$case: New tab calls", before + 1, openedA.size)
                     assertEquals("$case: New tab workspace", workspacesA[1], openedA.last())
                     assertTrue("$case: other host reached", openedB.isEmpty())
-                    assertEquals("$case: toggle reached", 0, toggled)
+                    assertTrue("$case: view chooser reached", picked.isEmpty())
                     assertEquals("$case: close reached", 0, closed)
-                    assertEquals("$case: New workspace reached", 0, workspacesAsked)
 
-                    // New workspace: this host's header only, once per tap.
-                    compose.onNodeWithTag("a:new-workspace").performClick()
+                    val chooser = compose.onNodeWithTag("a:view")
+                    val chooserBox = bounds(compose.onNodeWithTag("a:view", useUnmergedTree = true))
+                    chooser.assertHeightIsAtLeast(48.dp)
+                    chooser.assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(res.getString(R.string.tabs_view))))
+                    assertTrue("$case: view past the edge", chooserBox.right.value <= widthNow + pixel && chooserBox.left.value >= -pixel)
+                    // View: the current view only closes the menu; another view is chosen once.
+                    compose.onNodeWithTag("a:view").performClick()
+                    compose.onNodeWithTag("a:view:list").performClick()
                     compose.waitForIdle()
-                    assertEquals("$case: New workspace calls", 1, workspacesAsked)
-                    assertEquals("$case: other host asked", 0, otherWorkspacesAsked)
-                    workspacesAsked = 0
+                    assertTrue("$case: current view rewritten", picked.isEmpty())
+                    compose.onNodeWithTag("a:view").performClick()
+                    compose.onNodeWithTag("a:view:rails").performClick()
+                    compose.waitForIdle()
+                    assertEquals("$case: view choice", listOf(TabsView.Rails), picked)
+                    picked.clear()
                 }
             }
         }

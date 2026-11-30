@@ -21,10 +21,9 @@ fun List<SwitchTarget>.activityKeys(boot: String, seqOf: (Agent) -> Long?): List
 }
 
 /**
- * One switcher row as the Last activity order sees it. [seq] is Herdr's
- * `state_change_seq` of the row's most recent agent state change, or null
- * when the row has no agent or the daemon sent none. A seq only means
- * something next to other seqs of the same daemon run, [boot].
+ * One switcher row as Last activity sees it. [seq] is a classic Herdr
+ * state-change sequence or a herdr-core status timestamp; null means unknown.
+ * Only compare keys within the same host run, [boot].
  */
 data class ActivityKey(val key: String, val boot: String, val seq: Long?)
 

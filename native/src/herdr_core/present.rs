@@ -261,9 +261,7 @@ impl Pump {
                             agent: agent_name,
                             title: field("title"),
                             status,
-                            state_seq: record
-                                .and_then(|record| record["status_ms"].as_u64())
-                                .unwrap_or(0),
+                            state_seq: record.and_then(|record| record["status_ms"].as_u64()),
                             focused,
                         });
                     }

@@ -903,7 +903,7 @@ and no script-enabled HTML surface is opened by a form.
 
 ## Creating workspaces from mobile
 
-New workspace is available from the Tabs headers, sidebar and session menu,
+New workspace is available from the Tabs workspace scope menu, sidebar and session menu,
 including when workspaces already exist or a search/filter is active. Opening
 the form makes no request. Create sends one acknowledged `workspace.create`
 with an optional name, folder, source workspace and environment, plus an

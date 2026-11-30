@@ -74,7 +74,7 @@ pub struct Agent<'a> {
     pub agent: Option<&'a str>,
     pub title: Option<&'a str>,
     pub status: &'static str,
-    pub state_seq: u64,
+    pub state_seq: Option<u64>,
     pub focused: bool,
 }
 

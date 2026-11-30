@@ -45,6 +45,8 @@
     <string name="tabs_view_list">List</string>
     <string name="tabs_view_columns">Two columns</string>
     <string name="tabs_view_rails">Workspace rails</string>
+    <!-- The Tabs sheet's view chooser; %1$s is the current view. -->
+    <string name="tabs_view_value">View: %1$s</string>
     <string name="tabs_view_help">The Tabs sheet opens as the list, as a compact two-column list, or as one row of tabs per workspace that scrolls sideways. Two columns falls back to one when large fonts would make them unreadable.</string>
     <string name="hide_shells">Hide shell tabs</string>
     <string name="hide_idle_done">Hide idle and done agents</string>

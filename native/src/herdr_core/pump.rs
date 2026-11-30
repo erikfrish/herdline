@@ -1264,12 +1264,16 @@ fn merge(record: &mut Value, data: &Value) {
 fn apply_metadata(record: &mut Value, kind: &str, data: &Value) {
     let fields: &[&str] = match kind {
         "turn" => &["turn"],
-        "status" => &["status", "records", "reported"],
+        "status" => &["status", "records", "reported", "status_ms"],
         "title" => &["title"],
         "keep" => &["keep"],
         _ => &[],
     };
-    for field in fields { record[*field] = data[*field].clone(); }
+    for field in fields {
+        if let Some(value) = data.get(*field) {
+            record[*field] = value.clone();
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1286,5 +1290,16 @@ mod event_tests {
         for key in ["state", "address", "pid", "foreground", "labels"] {
             assert_eq!(record[key], identity[key], "turn event corrupted {key}");
         }
+    }
+
+    #[test]
+    fn live_status_updates_activity_time_without_inventing_it() {
+        let mut record = json!({"status_ms": 10});
+        apply_metadata(&mut record, "status", &json!({"status_ms": 20}));
+        assert_eq!(record["status_ms"], 20);
+        apply_metadata(&mut record, "status", &json!({"status": null}));
+        assert_eq!(record["status_ms"], 20);
+        apply_metadata(&mut record, "status", &json!({"status_ms": null}));
+        assert_eq!(record.get("status_ms"), Some(&Value::Null));
     }
 }

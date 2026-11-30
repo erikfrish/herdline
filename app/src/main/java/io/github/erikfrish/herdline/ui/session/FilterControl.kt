@@ -152,7 +152,7 @@ internal fun FilterControl(
                 MenuHeading(stringResource(R.string.order_label))
                 Column(Modifier.selectableGroup()) {
                     for ((choice, label) in listOf(TargetOrder.Workspace to R.string.order_workspace, TargetOrder.LastActivity to R.string.order_last_activity)) {
-                        Choice(stringResource(label), order == choice, null, "$tagPrefix:filter:order:${choice.name.lowercase()}") {
+                        MenuChoice(stringResource(label), order == choice, null, "$tagPrefix:filter:order:${choice.name.lowercase()}") {
                             open = false
                             onOrder(choice)
                         }
@@ -164,7 +164,7 @@ internal fun FilterControl(
                 MenuHeading(stringResource(R.string.tabs_filter_status))
                 Column(Modifier.selectableGroup()) {
                     for (choice in SwitcherFilter.entries) {
-                        Choice(statusText(choice, counts), filter == choice, choice.glyph, "$tagPrefix:filter:${choice.tag}") {
+                        MenuChoice(statusText(choice, counts), filter == choice, choice.glyph, "$tagPrefix:filter:${choice.tag}") {
                             open = false
                             onFilter(choice)
                         }
@@ -185,7 +185,7 @@ private val SwitcherFilter.tag: String
     }
 
 @Composable
-private fun MenuHeading(text: String) {
+internal fun MenuHeading(text: String) {
     Text(
         text,
         style = MaterialTheme.typography.labelMedium,
@@ -195,12 +195,11 @@ private fun MenuHeading(text: String) {
 }
 
 /**
- * One radio line of the Filter menu: its whole label, wrapping if it must, a
- * check when [selected]. It squashes as it is pressed, as the trigger does:
- * the one menu whose lines do (motion spec, Conflicts).
+ * One radio line of a Tabs menu: its whole label, wrapping if it must, a
+ * check when [selected]. It squashes as it is pressed, as the trigger does.
  */
 @Composable
-private fun Choice(label: String, selected: Boolean, glyph: AgentStatus?, tag: String, onClick: () -> Unit) {
+internal fun MenuChoice(label: String, selected: Boolean, glyph: AgentStatus?, tag: String, onClick: () -> Unit) {
     val press = remember { MutableInteractionSource() }
     DropdownMenuItem(
         text = {

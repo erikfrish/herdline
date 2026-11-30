@@ -28,25 +28,18 @@ agents: what is finished or quiet, not a claim that anything is safe to send.
 Activity is **the agent's last state change**, as Herdr reports it: for
 example idle → working, working → blocked, or blocked → done.
 
-Herdr sends no activity time. Every agent in the shell snapshot instead
-carries `state_change_seq` (`herdr-protocol` `ClientShellAgent`), which
-Herdline exposes as `Agent.stateSeq: Long?`:
+Classic Herdr sends a state-change sequence, not an activity time. On a
+herdr-core node, the order uses the terminal's last reported status-change
+time instead. Missing times are not treated as zero. Neither mode is the
+desktop sidebar's **Priority**: `omp-agents` ranks by status (including child
+agents), desktop-observed activity and desktop pins.
 
-- **It orders, it does not time.** A higher seq changed later than a lower one
-  on the same daemon. The gap between two seqs means nothing: there is no
-  wall-clock time and no duration. A time is shown only when Herdline saw the
-  change itself (see [Observed times](#observed-times)), never from the seq.
-- **It is per daemon run.** The counter belongs to one daemon boot
-  (`ShellView.boot`). Seqs from two hosts, or from before and after a daemon
-  restart, do not compare. `lastActivityOrder` only compares rows that share a
-  boot. Rows from different boots stay grouped by boot, in the order the boots
-  first appear. The switcher shows one host at a time, so in practice each host
-  is ordered on its own. Herdline defines no merge across hosts, because no
-  common clock exists to merge on.
-- **It can be absent.** `stateSeq` is null when an older core or daemon omits
-  it, and a place without an agent (a bare shell tab) has none. These places
-  go after every place that has a seq, in Herdr's order, under the section
-  label **NO STATE CHANGE YET · HERDR ORDER**.
+- **Only for order.** Neither key is used to display elapsed time. A time is
+  shown only when Herdline saw the change itself (see [Observed times](#observed-times)).
+- **Per host run.** The switcher shows one host at a time. Keys from different
+  runs are not compared; each run keeps its own group.
+- **It can be absent.** A host may omit the key, and a bare shell tab has none.
+  Such places go last in Workspace order, under **NO STATE CHANGE YET · HERDR ORDER**.
 - **Ties use Herdr's order.** Equal seqs, and the null-seq tail, keep
   Workspace order. The sort is stable, so the same input always gives the same
   list.
@@ -84,13 +77,17 @@ a compact two-column tab overview grouped by workspace (`TabsView.TwoColumns`),
 or as workspace rails (`TabsView.Rails`): workspaces scroll down, and each
 workspace's tabs sit in one row that scrolls sideways, ending in a New tab
 tile for that workspace (not while a search or filter narrows the list).
-The view is chosen in Settings › Layout › Tabs view.
+Choose the view from **View** in the Tabs header, or in Settings › Layout ›
+Tabs view. Changing views keeps the search, workspace scope and status filter.
 Hide shell tabs and Hide idle and done apply in all three views. Hidden tabs
 return for the current sheet visit through Show, search or a status filter,
 and carry a hidden mark. A visible split tab keeps all of its panes in the
 pane picker; overview hidden counts count tabs, not hidden pane rows. A
 workspace rail emptied by the toggles retains its New tab tile. These choices
 never move the selected pane or the desktop focus.
+
+Scrolling or tapping outside Tabs does not close it. Use Close or Android Back,
+or select a destination.
 
 Creating a tab is an explicit navigation action, unlike browsing the list.
 Every New tab entry, including a Workspace rail tile, focuses and opens the
@@ -106,14 +103,20 @@ once; the value is written back so it never reappears. The old default is
 migrated too, never an explicit List choice.
 
 Two-column cards share their row's tallest content height; the full card
-remains tappable. The phone header keeps Tabs and the compact New tab action
-on one row, with host and totals below. Below 320 dp or at large fonts, New tab
-becomes a 48 dp icon-only action with its full spoken label. Totals use at
-most two thirds of the metadata row, wrapping to two lines before ellipsizing;
-the host keeps the remaining width instead of disappearing. Scope and category pills share one horizontal
-scrolling row in the overview; Scope is capped at 180 dp only in that row,
-not in List's own-row selector. Pills grow with font size and keep 48 dp
-touch targets. Browsing changes no desktop focus or size.
+remains tappable. A card names its title, its tab number and its status; the
+workspace is already given by the section, rail or scope. A split tab's card
+ends its status line with a chevron: a tap opens the pane picker.
+
+The phone header has three rows: Tabs and Close; View and New tab; host and
+totals. Below 368 dp or at large fonts, New tab becomes a 48 dp icon-only
+action with its full spoken label. Totals use at most two thirds of the
+metadata row, wrapping to two lines before ellipsizing; the host keeps the
+remaining width instead of disappearing. New workspace is the last item of
+the workspace scope menu, and the List's own button when there is no
+workspace. Scope and Filter wrap to a second line rather than cut a label;
+Scope is capped at 180 dp in the overview. Every view uses the same 16 dp
+side inset. Pills grow with font size and keep 48 dp touch targets. Browsing
+changes no desktop focus or size.
 
 ## No jump: the order is held while the switcher is shown
 
