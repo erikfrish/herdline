@@ -4,19 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10145,
-    "versionName": "0.6.92",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.92/herdline-0.6.92.apk",
-    "sha256": "95b5363cf64cdcb63bcf155802d3498c88b150e2d7f026cb829af2a8907e604c",
-    "size": 26138879,
+    "versionCode": 10167,
+    "versionName": "0.6.113",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.113/herdline-0.6.113.apk",
+    "sha256": "c84c66ac288d928dcc88e6cd3fa5e6e478bde19cbdbefc910d54aeabde028653",
+    "size": 26408439,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Focused Stop/Footer/ComposerFit checks and existing scroll-to-end tests passed. Isolated Android 17 actual Chat short/long keyboard-down/up fixtures with real companion and synthetic Working measured 52.2dp content-to-editor gap. Dense/read-only, final signed runtime and Samsung not separately exercised."
+      "reason": "Focused Tabs header test and exact signed APK install/launch on an isolated emulator; no live-host QA."
     },
     "accepted": false,
     "notes": {
-      "en": "Herdline 0.6.92 (Experimental, 10145)\n\n- Stacked editable Chat combines Working, Stop and reply metadata into one compact block above the input, removing the separate Working row and its duplicate vertical touch-target budget.\n- Short conversations are bottom-aligned: unused list space is above the conversation, not between its final message and the input. Long history keeps normal message order and scrolling.\n- Removed redundant normal list-bottom and composer-top padding at this boundary. Details and Stop retain separate 48dp targets. Pending and Stop failure explanations remain visible below the merged block; Latest-pill clearance is preserved when needed.\n- Existing Stop routes and transcript reads are unchanged. Dense/read-only Chat keeps its existing in-list fallback.\n\nVerification: focused StopOutcome, ChatFooter and ComposerFit checks, QA/test/signed builds, and unchanged ChatScrollToEndTest (3 tests) passed. Actual Chat on an isolated Android 17 emulator used recorded sample transcripts and a real patched OMP companion without ingress notices, with synthetic Working status and no LLM calls. Short/fitting and long/scrolling histories with keyboard hidden/shown measured 52.2dp from final content text to editor, versus 171dp for the previous unpublished 10144 short fixture. Stop pending/unconfirmed words remained visible; no real-model stop success is claimed. Dense/read-only, final signed runtime and Samsung were not separately exercised."
+      "en": "Tabs, redesigned.\n\n- View menu: pick List, Two columns or Workspace rails directly. Search, workspace and filter stay as they are.\n- Tabs stays open on stray taps and drags; Close, Back or a destination closes it.\n- One + in the header: New workspace is in the workspace menu.\n- List rows read like the cards: title, tab number, status. Tapping a split tab shows its panes; Open in its menu goes to the whole tab.\n- Even margins, and scope and filter wrap at large text.\n- herdr-core hosts: Last activity follows live status changes.",
+      "zh": "重新设计的标签页面板。\n\n- 视图菜单：直接选择列表、双列或工作区横排，搜索、工作区和筛选保持不变。\n- 误触或拖动不再关闭面板；用关闭、返回或选择目标关闭。\n- 标题栏只有一个 +：新建工作区移到工作区菜单。\n- 列表行与卡片一致：标题、标签页编号、状态。点按拆分的标签页显示其窗格，菜单中的“打开”进入整个标签页。\n- 统一边距；字号较大时范围和筛选自动换行。\n- herdr-core 主机：“最近活动”随实时状态更新。"
     }
   }
 }
