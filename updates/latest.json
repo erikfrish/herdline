@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10168,
-    "versionName": "0.6.114",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.114/herdline-0.6.114.apk",
-    "sha256": "72ea408d462323cf27fe9ac1a791d3c8683c60d11ff9f027ad2d9b50ffa2cc82",
-    "size": 26408439,
+    "versionCode": 10169,
+    "versionName": "0.6.115",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.115/herdline-0.6.115.apk",
+    "sha256": "6dcbacc893c6d2ac1ccb65eb8420f4a48101b9f55397190c14d2ae782773b534",
+    "size": 26409367,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Focused Tabs header test, palette contrast tests, and exact signed APK install/launch on an emulator; screens reviewed against a local herdr-core with a mock OMP agent; no real-host QA."
+      "reason": "Tabs header test and exact signed APK install/launch on an emulator; screens reviewed against a local herdr-core with a mock OMP agent; no real-host QA."
     },
     "accepted": false,
     "notes": {
-      "en": "A calmer, consistent look.\n\n- One pill style for View, workspace and Filter in Tabs, and pill chips in Agents.\n- Cool neutral colours throughout: no more beige panels next to blue-grey screens, and buttons stay in one colour family.\n- Menus float above the sheet with rounded corners.\n- Tabs header: host and tab count sit under the title; list rows stay aligned when selected.\n- Agents uses the same large title as Hosts and Settings; Hosts shows the attached count once.",
-      "zh": "更统一、更安静的外观。\n\n- 标签页中的视图、工作区和筛选使用同一种胶囊样式，代理页的筛选也改为胶囊。\n- 全局使用冷色中性色：不再有米色面板，按钮保持同一色系。\n- 菜单以圆角浮在面板之上。\n- 标签页标题栏：主机和标签页数量位于标题下方；选中行保持对齐。\n- 代理页与主机、设置使用相同的大标题；主机页只显示一次已连接数量。"
+      "en": "Host form and Tabs polish.\n\n- Add node shows examples in empty Name and Address fields; address and user no longer autocorrect.\n- Tabs subtitle reads \"host · tab count\" right under the title.\n- Includes 0.6.114: one pill style, cool neutral colours, raised menus, aligned list rows.",
+      "zh": "主机表单与标签页细节。\n\n- 添加节点时，名称和地址空栏显示示例；地址和用户名不再自动更正。\n- 标签页副标题在标题下方显示\"主机 · 标签页数量\"。\n- 包含 0.6.114：统一的胶囊样式、冷色中性色、悬浮菜单、对齐的列表行。"
     }
   }
 }
