@@ -36,6 +36,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -200,14 +202,14 @@ internal fun LazyListScope.layoutSettings(store: SettingsStore, settings: Settin
     item { SectionHeader(stringResource(R.string.section_tabs_list)) }
     item {
         Group {
-            Choice(
+            ChipChoice(
                 stringResource(R.string.start_filter),
                 listOf(stringResource(R.string.filter_all), stringResource(R.string.start_filter_needs_you), stringResource(R.string.start_filter_working), stringResource(R.string.start_filter_ready)),
                 StartFilter.entries.indexOf(settings.startFilter),
                 help = stringResource(R.string.start_filter_help),
             ) { index -> store.update { it.copy(startFilter = StartFilter.entries[index]) } }
             GlassDivider()
-            Choice(
+            ChipChoice(
                 stringResource(R.string.tabs_view),
                 listOf(stringResource(R.string.tabs_view_list), stringResource(R.string.tabs_view_columns), stringResource(R.string.tabs_view_rails)),
                 TabsView.entries.indexOf(settings.tabsView),
@@ -865,6 +867,34 @@ private fun Choice(title: String?, options: List<String>, selected: Int, help: S
     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         title?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
         GlassSegmented(options = options, selected = selected, onSelect = onSelect)
+        help?.let { Help(it) }
+    }
+}
+
+/**
+ * [Choice] as pills that wrap, for options whose labels a segmented row would
+ * break across lines: the Tabs filter, drawn as the Agents filter chips are,
+ * and the Tabs view beside it.
+ */
+@Composable
+private fun ChipChoice(title: String, options: List<String>, selected: Int, help: String? = null, onSelect: (Int) -> Unit) {
+    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEachIndexed { index, label ->
+                FilterChip(
+                    selected = index == selected,
+                    onClick = { onSelect(index) },
+                    shape = CircleShape,
+                    label = { Text(label, maxLines = 1) },
+                    leadingIcon = if (index == selected) {
+                        { Icon(Icons.Filled.Check, null, Modifier.size(FilterChipDefaults.IconSize)) }
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
         help?.let { Help(it) }
     }
 }
