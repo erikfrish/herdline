@@ -159,5 +159,5 @@
     <string name="chat_footer_model">Model: %1$s</string>
     <string name="chat_footer_directory">Directory: %1$s</string>
     <string name="chat_footer_tokens">Last reply tokens — input: %1$d · output: %2$d · total: %3$d</string>
-    <string name="chat_footer_token_total">Last reply: %1$d tokens</string>
+    <string name="chat_footer_tokens_short">%1$s tokens</string>
 </resources>

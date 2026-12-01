@@ -91,5 +91,5 @@
     <string name="chat_footer_model">模型：%1$s</string>
     <string name="chat_footer_directory">目录：%1$s</string>
     <string name="chat_footer_tokens">最近回复的令牌数 — 输入：%1$d · 输出：%2$d · 总计：%3$d</string>
-    <string name="chat_footer_token_total">最近回复：%1$d 个令牌</string>
+    <string name="chat_footer_tokens_short">%1$s 个令牌</string>
 </resources>

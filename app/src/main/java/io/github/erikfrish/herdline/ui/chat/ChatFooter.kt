@@ -41,10 +41,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.Connection
 import io.github.erikfrish.herdline.core.TranscriptEntry
@@ -93,41 +91,51 @@ internal fun turnClock(ms: Long): String {
     return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
 }
 
-/** Compact metadata of the last reply; the whole strip remains a 48 dp details target. */
+/** The folder a path ends in, as a status line names it: `~` for home, else its last segment whole. */
+internal fun folderOf(cwd: String, home: String? = null): String {
+    val path = cwd.trimEnd('/')
+    if (path.isEmpty()) return "/"
+    if (home != null && path == home.trimEnd('/')) return "~"
+    return path.substringAfterLast('/')
+}
+
+/** A token count as a glance reads it: 950, 12.4K, 1.2M, in the user's locale. */
+internal fun shortCount(count: Long, locale: Locale = Locale.getDefault()): String =
+    android.icu.text.CompactDecimalFormat.getInstance(locale, android.icu.text.CompactDecimalFormat.CompactStyle.SHORT).format(count)
+
+/**
+ * The session's status line over the editor at rest: the last reply's model
+ * and the pane's folder on the left, its cost (or, costless, its tokens) on
+ * the right, one quiet line; a tap opens the details.
+ */
 @Composable
 internal fun ChatFooter(data: ChatFooterData, cwd: String?, cached: Boolean, colors: ChatColors) {
-    val model = listOfNotNull(data.provider?.takeIf { it.isNotBlank() }, data.model?.takeIf { it.isNotBlank() }).joinToString("/")
-    val cost = remember(data.usage?.cost) { replyCost(data.usage?.cost) }
+    val model = data.model?.takeIf { it.isNotBlank() }
+    val cost = remember(data.usage?.cost) { data.usage?.cost?.takeIf { it > 0 }?.let { replyCost(it) } }
     val directory = cwd?.takeIf { it.isNotBlank() }
-    if (model.isEmpty() && directory == null && cost == null && data.usage == null) return
+    if (model == null && directory == null && cost == null && data.usage == null) return
     var details by remember { mutableStateOf(false) }
     val lastReply = stringResource(R.string.chat_footer_last_reply)
     val lastCost = cost?.let { stringResource(R.string.chat_footer_reply_cost, it) }
     val cachedWord = stringResource(R.string.chat_footer_cached)
-    val spoken = listOfNotNull(cachedWord.takeIf { cached }, lastReply.takeIf { model.isNotEmpty() }, model.takeIf { it.isNotEmpty() }, directory, lastCost).joinToString(", ")
-    val compact = ChatType.meta.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp)
-    Column(
+    val tokens = data.usage?.takeIf { cost == null && it.totalTokens > 0 }?.let { stringResource(R.string.chat_footer_tokens_short, shortCount(it.totalTokens.toLong())) }
+    val spoken = listOfNotNull(cachedWord.takeIf { cached }, lastReply.takeIf { model != null }, model, directory, lastCost, tokens).joinToString(", ")
+    val style = ChatType.meta.copy(color = colors.muted)
+    Row(
         Modifier.fillMaxWidth()
             .clickable(role = Role.Button) { details = true }
             .semantics { contentDescription = spoken }
-            .heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 2.dp).testTag("chat:footer"),
-        verticalArrangement = Arrangement.Center,
+            .heightIn(min = 36.dp).padding(horizontal = 8.dp).testTag("chat:footer"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (model.isNotEmpty() || cached) Row(
-            Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (cached) Text(cachedWord, style = compact.copy(color = colors.blocked), maxLines = 1)
-            if (model.isNotEmpty()) Text(model, style = compact.copy(color = colors.accentText), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        }
-        if (directory != null || lastCost != null || data.usage != null) Row(
-            Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (directory != null) Text(directory, style = compact.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            if (directory == null && lastCost == null) data.usage?.let {
-                Text(stringResource(R.string.chat_footer_token_total, it.totalTokens), style = compact.copy(color = colors.muted), maxLines = 1, modifier = Modifier.weight(1f))
-            }
-            if (lastCost != null) Text(lastCost, style = compact.copy(color = colors.done), maxLines = 1)
-        }
+        if (cached) Text(cachedWord, style = style.copy(color = colors.blocked), maxLines = 1)
+        Text(
+            listOfNotNull(model, directory?.let { folderOf(it) }).joinToString("  ·  "),
+            style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).testTag("chat:status_where"),
+        )
+        (cost ?: tokens)?.let { Text(it, style = style.copy(fontFeatureSettings = "tnum"), maxLines = 1, modifier = Modifier.testTag("chat:status_usage")) }
     }
     if (details) GlassAlertDialog(
         onDismissRequest = { details = false },
@@ -230,11 +238,22 @@ internal fun WorkingStrip(working: WorkingFooterState, cached: Boolean, colors: 
     }
 }
 
-/** The line over the editor while a turn runs; at rest nothing. Reuses Chat's pane memory; performs no read or input. */
+/**
+ * The line over the editor: the session's status at rest, the running turn
+ * while one runs, fading one into the other. Reuses Chat's pane memory and
+ * the view's folder; performs no read or input.
+ */
 @Composable
 internal fun ChatSessionFooter(connection: Connection, pane: String, memory: ChatMemory, colors: ChatColors) {
     val kept = memory.of(pane)
-    val working = kept.workingFooter ?: return
+    val history = kept.history ?: return
+    val view by connection.view.collectAsState()
     val state by connection.state.collectAsState()
-    WorkingStrip(working, state !is Connection.State.Connected || kept.read.problem != null, colors)
+    val cached = state !is Connection.State.Connected || kept.read.problem != null
+    val data = remember(history.entries) { chatFooterData(history.entries) }
+    val motion = motionAllowed()
+    AnimatedContent(kept.workingFooter, transitionSpec = { fadeIn(tween(if (motion) 200 else 0)) togetherWith fadeOut(tween(if (motion) 150 else 0)) }, contentKey = { it != null }, label = "statusOrWorking") { working ->
+        if (working != null) WorkingStrip(working, cached, colors)
+        else ChatFooter(data, view?.panes?.firstOrNull { it.id == pane }?.cwd, cached, colors)
+    }
 }
