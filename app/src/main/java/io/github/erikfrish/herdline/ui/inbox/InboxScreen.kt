@@ -429,7 +429,8 @@ private fun InboxItem(row: InboxRow, pinned: Boolean, onPin: () -> Unit, onOpen:
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            // Cut in the middle: the host leads and the tab ends the line, a long workspace gives way.
+            overflow = TextOverflow.MiddleEllipsis,
         )
     }
         val action = stringResource(if (pinned) R.string.monitor_stop else R.string.monitor_agent)

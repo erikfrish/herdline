@@ -690,7 +690,8 @@ private fun ReturnCard(connection: Connection, saved: SessionPlace?, onOpen: () 
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                // Cut in the middle, so a long workspace never hides the host that ends the line.
+                overflow = TextOverflow.MiddleEllipsis,
             )
         }
         when (state) {
