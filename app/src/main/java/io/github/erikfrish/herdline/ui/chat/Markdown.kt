@@ -21,7 +21,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -65,7 +69,8 @@ import io.github.erikfrish.herdline.R
 sealed interface MdBlock {
     data class Paragraph(val text: String) : MdBlock
     data class Heading(val level: Int, val text: String) : MdBlock
-    data class Bullet(val marker: String, val text: String, val depth: Int) : MdBlock
+    /** A list item; [task] is a `- [ ]` / `- [x]` checklist item's state, null for a plain one. */
+    data class Bullet(val marker: String, val text: String, val depth: Int, val task: Boolean? = null) : MdBlock
     data class Quote(val text: String) : MdBlock
     /** A fenced block; one still being written has no closing fence yet and shows as code all the same. */
     data class Code(val language: String, val code: String) : MdBlock
@@ -76,6 +81,7 @@ sealed interface MdBlock {
 
 private val HEADING = Regex("^(#{1,6})\\s+(.*)$")
 private val BULLET = Regex("^(\\s*)([-*+]|\\d{1,3}[.)])\\s+(.*)$")
+private val TASK = Regex("^\\[([ xX])]\\s+(.*)$")
 private val RULE = Regex("^\\s*([-*_])(\\s*\\1){2,}\\s*$")
 private val TABLE_SEPARATOR = Regex("^\\s*\\|?\\s*:?-{3,}:?\\s*(\\|\\s*:?-{3,}:?\\s*)*\\|?\\s*$")
 
@@ -126,7 +132,12 @@ fun markdownBlocks(text: String): List<MdBlock> {
             bullet != null -> {
                 flush()
                 val marker = bullet.groupValues[2].let { if (it[0].isDigit()) it else "•" }
-                blocks += MdBlock.Bullet(marker, bullet.groupValues[3], bullet.groupValues[1].length / 2)
+                val task = TASK.matchEntire(bullet.groupValues[3])?.takeIf { marker == "•" }
+                blocks += if (task != null) {
+                    MdBlock.Bullet(marker, task.groupValues[2], bullet.groupValues[1].length / 2, task = task.groupValues[1] != " ")
+                } else {
+                    MdBlock.Bullet(marker, bullet.groupValues[3], bullet.groupValues[1].length / 2)
+                }
             }
             line.startsWith(">") -> { flush(); blocks += MdBlock.Quote(line.removePrefix(">").trimStart()) }
             else -> paragraph.append(line).append('\n')
@@ -280,14 +291,21 @@ fun Markdown(text: String, colors: ChatColors, modifier: Modifier = Modifier, co
                     )
                     is MdBlock.Bullet -> Row(prose.padding(start = (block.depth * 16).dp)) {
                         // A hanging indent: wrapped lines run under the text, not under the dot.
-                        Box(Modifier.width(16.dp).height(markerLine), contentAlignment = Alignment.CenterStart) {
-                            if (block.marker == "•") {
-                                Box(Modifier.size(4.8.dp).clip(CircleShape).background(colors.muted))
-                            } else {
-                                Text(block.marker, style = body.copy(color = colors.muted))
+                        Box(Modifier.width(if (block.task != null) 24.dp else 16.dp).height(markerLine), contentAlignment = Alignment.CenterStart) {
+                            when {
+                                // A checklist box, ticked when done: drawn, never the literal "[x]".
+                                block.task != null -> Box(
+                                    Modifier.size(15.dp).clip(RoundedCornerShape(4.dp))
+                                        .then(if (block.task) Modifier.background(colors.accentText) else Modifier.border(1.5.dp, colors.muted, RoundedCornerShape(4.dp))),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (block.task) Icon(Icons.Default.Check, null, tint = colors.codeBg, modifier = Modifier.size(12.dp))
+                                }
+                                block.marker == "•" -> Box(Modifier.size(4.8.dp).clip(CircleShape).background(colors.muted))
+                                else -> Text(block.marker, style = body.copy(color = colors.muted))
                             }
                         }
-                        InlineText(inlineMarkdown(block.text, code, link), body, colors)
+                        InlineText(inlineMarkdown(block.text, code, link), if (block.task == true) body.copy(color = colors.muted) else body, colors)
                     }
                     is MdBlock.Quote -> Row(prose.height(IntrinsicSize.Min)) {
                         Box(Modifier.width(3.dp).fillMaxHeight().background(colors.rule))
@@ -374,11 +392,20 @@ fun CodeBlock(code: String, colors: ChatColors, language: String = "", modifier:
     }
 }
 
+/**
+ * Whether [table]'s first column names things (files, paths, ids) and so is set in monospace:
+ * every cell one token, and at least one with a dot, slash or other code mark. A column of
+ * plain words ("Chat", "Core") stays in the prose face.
+ */
+internal fun identifierColumn(table: MdBlock.Table): Boolean =
+    table.rows.isNotEmpty() && table.rows.all { IDENTIFIER.matches(it.first()) } &&
+        table.rows.any { row -> row.first().any { it in "./:@#_-" } }
+
 /** A pipe table in a hairline outline; wider than the column, it scrolls sideways and never wraps a cell. */
 @Composable
 private fun Table(table: MdBlock.Table, colors: ChatColors, code: SpanStyle, link: TextLinkStyles, modifier: Modifier) {
     val shape = MaterialTheme.shapes.small
-    val idColumn = remember(table) { table.rows.isNotEmpty() && table.rows.all { IDENTIFIER.matches(it.first()) } }
+    val idColumn = remember(table) { identifierColumn(table) }
     val count = table.rows.size + 1
     Box(modifier.clip(shape).border(1.dp, colors.border, shape).testTag("chat:table")) {
         Row(Modifier.horizontalScroll(rememberScrollState())) {

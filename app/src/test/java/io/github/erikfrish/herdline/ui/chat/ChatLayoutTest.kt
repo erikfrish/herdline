@@ -104,6 +104,28 @@ class ChatLayoutTest {
     }
 
     @Test
+    fun a_checklist_item_is_a_task_not_literal_brackets() {
+        assertEquals(
+            listOf(
+                MdBlock.Bullet("•", "Build passes", 0, task = true),
+                MdBlock.Bullet("•", "QA pending", 0, task = false),
+                MdBlock.Bullet("1.", "[x] stays text", 0),
+                MdBlock.Bullet("•", "[y] stays text", 0),
+            ),
+            markdownBlocks("- [x] Build passes\n- [ ] QA pending\n1. [x] stays text\n- [y] stays text"),
+        )
+    }
+
+    @Test
+    fun only_a_column_with_code_marks_is_set_in_monospace() {
+        fun table(vararg first: String) = MdBlock.Table(listOf("a", "b"), first.map { listOf(it, "1") })
+        assertTrue(identifierColumn(table("SessionScreen.kt", "Composer")))
+        assertTrue(identifierColumn(table("ui/chat")))
+        assertFalse(identifierColumn(table("Chat", "Terminal", "Core")))
+        assertFalse(identifierColumn(table("two words", "a.b")))
+    }
+
+    @Test
     fun only_web_links_open() {
         assertTrue(openableLink("https://herdr.dev"))
         assertTrue(openableLink("HTTP://herdr.dev"))
