@@ -327,8 +327,21 @@ private val PARAGRAPH_GAP = 12.dp
 fun Markdown(text: String, colors: ChatColors, modifier: Modifier = Modifier, color: Color = colors.text, dense: Boolean = false) {
     val blocks = remember(text) { markdownBlocks(text) }
     val codeStyle = rememberCodeStyle(colors)
-    val code = SpanStyle(fontFamily = FontFamily.Monospace, fontSize = ChatType.inlineCode, color = codeStyle.inline.color)
-    val link = TextLinkStyles(SpanStyle(color = colors.accentText, fontWeight = FontWeight.Medium, textDecoration = TextDecoration.Underline))
+    val code = remember(codeStyle) { SpanStyle(fontFamily = FontFamily.Monospace, fontSize = ChatType.inlineCode, color = codeStyle.inline.color) }
+    val link = remember(colors) { TextLinkStyles(SpanStyle(color = colors.accentText, fontWeight = FontWeight.Medium, textDecoration = TextDecoration.Underline)) }
+    // Each block's inline marks, parsed once per text: a recomposition that changes nothing (a scroll, a
+    // status tick while the reply streams) does not parse the whole reply again.
+    val inline = remember(blocks, code, link) {
+        blocks.map { block ->
+            when (block) {
+                is MdBlock.Paragraph -> inlineMarkdown(block.text, code, link)
+                is MdBlock.Heading -> inlineMarkdown(block.text, code, link)
+                is MdBlock.Bullet -> inlineMarkdown(block.text, code, link)
+                is MdBlock.Quote -> inlineMarkdown(block.text, code, link)
+                else -> null
+            }
+        }
+    }
     val body = ChatType.prose(dense).copy(color = color)
     // The marker box is one prose line tall, so the dot centres on the first line at any font scale.
     val markerLine = with(LocalDensity.current) { body.lineHeight.toDp() }
@@ -348,15 +361,15 @@ fun Markdown(text: String, colors: ChatColors, modifier: Modifier = Modifier, co
                 // Prose keeps a readable line; code and tables keep the full width.
                 val prose = gap.widthIn(max = ProseMaxWidth)
                 when (block) {
-                    is MdBlock.Paragraph -> InlineText(inlineMarkdown(block.text, code, link), body, colors, prose)
+                    is MdBlock.Paragraph -> InlineText(inline[index]!!, body, colors, prose)
                     is MdBlock.Heading -> InlineText(
-                        inlineMarkdown(block.text, code, link),
+                        inline[index]!!,
                         (if (block.level == 1) ChatType.heading1 else ChatType.heading2).copy(color = color),
                         colors,
                         prose,
                     )
                     is MdBlock.Bullet -> Row(prose.padding(start = (block.depth * 16).dp)) {
-                        val text = inlineMarkdown(block.text, code, link)
+                        val text = inline[index]!!
                         if (block.task == null && block.marker != "•") {
                             // A number shares the text's baseline and fits "99." rather than wrapping "10." to "1".
                             Text(
@@ -390,7 +403,7 @@ fun Markdown(text: String, colors: ChatColors, modifier: Modifier = Modifier, co
                     is MdBlock.Quote -> Row(prose.height(IntrinsicSize.Min)) {
                         Box(Modifier.width(3.dp).fillMaxHeight().background(colors.rule))
                         Spacer(Modifier.width(11.dp))
-                        InlineText(inlineMarkdown(block.text, code, link), ChatType.quote.copy(color = colors.muted), colors)
+                        InlineText(inline[index]!!, ChatType.quote.copy(color = colors.muted), colors)
                     }
                     is MdBlock.Code -> CodeBlock(block.code, colors, block.language, gap)
                     is MdBlock.Table -> Table(block, colors, code, link, gap)
