@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10191,
-    "versionName": "0.6.137",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.137/herdline-0.6.137.apk",
-    "sha256": "965f61a776aa74a345e90707b66dd9ba0bb140c344b755e6103870433a68709b",
-    "size": 26875327,
+    "versionCode": 10192,
+    "versionName": "0.6.138",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.138/herdline-0.6.138.apk",
+    "sha256": "1b423e5ce4fccb7aa55f43241aac113f0265b5ee609ab8b33ee08fe052006337",
+    "size": 26876183,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against a sandboxed herdr-core and a mock agent; no live-host QA"
+      "reason": "Built and unit-tested; liveness wiring not emulator-checked; auto-reconnect observed on a live phone with 0.6.137"
     },
     "accepted": false,
     "notes": {
-      "en": "- Connection: a lost link now reconnects by itself (1, 2, 4… up to every 30 s, and at once when the network returns) instead of waiting on Reconnect. A sign-in or host-key question still waits for you.\n- Chat: sessions kept their Chat after a context handoff; before, the handoff cleared Herdline's session labels and Chat stopped working there. Update the OMP integration in Settings and restart OMP sessions to get it.",
-      "zh": "- 连接：断开的连接现在会自动重连（1、2、4 秒……最长每 30 秒一次，网络恢复时立即重连），无需再点“重新连接”。需要登录或确认主机密钥时仍会等待你。\n- 聊天：上下文交接后会话仍保留聊天；此前交接会清除 Herdline 的会话标签，导致该会话的聊天失效。请在设置中更新 OMP 集成并重启 OMP 会话。"
+      "en": "- Connection: when the network changes or you come back to the app, a link that died silently is noticed within seconds and reconnects, instead of looking connected until SSH gives up on it.",
+      "zh": "- 连接：网络变化或回到应用时，静默断开的连接会在几秒内被发现并重连，而不是一直显示已连接，直到 SSH 放弃。"
     }
   }
 }
