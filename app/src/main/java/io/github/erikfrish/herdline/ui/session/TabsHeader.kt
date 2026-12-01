@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -96,8 +97,37 @@ internal fun TabsHeader(
             else -> stringResource(R.string.disconnected)
         }
     }
+    // A phone held sideways has little height for the list: title, View, New tab and Close share one row.
+    val short = LocalConfiguration.current.screenHeightDp < 480
     BoxWithConstraints(Modifier.fillMaxWidth().testTag("$tag:header")) {
         val width = maxWidth
+        if (short) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(bottom = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        stringResource(R.string.overview_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    Text(
+                        "$host · $stateLine",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                TabsViewChooser(tabsView, onTabsView, "$tag:view")
+                NewTabButton(view, live, chosen, gone, newTab, menuWidth = width, tag = "$tag:new-tab", compact = true)
+                SheetCloseButton(onClose, tag = "$tag:close")
+            }
+            return@BoxWithConstraints
+        }
         Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
