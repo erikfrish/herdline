@@ -4,10 +4,10 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10175,
-    "versionName": "0.6.121",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.121/herdline-0.6.121.apk",
-    "sha256": "8919ceb69e2b2b674254bd0c20545a13d7f03676f9ce969ad3088789c09ca40b",
+    "versionCode": 10176,
+    "versionName": "0.6.122",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.122/herdline-0.6.122.apk",
+    "sha256": "ee24cd16956fb8a4c389c85544acae7efc9fcdceffafa310a310d33cae85e7ab",
     "size": 26429995,
     "minSdk": 29,
     "qa": {
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Chat: a round arrow takes you back to the newest message when you scroll up through history.\n- Chat: a wrapped list item's next line stays in the item; nested list levels alternate dot and ring.\n- Chat: backslash escapes read as written (file\\_name shows file_name); images show as links named by their alt text.",
-      "zh": "- 聊天：向上浏览历史时，圆形箭头可一键回到最新消息。\n- 聊天：列表项换行后的下一行仍属于该项；嵌套列表层级交替使用实心点和空心圆。\n- 聊天：反斜杠转义按原样显示（file\\_name 显示为 file_name）；图片显示为以替代文字命名的链接。"
+      "en": "- Chat colours Go, C/C++, Swift and SQL code blocks, alongside the languages it already knew.\n- Chat: a code block's language bar grows with large font sizes instead of overlapping the first line.\n- Agents and Hosts: a long workspace name is cut in the middle, so the host and the tab stay readable.",
+      "zh": "- 聊天新增 Go、C/C++、Swift 和 SQL 代码块着色。\n- 聊天：大字号下代码块的语言栏会随之增高，不再压住第一行代码。\n- 代理和主机：过长的工作区名称从中间截断，主机和标签页名称保持可见。"
     }
   }
 }
