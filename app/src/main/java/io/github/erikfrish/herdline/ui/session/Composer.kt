@@ -108,6 +108,8 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -1143,11 +1145,14 @@ private fun Editor(
     // A message's Quote or Edit in Chat lands here, after whatever is typed; nothing is sent.
     val chatKept = outbox?.takeIf { reading }?.of(key.pane)
     val asked = chatKept?.prefill
+    // Bumped by each prefill: the field takes focus and the keyboard comes up, ready to type.
+    var focusAsk by remember { mutableIntStateOf(0) }
     LaunchedEffect(asked) {
         val words = asked ?: return@LaunchedEffect
         chatKept.prefill = null
         val text = if (value.text.isBlank()) words else value.text.trimEnd() + "\n\n" + words
         edit(TextFieldValue(text, TextRange(text.length)))
+        focusAsk++
     }
 
     /**
@@ -1297,11 +1302,9 @@ private fun Editor(
         }
     }
     val probe = probeFor(probeRead, draft.instance)
-    // An explicit choice for exactly this connection, daemon run and OMP instance.
-    // A replacement or reconnect never inherits permission to type into its pane.
-    var checkedPaneChosen by remember(connection, boot, draft.instance) { mutableStateOf(false) }
-    var chooseCheckedPane by remember(connection, boot, draft.instance) { mutableStateOf(false) }
-    val checkedPane = checkedPaneChosen && draft.agent.equals("omp", ignoreCase = true) && probe is IngressProbe.Unsupported
+    // An OMP whose endpoint lacks the control hooks is typed into under the native pane checks,
+    // as one with no endpoint at all is: no choice to make, the same safety either way.
+    val checkedPane = draft.agent.equals("omp", ignoreCase = true) && probe is IngressProbe.Unsupported
     // Kilo lists no waiting steer: its own steers leave the record once the
     // server reads the session idle, the only answer that says so. A send
     // whose withdraw got no answer comes back into the editor once its chip
@@ -2177,33 +2180,6 @@ private fun Editor(
             ::withdraw,
             onPromote = if (agentNamed(draft.agent, Harness.queueAgents)) ::promote else null,
         )
-        if (draft.agent.equals("omp", ignoreCase = true) && probe is IngressProbe.Unsupported) {
-            if (checkedPane) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.omp_checked_pane_active), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f).testTag("composer:checked_pane"))
-                    TextButton(onClick = { checkedPaneChosen = false }, modifier = Modifier.testTag("composer:direct_route")) {
-                        Text(stringResource(R.string.omp_direct_route))
-                    }
-                }
-            } else {
-                TextButton(onClick = { chooseCheckedPane = true }, modifier = Modifier.testTag("composer:choose_checked_pane")) {
-                    Text(stringResource(R.string.omp_checked_pane_choose))
-                }
-            }
-        }
-    }
-    if (chooseCheckedPane) {
-        GlassAlertDialog(
-            onDismissRequest = { chooseCheckedPane = false },
-            title = { Text(stringResource(R.string.omp_checked_pane_choose)) },
-            text = { Text(stringResource(R.string.omp_checked_pane_explain)) },
-            confirmButton = {
-                TextButton(onClick = { checkedPaneChosen = true; chooseCheckedPane = false; refusalNotice = null }, modifier = Modifier.testTag("composer:confirm_checked_pane")) {
-                    Text(stringResource(R.string.omp_checked_pane_confirm))
-                }
-            },
-            dismissButton = { TextButton(onClick = { chooseCheckedPane = false }) { Text(stringResource(android.R.string.cancel)) } },
-        )
     }
 
     // Compact (J2): the notice is the field's top line (ComposerBand); its
@@ -2285,6 +2261,7 @@ private fun Editor(
         namesPane = !reading,
         // While Chat's agent works, the empty slot is its Stop; typing turns it back into Send or Steer.
         onStop = outbox?.takeIf { reading }?.of(key.pane)?.workingFooter?.takeIf { !it.stopping }?.onStop,
+        focusAsk = focusAsk,
         onAttachImage = { menu = false; withConsent { pickImages.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
         onAttachFile = { menu = false; withConsent { pickFiles.launch(arrayOf("*/*")) } },
         attachReason = when (attachBlocked) {
@@ -2469,7 +2446,17 @@ internal fun ComposerBand(
     namesPane: Boolean = true,
     /** Stop the running turn: shown in the slot while the field is empty; null where no turn runs or none can stop. */
     onStop: (() -> Unit)? = null,
+    /** Each increase focuses the field and shows the keyboard (a message's Quote or Edit). */
+    focusAsk: Int = 0,
 ) {
+    val requester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(focusAsk) {
+        if (focusAsk > 0 && fieldCanFocus) {
+            requester.requestFocus()
+            keyboard?.show()
+        }
+    }
     val lockedDescription = stringResource(R.string.composer_locked_description)
     val sendingDescription = stringResource(R.string.composer_sending_description)
     val hint = if (title.isEmpty()) stringResource(R.string.composer_message_empty) else stringResource(R.string.composer_message, title)
@@ -2597,6 +2584,7 @@ internal fun ComposerBand(
                 .weight(1f)
                 .heightIn(min = 48.dp)
                 .padding(horizontal = 6.dp)
+                .focusRequester(requester)
                 .focusProperties { canFocus = fieldCanFocus }
                 .onFieldFocus(onFieldFocus)
                 .fieldState(locked, inFlight, lockedDescription, sendingDescription, hint)
