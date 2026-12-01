@@ -325,6 +325,19 @@ fun Markdown(text: String, colors: ChatColors, modifier: Modifier = Modifier, co
                         prose,
                     )
                     is MdBlock.Bullet -> Row(prose.padding(start = (block.depth * 16).dp)) {
+                        val text = inlineMarkdown(block.text, code, link)
+                        if (block.task == null && block.marker != "•") {
+                            // A number shares the text's baseline and fits "99." rather than wrapping "10." to "1".
+                            Text(
+                                block.marker,
+                                style = body.copy(color = colors.muted),
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.widthIn(min = 26.dp).padding(end = 4.dp).alignByBaseline(),
+                            )
+                            InlineText(text, body, colors, Modifier.alignByBaseline())
+                            return@Row
+                        }
                         // A hanging indent: wrapped lines run under the text, not under the dot.
                         Box(Modifier.width(if (block.task != null) 24.dp else 16.dp).height(markerLine), contentAlignment = Alignment.CenterStart) {
                             when {
@@ -337,12 +350,11 @@ fun Markdown(text: String, colors: ChatColors, modifier: Modifier = Modifier, co
                                     if (block.task) Icon(Icons.Default.Check, null, tint = colors.codeBg, modifier = Modifier.size(12.dp))
                                 }
                                 // A nested level alternates to a ring, so the outline of a deep list reads at a glance.
-                                block.marker == "•" && block.depth % 2 == 1 -> Box(Modifier.size(5.5.dp).border(1.2.dp, colors.muted, CircleShape))
-                                block.marker == "•" -> Box(Modifier.size(4.8.dp).clip(CircleShape).background(colors.muted))
-                                else -> Text(block.marker, style = body.copy(color = colors.muted))
+                                block.depth % 2 == 1 -> Box(Modifier.size(5.5.dp).border(1.2.dp, colors.muted, CircleShape))
+                                else -> Box(Modifier.size(4.8.dp).clip(CircleShape).background(colors.muted))
                             }
                         }
-                        InlineText(inlineMarkdown(block.text, code, link), if (block.task == true) body.copy(color = colors.muted) else body, colors)
+                        InlineText(text, if (block.task == true) body.copy(color = colors.muted) else body, colors)
                     }
                     is MdBlock.Quote -> Row(prose.height(IntrinsicSize.Min)) {
                         Box(Modifier.width(3.dp).fillMaxHeight().background(colors.rule))
