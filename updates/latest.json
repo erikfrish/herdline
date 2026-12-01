@@ -4,10 +4,10 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10183,
-    "versionName": "0.6.129",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.129/herdline-0.6.129.apk",
-    "sha256": "c6e8c1cdc8f489821052eaf20e8e235f7de3a73688840ccd9f3b2797fd71445c",
+    "versionCode": 10184,
+    "versionName": "0.6.130",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.130/herdline-0.6.130.apk",
+    "sha256": "b7b27b8397fccead0b9f02d63c181843c9a1cae72e8c5adfaac2c841ae972d81",
     "size": 26448031,
     "minSdk": 29,
     "qa": {
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Chat: <br> in a reply breaks the line (and reads · inside a table cell); &amp;, &lt; and other common entities show as their characters.\n- Chat: \"## Title ##\" headings drop the closing #s, and a quote inside a quote no longer shows a stray >.",
-      "zh": "- 聊天：回复中的 <br> 会换行（表格单元格内显示为 ·）；&amp;、&lt; 等常见实体显示为对应字符。\n- 聊天：\"## 标题 ##\" 形式的标题不再显示结尾的 #，嵌套引用不再出现多余的 >。"
+      "en": "- Chat: long replies and tables scroll and stream with less work, since their Markdown is no longer parsed again on every redraw.",
+      "zh": "- 聊天：长回复和表格在滚动和流式输出时更省力，Markdown 不再在每次重绘时重新解析。"
     }
   }
 }
