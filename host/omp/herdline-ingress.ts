@@ -206,6 +206,8 @@ export class Ingress {
 			pid: this.#options.pid,
 			nonce: published.nonce,
 			...(missing.length > 0 ? { unsupported: missing } : {}),
+			// Ops beyond the first wire that this endpoint answers; an older one lists none.
+			...(missing.length === 0 && typeof ctx.abort === "function" ? { ops: ["abort"] } : {}),
 		});
 		const tmp = path.join(dir, `.${base}.${randomBytes(6).toString("hex")}.tmp`);
 		fs.writeFileSync(tmp, sidecar, { mode: 0o600, flag: "wx" });
@@ -268,6 +270,7 @@ export class Ingress {
 			}
 			return { id, dialogId, result: await ctx.ui.submitDialog(dialogId, answer) };
 		}
+		if (line.op === "abort") return this.#abort(published, id, line);
 		if (line.op !== undefined) return { id, outcome: "uncertain", state: this.#state(ctx) };
 		return this.#send(published, id, line);
 	}
@@ -317,13 +320,11 @@ export class Ingress {
 	/** Request ids with a send or a late record in progress: one at a time per id. */
 	readonly #inFlight = new Set<string>();
 
-	async #send(published: Published, id: string, line: { [key: string]: unknown }): Promise<object> {
+	/** The exact session, path and nonce this endpoint was published for, still current. */
+	#sameInstance(published: Published, given: unknown): boolean {
+		const instance = given as { [key: string]: unknown } | undefined;
 		const ctx = published.ctx;
-		const refuse = (reason: Reason) => ({ id, outcome: "refused" as Outcome, reason, state: this.#state(ctx) });
-		const uncertain = () => ({ id, outcome: "uncertain" as Outcome, state: this.#state(ctx) });
-		const instance = line.instance as { [key: string]: unknown } | undefined;
-		// The exact session, path and nonce this endpoint was published for, still current.
-		const sameInstance = () =>
+		return (
 			this.#published === published &&
 			typeof instance === "object" &&
 			instance !== null &&
@@ -332,7 +333,28 @@ export class Ingress {
 			instance.pid === this.#options.pid &&
 			instance.nonce === published.nonce &&
 			ctx.sessionManager.getSessionId() === published.sessionId &&
-			ctx.sessionManager.getSessionFile() === published.sessionFile;
+			ctx.sessionManager.getSessionFile() === published.sessionFile
+		);
+	}
+
+	/**
+	 * Stops the running turn through OMP's own abort, for exactly this instance:
+	 * `aborted` says whether a turn was running. Another instance gets no answer,
+	 * so Herdline never takes it for a stop.
+	 */
+	#abort(published: Published, id: string, line: { [key: string]: unknown }): object | undefined {
+		const ctx = published.ctx;
+		if (!this.#sameInstance(published, line.instance) || typeof ctx.abort !== "function") return undefined;
+		if (ctx.isIdle()) return { id, aborted: false, state: this.#state(ctx) };
+		ctx.abort();
+		return { id, aborted: true, state: this.#state(ctx) };
+	}
+
+	async #send(published: Published, id: string, line: { [key: string]: unknown }): Promise<object> {
+		const ctx = published.ctx;
+		const refuse = (reason: Reason) => ({ id, outcome: "refused" as Outcome, reason, state: this.#state(ctx) });
+		const uncertain = () => ({ id, outcome: "uncertain" as Outcome, state: this.#state(ctx) });
+		const sameInstance = () => this.#sameInstance(published, line.instance);
 		if (!sameInstance()) return refuse("instance_changed");
 		const text = typeof line.text === "string" ? line.text : undefined;
 		const deliverAs = line.deliverAs;

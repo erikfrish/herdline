@@ -57,8 +57,8 @@ pub enum Op {
     /// Decline one open question, named by its exact id. OMP's endpoint has
     /// no such op; OpenCode and Kilo answer it through their own server.
     DialogCancel,
-    /// Stop the instance's running turn. OMP's endpoint has no such op;
-    /// OpenCode and Kilo answer it through their own server.
+    /// Stop the instance's running turn: OMP's endpoint when its sidecar
+    /// offers `abort`; OpenCode and Kilo through their own server.
     Abort,
     /// Move a follow-up queued entry, named by its request id, into the
     /// running turn. Only OpenCode's inbox takes it.
@@ -138,6 +138,8 @@ struct Endpoint {
     session_file: String,
     pid: u32,
     nonce: String,
+    /// Ops beyond the first wire the sidecar says this endpoint answers.
+    ops: Vec<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -174,12 +176,11 @@ pub fn run(exec: &Exec, source: transcript::BackendSource<'_>, mut request: Requ
     }
     if matches!(
         request.op,
-        Op::Abort | Op::Promote | Op::DialogCancel | Op::Children
+        Op::Promote | Op::DialogCancel | Op::Children
     ) {
-        // The extension speaks no stop, promote, decline or children list
+        // The extension speaks no promote, decline or children list
         // (its children ride on the state): say so, nothing was sent.
         let missing = match request.op {
-            Op::Abort => "abort",
             Op::Promote => "promote",
             Op::Children => "children",
             _ => "dialog_cancel",
@@ -223,6 +224,10 @@ pub fn run(exec: &Exec, source: transcript::BackendSource<'_>, mut request: Requ
         Discovery::Refused(reason) if send => return Ok(refused(reason)),
         Discovery::Refused(reason) => return Ok(unusable(refusal_name(reason))),
     };
+    // An older extension answers no stop: say so before anything is sent.
+    if request.op == Op::Abort && !endpoint.ops.iter().any(|op| op == "abort") {
+        return Ok(json!({"endpoint": "unsupported", "missing": ["abort"]}).to_string());
+    }
     let line = match request.op {
         Op::Send => {
             if !request.attachments.is_empty() {
@@ -251,7 +256,20 @@ pub fn run(exec: &Exec, source: transcript::BackendSource<'_>, mut request: Requ
             .to_string(),
             _ => return Err(Error::BadReply),
         },
-        Op::Abort | Op::Promote | Op::DialogCancel | Op::Children => unreachable!("answered above"),
+        // The exact instance, as a send names it: the extension stops no other.
+        Op::Abort => json!({
+            "v": 1,
+            "id": request.id,
+            "op": "abort",
+            "instance": {
+                "sessionId": endpoint.session_id,
+                "sessionFile": endpoint.session_file,
+                "pid": endpoint.pid,
+                "nonce": endpoint.nonce,
+            },
+        })
+        .to_string(),
+        Op::Promote | Op::DialogCancel | Op::Children => unreachable!("answered above"),
     };
     if line.len() > LINE_MAX {
         return Ok(refused(Refusal::TooLarge));
@@ -445,6 +463,15 @@ fn sidecar(path: &str, content: &str, pid: u32, session_file: &str) -> Discovery
         session_file: session_file.to_owned(),
         pid,
         nonce: nonce.to_owned(),
+        ops: value["ops"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .filter(|op| token(op, 1))
+            .take(16)
+            .map(str::to_owned)
+            .collect(),
     })
 }
 
@@ -639,9 +666,19 @@ fn answer_reply(op: Op, id: &str, dialog_id: Option<&str>, answer: &Value) -> Op
                 reply.insert("state".into(), state);
             }
         }
-        Op::Abort | Op::Promote | Op::DialogCancel | Op::Children => return None,
+        Op::Abort => {
+            reply.insert("aborted".into(), json!(answer["aborted"].as_bool()?));
+        }
+        Op::Promote | Op::DialogCancel | Op::Children => return None,
     }
     Some(Value::Object(reply).to_string())
+}
+
+/// Whether an ingress reply came from the live endpoint, so the request may
+/// have reached it; anything else (absent, unsupported, unusable) left nothing
+/// behind, and a stop may then take the pane's own key instead.
+pub fn reached(reply: &str) -> bool {
+    serde_json::from_str::<Value>(reply).is_ok_and(|reply| reply["endpoint"] == "live")
 }
 
 /// The queue as the extension reports it, kept to the documented shape.

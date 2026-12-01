@@ -461,6 +461,14 @@ impl Herdr {
         if request.op == ingress::Op::Abort
             && !matches!(request.instance.agent.as_str(), "opencode" | "kilo")
         {
+            // OMP's own abort first, where its endpoint offers one; the pane's
+            // key only when nothing went there.
+            if request.instance.agent == "omp" {
+                let reply = ingress::run(&exec, transcript::BackendSource::Herdr(&self.shared.session), request.clone())?;
+                if ingress::reached(&reply) {
+                    return Ok(reply);
+                }
+            }
             return Ok(self.stop_pty(&exec, &request));
         }
         if request.instance.agent == "omp" {

@@ -399,6 +399,26 @@ fn an_extension_on_an_omp_without_its_hooks_says_so() {
     );
 }
 
+#[test]
+fn a_stop_goes_to_the_endpoint_only_where_its_sidecar_offers_abort() {
+    let Discovery::Found(older) = sidecar_at("s1", &sidecar_json("s1")) else { panic!("an older sidecar is still usable") };
+    assert!(older.ops.is_empty());
+    let mut newer = sidecar_json("s1");
+    newer["ops"] = json!(["abort", "bad op\n"]);
+    let Discovery::Found(offers) = sidecar_at("s1", &newer) else { panic!("a sidecar with ops is usable") };
+    assert_eq!(offers.ops, vec!["abort".to_owned()]);
+    // The endpoint's word, kept as Chat reads it: whether a turn was running.
+    assert_eq!(
+        answer_reply(Op::Abort, ID, None, &json!({"id": ID, "aborted": true})).as_deref(),
+        Some(r#"{"aborted":true,"endpoint":"live"}"#)
+    );
+    assert_eq!(answer_reply(Op::Abort, ID, None, &json!({"id": ID})), None);
+    // Only a live answer may have stopped anything; the rest let the pane's key try.
+    assert!(reached(r#"{"endpoint":"live","aborted":false}"#));
+    assert!(!reached(r#"{"endpoint":"unsupported","missing":["abort"]}"#));
+    assert!(!reached(r#"{"endpoint":"absent"}"#));
+}
+
 fn sidecar_at(name: &str, value: &Value) -> Discovery {
     sidecar(
         &format!("/run/user/1/{DIR_NAME}/{name}-{PID}.json"),
@@ -473,6 +493,7 @@ fn endpoint(sidecar: &Path, socket: &Path) -> Endpoint {
         session_file: SESSION_FILE.into(),
         pid: PID,
         nonce: NONCE.into(),
+        ops: Vec::new(),
     }
 }
 
@@ -832,5 +853,6 @@ fn endpoint_for_line() -> Endpoint {
         session_file: SESSION_FILE.into(),
         pid: PID,
         nonce: NONCE.into(),
+        ops: Vec::new(),
     }
 }

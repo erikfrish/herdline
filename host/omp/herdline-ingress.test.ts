@@ -94,6 +94,10 @@ function fakeOmp(options: { hooks?: boolean; entries?: Entry[] } = {}) {
 			return queue.steering.length < before;
 		};
 		ui.getOpenDialogs = () => omp.dialogs;
+		ctx.abort = () => {
+			log.push("abort");
+			omp.idle = true;
+		};
 		ui.submitDialog = (dialogId: string, answer: unknown) => {
 			omp.submits.push({ dialogId, answer });
 			return dialogId === "d1" ? "submitted" : "not_open";
@@ -207,6 +211,27 @@ describe("the refuse order", () => {
 		});
 		expect(await s.send({ text: "  " })).toMatchObject({ outcome: "refused", reason: "empty" });
 		expect(s.sent).toHaveLength(0);
+	});
+});
+
+describe("stop", () => {
+	test("the sidecar offers abort, which stops only a running turn of this exact instance", async () => {
+		const s = await setup();
+		expect(s.sidecar.ops).toEqual(["abort"]);
+		const abort = (instance: unknown) => s.ingress.handle({ v: 1, id: ID, op: "abort", instance }) as Promise<{ [key: string]: unknown } | undefined>;
+		// Another instance gets no answer at all: never a stop, never "nothing running".
+		expect(await abort({ ...s.instance, nonce: "other" })).toBeUndefined();
+		expect(s.log).not.toContain("abort");
+		expect(await abort(s.instance)).toMatchObject({ id: ID, aborted: true });
+		expect(s.log.filter(entry => entry === "abort")).toHaveLength(1);
+		// Idle now: nothing to stop, and OMP is not asked again.
+		expect(await abort(s.instance)).toMatchObject({ id: ID, aborted: false });
+		expect(s.log.filter(entry => entry === "abort")).toHaveLength(1);
+	});
+
+	test("an OMP without the endpoint's hooks offers no abort", async () => {
+		const s = await setup({ hooks: false });
+		expect(s.sidecar.ops).toBeUndefined();
 	});
 });
 
