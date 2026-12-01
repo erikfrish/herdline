@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10187,
-    "versionName": "0.6.133",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.133/herdline-0.6.133.apk",
-    "sha256": "f7fd36eedea91dcdbdc16d2918b9cda4842a857778a4b7053041110240ec58e5",
-    "size": 26485747,
+    "versionCode": 10188,
+    "versionName": "0.6.134",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.134/herdline-0.6.134.apk",
+    "sha256": "723223e108b719ace11567d8a826ac21ce10cf17c7d4508a7f8085e5d77b3a60",
+    "size": 26492915,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Chat: your message appears the moment you send it, and settles once the agent has it.\n- Chat: new messages fade in smoothly; while the agent works you see what it is doing right now and how long the turn has run.\n- Chat: Send turns into Stop while the agent works; start typing to steer it instead.\n- Chat: Quote an answer or Edit your last message straight into the composer; Copy confirms with a check.\n- Light haptic feedback on Send, Stop, Copy and closing the Tabs sheet; loading and empty states fade instead of jumping.",
-      "zh": "- 聊天：消息一发送就立即显示，代理收到后即确定。\n- 聊天：新消息平滑淡入；代理工作时可看到它正在做什么以及本轮已用时。\n- 聊天：代理工作时发送按钮变为“停止”；开始输入即可改为引导。\n- 聊天：可将回复“引用”或将上一条消息“编辑”到输入框；复制后会显示对勾确认。\n- 发送、停止、复制及关闭标签页面板时有轻触反馈；加载和空状态以淡入淡出切换，不再跳变。"
+      "en": "- Chat: Stop works through OMP's own stop instead of pressing a key in the pane, so a pane sized for another screen no longer blocks it. Update the OMP integration in Settings and restart OMP sessions to get it.\n- Chat: no more \"Use checked pane input\" choice; when OMP has no control API, Chat types into the checked pane on its own, with the same safety checks.\n- Chat: Quote and Edit open the keyboard right away.",
+      "zh": "- 聊天：“停止”改用 OMP 自身的停止，而不是在窗格中按键，因此为其他屏幕调整尺寸的窗格不再阻止停止。请在设置中更新 OMP 集成并重启 OMP 会话。\n- 聊天：不再需要选择“使用经过检查的窗格输入”；OMP 没有控制 API 时，聊天会自动在经过检查的窗格中输入，安全检查不变。\n- 聊天：“引用”和“编辑”会立即打开键盘。"
     }
   }
 }
