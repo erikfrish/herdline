@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10179,
-    "versionName": "0.6.125",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.125/herdline-0.6.125.apk",
-    "sha256": "11ec5c419f36e4b91f23a6e2570d01b77862d110bb5d85179c958a0e75812bf1",
-    "size": 26431647,
+    "versionCode": 10180,
+    "versionName": "0.6.126",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.126/herdline-0.6.126.apk",
+    "sha256": "ade82f3d862be38edbee24c19e2a6ec4c1b3fc0b0c56923ffbd0224890758813",
+    "size": 26431643,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Terminal: when a pane's terminal is lost or its program has ended, the card now has a Close button (Close pane for a split, Close tab otherwise), with the usual confirmation.\n- Chat: an empty session shows a chat bubble and a line pointing at the composer.",
-      "zh": "- 终端：窗格的终端丢失或程序已结束时，提示卡片新增\"关闭\"按钮（拆分窗格为\"关闭窗格\"，否则为\"关闭标签页\"），关闭前仍会确认。\n- 聊天：空会话显示对话气泡图标，并提示从下方输入框开始。"
+      "en": "- Chat: each finished reply ends with Copy, which copies the whole reply with its Markdown.\n- Terminal: a tab whose terminal is lost no longer also shows the \"Terminal works fully\" Chat card above the Terminal lost card.",
+      "zh": "- 聊天：每条完成的回复末尾新增\"复制\"，可复制整条回复（保留 Markdown）。\n- 终端：终端已丢失的标签页不再在\"终端丢失\"卡片上方同时显示\"终端完全可用\"的聊天卡片。"
     }
   }
 }
