@@ -414,7 +414,6 @@
     <string name="attachment_reason_opencode_too_large">对 OpenCode 来说过大：每个文件最多 20 MiB。未上传。</string>
     <string name="attachment_reason_bad_name">无法使用此文件名。未上传。</string>
     <string name="attachment_reason_target_changed">上传时连接已变化。未上传。</string>
-    <string name="attachment_reason_needs_agent">文件只能发送给接受附件的代理。未上传。</string>
     <string name="attachment_reason_staging_unsafe">主机的上传文件夹不是私有的。未上传。</string>
     <string name="attachment_reason_mismatch">上传的内容已损坏，已被删除。</string>
     <string name="attachment_reason_no_tools">主机缺少接收文件所需的工具。</string>

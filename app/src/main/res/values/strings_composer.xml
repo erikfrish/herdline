@@ -147,7 +147,6 @@
     <string name="attachment_reason_opencode_too_large">Too large for OpenCode: it takes files up to 20 MiB each. Not uploaded.</string>
     <string name="attachment_reason_bad_name">The file name can\'t be used. Not uploaded.</string>
     <string name="attachment_reason_target_changed">The connection changed while uploading. Not uploaded.</string>
-    <string name="attachment_reason_needs_agent">Files go only to an agent that accepts attachments. Not uploaded.</string>
     <string name="attachment_reason_staging_unsafe">The host\'s upload folder isn\'t private. Not uploaded.</string>
     <string name="attachment_reason_mismatch">The upload arrived damaged and was removed.</string>
     <string name="attachment_reason_no_tools">The host lacks the tools to receive files.</string>

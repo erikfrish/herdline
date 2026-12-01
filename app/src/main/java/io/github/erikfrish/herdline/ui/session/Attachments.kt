@@ -158,7 +158,6 @@ internal fun stagingReasonRes(reason: String): Int = when (reason) {
     "opencode_too_large" -> R.string.attachment_reason_opencode_too_large
     "bad_name" -> R.string.attachment_reason_bad_name
     "target_changed" -> R.string.attachment_reason_target_changed
-    "needs_agent" -> R.string.attachment_reason_needs_agent
     "staging_unsafe" -> R.string.attachment_reason_staging_unsafe
     "mismatch" -> R.string.attachment_reason_mismatch
     "no_tools" -> R.string.attachment_reason_no_tools

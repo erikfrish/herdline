@@ -75,8 +75,6 @@ pub enum Refusal {
     NoExec,
     /// The target is not the one this link is connected to.
     TargetChanged,
-    /// Attachments go to an agent instance the draft was written for.
-    NeedsAgent,
     /// Past the kind's limit, or past [`OPENCODE_LIMIT`] for an OpenCode
     /// target.
     TooLarge,
@@ -402,11 +400,9 @@ fn refused(reason: Refusal) -> String {
 
 /// Start staging `begin` on `exec`; the caller has checked it names this
 /// link's session and daemon run. Answers `open` with an upload id, or a
-/// refusal.
+/// refusal. A target without an agent instance is a terminal: its file is
+/// pasted as a path there, and [`admit`] still refuses it for any send.
 pub fn start(exec: Exec, begin: Begin) -> Result<String> {
-    if begin.instance.is_none() {
-        return Ok(refused(Refusal::NeedsAgent));
-    }
     if !valid_name(&begin.name, begin.kind) {
         return Ok(refused(Refusal::BadName));
     }

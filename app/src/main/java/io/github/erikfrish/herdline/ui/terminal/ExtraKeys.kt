@@ -73,6 +73,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.ui.res.painterResource
 
 /** What one extra key does. */
 sealed interface ExtraKey {
@@ -82,6 +85,8 @@ sealed interface ExtraKey {
     data class Text(override val label: String, val text: String) : ExtraKey
     data class Modifier(override val label: String, val meta: Int) : ExtraKey
     data class Action(override val label: String, val run: () -> Unit) : ExtraKey
+    /** Picks a photo or file, stages it on the host and types its path (docs/attachments.md). */
+    data class Attach(override val label: String) : ExtraKey
 }
 
 /** Every key the row can hold, by a stable ID saved in settings. */
@@ -90,7 +95,7 @@ val AllExtraKeys: Map<String, ExtraKey> = linkedMapOf(
     "tab" to ExtraKey.Key("Tab", KeyEvent.KEYCODE_TAB),
     "ctrl" to ExtraKey.Modifier("Ctrl", KeyEvent.META_CTRL_ON),
     "alt" to ExtraKey.Modifier("Alt", KeyEvent.META_ALT_ON),
-    "shift" to ExtraKey.Modifier("Shift", KeyEvent.META_SHIFT_ON),
+    "shift" to ExtraKey.Modifier("Shf", KeyEvent.META_SHIFT_ON),
     "left" to ExtraKey.Key("←", KeyEvent.KEYCODE_DPAD_LEFT, repeats = true),
     "down" to ExtraKey.Key("↓", KeyEvent.KEYCODE_DPAD_DOWN, repeats = true),
     "up" to ExtraKey.Key("↑", KeyEvent.KEYCODE_DPAD_UP, repeats = true),
@@ -108,27 +113,33 @@ val AllExtraKeys: Map<String, ExtraKey> = linkedMapOf(
     "end" to ExtraKey.Key("End", KeyEvent.KEYCODE_MOVE_END),
     "pgup" to ExtraKey.Key("PgUp", KeyEvent.KEYCODE_PAGE_UP, repeats = true),
     "pgdn" to ExtraKey.Key("PgDn", KeyEvent.KEYCODE_PAGE_DOWN, repeats = true),
+    "image" to ExtraKey.Attach("Image"),
 )
 
 /**
- * The panel's default: fourteen keys, seven a row, placed as on a hardware
- * keyboard. Ctrl is bottom left with Tab above it and Esc beside Tab; the
- * arrows are an inverted T, Up directly above Down with Left and Right
- * either side of Down; Backspace is top right over Enter (KEY-LAYOUT).
+ * The panel's default: twenty keys, ten a row, laid out as Termrover lays
+ * its two rows. Modifiers on the left (Esc, Shift, Alt over Tab, Ctrl), the
+ * paging keys around an inverted-T of arrows on the right, Up directly above
+ * Down, and Backspace top right over Enter (KEY-LAYOUT).
  */
 val DEFAULT_EXTRA_KEY_IDS: List<String> = listOf(
-    "tab", "esc", "home", "up", "end", "slash", "backspace",
-    "ctrl", "alt", "left", "down", "right", "pipe", "enter",
+    "esc", "shift", "alt", "tilde", "home", "end", "pgup", "up", "pgdn", "backspace",
+    "tab", "ctrl", "slash", "dash", "image", "pipe", "left", "down", "right", "enter",
 )
 
 /**
- * The fourteen-key default of 0.6.x up to 0.6.22, arrows in one flat run. A
- * saved row exactly equal to it is that default, not a choice, and migrates
- * to [DEFAULT_EXTRA_KEY_IDS]; any other saved row is the user's and is kept.
+ * Earlier defaults: the fourteen-key 0.6.x one up to 0.6.22, arrows in one
+ * flat run, and the 7 × 2 grid after it. A saved row exactly equal to one of
+ * them is that default, not a choice, and migrates to [DEFAULT_EXTRA_KEY_IDS];
+ * any other saved row is the user's and is kept.
  */
 val PREVIOUS_DEFAULT_EXTRA_KEY_IDS: List<String> = listOf(
     "esc", "tab", "ctrl", "left", "down", "up", "right",
     "alt", "enter", "backspace", "pipe", "slash", "home", "end",
+)
+val GRID_DEFAULT_EXTRA_KEY_IDS: List<String> = listOf(
+    "tab", "esc", "home", "up", "end", "slash", "backspace",
+    "ctrl", "alt", "left", "down", "right", "pipe", "enter",
 )
 
 /** The keys for saved [ids], in their order; unknown IDs from older builds are skipped. */
@@ -175,7 +186,13 @@ private val KeyShape = RoundedCornerShape(12.dp) // = shapes.medium
  * that taller line and lost its bottom, while the fit rule ([fitsFull])
  * measured the font's own line and passed it.
  */
-private val KeyLabelStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp)
+private val KeyLabelStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+
+/**
+ * The narrowest cap: ten caps a row fit a 360 dp phone with 2 dp gaps, as
+ * Termrover's do. The row stays 48 dp high, so the target is still a thumb's.
+ */
+internal const val MIN_CAP = 32f
 
 /** Every row a hand can thumb without peeking, whatever the cap shrinks to. */
 private val KeyRowHeight = 48.dp
@@ -185,7 +202,7 @@ private val KeyRowHeight = 48.dp
  * many whole caps of at least [min] as fit, then the next one cut in half at
  * the edge, so the row itself shows there is more (QF-6b). Never under [min].
  */
-internal fun scrollingCapWidth(viewport: Float, gap: Float, min: Float = 48f): Float {
+internal fun scrollingCapWidth(viewport: Float, gap: Float, min: Float = MIN_CAP): Float {
     val whole = floor((viewport - min / 2) / (min + gap)).toInt()
     // Too narrow for one cap and half of the next: the plain target, no cue claimed.
     if (whole < 1) return min
@@ -201,18 +218,18 @@ internal data class CapLayout(val width: Float, val gap: Float, val scrolls: Boo
 
 /**
  * How a row of [count] caps sits in a panel [panel] dp wide. Caps fill the row
- * with the 5 dp gap while each stays a 48 dp target. Narrower than that, the
- * gap tightens to 2 dp if every cap then fits at 48 dp, so the seven-key
- * default fits a 360 dp phone whole (KEY-LAYOUT R1). Only past that does the
- * row scroll, a long custom set's case, and never under a 48 dp cap.
+ * with the 5 dp gap while each stays [MIN_CAP] wide. Narrower than that, the
+ * gap tightens to 2 dp if every cap then fits, so the ten-key default fits a
+ * 360 dp phone whole (KEY-LAYOUT R1). Only past that does the row scroll, a
+ * long custom set's case, and never under [MIN_CAP].
  */
 internal fun capLayout(panel: Float, count: Int): CapLayout {
     val inner = panel - KeyRowPad.value * 2
     val roomy = (inner - KeyGap.value * (count - 1)) / count
-    if (roomy >= 48f) return CapLayout(roomy, KeyGap.value, scrolls = false)
+    if (roomy >= MIN_CAP) return CapLayout(roomy, KeyGap.value, scrolls = false)
     // A hair of slack, so a width that fits exactly in dp is not lost to float rounding.
     val tight = (inner - TightKeyGap * (count - 1)) / count
-    if (tight >= 48f - 0.01f) return CapLayout(tight.coerceAtLeast(48f), TightKeyGap, scrolls = false)
+    if (tight >= MIN_CAP - 0.01f) return CapLayout(tight.coerceAtLeast(MIN_CAP), TightKeyGap, scrolls = false)
     return CapLayout(scrollingCapWidth(inner, KeyGap.value), KeyGap.value, scrolls = true)
 }
 
@@ -224,22 +241,22 @@ private const val TightKeyGap = 2f
  * 138.5 px each became 139 px and the row ran 3 px past its viewport, cutting
  * the last cap's edge. A row that does not scroll keeps its [count] caps and
  * [gaps] gaps within [room] px: the caps give up their fraction, and where a
- * 48 dp cap leaves no more, the gaps give up a pixel. A cap is never narrower
- * than 48 dp.
+ * [MIN_CAP] cap leaves no more, the gaps give up a pixel. A cap is never
+ * narrower than [MIN_CAP].
  */
 internal fun snapped(layout: CapLayout, density: Float, room: Int, count: Int, gaps: Int = count - 1): CapLayout {
     // A hair of slack, so a width that is whole in pixels is not lost to float rounding.
     fun whole(dp: Float) = floor(dp * density + 0.001f).toInt()
     var gap = (layout.gap * density).roundToInt()
-    val min = whole(48f)
+    val min = whole(MIN_CAP)
     if (layout.scrolls) return CapLayout(whole(layout.width).coerceAtLeast(min) / density, gap / density, scrolls = true)
     val cap = minOf(whole(layout.width), (room - gap * gaps) / count).coerceAtLeast(min)
     if (gaps > 0 && cap * count + gap * gaps > room) gap = ((room - cap * count) / gaps).coerceAtLeast(0)
     return CapLayout(cap / density, gap / density, scrolls = false)
 }
 
-/** The default grid's columns: its fourteen keys in two rows of seven. */
-private const val GridColumns = 7
+/** The default grid's columns: its twenty keys in two rows of ten. */
+private const val GridColumns = 10
 
 /** The space between the grid and the added keys beside it, a 1 dp divider in its middle. */
 private val ClusterGap = 8.dp
@@ -248,7 +265,7 @@ private val DefaultExtraKeys: List<ExtraKey> = extraKeysFrom(DEFAULT_EXTRA_KEY_I
 
 /**
  * Whether saved [ids] are the default plus keys added after it: the first
- * fourteen exactly [DEFAULT_EXTRA_KEY_IDS], in order, then any others. Such a
+ * twenty exactly [DEFAULT_EXTRA_KEY_IDS], in order, then any others. Such a
  * set keeps the default grid and its relations, its extra keys drawn apart;
  * any other set is the user's own order. Only a prefix
  * check: nothing is near enough, and the saved list is never rewritten to fit.
@@ -261,7 +278,7 @@ internal data class KeyPanel(val grid: List<List<ExtraKey>>, val extras: List<Ex
 
 /**
  * The panel for [keys], as saved. A default-based set ([isDefaultBased], by its
- * keys) is the 7 × 2 default grid whatever [rowsOf] says, plus its extras;
+ * keys) is the 10 × 2 default grid whatever [rowsOf] says, plus its extras;
  * any other set is [extraKeyRows] in saved order, with no extras.
  */
 internal fun extraKeyPanel(keys: List<ExtraKey>, rowsOf: Int = 2): KeyPanel {
@@ -275,7 +292,7 @@ internal fun extraKeyPanel(keys: List<ExtraKey>, rowsOf: Int = 2): KeyPanel {
 /**
  * The cap layout when the default grid and [extras] added keys share one
  * line, the keys in ceil(n / 2) columns two high after an 8 dp separator, or
- * null when that does not fit [panel] dp with 48 dp caps and 2 dp gaps.
+ * null when that does not fit [panel] dp with [MIN_CAP] caps and 2 dp gaps.
  * Grid and extras share one cap width.
  */
 internal fun besideLayout(panel: Float, extras: Int): CapLayout? {
@@ -283,15 +300,15 @@ internal fun besideLayout(panel: Float, extras: Int): CapLayout? {
     val gaps = columns - 2
     val inner = panel - KeyRowPad.value * 2 - ClusterGap.value
     val roomy = (inner - KeyGap.value * gaps) / columns
-    if (roomy >= 48f) return CapLayout(roomy, KeyGap.value, scrolls = false)
+    if (roomy >= MIN_CAP) return CapLayout(roomy, KeyGap.value, scrolls = false)
     val tight = (inner - TightKeyGap * gaps) / columns
-    return if (tight >= 48f - 0.01f) CapLayout(tight.coerceAtLeast(48f), TightKeyGap, scrolls = false) else null
+    return if (tight >= MIN_CAP - 0.01f) CapLayout(tight.coerceAtLeast(MIN_CAP), TightKeyGap, scrolls = false) else null
 }
 
 /**
- * The added keys' rows above the grid, seven a row on the grid's columns, so
- * they wrap instead of scrolling. With 22 keys in [AllExtraKeys] a
- * default-based set has at most 8 extras, so two rows at most.
+ * The added keys' rows above the grid, ten a row on the grid's columns, so
+ * they wrap instead of scrolling. With 23 keys in [AllExtraKeys] a
+ * default-based set has at most 3 extras, so one row.
  */
 internal fun extraRowsAbove(extras: List<ExtraKey>): List<List<ExtraKey>> = extras.chunked(GridColumns)
 
@@ -303,6 +320,7 @@ internal val SpokenNames: Map<String, Int> = mapOf(
     "←" to R.string.extra_key_spoken_left, "↓" to R.string.extra_key_spoken_down,
     "↑" to R.string.extra_key_spoken_up, "→" to R.string.extra_key_spoken_right,
     "⏎" to R.string.extra_key_spoken_enter, "⌫" to R.string.extra_key_spoken_backspace,
+    "Shf" to R.string.extra_key_spoken_shift, "Image" to R.string.extra_key_spoken_image,
 )
 
 /** Keys that change form together, so a pair never reads "⇱ … End". */
@@ -315,7 +333,7 @@ internal data class ShortLabel(val group: LabelGroup, val glyph: String, val alt
 internal val ShortLabels: Map<String, ShortLabel> = mapOf(
     "Ctrl" to ShortLabel(LabelGroup.Modifiers, "⌃", "^"),
     "Alt" to ShortLabel(LabelGroup.Modifiers, "⌥", "Al"),
-    "Shift" to ShortLabel(LabelGroup.Modifiers, "⇧", "Sh"),
+    "Shf" to ShortLabel(LabelGroup.Modifiers, "⇧", "Sh"),
     "Home" to ShortLabel(LabelGroup.LineEnds, "⇱", "Hm"),
     "End" to ShortLabel(LabelGroup.LineEnds, "⇲", "En"),
     "PgUp" to ShortLabel(LabelGroup.Pages, "⇞", "PU"),
@@ -372,6 +390,8 @@ fun ExtraKeysRow(
     compact: Boolean = false,
     /** Rows a custom set splits into: two, or one on a landscape phone typing (QF-6, `extraKeyRowCount`). */
     rowsOf: Int = 2,
+    /** The image key: pick a photo or file for the terminal. */
+    onAttach: () -> Unit = {},
 ) {
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -419,6 +439,7 @@ fun ExtraKeysRow(
                         is ExtraKey.Text -> onText(key.text)
                         is ExtraKey.Modifier -> onLatch(latched xor key.meta)
                         is ExtraKey.Action -> key.run()
+                        is ExtraKey.Attach -> onAttach()
                     }
                     true
                 }
@@ -475,6 +496,7 @@ fun ExtraKeysRow(
                 onLatch(latched xor key.meta)
             }
             is ExtraKey.Action -> hit.press(key, { down = it }) { key.run() }
+            is ExtraKey.Attach -> hit.press(key, { down = it }) { onAttach() }
         }
         Box(gesture, contentAlignment = Alignment.Center) {
             Box(
@@ -500,7 +522,9 @@ fun ExtraKeysRow(
                 contentAlignment = Alignment.Center,
             ) {
                 // The measured form ([labelFor]) in the measured style; the clip is only a guard.
-                Text(
+                if (key is ExtraKey.Attach) {
+                    Icon(painterResource(R.drawable.ic_attachment_image), contentDescription = null, tint = labelColor, modifier = Modifier.size(18.dp))
+                } else Text(
                     shown,
                     style = KeyLabelStyle,
                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
@@ -561,7 +585,7 @@ fun ExtraKeysRow(
             val capWidthPx = with(density) { (widths.minOrNull() ?: 0f).dp.toPx() }
             val capHeightPx = with(density) { capHeight.toPx() }
             val inset = with(density) { 1.dp.toPx() }
-            shortGroups((panel.grid.flatten() + panel.extras).map { it.label }) { full ->
+            shortGroups((panel.grid.flatten() + panel.extras).filter { it !is ExtraKey.Attach }.map { it.label }) { full ->
                 val size = measurer.measure(full, style, softWrap = false, maxLines = 1, density = density).size
                 fitsFull(size.width.toFloat(), size.height.toFloat(), capWidthPx, capHeightPx, inset)
             }
@@ -571,7 +595,7 @@ fun ExtraKeysRow(
             panel.extras.isEmpty() -> Column(padded) {
                 // Caps fill the row when it holds few keys; a row too wide for
                 // the screen (a long custom set) scrolls sideways, never taller,
-                // and no cap is ever narrower than a 48 dp target ([capLayout]).
+                // and no cap is ever narrower than [MIN_CAP] ([capLayout]).
                 for (line in panel.grid) capRow(line, row(line.size), Modifier.fillMaxWidth(), shown)
             }
             beside != null -> Row(padded, verticalAlignment = Alignment.CenterVertically) {

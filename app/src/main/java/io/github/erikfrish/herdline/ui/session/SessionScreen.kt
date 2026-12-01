@@ -11,6 +11,12 @@ import android.view.HapticFeedbackConstants
 import android.view.Window
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import io.github.erikfrish.herdline.core.AttachmentStager
+import io.github.erikfrish.herdline.core.Staging
+import io.github.erikfrish.herdline.data.AttachConsent
+import io.github.erikfrish.herdline.ui.components.ConfirmDialog
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
@@ -716,6 +722,39 @@ fun SessionScreen(
     val chatReadOnly = chatMode && (Harness.of(displayReading?.let { displayView?.agentIn(it)?.agent }.orEmpty()).readOnlyHistory || chatProbed)
     val focusedPane = if (chatMode) displayReading?.takeIf { !closed } else retained?.pane ?: desktopPane.takeIf { ready }
     val viewedPane = focusedPane
+    // The key row's image key: the picked file is staged on the host as a Chat attachment is,
+    // bound to this pane with no agent, and its path typed at the cursor (docs/attachments.md).
+    val stager = remember(connection) { AttachmentStager(connection, context.contentResolver) }
+    val attachConsent = remember { AttachConsent.get(context) }
+    var uploadConsentAsk by remember { mutableStateOf<Pair<Node, () -> Unit>?>(null) }
+    val pickForTerminal = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val pane = focusedPane ?: return@rememberLauncherForActivityResult
+        val boot = view?.boot?.takeIf { it.isNotBlank() } ?: return@rememberLauncherForActivityResult
+        if (uri == null) return@rememberLauncherForActivityResult
+        val target = Connection.ComposerTarget(node.id, node.session, boot, pane, agent = null)
+        scope.launch {
+            val progress = launch { snackbar.showSnackbar(context.getString(R.string.terminal_upload_progress), duration = SnackbarDuration.Indefinite) }
+            val staged = stager.stage(uri, target) { _, _ -> }
+            progress.cancel()
+            when (staged) {
+                is Staging.Staged -> { typedOnce = true; connection.text(pane, staged.attachment.path + " ") }
+                is Staging.Refused -> snackbar.showSnackbar(context.getString(stagingReasonRes(staged.reason)))
+            }
+        }
+    }
+    val attachForTerminal = {
+        val pick = { pickForTerminal.launch("*/*") }
+        if (attachConsent.granted(node)) pick() else uploadConsentAsk = node to pick
+    }
+    uploadConsentAsk?.let { (asked, pick) ->
+        ConfirmDialog(
+            title = stringResource(R.string.attach_consent_title, asked.title),
+            text = stringResource(R.string.attach_consent_body, asked.title),
+            confirm = stringResource(R.string.attach_consent_ok, asked.title),
+            onConfirm = { uploadConsentAsk = null; attachConsent.grant(asked); pick() },
+            onDismiss = { uploadConsentAsk = null },
+        )
+    }
     LaunchedEffect(ready, entered, viewedPane, view, chatMode, chatProbed, chatMemory, frameFocus, pendingTab, terminalOpening) {
         val shown = view
         val pane = shown?.panes?.firstOrNull { it.id == viewedPane }
@@ -1930,6 +1969,7 @@ fun SessionScreen(
                                         imeVisible = imeVisible,
                                         windowHeightDp = LocalConfiguration.current.screenHeightDp,
                                     ),
+                                    onAttach = attachForTerminal,
                                 )
                             }
                         }

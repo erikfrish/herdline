@@ -10,4 +10,7 @@
     <string name="extra_key_spoken_right">右箭头</string>
     <string name="extra_key_spoken_enter">回车</string>
     <string name="extra_key_spoken_backspace">退格</string>
+    <string name="extra_key_spoken_shift">Shift</string>
+    <string name="extra_key_spoken_image">上传照片或文件</string>
+    <string name="terminal_upload_progress">正在上传到主机…</string>
 </resources>

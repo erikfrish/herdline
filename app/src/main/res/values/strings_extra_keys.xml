@@ -10,4 +10,8 @@
     <string name="extra_key_spoken_right">Arrow right</string>
     <string name="extra_key_spoken_enter">Enter</string>
     <string name="extra_key_spoken_backspace">Backspace</string>
+    <string name="extra_key_spoken_shift">Shift</string>
+    <!-- The image key: picks a photo or file, uploads it to the host and types its path in the terminal. -->
+    <string name="extra_key_spoken_image">Upload a photo or file</string>
+    <string name="terminal_upload_progress">Uploading to the host…</string>
 </resources>

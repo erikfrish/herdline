@@ -65,10 +65,11 @@ class SettingsStoreTest {
 
     @Test
     fun anOldDefaultExtraKeyRowTakesTheNewDefaultAndACustomOneStays() {
-        // The sixteen-key default and 0.6.22's flat fourteen: each is the default again, written back once.
+        // The sixteen-key default, 0.6.22's flat fourteen and the 7 × 2 grid: each is the default again, written back once.
         for (old in listOf(
             "esc,tab,ctrl,alt,left,down,up,right,pipe,dash,slash,tilde,home,end,pgup,pgdn",
             "esc,tab,ctrl,left,down,up,right,alt,enter,backspace,pipe,slash,home,end",
+            "tab,esc,home,up,end,slash,backspace,ctrl,alt,left,down,right,pipe,enter",
         )) {
             val prefs = MemoryPrefs().apply { values["extra_keys"] = old }
             assertEquals(old, Settings().extraKeys, SettingsStore(prefs).settings.value.extraKeys)

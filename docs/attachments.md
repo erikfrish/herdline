@@ -6,6 +6,10 @@ else. The draft then names the staged host path. An image is recognised by
 the OMP running in the target pane as `[Image #N]`. Any other file is
 mentioned as `@"/abs/path"`.
 
+In Terminal, the key row's image key stages a picked file the same way,
+bound to the pane with no agent instance, and types its host path at the
+cursor followed by a space. Such a file is never sent as an attachment.
+
 ## Acceptance
 
 - **IMAGE is required.** A PNG, JPEG, GIF or WebP picked on the phone must
@@ -265,7 +269,6 @@ Refusal reasons are:
 - `not_connected` (Kotlin only): no live link to stage on;
 - `no_exec`: the link has no SSH session for commands;
 - `target_changed`: the session or daemon run is not this link's;
-- `needs_agent`: the target names no agent instance;
 - `too_large`;
 - `opencode_too_large` (Kotlin only): past OpenCode's 20 MiB per file;
 - `bad_name`;
