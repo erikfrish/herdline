@@ -118,9 +118,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.PathFillType
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
@@ -222,6 +219,8 @@ import io.github.erikfrish.herdline.ui.sideComposerWidthDp
 import io.github.erikfrish.herdline.ui.components.PasswordsDialog
 import io.github.erikfrish.herdline.ui.components.ConnectionGlyph
 import io.github.erikfrish.herdline.ui.components.motionAllowed
+import io.github.erikfrish.herdline.ui.components.ChatIcon
+import io.github.erikfrish.herdline.ui.components.TerminalIcon
 import io.github.erikfrish.herdline.ui.glass.GlassButton
 import io.github.erikfrish.herdline.ui.glass.menuColor
 import io.github.erikfrish.herdline.ui.glass.GlassIconButton
@@ -2512,8 +2511,8 @@ private fun ModeSwitch(chat: Boolean, chatAvailable: Boolean, accent: Color, com
             .selectableGroup()
             .testTag("session:mode"),
     ) {
-        ModeSegment(stringResource(R.string.chat), chat, chatAvailable, "session:chat", ChatGlyph.takeIf { compact }, state = stringResource(R.string.harness_chat_state), onEdges = { chatEdges = it }) { pick(true) }
-        ModeSegment(stringResource(R.string.chat_terminal), !chat, true, "session:terminal", TerminalGlyph.takeIf { compact }, onEdges = { terminalEdges = it }) { pick(false) }
+        ModeSegment(stringResource(R.string.chat), chat, chatAvailable, "session:chat", ChatIcon.takeIf { compact }, state = stringResource(R.string.harness_chat_state), onEdges = { chatEdges = it }) { pick(true) }
+        ModeSegment(stringResource(R.string.chat_terminal), !chat, true, "session:terminal", TerminalIcon.takeIf { compact }, onEdges = { terminalEdges = it }) { pick(false) }
     }
 }
 
@@ -2566,36 +2565,6 @@ private fun ModeSegment(label: String, selected: Boolean, enabled: Boolean, tag:
             Text(label, color = text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
         }
     }
-}
-
-/*
- * Chat | Terminal as glyphs, for a header too tight for the words: Material
- * Symbols chat_bubble and terminal, path data copied from
- * material-icons-extended (Icons.Filled.ChatBubble, Icons.Filled.Terminal,
- * Copyright The Android Open Source Project, Apache-2.0), as AgentsIcon.kt
- * does, so the app keeps only the core icons dependency.
- */
-private val ChatGlyph: ImageVector by lazy {
-    ImageVector.Builder(name = "ChatBubble", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
-        .addPath(
-            pathData = addPathNodes("M20,2H4c-1.1,0 -2,0.9 -2,2v18l4,-4h14c1.1,0 2,-0.9 2,-2V4c0,-1.1 -0.9,-2 -2,-2z"),
-            pathFillType = PathFillType.NonZero,
-            fill = SolidColor(Color.Black),
-        )
-        .build()
-}
-
-private val TerminalGlyph: ImageVector by lazy {
-    ImageVector.Builder(name = "Terminal", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
-        .addPath(
-            pathData = addPathNodes(
-                "M20,4H4C2.89,4 2,4.9 2,6v12c0,1.1 0.89,2 2,2h16c1.1,0 2,-0.9 2,-2V6C22,4.9 21.11,4 20,4z" +
-                    "M20,18H4V8h16V18zM18,17h-6v-2h6V17zM7.5,17l-1.41,-1.41L8.67,13l-2.59,-2.59L7.5,9l4,4L7.5,17z",
-            ),
-            pathFillType = PathFillType.NonZero,
-            fill = SolidColor(Color.Black),
-        )
-        .build()
 }
 
 /**

@@ -46,7 +46,6 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -98,8 +97,11 @@ import io.github.erikfrish.herdline.data.ThemeMode
 import io.github.erikfrish.herdline.ui.components.ConfirmDialog
 import io.github.erikfrish.herdline.ui.components.Group
 import io.github.erikfrish.herdline.ui.components.ItemRow
+import io.github.erikfrish.herdline.ui.components.KeyIcon
+import io.github.erikfrish.herdline.ui.components.PaletteIcon
 import io.github.erikfrish.herdline.ui.components.Pill
 import io.github.erikfrish.herdline.ui.components.SectionHeader
+import io.github.erikfrish.herdline.ui.components.TerminalIcon
 import io.github.erikfrish.herdline.ui.glass.GlassAlertDialog
 import io.github.erikfrish.herdline.ui.glass.GlassButton
 import io.github.erikfrish.herdline.ui.glass.GlassDivider
@@ -126,8 +128,8 @@ private const val PREVIEW = "0O1lI {}[] =>     "
 
 /** The pages of Settings, in index order; [reset] is what the page's own reset row restores. */
 internal enum class SettingsSection(val title: Int, val summary: Int, val icon: ImageVector, val tint: Color, val reset: ResetScope?) {
-    Appearance(R.string.section_appearance, R.string.summary_appearance, Icons.Default.Face, Color(0xFF4A8CF0), ResetScope.Appearance),
-    Terminal(R.string.section_terminal, R.string.summary_terminal, Icons.Default.Settings, Color(0xFF8A8F98), ResetScope.Terminal),
+    Appearance(R.string.section_appearance, R.string.summary_appearance, PaletteIcon, Color(0xFF4A8CF0), ResetScope.Appearance),
+    Terminal(R.string.section_terminal, R.string.summary_terminal, TerminalIcon, Color(0xFF8A8F98), ResetScope.Terminal),
     Composer(R.string.section_composer, R.string.summary_composer, Icons.Default.Edit, Color(0xFF2F9E9A), ResetScope.Composer),
     Layout(R.string.section_layout, R.string.summary_layout, Icons.Default.Menu, Color(0xFF9A6CF0), ResetScope.Layout),
     Notifications(R.string.section_notifications, R.string.summary_notifications, Icons.Default.Notifications, Color(0xFFF2A93B), ResetScope.Notifications),
@@ -343,7 +345,7 @@ fun SettingsScreen(app: HerdlineApp, onBack: (() -> Unit)?, backLabel: String? =
                     title = stringResource(R.string.keys),
                     detail = stringResource(R.string.security_keys_help),
                     detailMaxLines = Int.MAX_VALUE,
-                    leading = { IconBadge(Icons.Default.Lock, Color(0xFF3FB868)) },
+                    leading = { IconBadge(KeyIcon, Color(0xFF3FB868)) },
                     onClick = { child = ChildPage.Keys },
                     chevron = true,
                 )

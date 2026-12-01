@@ -1,0 +1,57 @@
+package io.github.erikfrish.herdline.ui.components
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.unit.dp
+
+/*
+ * Material Symbols chat_bubble, terminal, palette and vpn_key. The path data
+ * is copied from material-icons-extended (Icons.Filled.ChatBubble,
+ * Icons.Filled.Terminal, Icons.Filled.Palette, Icons.Filled.VpnKey, Copyright
+ * The Android Open Source Project, Apache-2.0), as AgentsIcon.kt does, so the
+ * app keeps only the core icons dependency.
+ */
+
+/** A speech bubble: the Chat mode, where the header is too tight for the word. */
+val ChatIcon: ImageVector by lazy {
+    symbol("ChatBubble", "M20,2H4c-1.1,0 -2,0.9 -2,2v18l4,-4h14c1.1,0 2,-0.9 2,-2V4c0,-1.1 -0.9,-2 -2,-2z")
+}
+
+/** A terminal window with a prompt: the Terminal mode and its settings. */
+val TerminalIcon: ImageVector by lazy {
+    symbol(
+        "Terminal",
+        "M20,4H4C2.89,4 2,4.9 2,6v12c0,1.1 0.89,2 2,2h16c1.1,0 2,-0.9 2,-2V6C22,4.9 21.11,4 20,4z" +
+            "M20,18H4V8h16V18zM18,17h-6v-2h6V17zM7.5,17l-1.41,-1.41L8.67,13l-2.59,-2.59L7.5,9l4,4L7.5,17z",
+    )
+}
+
+/** A painter's palette: Appearance. */
+val PaletteIcon: ImageVector by lazy {
+    symbol(
+        "Palette",
+        "M12,3c-4.97,0 -9,4.03 -9,9s4.03,9 9,9c0.83,0 1.5,-0.67 1.5,-1.5c0,-0.39 -0.15,-0.74 -0.39,-1.01" +
+            "c-0.23,-0.26 -0.38,-0.61 -0.38,-0.99c0,-0.83 0.67,-1.5 1.5,-1.5H16c2.76,0 5,-2.24 5,-5c0,-4.42 -4.03,-8 -9,-8z" +
+            "M6.5,12c-0.83,0 -1.5,-0.67 -1.5,-1.5S5.67,9 6.5,9S8,9.67 8,10.5S7.33,12 6.5,12z" +
+            "M9.5,8C8.67,8 8,7.33 8,6.5S8.67,5 9.5,5s1.5,0.67 1.5,1.5S10.33,8 9.5,8z" +
+            "M14.5,8c-0.83,0 -1.5,-0.67 -1.5,-1.5S13.67,5 14.5,5s1.5,0.67 1.5,1.5S15.33,8 14.5,8z" +
+            "M17.5,12c-0.83,0 -1.5,-0.67 -1.5,-1.5S16.67,9 17.5,9s1.5,0.67 1.5,1.5S18.33,12 17.5,12z",
+    )
+}
+
+/** A key: SSH keys and certificates. */
+val KeyIcon: ImageVector by lazy {
+    symbol(
+        "VpnKey",
+        "M12.65,10C11.83,7.67 9.61,6 7,6c-3.31,0 -6,2.69 -6,6s2.69,6 6,6c2.61,0 4.83,-1.67 5.65,-4H17v4h4v-4h2v-4H12.65z" +
+            "M7,14c-1.1,0 -2,-0.9 -2,-2s0.9,-2 2,-2s2,0.9 2,2S8.1,14 7,14z",
+    )
+}
+
+private fun symbol(name: String, path: String): ImageVector =
+    ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+        .addPath(pathData = addPathNodes(path), pathFillType = PathFillType.NonZero, fill = SolidColor(Color.Black))
+        .build()

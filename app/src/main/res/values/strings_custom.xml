@@ -12,7 +12,7 @@
     <string name="summary_notifications">Needs you, done, live card, lock screen</string>
     <string name="summary_security">SSH keys, known hosts</string>
     <string name="summary_about">Version, updates, licences, reset</string>
-    <string name="security_keys_help">Keys and certificates Herdline signs in with</string>
+    <string name="security_keys_help">Keys and certificates for signing in</string>
     <string name="security_known_help">Host fingerprints you have accepted</string>
 
     <string name="section_interface">Interface</string>
