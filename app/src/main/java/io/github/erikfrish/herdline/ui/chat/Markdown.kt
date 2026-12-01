@@ -336,6 +336,8 @@ fun Markdown(text: String, colors: ChatColors, modifier: Modifier = Modifier, co
                                 ) {
                                     if (block.task) Icon(Icons.Default.Check, null, tint = colors.codeBg, modifier = Modifier.size(12.dp))
                                 }
+                                // A nested level alternates to a ring, so the outline of a deep list reads at a glance.
+                                block.marker == "•" && block.depth % 2 == 1 -> Box(Modifier.size(5.5.dp).border(1.2.dp, colors.muted, CircleShape))
                                 block.marker == "•" -> Box(Modifier.size(4.8.dp).clip(CircleShape).background(colors.muted))
                                 else -> Text(block.marker, style = body.copy(color = colors.muted))
                             }
