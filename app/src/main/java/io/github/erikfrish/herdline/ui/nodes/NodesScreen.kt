@@ -592,6 +592,9 @@ private fun NodeCard(
                                 val agents = view?.agents?.size ?: 0
                                 Pill(pluralStringResource(R.plurals.host_workspace_count, workspaces, workspaces), AgentStatus.Done.color(), dot = true)
                                 Pill(pluralStringResource(R.plurals.host_agent_count, agents, agents), MaterialTheme.colorScheme.tertiary)
+                                // How many are at work right now, as the Tabs strip counts them.
+                                val working = view?.agents?.count { it.status == AgentStatus.Working } ?: 0
+                                if (working > 0) Pill(stringResource(R.string.working_chip, working), AgentStatus.Working.color(), dot = true)
                             }
                             is Connection.State.Connecting -> Pill(stringResource(R.string.connecting), MaterialTheme.colorScheme.secondary, dot = true)
                             is Connection.State.SettingUp -> Pill(stringResource(R.string.herdr_setup_pill), MaterialTheme.colorScheme.secondary, dot = true)
