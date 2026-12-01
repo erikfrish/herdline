@@ -63,6 +63,25 @@ fn herdrs_flock_restore_names_the_labelled_instance() {
 }
 
 #[test]
+fn a_flocked_omp_that_switched_session_is_named_by_its_parent_label() {
+    // Restored on a.jsonl, then /new or a handoff: the labels name b.jsonl, flock's argv still a.jsonl.
+    let a = "/home/u/.omp/agent/sessions/x/a.jsonl";
+    let argv = json!(["flock", "-n", a, "omp", format!("--resume={a}")]);
+    let mut switched = record(json!({"pid": 4241, "name": "flock", "argv": argv}));
+    switched["labels"]["herdline.session_file"] = json!("/home/u/.omp/agent/sessions/x/b.jsonl");
+    assert_eq!(of(&switched, "p1"), Err(Unknown::OtherProcess));
+    // The hook says flock is its parent: the claim stands, for the session it names now.
+    switched["labels"]["herdline.parent"] = json!("4241");
+    assert_eq!(of(&switched, "p1").unwrap().path, "/home/u/.omp/agent/sessions/x/b.jsonl");
+    // A parent that is not the foreground, or a foreground that is not a flock running omp, proves nothing.
+    switched["labels"]["herdline.parent"] = json!("999");
+    assert_eq!(of(&switched, "p1"), Err(Unknown::OtherProcess));
+    let mut bash = record(json!({"pid": 4241, "name": "bash", "argv": ["bash"]}));
+    bash["labels"]["herdline.parent"] = json!("4241");
+    assert_eq!(of(&bash, "p1"), Err(Unknown::OtherProcess));
+}
+
+#[test]
 fn a_finished_terminal_names_no_instance() {
     let mut value = record(json!({"pid": 4242}));
     value["state"] = json!("finished");

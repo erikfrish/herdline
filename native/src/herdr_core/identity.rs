@@ -14,7 +14,8 @@
 //! an early miss is never final. A wrapper that does not exec its agent keeps
 //! another foreground pid and so stays unknown, except `flock`, which Herdr's
 //! session restore puts around OMP (`flock -n FILE omp --resume=FILE`): its
-//! argv must run this agent on the labelled session file ([`wraps`]).
+//! argv must run this agent, and either the hook's `herdline.parent` label is
+//! the flock itself or the argv names the labelled session file ([`wraps`]).
 
 use crate::transcript::{self, Identity};
 use herdr_client::shell_quote;
@@ -78,7 +79,16 @@ pub fn of(record: &Value, pane: &str) -> Result<Identity, Unknown> {
     let Some(foreground) = foreground.filter(|_| live && !address.is_empty()) else {
         return Err(Unknown::NotLive);
     };
-    if foreground != labelled && !wraps(record, agent, file) {
+    let parent = label(record, "herdline.parent").and_then(pid);
+    let wrapped = || {
+        let argv: Vec<&str> = record["foreground"]["argv"]
+            .as_array()
+            .map(|argv| argv.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        // The agent flock runs, named by its own parent: it may have switched session since.
+        (parent == Some(foreground) && after_flock(&argv, agent).is_some()) || wraps(record, agent, file)
+    };
+    if foreground != labelled && !wrapped() {
         return Err(Unknown::OtherProcess);
     }
     Ok(Identity {

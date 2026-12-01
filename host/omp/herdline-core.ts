@@ -9,9 +9,14 @@ import { accessSync, constants } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
-import { isSubagent, ownsRole } from "./herdline-ingress";
+import { inheritedTerminal, isSubagent, ownsRole } from "./herdline-ingress";
 
-const KEYS = ["herdline.agent", "herdline.session_file", "herdline.session_id", "herdline.pid"] as const;
+/**
+ * `herdline.parent` is this process's parent: behind Herdr's `flock` restore
+ * it is the terminal's foreground, which proves the labels come from the
+ * agent flock runs even after it switched session.
+ */
+const KEYS = ["herdline.agent", "herdline.session_file", "herdline.session_id", "herdline.pid", "herdline.parent"] as const;
 
 /**
  * One label queue and one owner per process. A handoff or new session loads
@@ -27,7 +32,7 @@ function shared(): Shared {
 
 export default function herdlineCore(pi: ExtensionAPI): void {
 	const terminal = process.env.HC_TERMINAL_ID;
-	if (!terminal || !ownsRole("core", import.meta.url)) return;
+	if (!terminal || !ownsRole("core", import.meta.url) || inheritedTerminal()) return;
 	const command = [...(process.env.PATH ?? "").split(":"), join(homedir(), ".local", "bin")]
 		.map(dir => join(dir, "herdr-core"))
 		.find(file => { try { accessSync(file, constants.X_OK); return true; } catch { return false; } });
@@ -60,7 +65,7 @@ export default function herdlineCore(pi: ExtensionAPI): void {
 		const version = ++epoch;
 		const file = ctx.sessionManager.getSessionFile();
 		const id = ctx.sessionManager.getSessionId();
-		return label(file && id ? ["omp", file, id, String(process.pid)] : [], version);
+		return label(file && id ? ["omp", file, id, String(process.pid), String(process.ppid)] : [], version);
 	};
 	const status = (word: "idle" | "working" | "done" | "error") => {
 		if (!stopped && process.stdout.isTTY) process.stdout.write(`\x1b]7501;state=${word}:app=omp\x1b\\`);

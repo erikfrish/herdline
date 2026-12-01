@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -8,6 +8,8 @@ import herdlineCore from "./herdline-core";
 type Handler = (event: unknown, ctx: unknown) => unknown;
 
 const cleanup: (() => void)[] = [];
+// Run under an OMP with this hook, the runner inherits that OMP's mark: each test starts as the terminal's first OMP.
+beforeEach(() => { delete process.env.HERDLINE_TERMINAL_OWNER; });
 afterEach(() => { for (const done of cleanup.splice(0)) done(); });
 
 /** A fake `herdr-core` on PATH that records each `label` call as one line. */
@@ -46,6 +48,21 @@ test("a subagent in the same process leaves the terminal naming the main session
 	const calls = fs.readFileSync(log, "utf8").trim().split("\n");
 	expect(calls).toHaveLength(1);
 	expect(calls[0]).toContain("herdline.session_file=/s/main.jsonl");
+});
+
+test("an OMP another OMP started in the terminal leaves the terminal's labels alone", async () => {
+	const log = fakeCore();
+	// The terminal's own OMP, an ancestor of this process, marked the environment first.
+	process.env.HERDLINE_TERMINAL_OWNER = String(process.ppid);
+	try {
+		const nested = copy("/s/nested.jsonl", { kind: "main" });
+		await nested("session_start");
+		await nested("agent_start");
+		await nested("session_shutdown");
+		expect(fs.existsSync(log)).toBe(false);
+	} finally {
+		delete process.env.HERDLINE_TERMINAL_OWNER;
+	}
 });
 
 test("a handoff's old copy shutting down after the new one leaves the new session's labels", async () => {

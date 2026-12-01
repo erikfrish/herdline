@@ -713,6 +713,23 @@ export function ownsRole(role: string, url: string): boolean {
 	return roles[key] === file;
 }
 
+const TERMINAL_OWNER = "HERDLINE_TERMINAL_OWNER";
+
+/**
+ * Whether this process only inherited its hc terminal: an OMP that another
+ * OMP in the terminal started (a bash tool's `omp -p`, an isolated task)
+ * carries the same HC_TERMINAL_ID, and must not label the terminal as its
+ * own. The first OMP in a terminal marks the environment with its pid, so
+ * every process it starts sees the terminal is taken; the same process
+ * asking again (a handoff, a reload) still owns it.
+ */
+export function inheritedTerminal(): boolean {
+	const owner = process.env[TERMINAL_OWNER];
+	if (owner && owner !== String(process.pid)) return true;
+	process.env[TERMINAL_OWNER] = String(process.pid);
+	return false;
+}
+
 export default function herdlineIngress(pi: ExtensionAPI): void {
 	if (!ownsRole("ingress", import.meta.url)) return;
 	install(pi, {

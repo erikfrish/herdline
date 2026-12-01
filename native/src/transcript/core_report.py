@@ -10,8 +10,10 @@ foreground process), prints nothing and exits 3, so the command stops
 before it reads any file or endpoint; an unreadable record exits 1.
 
 The foreground is the labelled pid, or Herdr's session-restore `flock` that
-runs the agent on exactly the labelled file (identity.rs `wraps`): flock
-forks, so the agent is its child and the label names the child.
+runs the agent: on exactly the labelled file, or with the hook's
+`herdline.parent` naming flock itself (identity.rs `of`), for an agent that
+switched session since. flock forks, so the agent is its child and the
+label names the child.
 """
 
 import json
@@ -28,13 +30,18 @@ def base(arg):
     return arg.rsplit("/", 1)[-1]
 
 
+def runs(argv, agent):
+    """Where `agent` starts in `argv` when it is a flock running it, else None."""
+    if not isinstance(argv, list) or not all(isinstance(arg, str) for arg in argv):
+        return None
+    if not argv or base(argv[0]) != "flock":
+        return None
+    return next((i for i, arg in enumerate(argv) if base(arg) == agent), None)
+
+
 def wraps(argv, agent, path):
     """Whether `argv` is a flock running `agent` on exactly `path`."""
-    if not isinstance(argv, list) or not all(isinstance(arg, str) for arg in argv):
-        return False
-    if not argv or base(argv[0]) != "flock":
-        return False
-    at = next((i for i, arg in enumerate(argv) if base(arg) == agent), None)
+    at = runs(argv, agent)
     if at is None:
         return False
     return any(
@@ -67,7 +74,11 @@ def main():
         and labels.get("herdline.pid") == pid
         and pid.isdecimal()
         and type(live_pid) is int
-        and (str(live_pid) == pid or wraps(foreground.get("argv"), agent, path))
+        and (
+            str(live_pid) == pid
+            or wraps(foreground.get("argv"), agent, path)
+            or (labels.get("herdline.parent") == str(live_pid) and runs(foreground.get("argv"), agent) is not None)
+        )
         and (not start or (type(live_start) is int and str(live_start) == start))
     )
     if not held:

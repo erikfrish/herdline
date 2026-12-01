@@ -1512,6 +1512,23 @@ fn core_report_reads_an_agent_herdrs_restore_runs_under_flock() {
     }
 }
 
+#[test]
+fn core_report_reads_a_flocked_agent_that_switched_session_by_its_parent_label() {
+    // flock still names the restored file; the agent's labels name the session it moved to.
+    let restored = "/home/u/.omp/agent/sessions/-work/restored.jsonl";
+    let mut record = core_record();
+    record["foreground"] = json!({"pid": 41, "argv": ["flock", "-n", restored, "/usr/bin/omp", format!("--resume={restored}")]});
+    let (instance, _) = core_report(&core_claim(), Some(&record));
+    assert!(matches!(instance, Err(Error::PaneGone)), "no parent label yet held: {instance:?}");
+    record["labels"]["herdline.parent"] = json!("41");
+    let (instance, _) = core_report(&core_claim(), Some(&record));
+    assert_eq!(instance.unwrap(), Some(core_claim().identity));
+    // A parent label that is not the foreground proves nothing.
+    record["labels"]["herdline.parent"] = json!("7");
+    let (instance, _) = core_report(&core_claim(), Some(&record));
+    assert!(matches!(instance, Err(Error::PaneGone)));
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn core_report_fences_the_socket_peer_and_the_foreground_birth() {
