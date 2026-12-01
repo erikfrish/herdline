@@ -797,6 +797,8 @@ private fun ChatContent(
         else -> items.indexOfFirst { it.key == seen }.let { if (it < 0) items.size else items.size - 1 - it }
     }
     val pill = shown != null && !follow && fresh > 0
+    // Scrolled up with nothing new: a bare arrow back to the newest message, as Tern offers.
+    val away = shown != null && !follow && fresh == 0
 
     // The terminal stays laid out underneath so its pane keeps its size; touches stop here.
     Column(modifier.fillMaxSize().background(colors.bg).pointerInput(Unit) {}.testTag("chat")) {
@@ -977,18 +979,20 @@ private fun ChatContent(
                     }
                 }
             }
-            if (pill) {
+            if (pill || away) {
                 // Dense: the reader is mid-list, so no padding keeps the lines read clear of a centred pill.
                 // It moves to the end gutter instead, where it covers at most a long line's trailing end.
-                val place = if (dense) {
-                    Modifier.align(Alignment.BottomEnd).padding(end = DensePillEnd, bottom = DensePillGap)
-                } else {
-                    Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
+                val place = when {
+                    away -> Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 12.dp)
+                    dense -> Modifier.align(Alignment.BottomEnd).padding(end = DensePillEnd, bottom = DensePillGap)
+                    else -> Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
                 }
-                LatestPill(fresh, colors, place, compact = dense) {
+                val jump = {
                     follow = true
                     scope.launch { list.animateScrollToItem((list.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)) }
+                    Unit
                 }
+                if (pill) LatestPill(fresh, colors, place, compact = dense, onClick = jump) else JumpToLatest(colors, place, onClick = jump)
             }
         }
         if (!dense && !footerByEditor && shown != null) ChatFooter(footer, directory, !linkLive || outage.shown, colors)
@@ -1056,6 +1060,25 @@ private fun LoadOlder(loading: Boolean, colors: ChatColors, onLoad: () -> Unit) 
                     .testTag("chat:older"),
             )
         }
+    }
+}
+
+/** Back to the newest message from a history read with nothing new below: an arrow in a 48 dp circle. */
+@Composable
+private fun JumpToLatest(colors: ChatColors, modifier: Modifier, onClick: () -> Unit) {
+    val spoken = stringResource(R.string.chat_jump_latest)
+    Box(
+        modifier
+            .size(CompactPillSize)
+            .clip(CircleShape)
+            .background(colors.surf)
+            .border(1.dp, colors.border, CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = spoken }
+            .testTag("chat:jump_latest"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(24.dp), tint = colors.accentText)
     }
 }
 

@@ -18,6 +18,7 @@
     <plurals name="chat_latest_new">
         <item quantity="other">最新 · %d 条新消息</item>
     </plurals>
+    <string name="chat_jump_latest">跳到最新消息</string>
     <string name="chat_agent_label">omp</string>
     <string name="chat_thinking">思考</string>
     <string name="chat_compacted">上下文已压缩</string>

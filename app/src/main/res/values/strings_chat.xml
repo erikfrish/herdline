@@ -18,6 +18,7 @@
         <item quantity="one">Latest · %d new</item>
         <item quantity="other">Latest · %d new</item>
     </plurals>
+    <string name="chat_jump_latest">Jump to the newest message</string>
     <string name="chat_agent_label">omp</string>
     <string name="chat_thinking">Thinking</string>
     <plurals name="chat_thought_lines">
