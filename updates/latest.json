@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10182,
-    "versionName": "0.6.128",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.128/herdline-0.6.128.apk",
-    "sha256": "846bba5267e6f5fbccc89bd5bf4931d4bbade16cc027930ee9106f4bfe0da611",
-    "size": 26448027,
+    "versionCode": 10183,
+    "versionName": "0.6.129",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.129/herdline-0.6.129.apk",
+    "sha256": "c6e8c1cdc8f489821052eaf20e8e235f7de3a73688840ccd9f3b2797fd71445c",
+    "size": 26448031,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Chat: Markdown table columns follow their alignment marks (:---: centred, ---: right), so numbers line up.\n- Tabs: Two columns and Workspace rails highlight search words in tab names, as the List does.\n- Hosts: Return to session shows the tab's status beside its name.",
-      "zh": "- 聊天：Markdown 表格列遵循对齐标记（:---: 居中，---: 右对齐），数字对齐更整齐。\n- 标签页：双列和工作区轨道视图同样会高亮标签页名称中的搜索字词。\n- 主机：\"返回会话\"卡片在标签页名称旁显示其状态。"
+      "en": "- Chat: <br> in a reply breaks the line (and reads · inside a table cell); &amp;, &lt; and other common entities show as their characters.\n- Chat: \"## Title ##\" headings drop the closing #s, and a quote inside a quote no longer shows a stray >.",
+      "zh": "- 聊天：回复中的 <br> 会换行（表格单元格内显示为 ·）；&amp;、&lt; 等常见实体显示为对应字符。\n- 聊天：\"## 标题 ##\" 形式的标题不再显示结尾的 #，嵌套引用不再出现多余的 >。"
     }
   }
 }
