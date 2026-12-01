@@ -167,7 +167,8 @@ fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation) {
         subtitle = if (nodes.isEmpty()) null else pluralStringResource(R.plurals.node_count, nodes.size, nodes.size),
         large = true,
         titleAccessory = if (attached.isNotEmpty()) {
-            { Pill(stringResource(R.string.attached_count, attached.size), MaterialTheme.colorScheme.tertiary, dot = true) }
+            // Connected is green, as the avatar's dot: amber is Needs input everywhere else.
+            { Pill(stringResource(R.string.attached_count, attached.size), AgentStatus.Done.color(), dot = true) }
         } else {
             null
         },
@@ -588,7 +589,7 @@ private fun NodeCard(
                             is Connection.State.Connected -> {
                                 val workspaces = view?.workspaces?.size ?: 0
                                 val agents = view?.agents?.size ?: 0
-                                Pill(pluralStringResource(R.plurals.host_workspace_count, workspaces, workspaces), MaterialTheme.colorScheme.tertiary, dot = true)
+                                Pill(pluralStringResource(R.plurals.host_workspace_count, workspaces, workspaces), AgentStatus.Done.color(), dot = true)
                                 Pill(pluralStringResource(R.plurals.host_agent_count, agents, agents), MaterialTheme.colorScheme.tertiary)
                             }
                             is Connection.State.Connecting -> Pill(stringResource(R.string.connecting), MaterialTheme.colorScheme.secondary, dot = true)
@@ -670,7 +671,8 @@ private fun ReturnCard(connection: Connection, saved: SessionPlace?, onOpen: () 
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
             .clip(GroupShape)
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.04f))
+            // The same card surface as the node groups below, so it reads as a card, not loose text.
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .clickable(onClick = onOpen)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
