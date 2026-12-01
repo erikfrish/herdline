@@ -109,7 +109,7 @@ internal fun TabsHeader(
                 )
                 SheetCloseButton(onClose, tag = "$tag:close")
             }
-            // Where these tabs are, right under the title it qualifies.
+            // Where these tabs are, right under the title it qualifies: "host · totals" as one line.
             Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     host,
@@ -117,15 +117,17 @@ internal fun TabsHeader(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    modifier = Modifier.weight(1f, fill = false),
                 )
+                Text(" · ", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
                     stateLine,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = width * (2f / 3f)),
+                    // Two thirds less the separator's room, so the host keeps at least a third of the line.
+                    modifier = Modifier.widthIn(max = width * (2f / 3f) - 20.dp),
                 )
             }
             Row(
