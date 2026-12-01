@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10189,
-    "versionName": "0.6.135",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.135/herdline-0.6.135.apk",
-    "sha256": "015ea881971ecf0db93366ecdba4eebe6426547181cd7332a66e8cb113d7d841",
-    "size": 26492891,
+    "versionCode": 10190,
+    "versionName": "0.6.136",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.136/herdline-0.6.136.apk",
+    "sha256": "e9ac2c350b73058154437814a7168b6c7a4e5d63d192941ae7c31e90b9a3e1b3",
+    "size": 26874387,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Chat: the status line is back over the message box, as one quiet line: model and folder, with cost or tokens on the right. Tap it for details. While the agent works it turns into the working line.",
-      "zh": "- 聊天：输入框上方的状态行回来了，精简为一行：模型和文件夹，右侧显示费用或令牌数；点按查看详情。代理工作时它会变为工作状态行。"
+      "en": "- Terminal: no more flicker with omp on classic Herdr hosts: Herdline turns off Herdr's pane scrollbar in its config (unless you set it) and reloads it. From Bellterm.\n- Terminal: a latched Shift in the extra-keys row now upper-cases the next character and is used up, like Ctrl and Alt. From Bellterm.",
+      "zh": "- 终端：在经典 Herdr 主机上运行 omp 不再闪烁：Herdline 会在 Herdr 配置中关闭窗格滚动条（除非你已设置）并重新加载。来自 Bellterm。\n- 终端：附加键行中锁定的 Shift 现在会将下一个字符转为大写并随即释放，与 Ctrl 和 Alt 一致。来自 Bellterm。"
     }
   }
 }
