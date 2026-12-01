@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10194,
-    "versionName": "0.6.140",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.140/herdline-0.6.140.apk",
-    "sha256": "9d623bbe04289cbac46338917ba6494dba5b5b3bbb1896cb02695ee8f5295e71",
-    "size": 26894023,
+    "versionCode": 10195,
+    "versionName": "0.6.141",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.141/herdline-0.6.141.apk",
+    "sha256": "237bc6ef108ae051c733bfa6aa856eb6009e3edb358e4f1a699a94b64fb7acd9",
+    "size": 26897199,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against a sandboxed herdr-core: key row and terminal upload; hook covered by unit tests; no live-host QA"
+      "reason": "Emulator-checked against a sandboxed herdr-core and a mock agent (flock restore, /new, nested OMP, header theme, keyboard, quiet card and promotion); no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- Terminal: the key row now matches Termrover, ten keys a row (Esc Shf Alt ~ Home End PgUp ↑ PgDn ⌫ / Tab Ctrl / - image | ← ↓ →  ⏎). An existing default row switches to it; a row you arranged yourself stays.\n- Terminal: the image key picks a photo or file, copies it to the host and types its path at the cursor.\n- Chat: a subagent running inside an OMP session no longer takes over that session's Chat, so Chat no longer shows the subagent's transcript or \"unusable (many)\". Update the OMP integration in Settings and restart the session.",
-      "zh": "- 终端：按键行改为 Termrover 的布局，每行十个键。原有的默认按键行会切换到新布局；自定义的按键行保持不变。\n- 终端：图片键可选择照片或文件，复制到主机并在光标处输入其路径。\n- 聊天：OMP 会话中运行的子代理不再接管该会话的聊天，不再显示子代理的记录或\"unusable (many)\"。请在设置中更新 OMP 集成并重启会话。"
+      "en": "- Chat: an OMP restored by Herdr that later switched session (/new, a handoff), or one that started another OMP inside its terminal, no longer falls back to \"Started before the Chat integration\". Update the OMP integration in Settings and restart the sessions.\n- The session header follows the app theme instead of the node colour.\n- Terminal: scrolling down keeps the keyboard; only scrolling back into history puts it away. The prompt is never drawn under the keyboard.\n- Notifications: with nothing to show, Herdline's card folds into the silent group. Its \"Status in Now Bar\" button turns on the working/waiting/idle counts, which go to the Now Bar while an agent works or waits.",
+      "zh": "- 聊天：由 Herdr 恢复后切换过会话（/new、交接）的 OMP，或在其终端内启动了另一个 OMP 的会话，不再显示\"在聊天集成之前启动\"。请在设置中更新 OMP 集成并重启会话。\n- 会话标题栏跟随应用主题，而不是节点颜色。\n- 终端：向下滚动不再收起键盘，只有回看历史时才收起。提示符不会被键盘遮挡。\n- 通知：没有可显示内容时，Herdline 的卡片会收进静默分组。其\"在 Now Bar 显示状态\"按钮会开启工作/等待/空闲计数，代理工作或等待时显示在 Now Bar。"
     }
   }
 }
