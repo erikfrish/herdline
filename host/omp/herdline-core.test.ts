@@ -27,13 +27,26 @@ function fakeCore(): string {
 }
 
 /** One loaded copy of the extension, as OMP loads it for a session. */
-function copy(file: string) {
+function copy(file: string, agent?: { kind: "main" | "sub" }) {
 	const handlers = new Map<string, Handler>();
 	const pi = { on: (name: string, handler: Handler) => handlers.set(name, handler), logger: { warn: () => {} } };
 	herdlineCore(pi as unknown as ExtensionAPI);
-	const ctx = { sessionManager: { getSessionFile: () => file, getSessionId: () => path.basename(file, ".jsonl") }, isIdle: () => true };
-	return (name: string) => handlers.get(name)?.({}, ctx);
+	const ctx = { sessionManager: { getSessionFile: () => file, getSessionId: () => path.basename(file, ".jsonl") }, isIdle: () => true, agent };
+	return (name: string) => handlers.get(name)?.({ messages: [] }, ctx);
 }
+
+test("a subagent in the same process leaves the terminal naming the main session", async () => {
+	const log = fakeCore();
+	const main = copy("/s/main.jsonl", { kind: "main" });
+	await main("session_start");
+	const sub = copy("/s/main/Designer.jsonl", { kind: "sub" });
+	await sub("session_start");
+	await sub("agent_start");
+	await sub("session_shutdown");
+	const calls = fs.readFileSync(log, "utf8").trim().split("\n");
+	expect(calls).toHaveLength(1);
+	expect(calls[0]).toContain("herdline.session_file=/s/main.jsonl");
+});
 
 test("a handoff's old copy shutting down after the new one leaves the new session's labels", async () => {
 	const log = fakeCore();

@@ -52,9 +52,8 @@ function fakeOmp(options: { hooks?: boolean; entries?: Entry[] } = {}) {
 			return Promise.resolve();
 		},
 	};
-	const fire = (name: string, event: unknown) => {
-		for (const handler of handlers.get(name) ?? []) void handler(event, ctx);
-	};
+	const fire = (name: string, event: unknown, as: unknown = ctx) =>
+		Promise.all((handlers.get(name) ?? []).map(handler => handler(event, as)));
 	const pi = {
 		events,
 		on: (name: string, handler: (event: unknown, ctx: unknown) => unknown) => {
@@ -162,6 +161,18 @@ async function setup(options: { hooks?: boolean; entries?: Entry[] } = {}) {
 function recorded(entries: Entry[]) {
 	return entries.filter(entry => entry.customType === CUSTOM_TYPE).map(entry => entry.data as { [key: string]: unknown });
 }
+
+test("a subagent session in the same process publishes no endpoint of its own", async () => {
+	const s = await setup();
+	const sub = {
+		...s.ctx,
+		agent: { kind: "sub", id: "0-Designer", name: "task", depth: 1 },
+		sessionManager: { getSessionId: () => "s2", getSessionFile: () => "/home/u/.omp/sessions/s1/Designer.jsonl" },
+	};
+	await s.fire("session_start", {}, sub);
+	expect(fs.readdirSync(path.join(s.runtimeDir, DIR_NAME)).filter(name => name.endsWith(".json"))).toEqual(["s1-4242.json"]);
+	expect(s.sidecar.sessionId).toBe("s1");
+});
 
 describe("the refuse order", () => {
 	test("a changed instance is refused before anything, even a known id", async () => {

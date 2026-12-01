@@ -23,6 +23,12 @@ import * as path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import { LiveSubagents, type ChildSnapshot } from "./live-subagents";
 
+/** A subagent session (task tool, eval agent(), /tan clone) in the same process; an older OMP says nothing: main. */
+export function isSubagent(ctx: ExtensionContext): boolean {
+	const agent: unknown = "agent" in ctx ? ctx.agent : undefined;
+	return typeof agent === "object" && agent !== null && "kind" in agent && agent.kind === "sub";
+}
+
 export const CUSTOM_TYPE = "herdline-ingress";
 export const DIR_NAME = "herdline-ingress";
 /** Herdline's own request lines stay under 256 KiB; this only bounds a broken client. */
@@ -669,6 +675,8 @@ function privateDir(dir: string): boolean {
 export function install(pi: ExtensionAPI, options: IngressOptions): Ingress {
 	const ingress = new Ingress(pi, options);
 	const publish = async (ctx: ExtensionContext) => {
+		// One endpoint per terminal's session: a subagent in this process publishes none.
+		if (isSubagent(ctx)) return;
 		try {
 			await ingress.publish(ctx);
 		} catch (error) {

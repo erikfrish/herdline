@@ -9,7 +9,7 @@ import { accessSync, constants } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
-import { ownsRole } from "./herdline-ingress";
+import { isSubagent, ownsRole } from "./herdline-ingress";
 
 const KEYS = ["herdline.agent", "herdline.session_file", "herdline.session_id", "herdline.pid"] as const;
 
@@ -65,11 +65,13 @@ export default function herdlineCore(pi: ExtensionAPI): void {
 	const status = (word: "idle" | "working" | "done" | "error") => {
 		if (!stopped && process.stdout.isTTY) process.stdout.write(`\x1b]7501;state=${word}:app=omp\x1b\\`);
 	};
-	pi.on("session_start", async (_event, ctx) => { await publish(ctx); status("idle"); });
-	pi.on("session_switch", async (_event, ctx) => { await publish(ctx); status(ctx.isIdle() ? "idle" : "working"); });
+	// A subagent's own turns and start are not the terminal's state.
+	pi.on("session_start", async (_event, ctx) => { if (isSubagent(ctx)) return; await publish(ctx); status("idle"); });
+	pi.on("session_switch", async (_event, ctx) => { if (isSubagent(ctx)) return; await publish(ctx); status(ctx.isIdle() ? "idle" : "working"); });
 	// Each turn says again who runs here, so labels lost elsewhere come back by the next prompt.
-	pi.on("agent_start", (_event, ctx) => { status("working"); void publish(ctx); });
-	pi.on("agent_end", event => {
+	pi.on("agent_start", (_event, ctx) => { if (isSubagent(ctx)) return; status("working"); void publish(ctx); });
+	pi.on("agent_end", (event, ctx) => {
+		if (isSubagent(ctx)) return;
 		if (event.willContinue || event.awaitingAsyncWork) { status("working"); return; }
 		const last = [...event.messages].reverse().find(message => message.role === "assistant");
 		const reason = last && "stopReason" in last ? last.stopReason : undefined;
