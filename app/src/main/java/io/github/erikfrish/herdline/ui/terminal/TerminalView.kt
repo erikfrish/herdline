@@ -825,9 +825,16 @@ class TerminalView(context: Context) : View(context) {
         val edit = line.pending()
         if (!edit.isEmpty) {
             val meta = latchedMeta
-            if (meta and (KEY_CTRL or KEY_ALT) != 0 && edit.erase == 0 && edit.type.codePointCount(0, edit.type.length) == 1) {
-                // A latched Ctrl or Alt turns the next character into a chord, which is not part of the line.
-                listener?.onChord(edit.type.codePointAt(0), meta)
+            if (meta != 0 && edit.erase == 0 && edit.type.codePointCount(0, edit.type.length) == 1) {
+                // A latched modifier is used up by the next character: Shift upper-cases it,
+                // Ctrl or Alt turn it into a chord, which is not part of the line (Bellterm #35).
+                var codepoint = edit.type.codePointAt(0)
+                if (meta and KEY_SHIFT != 0) codepoint = Character.toUpperCase(codepoint)
+                if (meta and (KEY_CTRL or KEY_ALT) != 0) {
+                    listener?.onChord(codepoint, meta)
+                } else {
+                    listener?.onText(String(Character.toChars(codepoint)))
+                }
                 consumeLatch()
                 resetLine()
                 return
@@ -907,6 +914,7 @@ class TerminalView(context: Context) : View(context) {
         const val MAX_FONT_SP = 32f
         private const val KEY_CTRL = KeyEvent.META_CTRL_ON
         private const val KEY_ALT = KeyEvent.META_ALT_ON
+        private const val KEY_SHIFT = KeyEvent.META_SHIFT_ON
 
         /** Past this the line is left to the pane, so a long dictation is not retyped on every correction. */
         private const val MAX_LINE = 2000
