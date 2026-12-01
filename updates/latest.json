@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10181,
-    "versionName": "0.6.127",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.127/herdline-0.6.127.apk",
-    "sha256": "6c6f15e56a27c832d8049c360c1e6f63e332fd88b78a58e9a8878d48f296f718",
-    "size": 26431643,
+    "versionCode": 10182,
+    "versionName": "0.6.128",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.128/herdline-0.6.128.apk",
+    "sha256": "846bba5267e6f5fbccc89bd5bf4931d4bbade16cc027930ee9106f4bfe0da611",
+    "size": 26448027,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Tabs: search results highlight the words you typed in each tab's name.\n- Hosts: a connected host's card shows how many agents are working right now.",
-      "zh": "- 标签页：搜索结果会在标签页名称中高亮你输入的字词。\n- 主机：已连接主机的卡片显示当前正在工作的代理数量。"
+      "en": "- Chat: Markdown table columns follow their alignment marks (:---: centred, ---: right), so numbers line up.\n- Tabs: Two columns and Workspace rails highlight search words in tab names, as the List does.\n- Hosts: Return to session shows the tab's status beside its name.",
+      "zh": "- 聊天：Markdown 表格列遵循对齐标记（:---: 居中，---: 右对齐），数字对齐更整齐。\n- 标签页：双列和工作区轨道视图同样会高亮标签页名称中的搜索字词。\n- 主机：\"返回会话\"卡片在标签页名称旁显示其状态。"
     }
   }
 }
