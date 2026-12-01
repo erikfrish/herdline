@@ -383,6 +383,16 @@ class Connection(val node: Node) {
     /** The native session to stage attachments on, or 0 when there is none. */
     internal fun link(): Long = live()
 
+    /**
+     * Has a connected link prove itself alive within seconds: a link that
+     * died silently (a network change, a tunnel that dropped it) ends as a
+     * disconnect instead of looking connected until SSH gives up on it.
+     */
+    fun checkLiveness() {
+        val session = live()
+        if (session != 0L && _state.value is State.Connected) Native.checkLiveness(session)
+    }
+
     fun close() {
         closed = true
         val session = id

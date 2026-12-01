@@ -62,6 +62,9 @@ object Native {
 
     external fun resize(id: Long, cols: Int, rows: Int, cellWidth: Int, cellHeight: Int)
 
+    /** Has the host prove the link alive within seconds; a dead one then ends as a disconnect. */
+    external fun checkLiveness(id: Long)
+
     /** Invokes an endpoint method; returns the request ID. */
     external fun request(id: Long, method: String, paramsJson: String): String
 

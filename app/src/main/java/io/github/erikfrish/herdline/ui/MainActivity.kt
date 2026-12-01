@@ -153,6 +153,8 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         val app = application as HerdlineApp
         app.foreground = true
+        // Back in front after sleep: a link that died meanwhile shows it within seconds and reconnects.
+        app.checkLinks()
         // At most daily; a process kept alive by a connection still rechecks.
         app.scope.launch { app.updates.check(force = false) }
     }

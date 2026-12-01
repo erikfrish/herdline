@@ -424,6 +424,21 @@ pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_resize<'loc
     .resolve::<DropInput>()
 }
 
+/// Have the host prove the link alive within seconds (the network changed,
+/// or the app came back to the front); a dead link then ends as a disconnect.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_checkLiveness<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+) {
+    env.with_env(|_| -> Result<_> {
+        session(id)?.check_liveness();
+        Ok(())
+    })
+    .resolve::<DropInput>()
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_request<'local>(
     mut env: EnvUnowned<'local>,

@@ -129,7 +129,7 @@ class HerdlineApp : Application() {
         // The network back: every lost link tries again now, not at the end of its wait.
         getSystemService(android.net.ConnectivityManager::class.java)?.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: android.net.Network) {
-                scope.launch { reconnectLostNow() }
+                scope.launch { checkLinks() }
             }
         })
     }
@@ -197,9 +197,14 @@ class HerdlineApp : Application() {
         }
     }
 
-    /** Every link lost on its own reconnects now, from a fresh wait. */
-    private fun reconnectLostNow() {
+    /**
+     * After a network change or a return to the front: a connected link
+     * proves itself alive (a silent death then ends and reconnects), and
+     * every link lost on its own reconnects now, from a fresh wait.
+     */
+    fun checkLinks() {
         _connections.value.forEach { (nodeId, connection) ->
+            connection.checkLiveness()
             if (!reconnectsByItself(connection.state.value)) return@forEach
             lossRetries.remove(nodeId)
             reconnect(nodes.get(nodeId) ?: return@forEach, emptyMap(), lastDark[nodeId] ?: false)
