@@ -1,6 +1,8 @@
 package io.github.erikfrish.herdline.ui.inbox
 
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
@@ -391,14 +393,21 @@ private fun Empty(text: String) {
 @Composable
 private fun InboxItem(row: InboxRow, pinned: Boolean, onPin: () -> Unit, onOpen: () -> Unit) {
     val press = remember { MutableInteractionSource() }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    // Each agent on its own card, as Hosts' node cards are: rows read as places to go, not loose text.
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
     Column(
         Modifier
             .weight(1f)
             .pressScale(press, 0.97f)
-            .clip(MaterialTheme.shapes.medium)
             .clickable(interactionSource = press, indication = LocalIndication.current, onClick = onOpen)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.clearAndSetSemantics { }) { StatusGlyph(row.status, 10.dp) }
