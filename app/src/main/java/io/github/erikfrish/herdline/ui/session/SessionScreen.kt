@@ -65,12 +65,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
@@ -221,6 +219,8 @@ import io.github.erikfrish.herdline.ui.components.ConnectionGlyph
 import io.github.erikfrish.herdline.ui.components.motionAllowed
 import io.github.erikfrish.herdline.ui.components.ChatIcon
 import io.github.erikfrish.herdline.ui.components.TerminalIcon
+import io.github.erikfrish.herdline.ui.components.SplitDownIcon
+import io.github.erikfrish.herdline.ui.components.SplitRightIcon
 import io.github.erikfrish.herdline.ui.glass.GlassButton
 import io.github.erikfrish.herdline.ui.glass.menuColor
 import io.github.erikfrish.herdline.ui.glass.GlassIconButton
@@ -2320,8 +2320,8 @@ private fun SessionMenu(
         }
         if (paneActions) {
             divider()
-            item(R.string.session_split_right_shared, Icons.AutoMirrored.Filled.KeyboardArrowRight, pane != null) { pane?.let { connection.split(it, "right") } }
-            item(R.string.session_split_down_shared, Icons.Default.KeyboardArrowDown, pane != null) { pane?.let { connection.split(it, "down") } }
+            item(R.string.session_split_right_shared, SplitRightIcon, pane != null) { pane?.let { connection.split(it, "right") } }
+            item(R.string.session_split_down_shared, SplitDownIcon, pane != null) { pane?.let { connection.split(it, "down") } }
             // As in the pane toolbar: the only pane is closed with its tab, by Close tab.
             if (split) {
                 item(R.string.session_close_pane, Icons.Default.Close, pane != null, destructive = true) { pane?.let { onPrompt(Prompt.ClosePane(it)) } }

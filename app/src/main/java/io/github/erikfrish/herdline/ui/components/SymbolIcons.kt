@@ -51,7 +51,17 @@ val KeyIcon: ImageVector by lazy {
     )
 }
 
-private fun symbol(name: String, path: String): ImageVector =
+/** A window cut into a left and a right pane: Split right. Drawn here, not copied. */
+val SplitRightIcon: ImageVector by lazy {
+    symbol("SplitRight", "M3,4h18v16H3z M5,6v12h6V6z M13,6v12h6V6z", PathFillType.EvenOdd)
+}
+
+/** A window cut into a top and a bottom pane: Split down. Drawn here, not copied. */
+val SplitDownIcon: ImageVector by lazy {
+    symbol("SplitDown", "M3,4h18v16H3z M5,6v5h14V6z M5,13v5h14v-5z", PathFillType.EvenOdd)
+}
+
+private fun symbol(name: String, path: String, fill: PathFillType = PathFillType.NonZero): ImageVector =
     ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
-        .addPath(pathData = addPathNodes(path), pathFillType = PathFillType.NonZero, fill = SolidColor(Color.Black))
+        .addPath(pathData = addPathNodes(path), pathFillType = fill, fill = SolidColor(Color.Black))
         .build()
