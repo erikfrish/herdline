@@ -1,5 +1,7 @@
 package io.github.erikfrish.herdline.ui.session
 
+import androidx.compose.foundation.background
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.border
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
@@ -108,7 +110,6 @@ internal fun FilterControl(
     modifier: Modifier = Modifier,
 ) {
     var open by remember { mutableStateOf(false) }
-    val press = remember { MutableInteractionSource() }
     val summary = filterSummary(if (statuses) filter else SwitcherFilter.All, order.takeIf { onOrder != null }, counts)
     val value = listOfNotNull(
         summary.status?.let { statusText(it, counts) },
@@ -116,37 +117,16 @@ internal fun FilterControl(
     ).joinToString(DESTINATION_SEPARATOR).ifEmpty { stringResource(R.string.filter_all) }
     val name = stringResource(R.string.tabs_filter)
     val openLabel = stringResource(R.string.tabs_filter_open)
-    val outline = if (summary.active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
     BoxWithConstraints(modifier) {
         val menuWidth = maxWidth.coerceAtLeast(240.dp)
-        Row(
-            Modifier
-                .heightIn(min = 48.dp)
-                .pressScale(press, 0.92f)
-                .clip(RoundedCornerShape(24.dp))
-                .border(1.dp, outline, RoundedCornerShape(24.dp))
-                .clickable(interactionSource = press, indication = LocalIndication.current, role = Role.Button, onClickLabel = openLabel) { open = true }
-                .semantics {
-                    contentDescription = name
-                    stateDescription = value
-                }
-                .padding(horizontal = 14.dp, vertical = 6.dp)
-                .testTag("$tagPrefix:filter"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (summary.active) Icon(Icons.Filled.Check, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(
-                stringResource(R.string.tabs_filter_value, value),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (summary.active) FontWeight.SemiBold else FontWeight.Medium,
-                // Two lines at a large font or a long label, then an ellipsis; the state above is said whole.
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false).clearAndSetSemantics { },
-            )
-            Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(18.dp))
-        }
+        PillTrigger(
+            label = stringResource(R.string.tabs_filter_value, value),
+            active = summary.active,
+            name = name,
+            state = value,
+            openLabel = openLabel,
+            tag = "$tagPrefix:filter",
+        ) { open = true }
         GlassMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.width(menuWidth)) {
             if (onOrder != null && order != null) {
                 MenuHeading(stringResource(R.string.order_label))
@@ -172,6 +152,58 @@ internal fun FilterControl(
                 }
             }
         }
+    }
+}
+
+/**
+ * The Tabs sheet's one menu trigger, shared by View, workspace scope and
+ * Filter so the three look alike: a 36 dp outlined pill inside a 48 dp touch
+ * target, its line naming the current value (two lines at most), a check and
+ * the accent when it narrows what is shown. TalkBack hears [name] with
+ * [state]; the drawn line is not read twice.
+ */
+@Composable
+internal fun PillTrigger(
+    label: String,
+    active: Boolean,
+    name: String,
+    state: String,
+    openLabel: String?,
+    tag: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val press = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(18.dp)
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier
+            .minimumInteractiveComponentSize()
+            .heightIn(min = 36.dp)
+            .pressScale(press, 0.94f)
+            .clip(shape)
+            .background(if (active) scheme.primaryContainer else Color.Transparent)
+            .border(1.dp, if (active) scheme.primary else scheme.outlineVariant, shape)
+            .clickable(interactionSource = press, indication = LocalIndication.current, role = Role.Button, onClickLabel = openLabel, onClick = onClick)
+            .semantics {
+                contentDescription = name
+                stateDescription = state
+            }
+            .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (active) Icon(Icons.Filled.Check, null, Modifier.size(16.dp), tint = scheme.onPrimaryContainer)
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (active) scheme.onPrimaryContainer else scheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false).clearAndSetSemantics { },
+        )
+        Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(18.dp), tint = if (active) scheme.onPrimaryContainer else scheme.onSurfaceVariant)
     }
 }
 

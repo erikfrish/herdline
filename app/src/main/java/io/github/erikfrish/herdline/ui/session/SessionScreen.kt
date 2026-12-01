@@ -136,6 +136,7 @@ import androidx.compose.ui.semantics.isContainer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -2025,7 +2026,8 @@ fun SessionScreen(
                 sheetGesturesEnabled = false,
                 properties = ModalBottomSheetProperties(shouldDismissOnClickOutside = false),
                 containerColor = menuColor(),
-                modifier = Modifier.testTag("switcher:sheet"),
+                // A sheet is its own window, outside the root that exposes test tags.
+                modifier = Modifier.testTag("switcher:sheet").semantics { testTagsAsResourceId = true },
                 dragHandle = null,
             ) {
                 Column(Modifier.fillMaxWidth()) {

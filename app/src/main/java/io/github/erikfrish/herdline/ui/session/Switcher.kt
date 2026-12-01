@@ -908,7 +908,7 @@ private fun TargetRow(
         is SwitchTarget.TabRow -> Entry(
             selected = here,
             accent = style.accent,
-            indent = 14.dp,
+            indent = 0.dp,
             minHeight = 56.dp,
             // As on a card, a split tab's tap offers its panes; Open in its menu still goes to the whole tab.
             onClick = { if (target.panes > 1 && onToggle != null) onToggle() else style.actions.go(target) },
@@ -961,7 +961,7 @@ private fun TargetRow(
         is SwitchTarget.PaneRow -> Entry(
             selected = here,
             accent = style.accent,
-            indent = if (flat) 14.dp else 38.dp,
+            indent = if (flat) 0.dp else 24.dp,
             minHeight = 48.dp,
             onClick = { style.actions.go(target) },
             leading = { StatusGlyph(target.agent?.status ?: AgentStatus.Unknown, 10.dp, slot = 24.dp, tint = glyphTint) },
@@ -1056,7 +1056,6 @@ private fun Entry(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (selected) Box(Modifier.width(3.dp).height(28.dp).clip(CircleShape).background(accent))
             leading()
             Column(Modifier.weight(1f).padding(vertical = if (compact) 4.dp else 8.dp)) {
                 Text(
@@ -1105,6 +1104,8 @@ private fun Entry(
                 GlassMenu(expanded = open, onDismissRequest = { open = false }, offset = DpOffset(0.dp, 0.dp)) { menu { open = false } }
             }
         }
+        // The here bar sits on the row's edge, so a selected row's text stays in line with its neighbours'.
+        if (selected) Box(Modifier.align(Alignment.CenterStart).padding(start = 2.dp).width(3.dp).height(28.dp).clip(CircleShape).background(accent))
     }
 }
 

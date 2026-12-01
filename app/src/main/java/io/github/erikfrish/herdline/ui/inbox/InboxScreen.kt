@@ -1,5 +1,7 @@
 package io.github.erikfrish.herdline.ui.inbox
 
+import androidx.compose.foundation.shape.CircleShape
+
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -129,6 +131,8 @@ fun InboxScreen(app: HerdlineApp, onOpen: (nodeId: String, pane: String) -> Unit
 
     GlassScreen(
         title = stringResource(R.string.dest_agents),
+        // The same large title as Hosts and Settings, so the three tabs read as one app.
+        large = true,
     ) { padding ->
         LazyColumn(contentPadding = padding, modifier = Modifier.fillMaxSize().testTag("inbox")) {
             if (hosts.isEmpty()) {
@@ -245,6 +249,7 @@ private fun ScopeSelector(state: ScopeState, groups: List<ScopeGroup>, agents: I
                 AssistChipDefaults.assistChipColors()
             },
             border = if (chosen != null) null else AssistChipDefaults.assistChipBorder(enabled = true),
+            shape = CircleShape,
             modifier = Modifier
                 .semantics {
                     contentDescription = spoken
@@ -356,6 +361,8 @@ private fun StatusChip(label: String, selected: Boolean, glyph: AgentStatus?, on
         selected = selected,
         onClick = onClick,
         modifier = Modifier.pressScale(press, 0.92f),
+        // Pills, as every Tabs control is.
+        shape = CircleShape,
         interactionSource = press,
         label = { Text(label, maxLines = 1) },
         leadingIcon = when {

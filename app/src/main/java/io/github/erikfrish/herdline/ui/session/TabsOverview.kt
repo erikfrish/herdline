@@ -382,7 +382,8 @@ private fun OverviewWorkspaceHeader(
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).then(heading)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (current) CurrentPill()
+                // The current card already wears Current; its workspace gets a quiet dot, not a second pill.
+                if (current) Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
                 HostWorkspaceLabel(host, name, MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             }
             Text(
@@ -776,15 +777,16 @@ internal fun ScopeSelector(
     val spoken = stringResource(R.string.scope_button, name)
     BoxWithConstraints {
         val menuWidth = if (dropdownWidth != Dp.Unspecified) dropdownWidth else maxWidth
-        TextButton(
-            onClick = { open = true },
-            modifier = Modifier.heightIn(min = 48.dp).widthIn(max = if (dropdownWidth != Dp.Unspecified) menuWidth.coerceAtMost(180.dp) else menuWidth)
-                .semantics { contentDescription = spoken; selected = picked != null || gone }.testTag("overview:scope"),
-        ) {
-            if (picked != null || gone) Icon(Icons.Filled.Check, null, Modifier.size(16.dp))
-            Text(name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(16.dp))
-        }
+        PillTrigger(
+            label = name,
+            active = picked != null || gone,
+            name = spoken,
+            state = name,
+            openLabel = null,
+            tag = "overview:scope",
+            modifier = Modifier.widthIn(max = if (dropdownWidth != Dp.Unspecified) menuWidth.coerceAtMost(180.dp) else menuWidth)
+                .semantics { selected = picked != null || gone },
+        ) { open = true }
         GlassMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.width(menuWidth)) {
             ScopeItem(
                 name = stringResource(R.string.scope_all),

@@ -401,14 +401,14 @@ fun GlassField(
     )
 }
 
-/** M3 `shapes.extraSmall`, the menu default. */
-val MenuShape = RoundedCornerShape(4.dp)
+/** Menus share the cards' rounded family rather than M3's 4 dp corner. */
+val MenuShape = RoundedCornerShape(12.dp)
 
 /** Popups, drawers and dialogs: surfaceContainer. */
 @Composable
 fun menuColor(): Color = MaterialTheme.colorScheme.surfaceContainer
 
-/** A Material dropdown menu on surfaceContainer. */
+/** A Material dropdown menu one tone above the sheet or screen it opens on, so it reads as a layer. */
 @Composable
 fun GlassMenu(
     expanded: Boolean,
@@ -424,7 +424,8 @@ fun GlassMenu(
         modifier = modifier.semantics { testTagsAsResourceId = true },
         offset = offset,
         shape = MenuShape,
-        containerColor = menuColor(),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shadowElevation = 8.dp,
         content = content,
     )
 }

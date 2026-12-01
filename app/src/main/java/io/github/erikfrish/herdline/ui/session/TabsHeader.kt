@@ -109,21 +109,11 @@ internal fun TabsHeader(
                 )
                 SheetCloseButton(onClose, tag = "$tag:close")
             }
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.weight(1f)) { TabsViewChooser(tabsView, onTabsView, "$tag:view") }
-                NewTabButton(
-                    view, live, chosen, gone, newTab, menuWidth = width, tag = "$tag:new-tab",
-                    compact = true, showLabel = width >= 368.dp && LocalDensity.current.fontScale <= 1.3f,
-                )
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            // Where these tabs are, right under the title it qualifies.
+            Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     host,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -131,11 +121,22 @@ internal fun TabsHeader(
                 )
                 Text(
                     stateLine,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.widthIn(max = width * (2f / 3f)),
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.weight(1f)) { TabsViewChooser(tabsView, onTabsView, "$tag:view") }
+                NewTabButton(
+                    view, live, chosen, gone, newTab, menuWidth = width, tag = "$tag:new-tab",
+                    compact = true, showLabel = width >= 368.dp && LocalDensity.current.fontScale <= 1.3f,
                 )
             }
         }
@@ -150,7 +151,6 @@ internal fun TabsHeader(
 @Composable
 private fun TabsViewChooser(current: TabsView, onPick: (TabsView) -> Unit, tag: String) {
     var open by remember { mutableStateOf(false) }
-    val press = remember { MutableInteractionSource() }
     val options = listOf(
         TabsView.List to R.string.tabs_view_list,
         TabsView.TwoColumns to R.string.tabs_view_columns,
@@ -158,35 +158,16 @@ private fun TabsViewChooser(current: TabsView, onPick: (TabsView) -> Unit, tag: 
     )
     val name = stringResource(R.string.tabs_view)
     val value = stringResource(options.first { it.first == current }.second)
-    val shape = RoundedCornerShape(24.dp)
     BoxWithConstraints {
         val menuWidth = maxWidth.coerceAtLeast(240.dp)
-        Row(
-            Modifier
-                .heightIn(min = 48.dp)
-                .pressScale(press, 0.92f)
-                .clip(shape)
-                .border(1.dp, MaterialTheme.colorScheme.outline, shape)
-                .clickable(interactionSource = press, indication = LocalIndication.current, role = Role.Button) { open = true }
-                .semantics {
-                    contentDescription = name
-                    stateDescription = value
-                }
-                .padding(horizontal = 14.dp, vertical = 6.dp)
-                .testTag(tag),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(
-                stringResource(R.string.tabs_view_value, value),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Medium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false).clearAndSetSemantics { },
-            )
-            Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(18.dp))
-        }
+        PillTrigger(
+            label = stringResource(R.string.tabs_view_value, value),
+            active = false,
+            name = name,
+            state = value,
+            openLabel = null,
+            tag = tag,
+        ) { open = true }
         GlassMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.width(menuWidth)) {
             MenuHeading(name)
             Column(Modifier.selectableGroup()) {
