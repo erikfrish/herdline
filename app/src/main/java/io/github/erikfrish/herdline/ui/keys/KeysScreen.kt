@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -26,6 +28,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -112,13 +115,13 @@ fun KeysScreen(app: HerdlineApp, onBack: () -> Unit) {
         title = stringResource(R.string.keys),
         onBack = onBack,
         snackbar = snackbar,
-        bottomBar = {
+        // Add key floats as Add node does on Hosts, rather than in a docked band of its own.
+        floatingActionButton = {
             Box {
-                GlassButton(
-                    stringResource(R.string.add_key),
+                ExtendedFloatingActionButton(
+                    text = { Text(stringResource(R.string.add_key)) },
+                    icon = { Icon(Icons.Default.Add, null) },
                     onClick = { add = true },
-                    primary = true,
-                    icon = Icons.Default.Add,
                     modifier = Modifier.testTag("add_key"),
                 )
                 GlassMenu(expanded = add, onDismissRequest = { add = false }) {
@@ -159,6 +162,8 @@ fun KeysScreen(app: HerdlineApp, onBack: () -> Unit) {
                     onDelete = { dialog = KeyDialog.Delete(identity) },
                 )
             }
+            // Room under the last key for the floating Add key.
+            item { Spacer(Modifier.height(88.dp)) }
         }
     }
 
