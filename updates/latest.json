@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10190,
-    "versionName": "0.6.136",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.136/herdline-0.6.136.apk",
-    "sha256": "e9ac2c350b73058154437814a7168b6c7a4e5d63d192941ae7c31e90b9a3e1b3",
-    "size": 26874387,
+    "versionCode": 10191,
+    "versionName": "0.6.137",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.137/herdline-0.6.137.apk",
+    "sha256": "965f61a776aa74a345e90707b66dd9ba0bb140c344b755e6103870433a68709b",
+    "size": 26875327,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Terminal: no more flicker with omp on classic Herdr hosts: Herdline turns off Herdr's pane scrollbar in its config (unless you set it) and reloads it. From Bellterm.\n- Terminal: a latched Shift in the extra-keys row now upper-cases the next character and is used up, like Ctrl and Alt. From Bellterm.",
-      "zh": "- 终端：在经典 Herdr 主机上运行 omp 不再闪烁：Herdline 会在 Herdr 配置中关闭窗格滚动条（除非你已设置）并重新加载。来自 Bellterm。\n- 终端：附加键行中锁定的 Shift 现在会将下一个字符转为大写并随即释放，与 Ctrl 和 Alt 一致。来自 Bellterm。"
+      "en": "- Connection: a lost link now reconnects by itself (1, 2, 4… up to every 30 s, and at once when the network returns) instead of waiting on Reconnect. A sign-in or host-key question still waits for you.\n- Chat: sessions kept their Chat after a context handoff; before, the handoff cleared Herdline's session labels and Chat stopped working there. Update the OMP integration in Settings and restart OMP sessions to get it.",
+      "zh": "- 连接：断开的连接现在会自动重连（1、2、4 秒……最长每 30 秒一次，网络恢复时立即重连），无需再点“重新连接”。需要登录或确认主机密钥时仍会等待你。\n- 聊天：上下文交接后会话仍保留聊天；此前交接会清除 Herdline 的会话标签，导致该会话的聊天失效。请在设置中更新 OMP 集成并重启 OMP 会话。"
     }
   }
 }
