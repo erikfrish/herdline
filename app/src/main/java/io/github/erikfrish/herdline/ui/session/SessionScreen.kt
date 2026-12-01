@@ -1860,7 +1860,9 @@ fun SessionScreen(
                         val notePane = note?.pane?.takeIf { pane -> view?.panes?.any { it.id == pane } == true }
                         // First in source order, so a banner draws over the card.
                         val cardTab = tab?.let { view?.tabTitle(it.id) }.orEmpty()
-                        harnessCard?.let { card ->
+                        // A lost or ended terminal's own card says what is wrong; "Terminal works fully" over it would not.
+                        val terminalDead = paneUnsupported == ReasonCode.TERMINAL_LOST || paneUnsupported == ReasonCode.TERMINAL_FINISHED
+                        harnessCard?.takeIf { !terminalDead }?.let { card ->
                             // Keyed, so a new card is announced afresh and the one kept under the keyboard is not.
                             key(card) {
                                 HarnessCardSlot(
