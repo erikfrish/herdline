@@ -6,8 +6,12 @@ argv: pane, address, agent, session file, session id, pid and expected
 process start (empty when unbound), as native confirmed them. stdin: the terminal record. Prints the pane report, a
 `@@proc` line, then the process report. A record that is not that claim
 (another terminal, finished, relabelled, another session or another
-foreground process) prints nothing and exits 3, so the command stops
+foreground process), prints nothing and exits 3, so the command stops
 before it reads any file or endpoint; an unreadable record exits 1.
+
+The foreground is the labelled pid, or Herdr's session-restore `flock` that
+runs the agent on exactly the labelled file (identity.rs `wraps`): flock
+forks, so the agent is its child and the label names the child.
 """
 
 import json
@@ -18,6 +22,25 @@ STATES = ("idle", "working", "blocked", "done")
 
 def mapping(value):
     return value if isinstance(value, dict) else {}
+
+
+def base(arg):
+    return arg.rsplit("/", 1)[-1]
+
+
+def wraps(argv, agent, path):
+    """Whether `argv` is a flock running `agent` on exactly `path`."""
+    if not isinstance(argv, list) or not all(isinstance(arg, str) for arg in argv):
+        return False
+    if not argv or base(argv[0]) != "flock":
+        return False
+    at = next((i for i, arg in enumerate(argv) if base(arg) == agent), None)
+    if at is None:
+        return False
+    return any(
+        i not in (0, at) and path in (arg, arg.removeprefix("--resume="), arg.removeprefix("--session="))
+        for i, arg in enumerate(argv)
+    )
 
 
 def main():
@@ -42,8 +65,9 @@ def main():
         and labels.get("herdline.session_file") == path
         and labels.get("herdline.session_id") == session_id
         and labels.get("herdline.pid") == pid
+        and pid.isdecimal()
         and type(live_pid) is int
-        and str(live_pid) == pid
+        and (str(live_pid) == pid or wraps(foreground.get("argv"), agent, path))
         and (not start or (type(live_start) is int and str(live_start) == start))
     )
     if not held:
@@ -60,7 +84,8 @@ def main():
             "source": "herdline-core:" + agent,
         },
     }
-    processes = [{"name": agent, "pid": live_pid}]
+    # The agent's own pid; its process start proves the foreground's run.
+    processes = [{"name": agent, "pid": int(pid)}]
     if type(live_start) is int and live_start > 0:
         processes[0]['start'] = live_start
     sys.stdout.write(json.dumps({"result": {"pane": report}}))

@@ -12,7 +12,9 @@
 //! terminal may list no foreground yet: the claim is recomputed on every
 //! `labels`, `foreground`, `lost`, `finished`, `restarted` and `missed`, and
 //! an early miss is never final. A wrapper that does not exec its agent keeps
-//! another foreground pid and so stays unknown.
+//! another foreground pid and so stays unknown, except `flock`, which Herdr's
+//! session restore puts around OMP (`flock -n FILE omp --resume=FILE`): its
+//! argv must run this agent on the labelled session file ([`wraps`]).
 
 use crate::transcript::{self, Identity};
 use herdr_client::shell_quote;
@@ -76,7 +78,7 @@ pub fn of(record: &Value, pane: &str) -> Result<Identity, Unknown> {
     let Some(foreground) = foreground.filter(|_| live && !address.is_empty()) else {
         return Err(Unknown::NotLive);
     };
-    if foreground != labelled {
+    if foreground != labelled && !wraps(record, agent, file) {
         return Err(Unknown::OtherProcess);
     }
     Ok(Identity {
@@ -88,6 +90,37 @@ pub fn of(record: &Value, pane: &str) -> Result<Identity, Unknown> {
         source: format!("herdline-core:{agent}"),
         kind: "path".to_owned(),
         start: None,
+    })
+}
+
+/// The program name of a path: `/usr/bin/flock` is `flock`.
+fn base(arg: &str) -> &str {
+    arg.rsplit('/').next().unwrap_or(arg)
+}
+
+/// Where `agent` starts in a `flock` foreground's `argv`, or None when the
+/// foreground is not a flock running it.
+fn after_flock<S: AsRef<str>>(argv: &[S], agent: &str) -> Option<usize> {
+    (argv.first().map(|arg| base(arg.as_ref())) == Some("flock"))
+        .then(|| argv.iter().position(|arg| base(arg.as_ref()) == agent))
+        .flatten()
+}
+
+/// Whether the foreground is a `flock` that runs `agent` on exactly `file`:
+/// the command after flock's options is the agent, and the lock path or a
+/// `--resume`/`--session` argument is the labelled file. flock forks rather
+/// than execs, so the agent's own pid (the label) is its child, never the
+/// foreground; anything less specific stays [`Unknown::OtherProcess`].
+fn wraps(record: &Value, agent: &str, file: &str) -> bool {
+    let Some(argv) = record["foreground"]["argv"].as_array() else {
+        return false;
+    };
+    let argv: Vec<&str> = argv.iter().filter_map(Value::as_str).collect();
+    let Some(at) = after_flock(&argv, agent) else {
+        return false;
+    };
+    argv.iter().enumerate().any(|(i, arg)| {
+        i != 0 && i != at && (*arg == file || arg.strip_prefix("--resume=") == Some(file) || arg.strip_prefix("--session=") == Some(file))
     })
 }
 
@@ -109,7 +142,7 @@ pub fn claim(record: &Value, pane: &str) -> Result<Claim, Unknown> {
     let session_id = label(record, "herdline.session_id")
         .ok_or(Unknown::NoLabels)?
         .to_owned();
-    let argv = record
+    let argv: Vec<String> = record
         .get("foreground")
         .and_then(|foreground| foreground.get("argv"))
         .and_then(Value::as_array)
@@ -120,6 +153,11 @@ pub fn claim(record: &Value, pane: &str) -> Result<Claim, Unknown> {
                 .collect()
         })
         .unwrap_or_default();
+    // Behind Herdr's flock restore, the agent's own arguments pick its profile and roots.
+    let argv = match after_flock(&argv, &identity.agent) {
+        Some(at) => argv[at..].to_vec(),
+        None => argv,
+    };
     Ok(Claim {
         identity,
         session_id,

@@ -44,6 +44,25 @@ fn a_wrapper_with_another_foreground_pid_stays_unknown() {
 }
 
 #[test]
+fn herdrs_flock_restore_names_the_labelled_instance() {
+    // As Herdr restores a session: flock forks, so the foreground is flock and the label is omp's pid.
+    let file = "/home/u/.omp/agent/sessions/x/a.jsonl";
+    let restored = record(json!({"pid": 4241, "name": "flock", "argv": ["flock", "-n", file, "omp", format!("--resume={file}")]}));
+    assert_eq!(of(&restored, "p1").unwrap().pid, Some(4242));
+    // The host check reads omp's own arguments for its profile, not flock's.
+    assert_eq!(claim(&restored, "p1").unwrap().argv, vec!["omp".to_owned(), format!("--resume={file}")]);
+    // Another session's file, another program, or no flock at all stays unknown.
+    for argv in [
+        json!(["flock", "-n", "/home/u/.omp/agent/sessions/x/b.jsonl", "omp", "--resume=/home/u/.omp/agent/sessions/x/b.jsonl"]),
+        json!(["flock", "-n", file, "bash"]),
+        json!(["sudo", "omp", format!("--resume={file}")]),
+    ] {
+        let other = record(json!({"pid": 4241, "argv": argv}));
+        assert_eq!(of(&other, "p1"), Err(Unknown::OtherProcess), "{other}");
+    }
+}
+
+#[test]
 fn a_finished_terminal_names_no_instance() {
     let mut value = record(json!({"pid": 4242}));
     value["state"] = json!("finished");

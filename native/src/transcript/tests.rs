@@ -1491,6 +1491,27 @@ fn core_report_of_a_terminal_the_core_no_longer_has_is_pane_gone() {
     assert!(matches!(instance, Err(Error::PaneGone)));
 }
 
+#[test]
+fn core_report_reads_an_agent_herdrs_restore_runs_under_flock() {
+    let file = "/home/u/.omp/agent/sessions/-work/s.jsonl";
+    let mut record = core_record();
+    record["foreground"] = json!({"pid": 41, "argv": ["flock", "-n", file, "/usr/bin/omp", format!("--resume={file}")]});
+    let (instance, _) = core_report(&core_claim(), Some(&record));
+    // The agent's own pid, not flock's: the instance stays the claimed one.
+    assert_eq!(instance.unwrap(), Some(core_claim().identity));
+
+    // A flock around another program, or around the agent on another file, is not the claim.
+    for argv in [
+        json!(["flock", "-n", file, "/usr/bin/bash", format!("--resume={file}")]),
+        json!(["flock", "-n", "/tmp/other.lock", "/usr/bin/omp", "--resume=/home/u/.omp/agent/sessions/-work/t.jsonl"]),
+        json!(["sh", "-c", file, "omp"]),
+    ] {
+        record["foreground"]["argv"] = argv.clone();
+        let (instance, _) = core_report(&core_claim(), Some(&record));
+        assert!(matches!(instance, Err(Error::PaneGone)), "{argv} held: {instance:?}");
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn core_report_fences_the_socket_peer_and_the_foreground_birth() {
