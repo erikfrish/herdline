@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10184,
-    "versionName": "0.6.130",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.130/herdline-0.6.130.apk",
-    "sha256": "b7b27b8397fccead0b9f02d63c181843c9a1cae72e8c5adfaac2c841ae972d81",
-    "size": 26448031,
+    "versionCode": 10185,
+    "versionName": "0.6.131",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.131/herdline-0.6.131.apk",
+    "sha256": "23c806728468b393842f7f3697c70e825c8bc9d8094be5e9bdc09c0f945097f0",
+    "size": 26448027,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Chat: long replies and tables scroll and stream with less work, since their Markdown is no longer parsed again on every redraw.",
-      "zh": "- 聊天：长回复和表格在滚动和流式输出时更省力，Markdown 不再在每次重绘时重新解析。"
+      "en": "- Keys: key cards show a key icon, matching the Settings row.",
+      "zh": "- 密钥：密钥卡片改用钥匙图标，与设置中的条目一致。"
     }
   }
 }
