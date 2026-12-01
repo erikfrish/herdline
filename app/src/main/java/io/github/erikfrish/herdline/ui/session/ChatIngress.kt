@@ -248,13 +248,16 @@ internal fun withdrawRestorable(editor: String, busy: Boolean): Boolean = editor
 
 /**
  * The words for an unusable endpoint: a server the session needs and does
- * not run, or one whose registration could not be trusted, each in its own
- * terms; any other check that failed in the general ones.
+ * not run, one whose registration could not be trusted (two registrations
+ * for one process, or a directory or file with loose permissions, as
+ * herdr-core's discovery reports them), a host without socat, each in its
+ * own terms; any other check that failed in the general ones.
  */
 @StringRes
 internal fun unusableRes(reason: String): Int = when (reason) {
     "needs_server" -> R.string.ingress_needs_server
-    "server_discovery" -> R.string.ingress_server_discovery
+    "server_discovery", "many", "dir", "sidecar" -> R.string.ingress_server_discovery
+    "socat" -> R.string.ingress_socat
     else -> R.string.ingress_unusable
 }
 

@@ -84,6 +84,9 @@ class IngressRouteTest {
         assertEquals(R.string.reason_needs_server, reasonRes("needs_server"))
         assertEquals(R.string.ingress_needs_server, unusableRes("needs_server"))
         assertEquals(R.string.ingress_server_discovery, unusableRes("server_discovery"))
+        // Discovery's own codes for an untrusted registration read as the untrusted server.
+        for (reason in listOf("many", "dir", "sidecar")) assertEquals(reason, R.string.ingress_server_discovery, unusableRes(reason))
+        assertEquals(R.string.ingress_socat, unusableRes("socat"))
         assertEquals(R.string.ingress_unusable, unusableRes("stale"))
     }
 

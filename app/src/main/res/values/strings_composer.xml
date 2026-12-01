@@ -190,9 +190,10 @@
     <string name="ingress_unsupported_summary">Send refused; nothing typed.</string>
     <string name="ingress_details">Details</string>
     <string name="ingress_details_title">Why Chat cannot send</string>
-    <string name="ingress_unusable">Chat\'s line to the agent is there but unusable (%1$s). Chat\'s Send is refused, never typed into the pane.</string>
+    <string name="ingress_unusable">Chat can\'t reach this session\'s agent (failed check: %1$s), so Send is off. Nothing is typed into the pane.</string>
     <string name="ingress_needs_server">This session\'s agent server isn\'t running, so Chat can\'t send to it. Nothing is typed into the pane.</string>
     <string name="ingress_server_discovery">Chat can\'t trust which server belongs to this session (a custom data root, two servers, or loose file permissions), so it refuses rather than guess. Nothing is typed into the pane.</string>
+    <string name="ingress_socat">Chat needs socat on the host to reach this session\'s agent. Install socat there, then reopen the tab. Nothing is typed into the pane.</string>
     <string name="ingress_promote">Steer</string>
     <string name="ingress_promote_gone">Not steered: it had already left the queue.</string>
     <string name="ingress_promote_failed">Couldn\'t steer it: it may still be waiting as a follow-up.</string>
