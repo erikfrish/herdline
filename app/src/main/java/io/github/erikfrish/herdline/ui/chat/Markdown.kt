@@ -501,12 +501,16 @@ private fun Table(table: MdBlock.Table, colors: ChatColors, code: SpanStyle, lin
     val shape = MaterialTheme.shapes.small
     val idColumn = remember(table) { identifierColumn(table) }
     val count = table.rows.size + 1
+    // Every cell parsed once per table: one line a cell, so the columns' rows stay in step, a <br> reading " · ".
+    val cells = remember(table, code, link) {
+        (listOf(table.header) + table.rows).map { row -> row.map { inlineMarkdown(it.replace(BREAK_TAG, " · "), code, link) } }
+    }
     Box(modifier.clip(shape).border(1.dp, colors.border, shape).testTag("chat:table")) {
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             table.header.indices.forEach { column ->
                 Column(Modifier.width(IntrinsicSize.Max)) {
                     for (row in 0 until count) {
-                        val cell = if (row == 0) table.header[column] else table.rows[row - 1][column]
+                        val cell = cells[row][column]
                         val style = ChatType.table.copy(
                             color = colors.text,
                             fontWeight = if (row == 0) FontWeight.SemiBold else FontWeight.Normal,
@@ -527,8 +531,7 @@ private fun Table(table: MdBlock.Table, colors: ChatColors, code: SpanStyle, lin
                                 else -> Alignment.CenterStart
                             },
                         ) {
-                            // One line a cell, so the columns' rows stay in step: a <br> in a cell reads " · ".
-                            InlineText(inlineMarkdown(cell.replace(BREAK_TAG, " · "), code, link), style, colors, softWrap = false, maxLines = 1)
+                            InlineText(cell, style, colors, softWrap = false, maxLines = 1)
                         }
                     }
                 }
