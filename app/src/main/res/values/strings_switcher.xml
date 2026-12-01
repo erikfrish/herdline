@@ -29,7 +29,7 @@
     <string name="working_chip">%1$d working</string>
     <string name="zoom_shared">Zoom (shared)</string>
     <string name="zoom_shared_help">Zoom is Herdr\'s: every client attached to this tab sees it.</string>
-    <string name="switcher_here">here</string>
+    <string name="switcher_here">current</string>
     <string name="switcher_shell">shell</string>
     <string name="connected_empty">Connected</string>
     <string name="switcher_expand">Show panes</string>
