@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10169,
-    "versionName": "0.6.115",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.115/herdline-0.6.115.apk",
-    "sha256": "6dcbacc893c6d2ac1ccb65eb8420f4a48101b9f55397190c14d2ae782773b534",
+    "versionCode": 10170,
+    "versionName": "0.6.116",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.116/herdline-0.6.116.apk",
+    "sha256": "d959d81cd50621dd0b90f53f0a6f37b0c14661fd72b15d21b42b6097a86a1680",
     "size": 26409367,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Tabs header test and exact signed APK install/launch on an emulator; screens reviewed against a local herdr-core with a mock OMP agent; no real-host QA."
+      "reason": "Tabs header test, palette contrast tests, Send keyboard check and exact signed APK install/launch on an emulator; screens reviewed against a local herdr-core with a mock OMP agent; no real-host QA."
     },
     "accepted": false,
     "notes": {
-      "en": "Host form and Tabs polish.\n\n- Add node shows examples in empty Name and Address fields; address and user no longer autocorrect.\n- Tabs subtitle reads \"host · tab count\" right under the title.\n- Includes 0.6.114: one pill style, cool neutral colours, raised menus, aligned list rows.",
-      "zh": "主机表单与标签页细节。\n\n- 添加节点时，名称和地址空栏显示示例；地址和用户名不再自动更正。\n- 标签页副标题在标题下方显示\"主机 · 标签页数量\"。\n- 包含 0.6.114：统一的胶囊样式、冷色中性色、悬浮菜单、对齐的列表行。"
+      "en": "Chat and screens polish.\n\n- Send with the keyboard hidden no longer pops the keyboard back up; Send while typing keeps it.\n- Rounder composer, and its + menu matches the app's menus.\n- Chat paints one background to the screen edge (no strip of the terminal colour under the composer).\n- Hosts: connected pills are green, not amber (amber means Needs input); Return to session sits on a card.\n- Agents: every agent sits on its own card.",
+      "zh": "聊天与界面细节。\n\n- 键盘收起时点发送，不再重新弹出键盘；输入中发送仍保留键盘。\n- 输入框更圆润，+ 菜单与应用其他菜单一致。\n- 聊天页背景一直延伸到屏幕边缘（输入框下方不再出现终端颜色的条）。\n- 主机页：已连接标记为绿色而非琥珀色（琥珀色表示需要输入）；\"返回会话\"显示为卡片。\n- 代理页：每个代理显示为独立卡片。"
     }
   }
 }
