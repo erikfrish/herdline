@@ -25,7 +25,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -64,6 +63,7 @@ import io.github.erikfrish.herdline.data.Identity
 import io.github.erikfrish.herdline.data.Keychain
 import io.github.erikfrish.herdline.ui.components.ConfirmDialog
 import io.github.erikfrish.herdline.ui.components.Group
+import io.github.erikfrish.herdline.ui.components.KeyIcon
 import io.github.erikfrish.herdline.ui.components.Pill
 import io.github.erikfrish.herdline.ui.components.SectionHeader
 import io.github.erikfrish.herdline.ui.components.TextDialog
@@ -224,7 +224,7 @@ private fun KeyCard(
     Group(Modifier.padding(vertical = 6.dp)) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
-                IconBadge(Icons.Default.Lock, if (identity.isDevice) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary, Modifier.size(42.dp))
+                IconBadge(KeyIcon, if (identity.isDevice) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary, Modifier.size(42.dp))
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(identity.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
