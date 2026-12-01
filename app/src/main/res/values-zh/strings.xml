@@ -79,6 +79,8 @@
     <string name="node_name">名称</string>
     <string name="host_address">主机名或 IP 地址</string>
     <string name="host_user">用户名</string>
+    <string name="node_name_hint">构建服务器</string>
+    <string name="host_address_hint">workbox.local 或 100.64.0.5</string>
     <string name="host_port">端口</string>
     <string name="host_session">Herdr 会话</string>
     <string name="host_session_help">通常为 default；每个命名会话是一个独立的守护进程。</string>

@@ -74,6 +74,9 @@
     <string name="node_name">Name (optional)</string>
     <string name="host_address">Host or IP address</string>
     <string name="host_user">User</string>
+    <!-- Examples shown in empty host form fields once focused. -->
+    <string name="node_name_hint">Build server</string>
+    <string name="host_address_hint">workbox.local or 100.64.0.5</string>
     <string name="host_port">Port</string>
     <string name="host_session">Herdr session</string>
     <string name="host_session_help">Usually “default”; named sessions are separate daemons</string>

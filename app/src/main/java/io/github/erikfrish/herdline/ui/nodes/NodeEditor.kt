@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import io.github.erikfrish.herdline.HerdlineApp
@@ -224,7 +225,14 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
 
             SectionHeader(stringResource(R.string.section_connection))
             Fields {
-                GlassField(name, { name = it }, label = { Text(stringResource(R.string.node_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("field:name"))
+                GlassField(
+                    name, { name = it },
+                    label = { Text(stringResource(R.string.node_name)) },
+                    placeholder = { Text(stringResource(R.string.node_name_hint)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.fillMaxWidth().testTag("field:name"),
+                )
                 GlassField(
                     address,
                     { typed ->
@@ -239,6 +247,7 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
                         }
                     },
                     label = { Text(stringResource(R.string.host_address)) },
+                    placeholder = { Text(stringResource(R.string.host_address_hint)) },
                     supportingText = when (addressIssue.takeIf { address.isNotEmpty() }) {
                         AddressProblem.Invalid -> { { Text(stringResource(R.string.editor_address_invalid)) } }
                         AddressProblem.PortInAddress -> { { Text(stringResource(R.string.editor_address_port)) } }
@@ -246,7 +255,7 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
                     },
                     singleLine = true,
                     isError = address.isNotEmpty() && addressIssue != null,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
                     modifier = Modifier.fillMaxWidth().testTag("field:address"),
                 )
                 portInAddress(address)?.let { split ->
@@ -271,6 +280,7 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
                             null
                         },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
                         isError = user.isNotEmpty() && !Node.validUser(user),
                         modifier = Modifier.weight(2f).testTag("field:user"),
                     )
