@@ -100,7 +100,7 @@ internal fun ChatFooter(data: ChatFooterData, cwd: String?, cached: Boolean, col
             if (working != null && model.isNotEmpty()) Text(stringResource(R.string.chat_working), style = compact.copy(color = colors.muted), maxLines = 1)
             if (cached) Text(cachedWord, style = compact.copy(color = colors.blocked), maxLines = 1)
             if (model.isNotEmpty()) Text(model, style = compact.copy(color = colors.accentText), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            else if (working != null) Text(stringResource(R.string.chat_working), style = compact.copy(color = colors.muted), maxLines = 1)
+            else if (working != null) Text(stringResource(R.string.chat_working), style = ChatType.meta.copy(color = colors.muted), maxLines = 1)
         }
         if (directory != null || lastCost != null || data.usage != null) Row(
             Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
@@ -151,14 +151,15 @@ internal fun ChatFooter(data: ChatFooterData, cwd: String?, cached: Boolean, col
     )
 }
 
-/** Reuses Chat's existing pane memory; this composable performs no transcript read or input. */
+/**
+ * The strip above the editor while a turn runs: a spinner, Working and Stop.
+ * At rest nothing shows there; the last reply's quiet line carries its model
+ * and cost. Reuses Chat's existing pane memory; performs no read or input.
+ */
 @Composable
 internal fun ChatSessionFooter(connection: Connection, pane: String, memory: ChatMemory, colors: ChatColors) {
     val kept = memory.of(pane)
-    val history = kept.history ?: return
-    val view by connection.view.collectAsState()
+    val working = kept.workingFooter ?: return
     val state by connection.state.collectAsState()
-    val data = remember(history.entries) { chatFooterData(history.entries) }
-    ChatFooter(data, view?.panes?.firstOrNull { it.id == pane }?.cwd,
-        state !is Connection.State.Connected || kept.read.problem != null, colors, kept.workingFooter)
+    ChatFooter(ChatFooterData(null, null, null), null, state !is Connection.State.Connected || kept.read.problem != null, colors, working)
 }

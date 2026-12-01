@@ -2098,7 +2098,8 @@ private fun Editor(
             else -> Notice(stringResource(causeRes(code ?: "", panel), (panel as? QueuePanel.Unusable)?.reason.orEmpty()), cause = code)
         }
         !attachReady -> Notice(stringResource(R.string.attachment_held), warning = attachState != AttachmentsState.Uploading)
-        sentNoticeShown(draft.sent, value.text, noticeLive) -> draft.sent?.let { sent ->
+        // Chat shows a confirmed message as its own bubble: no notice repeats it.
+        sentNoticeShown(draft.sent, value.text, noticeLive) && !(reading && draft.sent?.state == SentState.Confirmed) -> draft.sent?.let { sent ->
             val reuse = NoticeAction(stringResource(R.string.composer_reuse)) {
                 val text = sent.text
                 value = TextFieldValue(text, TextRange(text.length))
@@ -2222,7 +2223,8 @@ private fun Editor(
         readOnly = busy || !sessionReady,
         fieldCanFocus = sessionReady,
         menu = menu,
-        menuItems = menuItems,
+        // Chat talks to the agent: the terminal-only keys stay in Terminal.
+        menuItems = if (reading) menuItems - setOf(ComposerAction.Insert, ComposerAction.TerminalKeyboard) else menuItems,
         fit = fit,
         attachmentsLine = if (fit.chips) {
             null
@@ -2251,6 +2253,7 @@ private fun Editor(
         // In flight the draft is sending, not locked (QA HB2-w); held once it stays unconfirmed.
         locked = draft.unsettled && !waiting,
         inFlight = waiting,
+        namesPane = !reading,
         onAttachImage = { menu = false; withConsent { pickImages.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
         onAttachFile = { menu = false; withConsent { pickFiles.launch(arrayOf("*/*")) } },
         attachReason = when (attachBlocked) {
@@ -2431,6 +2434,8 @@ internal fun ComposerBand(
     /** Why files can't be attached now, shown under both attach items; null when they can. */
     attachReason: String? = null,
     fieldCanFocus: Boolean = true,
+    /** The To-line names the pane; off in Chat, whose header already does. */
+    namesPane: Boolean = true,
 ) {
     val lockedDescription = stringResource(R.string.composer_locked_description)
     val sendingDescription = stringResource(R.string.composer_sending_description)
@@ -2583,7 +2588,7 @@ internal fun ComposerBand(
                         // 16 sp line when empty or hidden, so the placeholder and
                         // the typed text share one baseline and nothing moves on
                         // the first keystroke or the last delete.
-                        val to = !destinationMismatch
+                        val to = !destinationMismatch && namesPane
                         // A held draft says it is locked where the To-line goes (R1).
                         val lockLine = locked && hasText
                         // Where no chip row shows, the files' state leads the line,

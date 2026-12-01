@@ -509,7 +509,6 @@ private fun ChatContent(
     val persistedItems = remember(shown?.entries) { shown?.let { chatItems(it.entries) }.orEmpty() }
     val identity = shown?.identity
     val footer = remember(shown?.entries) { chatFooterData(shown?.entries.orEmpty()) }
-    val directory = view?.panes?.firstOrNull { it.id == pane }?.cwd
     val images = remember(identity) {
         identity?.let { id -> ChatImages(kept.media, id) { connection.media(mediaRequest(pane, id, it)) } }
     }
@@ -698,6 +697,8 @@ private fun ChatContent(
     // Runs a reply ended, drawn as the "Worked" fold, each with that reply.
     val runs = remember(lines) { lines.completedRuns() }
     val replies = remember(lines) { turnReplies(lines) }
+    // The newest finished reply carries the model and cost in its quiet line (no strip above the editor).
+    val lastReply = remember(lines, replies) { lines.lastOrNull { it.key in replies }?.key }
     val titled = remember(lines) { lines.titledKey }
     val unavailable = chatUnavailable(shown != null, problem != null, readHere, live = linkLive)
     val refused = refusal.takeIf { unavailable }
@@ -911,7 +912,7 @@ private fun ChatContent(
                                 // A finished turn ends on Copy, its reply as written; the turn still being written has none yet,
                                 // and the short window over the keyboard ([dense]) keeps its rows for the reply itself.
                                 replies[line.key]?.takeIf { !dense && (line.key != lines.last().key || status != AgentStatus.Working) }?.let { reply ->
-                                    CopyReply(reply, colors)
+                                    CopyReply(reply, colors, footer.takeIf { line.key == lastReply })
                                 }
                             }
                         }
@@ -975,9 +976,6 @@ private fun ChatContent(
                         failure != null -> item(key = "error") { LiveGap { ErrorRow(failure, colors, onTerminal) } }
                         else -> Unit
                     }
-                    if (dense) item(key = "footer") {
-                        ChatFooter(footer, directory, !linkLive || outage.shown, colors)
-                    }
                 }
             }
             if (pill || away) {
@@ -996,7 +994,6 @@ private fun ChatContent(
                 if (pill) LatestPill(fresh, colors, place, compact = dense, onClick = jump) else JumpToLatest(colors, place, onClick = jump)
             }
         }
-        if (!dense && !footerByEditor && shown != null) ChatFooter(footer, directory, !linkLive || outage.shown, colors)
     }
 }
 
@@ -1044,24 +1041,42 @@ private fun AgentLabel(colors: ChatColors, tabTitle: String?, agent: String) {
     )
 }
 
-/** Copy under a finished reply: the turn's text with its Markdown, for pasting elsewhere. */
+/**
+ * The quiet line under a finished reply: Copy (the turn's text with its
+ * Markdown), and for the newest reply its recorded model and, when it cost
+ * anything, its cost ([meta]).
+ */
 @Composable
-private fun CopyReply(reply: String, colors: ChatColors) {
+private fun CopyReply(reply: String, colors: ChatColors, meta: ChatFooterData? = null) {
     val context = LocalContext.current
-    Row(
-        Modifier
-            .heightIn(min = 48.dp)
-            .clip(CircleShape)
-            .clickable(role = Role.Button) {
-                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("reply", reply))
-            }
-            .padding(horizontal = 4.dp)
-            .testTag("chat:copy_reply"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Icon(CopyIcon, null, Modifier.size(15.dp), tint = colors.muted)
-        Text(stringResource(R.string.chat_copy), style = ChatType.action.copy(color = colors.muted))
+    val facts = remember(meta) {
+        listOfNotNull(
+            meta?.model?.takeIf { it.isNotBlank() },
+            meta?.usage?.cost?.takeIf { it > 0 }?.let { replyCost(it) },
+        ).joinToString(" · ").ifEmpty { null }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier
+                .heightIn(min = 48.dp)
+                .clip(CircleShape)
+                .clickable(role = Role.Button) {
+                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("reply", reply))
+                }
+                .padding(horizontal = 4.dp)
+                .testTag("chat:copy_reply"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(CopyIcon, null, Modifier.size(15.dp), tint = colors.muted)
+            Text(stringResource(R.string.chat_copy), style = ChatType.action.copy(color = colors.muted))
+        }
+        facts?.let {
+            Text(
+                it, style = ChatType.meta.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 8.dp).testTag("chat:reply_meta"),
+            )
+        }
     }
 }
 
