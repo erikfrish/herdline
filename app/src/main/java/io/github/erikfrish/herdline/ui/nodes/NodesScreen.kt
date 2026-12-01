@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -690,7 +691,8 @@ private fun ReturnCard(connection: Connection, saved: SessionPlace?, onOpen: () 
             )
         }
         when (state) {
-            is Connection.State.Connected -> Pill(stringResource(R.string.attached_count, 1), MaterialTheme.colorScheme.tertiary, dot = true)
+            // The title already counts attached hosts; this card only needs to say it opens the session.
+            is Connection.State.Connected -> Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             is Connection.State.Connecting -> Pill(stringResource(R.string.connecting), MaterialTheme.colorScheme.secondary, dot = true)
             is Connection.State.SettingUp -> Pill(stringResource(R.string.herdr_setup_pill), MaterialTheme.colorScheme.secondary, dot = true)
             else -> {}
