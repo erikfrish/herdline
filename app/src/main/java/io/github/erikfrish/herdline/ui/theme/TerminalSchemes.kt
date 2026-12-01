@@ -60,8 +60,9 @@ object TerminalSchemes {
             0x6b7079, 0x9e323b, 0x2f6226, 0x745207, 0x22579e, 0x773d9b, 0x116065, 0x565759,
         ),
         scheme(
-            "herdline-light", "Herdline Light", false, 0x2b2f36, 0xfbfaf7, 0x00696a, SELECTION,
-            // ANSI white 0x8d9198 is 3.03:1 on the page; the scrollbar thumb was measured in the old 0xa0a4ab, 2.40:1 (R14).
+            // A cool page matching the app's neutrals (was warm 0xfbfaf7), at the same contrast:
+            // ANSI white 0x8d9198 is 3.03:1 on it; the scrollbar thumb was measured in the old 0xa0a4ab, 2.40:1 (R14).
+            "herdline-light", "Herdline Light", false, 0x2b2f36, 0xf9fafb, 0x00696a, SELECTION,
             0x2b2f36, 0xc4323d, 0x3d8a2f, 0x9a6b00, 0x1f63c4, 0x8a3fb8, 0x137f86, 0x8d9198,
             0x6b7079, 0xdb4652, 0x4c9e3d, 0xb07d0a, 0x2e75d6, 0x9c50cc, 0x1a9199, 0xd8dade,
         ),
