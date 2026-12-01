@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10192,
-    "versionName": "0.6.138",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.138/herdline-0.6.138.apk",
-    "sha256": "1b423e5ce4fccb7aa55f43241aac113f0265b5ee609ab8b33ee08fe052006337",
-    "size": 26876183,
+    "versionCode": 10194,
+    "versionName": "0.6.140",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.140/herdline-0.6.140.apk",
+    "sha256": "9d623bbe04289cbac46338917ba6494dba5b5b3bbb1896cb02695ee8f5295e71",
+    "size": 26894023,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Built and unit-tested; liveness wiring not emulator-checked; auto-reconnect observed on a live phone with 0.6.137"
+      "reason": "Emulator-checked against a sandboxed herdr-core: key row and terminal upload; hook covered by unit tests; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- Connection: when the network changes or you come back to the app, a link that died silently is noticed within seconds and reconnects, instead of looking connected until SSH gives up on it.",
-      "zh": "- 连接：网络变化或回到应用时，静默断开的连接会在几秒内被发现并重连，而不是一直显示已连接，直到 SSH 放弃。"
+      "en": "- Terminal: the key row now matches Termrover, ten keys a row (Esc Shf Alt ~ Home End PgUp ↑ PgDn ⌫ / Tab Ctrl / - image | ← ↓ →  ⏎). An existing default row switches to it; a row you arranged yourself stays.\n- Terminal: the image key picks a photo or file, copies it to the host and types its path at the cursor.\n- Chat: a subagent running inside an OMP session no longer takes over that session's Chat, so Chat no longer shows the subagent's transcript or \"unusable (many)\". Update the OMP integration in Settings and restart the session.",
+      "zh": "- 终端：按键行改为 Termrover 的布局，每行十个键。原有的默认按键行会切换到新布局；自定义的按键行保持不变。\n- 终端：图片键可选择照片或文件，复制到主机并在光标处输入其路径。\n- 聊天：OMP 会话中运行的子代理不再接管该会话的聊天，不再显示子代理的记录或\"unusable (many)\"。请在设置中更新 OMP 集成并重启会话。"
     }
   }
 }
