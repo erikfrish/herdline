@@ -4,10 +4,10 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10180,
-    "versionName": "0.6.126",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.126/herdline-0.6.126.apk",
-    "sha256": "ade82f3d862be38edbee24c19e2a6ec4c1b3fc0b0c56923ffbd0224890758813",
+    "versionCode": 10181,
+    "versionName": "0.6.127",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.127/herdline-0.6.127.apk",
+    "sha256": "6c6f15e56a27c832d8049c360c1e6f63e332fd88b78a58e9a8878d48f296f718",
     "size": 26431643,
     "minSdk": 29,
     "qa": {
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Chat: each finished reply ends with Copy, which copies the whole reply with its Markdown.\n- Terminal: a tab whose terminal is lost no longer also shows the \"Terminal works fully\" Chat card above the Terminal lost card.",
-      "zh": "- 聊天：每条完成的回复末尾新增\"复制\"，可复制整条回复（保留 Markdown）。\n- 终端：终端已丢失的标签页不再在\"终端丢失\"卡片上方同时显示\"终端完全可用\"的聊天卡片。"
+      "en": "- Tabs: search results highlight the words you typed in each tab's name.\n- Hosts: a connected host's card shows how many agents are working right now.",
+      "zh": "- 标签页：搜索结果会在标签页名称中高亮你输入的字词。\n- 主机：已连接主机的卡片显示当前正在工作的代理数量。"
     }
   }
 }
