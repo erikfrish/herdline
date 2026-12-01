@@ -126,6 +126,17 @@ class ChatLayoutTest {
     }
 
     @Test
+    fun emphasis_nests_and_strike_and_underscore_bold_read() {
+        val code = SpanStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+        assertEquals("Bold italic and bold and struck", inlineMarkdown("***Bold italic*** and __bold__ and ~~struck~~", code).text)
+        assertEquals("foo__bar__baz", inlineMarkdown("foo__bar__baz", code).text)
+        // Code inside bold keeps its chip.
+        val nested = inlineMarkdown("**see `ls`**", code)
+        assertEquals("see ls", nested.text)
+        assertEquals(listOf(4 to 6), nested.getStringAnnotations(INLINE_CODE, 0, nested.length).map { it.start to it.end })
+    }
+
+    @Test
     fun only_web_links_open() {
         assertTrue(openableLink("https://herdr.dev"))
         assertTrue(openableLink("HTTP://herdr.dev"))

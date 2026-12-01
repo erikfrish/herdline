@@ -156,12 +156,23 @@ fun openableLink(target: String): Boolean =
 const val INLINE_CODE = "chat:code"
 
 /**
- * `code`, **bold**, *italic* and [links](…) inside a line. A link opens the
- * browser only for http(s), styled by [link]; any other target stays its
- * plain label. Code is styled by [code] and annotated [INLINE_CODE].
+ * `code`, **bold** (or __bold__), *italic* (or _italic_), ***both***,
+ * ~~struck~~ and [links](…) inside a line; emphasis nests, so a bold span may
+ * hold code or a link. A link opens the browser only for http(s), styled by
+ * [link]; any other target stays its plain label. Code is styled by [code]
+ * and annotated [INLINE_CODE].
  */
 fun inlineMarkdown(text: String, code: SpanStyle, link: TextLinkStyles? = null): AnnotatedString = buildAnnotatedString {
     var i = 0
+    val bold = SpanStyle(fontWeight = FontWeight.SemiBold)
+    /** [token]-wrapped text from [i] in [style], its inside parsed again; false when [token] does not close. */
+    fun span(token: String, style: SpanStyle): Boolean {
+        val end = text.indexOf(token, i + token.length)
+        if (end <= i + token.length) return false
+        withStyle(style) { append(inlineMarkdown(text.substring(i + token.length, end), code, link)) }
+        i = end + token.length
+        return true
+    }
     while (i < text.length) {
         val c = text[i]
         val closeAt = { token: String -> text.indexOf(token, i + token.length).takeIf { it > i + token.length - 1 } }
@@ -175,14 +186,17 @@ fun inlineMarkdown(text: String, code: SpanStyle, link: TextLinkStyles? = null):
                     i = end + 1
                 } else { append(c); i++ }
             }
-            text.startsWith("**", i) -> {
-                val end = closeAt("**")
-                if (end != null && end > i + 2) { withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(text, i + 2, end) }; i = end + 2 } else { append(c); i++ }
-            }
-            (c == '*' || c == '_') && i + 1 < text.length && !text[i + 1].isWhitespace() -> {
+            text.startsWith("***", i) && span("***", bold.copy(fontStyle = FontStyle.Italic)) -> Unit
+            text.startsWith("**", i) && span("**", bold) -> Unit
+            // Not inside a word, as GitHub reads it: foo__bar__baz stays as written.
+            text.startsWith("__", i) && text.getOrNull(i - 1)?.isLetterOrDigit() == true -> { append("__"); i += 2 }
+            text.startsWith("__", i) && span("__", bold) -> Unit
+            text.startsWith("~~", i) && span("~~", SpanStyle(textDecoration = TextDecoration.LineThrough)) -> Unit
+            (c == '*' || c == '_') && i + 1 < text.length && !text[i + 1].isWhitespace() && text[i + 1] != c &&
+                (c == '*' || text.getOrNull(i - 1)?.isLetterOrDigit() != true) -> {
                 val end = closeAt(c.toString())
                 if (end != null && end > i + 1 && (c == '*' || text.getOrNull(end + 1)?.isLetterOrDigit() != true)) {
-                    withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(text, i + 1, end) }; i = end + 1
+                    withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(inlineMarkdown(text.substring(i + 1, end), code, link)) }; i = end + 1
                 } else { append(c); i++ }
             }
             c == '[' -> {
