@@ -8,11 +8,12 @@ import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 
 /*
- * Material Symbols chat_bubble, terminal, palette and vpn_key. The path data
- * is copied from material-icons-extended (Icons.Filled.ChatBubble,
- * Icons.Filled.Terminal, Icons.Filled.Palette, Icons.Filled.VpnKey, Copyright
- * The Android Open Source Project, Apache-2.0), as AgentsIcon.kt does, so the
- * app keeps only the core icons dependency.
+ * Material Symbols chat_bubble, terminal, palette, vpn_key and content_copy.
+ * The path data is copied from material-icons-extended (Icons.Filled.ChatBubble,
+ * Icons.Filled.Terminal, Icons.Filled.Palette, Icons.Filled.VpnKey,
+ * Icons.Filled.ContentCopy, Copyright The Android Open Source Project,
+ * Apache-2.0), as AgentsIcon.kt does, so the app keeps only the core icons
+ * dependency.
  */
 
 /** A speech bubble: the Chat mode, where the header is too tight for the word. */
@@ -48,6 +49,15 @@ val KeyIcon: ImageVector by lazy {
         "VpnKey",
         "M12.65,10C11.83,7.67 9.61,6 7,6c-3.31,0 -6,2.69 -6,6s2.69,6 6,6c2.61,0 4.83,-1.67 5.65,-4H17v4h4v-4h2v-4H12.65z" +
             "M7,14c-1.1,0 -2,-0.9 -2,-2s0.9,-2 2,-2s2,0.9 2,2S8.1,14 7,14z",
+    )
+}
+
+/** Two stacked sheets: Duplicate. */
+val CopyIcon: ImageVector by lazy {
+    symbol(
+        "ContentCopy",
+        "M16,1H4c-1.1,0 -2,0.9 -2,2v14h2V3h12V1z" +
+            "M19,5H8c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,2 2,2h11c1.1,0 2,-0.9 2,-2V7c0,-1.1 -0.9,-2 -2,-2zM19,21H8V7h11v14z",
     )
 }
 

@@ -98,6 +98,7 @@ import io.github.erikfrish.herdline.data.Node
 import io.github.erikfrish.herdline.ui.components.ConfirmDialog
 import io.github.erikfrish.herdline.ui.components.HelpDialog
 import io.github.erikfrish.herdline.ui.components.ConnectionGlyph
+import io.github.erikfrish.herdline.ui.components.CopyIcon
 import io.github.erikfrish.herdline.ui.components.NodeAvatar
 import io.github.erikfrish.herdline.ui.components.Pill
 import io.github.erikfrish.herdline.ui.components.Group
@@ -640,7 +641,7 @@ private fun NodeCard(
                         MenuItem(R.string.node_open, Icons.Default.PlayArrow) { menu = false; onOpen() }
                     }
                     MenuItem(R.string.edit, Icons.Default.Edit) { menu = false; onEdit() }
-                    MenuItem(R.string.duplicate, Icons.Default.Add) { menu = false; onDuplicate() }
+                    MenuItem(R.string.duplicate, CopyIcon) { menu = false; onDuplicate() }
                     if (NodeAction.Disconnect in actions) {
                         MenuItem(R.string.disconnect, Icons.Default.Close) { menu = false; onDisconnect() }
                     }
