@@ -51,7 +51,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
+import androidx.compose.foundation.shape.RoundedCornerShape
+import io.github.erikfrish.herdline.ui.glass.GlassMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -2437,8 +2438,9 @@ internal fun ComposerBand(
     val context = LocalContext.current
     val lines = value.text.count { it == '\n' } + 1
     val hasText = value.text.isNotBlank()
-    // Radius only (M4): the band's heights, paddings and fill are ComposerFit's.
-    val shape = MaterialTheme.shapes.medium
+    // Radius only (M4): the band's heights, paddings and fill are ComposerFit's. Rounder than cards, as the
+    // one control the thumb lives on.
+    val shape = RoundedCornerShape(24.dp)
     Row(
         Modifier
             .fillMaxWidth()
@@ -2460,7 +2462,7 @@ internal fun ComposerBand(
             ) {
                 Icon(Icons.Default.Add, stringResource(R.string.composer_menu), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            DropdownMenu(expanded = menu, onDismissRequest = { onMenu(false) }) {
+            GlassMenu(expanded = menu, onDismissRequest = { onMenu(false) }) {
                 // UR3's pickers lead the menu, also while they can't be used:
                 // then each names why instead of its help.
                 val attachItem = @Composable { title: Int, help: Int, tag: String, onClick: () -> Unit ->

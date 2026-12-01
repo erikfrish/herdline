@@ -1167,7 +1167,9 @@ fun SessionScreen(
         )
     }
 
-    val chromeColor = Color(0xff000000 or scheme.background)
+    // Terminal wears its scheme's page to the screen edges; Chat wears the app's, so no strip of the
+    // terminal page shows under the composer.
+    val chromeColor = if (chatMode) MaterialTheme.colorScheme.background else Color(0xff000000 or scheme.background)
 
     BoxWithConstraints(Modifier.fillMaxSize().background(chromeColor)) {
         // The app-wide window class, so this sidebar and the root rail never disagree.
