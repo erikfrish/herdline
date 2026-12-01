@@ -110,6 +110,14 @@ class ChatLayoutTest {
     }
 
     @Test
+    fun closing_hashes_and_inner_quote_marks_are_not_text() {
+        assertEquals(
+            listOf(MdBlock.Heading(2, "Title"), MdBlock.Heading(3, "C# notes"), MdBlock.Quote("deep"), MdBlock.Quote("one")),
+            markdownBlocks("## Title ##\n### C# notes\n\n> > deep\n>one"),
+        )
+    }
+
+    @Test
     fun a_checklist_item_is_a_task_not_literal_brackets() {
         assertEquals(
             listOf(

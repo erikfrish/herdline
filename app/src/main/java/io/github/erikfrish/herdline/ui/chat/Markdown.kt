@@ -88,6 +88,8 @@ enum class ColumnAlign { Start, Center, End }
 private val HEADING = Regex("^(#{1,6})\\s+(.*)$")
 private val BULLET = Regex("^(\\s*)([-*+]|\\d{1,3}[.)])\\s+(.*)$")
 private val TASK = Regex("^\\[([ xX])]\\s+(.*)$")
+private val CLOSING_HASHES = Regex("\\s+#+\\s*$")
+private val QUOTE_MARKS = Regex("^(\\s*>)+\\s*")
 private val RULE = Regex("^\\s*([-*_])(\\s*\\1){2,}\\s*$")
 private val TABLE_SEPARATOR = Regex("^\\s*\\|?\\s*:?-{3,}:?\\s*(\\|\\s*:?-{3,}:?\\s*)*\\|?\\s*$")
 
@@ -142,7 +144,8 @@ fun markdownBlocks(text: String): List<MdBlock> {
         val bullet = BULLET.matchEntire(line)
         when {
             line.isBlank() -> flush()
-            heading != null -> { flush(); blocks += MdBlock.Heading(heading.groupValues[1].length, heading.groupValues[2]) }
+            // A closing run of #s is decoration, as CommonMark reads it: "## Title ##" is "Title".
+            heading != null -> { flush(); blocks += MdBlock.Heading(heading.groupValues[1].length, heading.groupValues[2].replace(CLOSING_HASHES, "")) }
             RULE.matches(line) -> { flush(); blocks += MdBlock.Rule }
             bullet != null -> {
                 flush()
@@ -154,7 +157,8 @@ fun markdownBlocks(text: String): List<MdBlock> {
                     MdBlock.Bullet(marker, bullet.groupValues[3], bullet.groupValues[1].length / 2)
                 }
             }
-            line.startsWith(">") -> { flush(); blocks += MdBlock.Quote(line.removePrefix(">").trimStart()) }
+            // "> > text" is a quote inside a quote; one bar reads it, without the inner marks.
+            line.startsWith(">") -> { flush(); blocks += MdBlock.Quote(line.replace(QUOTE_MARKS, "")) }
             // A line right under a list item, with no blank between, continues that item (its wrapped
             // text), as CommonMark reads it: it stays under the item's text, not a paragraph of its own.
             paragraph.isEmpty() && index > 0 && lines[index - 1].isNotBlank() && blocks.lastOrNull() is MdBlock.Bullet -> {
