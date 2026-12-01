@@ -434,6 +434,11 @@ impl Pump {
                         tracing::warn!(%error, "theme not applied");
                     }
                 }
+                // Programs read their colours from the core: report the new ones on every stream we drive.
+                let driven: Vec<u32> = self.terms.values().filter(|term| !term.observe).filter_map(|term| term.channel).collect();
+                for channel in driven {
+                    self.send_facts(channel)?;
+                }
                 self.dirty_frame = true;
                 Ok(())
             }
@@ -659,6 +664,20 @@ impl Pump {
         )
     }
 
+    /// This viewer's display (core `Display`): the scheme's colours and, once known, the cell size.
+    fn send_facts(&self, channel: u32) -> Result<()> {
+        let hex = |c: libghostty_vt::style::RgbColor| format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b);
+        let mut facts = json!({
+            "fg": hex(self.theme.foreground),
+            "bg": hex(self.theme.background),
+            "cursor": hex(self.theme.cursor),
+        });
+        if self.cell.0 > 0 && self.cell.1 > 0 {
+            facts["cell"] = json!([self.cell.0, self.cell.1]);
+        }
+        self.link.frame(channel, Kind::Facts, facts.to_string().as_bytes())
+    }
+
     fn attached(
         &mut self,
         terminal: String,
@@ -759,6 +778,11 @@ impl Pump {
             self.interactive.insert(pane.clone(), terminal.clone());
             lock(&self.shared.interactive).insert(pane);
             self.dirty_view = true;
+        }
+        // A program asking its terminal for colours (OSC 10/11) is answered by the core from the
+        // active viewer's facts: report ours, so a light scheme is not taken for the core's dark default.
+        if !observe {
+            self.send_facts(channel)?;
         }
         if let Some(frames) = self.early.remove(&channel) {
             for frame in frames {
