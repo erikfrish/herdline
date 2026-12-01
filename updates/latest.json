@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10178,
-    "versionName": "0.6.124",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.124/herdline-0.6.124.apk",
-    "sha256": "035b211772bc1598d8f03c4c67e3e3e2a4bca168997115f5536e984f7dcc2816",
-    "size": 26431111,
+    "versionCode": 10179,
+    "versionName": "0.6.125",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.125/herdline-0.6.125.apk",
+    "sha256": "11ec5c419f36e4b91f23a6e2570d01b77862d110bb5d85179c958a0e75812bf1",
+    "size": 26431647,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Chat: numbered lists past 9 keep their numbers (10. no longer wraps to 1), and numbers line up with their text.\n- Tabs: the List view labels the open tab \"current\", as the card views do.",
-      "zh": "- 聊天：超过 9 项的编号列表保留完整编号（10. 不再折成 1），编号与文字对齐。\n- 标签页：列表视图中当前标签页的标记与卡片视图一致。"
+      "en": "- Terminal: when a pane's terminal is lost or its program has ended, the card now has a Close button (Close pane for a split, Close tab otherwise), with the usual confirmation.\n- Chat: an empty session shows a chat bubble and a line pointing at the composer.",
+      "zh": "- 终端：窗格的终端丢失或程序已结束时，提示卡片新增\"关闭\"按钮（拆分窗格为\"关闭窗格\"，否则为\"关闭标签页\"），关闭前仍会确认。\n- 聊天：空会话显示对话气泡图标，并提示从下方输入框开始。"
     }
   }
 }
