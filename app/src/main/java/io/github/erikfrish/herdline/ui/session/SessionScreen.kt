@@ -1756,7 +1756,25 @@ fun SessionScreen(
                         // terminal, one the core is still starting) says so, never blank. Only while connected,
                         // and before the outage strip in source order: off the link, Not connected and its
                         // Retry are what the user needs, and the card's tap-eating surface would cover them.
-                        if (state is Connection.State.Connected) paneUnsupported?.let { UnsupportedPaneCard(it, accent) }
+                        if (state is Connection.State.Connected) paneUnsupported?.let { reason ->
+                            // The ⋮ menu's rule: the pane of a split closes alone, a tab's only pane closes with its tab.
+                            val record = desktopRecord
+                            val split = record != null && (view?.panes?.count { it.tab == record.tab } ?: 0) > 1
+                            UnsupportedPaneCard(
+                                reason,
+                                accent,
+                                closeLabel = if (split) R.string.session_close_pane else R.string.session_close_tab,
+                                close = record?.let { pane ->
+                                    {
+                                        prompt = if (split) {
+                                            Prompt.ClosePane(pane.id)
+                                        } else {
+                                            Prompt.CloseTab(pane.tab, view?.tabs?.firstOrNull { it.id == pane.tab }?.label.orEmpty())
+                                        }
+                                    }
+                                },
+                            )
+                        }
                         // The node behind a rejected sign-in, so its password can be asked again.
                         val rejected = (state as? Connection.State.AuthRejected)?.let { rejection ->
                             app.nodes.route(app.nodes.get(node.id) ?: node).getOrNull()?.getOrNull(rejection.hop)

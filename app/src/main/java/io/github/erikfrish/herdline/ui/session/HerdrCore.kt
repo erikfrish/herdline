@@ -48,6 +48,7 @@ import io.github.erikfrish.herdline.core.ShellView
 import io.github.erikfrish.herdline.core.isChatAgent
 import io.github.erikfrish.herdline.ui.glass.GroupShape
 import io.github.erikfrish.herdline.ui.glass.IconBadge
+import io.github.erikfrish.herdline.ui.glass.GlassButton
 
 /** The localized words for a frozen native reason [code], or null for free text, which is shown as it came. */
 @StringRes
@@ -89,10 +90,12 @@ internal fun chatReadable(view: ShellView?, pane: String): Boolean =
 /**
  * Over a herdr-core pane that has no running terminal ([Pane.unsupported]):
  * why, in place of a blank screen, and never an offer to type. It covers the
- * terminal, takes its taps, and changes no grid.
+ * terminal, takes its taps, and changes no grid. A lost or ended terminal
+ * offers what its words ask for: [close], labelled [closeLabel] (the pane of
+ * a split, else its tab, as the ⋮ menu closes them).
  */
 @Composable
-internal fun BoxScope.UnsupportedPaneCard(reason: String, accent: Color) {
+internal fun BoxScope.UnsupportedPaneCard(reason: String, accent: Color, @StringRes closeLabel: Int? = null, close: (() -> Unit)? = null) {
     Box(
         Modifier
             .matchParentSize()
@@ -107,7 +110,12 @@ internal fun BoxScope.UnsupportedPaneCard(reason: String, accent: Color) {
             tone = accent,
             title = stringResource(unsupportedTitle(reason)),
             body = coreReasonText(reason),
-        )
+        ) {
+            val dead = reason == ReasonCode.TERMINAL_LOST || reason == ReasonCode.TERMINAL_FINISHED
+            if (dead && close != null && closeLabel != null) {
+                GlassButton(stringResource(closeLabel), onClick = close, accent = accent, modifier = Modifier.testTag("session:pane_unsupported:close"))
+            }
+        }
     }
 }
 
