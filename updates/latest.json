@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10167,
-    "versionName": "0.6.113",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.113/herdline-0.6.113.apk",
-    "sha256": "c84c66ac288d928dcc88e6cd3fa5e6e478bde19cbdbefc910d54aeabde028653",
+    "versionCode": 10168,
+    "versionName": "0.6.114",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.114/herdline-0.6.114.apk",
+    "sha256": "72ea408d462323cf27fe9ac1a791d3c8683c60d11ff9f027ad2d9b50ffa2cc82",
     "size": 26408439,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Focused Tabs header test and exact signed APK install/launch on an isolated emulator; no live-host QA."
+      "reason": "Focused Tabs header test, palette contrast tests, and exact signed APK install/launch on an emulator; screens reviewed against a local herdr-core with a mock OMP agent; no real-host QA."
     },
     "accepted": false,
     "notes": {
-      "en": "Tabs, redesigned.\n\n- View menu: pick List, Two columns or Workspace rails directly. Search, workspace and filter stay as they are.\n- Tabs stays open on stray taps and drags; Close, Back or a destination closes it.\n- One + in the header: New workspace is in the workspace menu.\n- List rows read like the cards: title, tab number, status. Tapping a split tab shows its panes; Open in its menu goes to the whole tab.\n- Even margins, and scope and filter wrap at large text.\n- herdr-core hosts: Last activity follows live status changes.",
-      "zh": "重新设计的标签页面板。\n\n- 视图菜单：直接选择列表、双列或工作区横排，搜索、工作区和筛选保持不变。\n- 误触或拖动不再关闭面板；用关闭、返回或选择目标关闭。\n- 标题栏只有一个 +：新建工作区移到工作区菜单。\n- 列表行与卡片一致：标题、标签页编号、状态。点按拆分的标签页显示其窗格，菜单中的“打开”进入整个标签页。\n- 统一边距；字号较大时范围和筛选自动换行。\n- herdr-core 主机：“最近活动”随实时状态更新。"
+      "en": "A calmer, consistent look.\n\n- One pill style for View, workspace and Filter in Tabs, and pill chips in Agents.\n- Cool neutral colours throughout: no more beige panels next to blue-grey screens, and buttons stay in one colour family.\n- Menus float above the sheet with rounded corners.\n- Tabs header: host and tab count sit under the title; list rows stay aligned when selected.\n- Agents uses the same large title as Hosts and Settings; Hosts shows the attached count once.",
+      "zh": "更统一、更安静的外观。\n\n- 标签页中的视图、工作区和筛选使用同一种胶囊样式，代理页的筛选也改为胶囊。\n- 全局使用冷色中性色：不再有米色面板，按钮保持同一色系。\n- 菜单以圆角浮在面板之上。\n- 标签页标题栏：主机和标签页数量位于标题下方；选中行保持对齐。\n- 代理页与主机、设置使用相同的大标题；主机页只显示一次已连接数量。"
     }
   }
 }
