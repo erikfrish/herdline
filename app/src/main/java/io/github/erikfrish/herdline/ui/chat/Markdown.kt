@@ -216,7 +216,8 @@ private fun InlineText(
     val hair = 1.dp
     val chipped = if (chips.isEmpty()) modifier else modifier.drawBehind {
         val laid = layout?.takeIf { it.layoutInput.text == text } ?: return@drawBehind
-        val pad = 4.dp.toPx()
+        // Less than a space's width, so the chip never runs over the space next to it.
+        val pad = 2.dp.toPx()
         val hairPx = hair.toPx()
         val inset = 2.dp.toPx()
         val corner = CornerRadius(6.dp.toPx())
