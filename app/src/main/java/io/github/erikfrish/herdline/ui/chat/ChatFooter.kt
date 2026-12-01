@@ -12,7 +12,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
@@ -104,10 +112,16 @@ internal fun ChatFooter(data: ChatFooterData, cwd: String?, cached: Boolean, col
             if (lastCost != null) Text(lastCost, style = compact.copy(color = colors.done), maxLines = 1)
         }
     }
-    if (working != null && (working.onStop != null || working.reason != null)) TextButton(
+    // Stop is the one action while a turn runs: an outlined pill with a stop square, not a bare word.
+    if (working != null && (working.onStop != null || working.reason != null)) OutlinedButton(
         onClick = { working.onStop?.invoke() }, enabled = working.onStop != null && !working.stopping,
-        modifier = Modifier.heightIn(min = 48.dp).testTag("chat:stop"),
-    ) { Text(stringResource(R.string.chat_stop), style = ChatType.meta) }
+        contentPadding = PaddingValues(horizontal = 12.dp),
+        modifier = Modifier.heightIn(min = 36.dp).padding(start = 8.dp).testTag("chat:stop"),
+    ) {
+        Box(Modifier.size(10.dp).clip(RoundedCornerShape(2.dp)).background(LocalContentColor.current))
+        Spacer(Modifier.size(6.dp))
+        Text(stringResource(R.string.chat_stop), style = ChatType.meta)
+    }
     }
     val note = when {
         working?.problem == "unconfirmed" -> stringResource(R.string.chat_stop_failed)
