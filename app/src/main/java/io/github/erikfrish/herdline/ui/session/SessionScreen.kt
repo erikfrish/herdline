@@ -2054,7 +2054,8 @@ fun SessionScreen(
                 modifier = Modifier.testTag("switcher:sheet").semantics { testTagsAsResourceId = true },
                 dragHandle = null,
             ) {
-                Column(Modifier.fillMaxWidth()) {
+                // The sheet's own drag stays off so its list scrolls; a pull from its header closes it.
+                Column(Modifier.fillMaxWidth().pullToDismiss(closeSwitcher)) {
                     // TB1: every view shares one header, whose chooser switches views directly.
                     val showAs: (TabsView) -> Unit = { picked -> app.settings.update { it.copy(tabsView = picked) } }
                     // One qualified host label for the one header in every view (H1).
