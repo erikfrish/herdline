@@ -32,6 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
@@ -125,6 +126,12 @@ class HerdlineApp : Application() {
         // Below Android 13 an in-app language change reaches no configuration callback.
         scope.launch { AppLanguages.changes.drop(1).collect { relocalize() } }
         scope.launch(Dispatchers.IO) { keychain.device(getString(R.string.device_key_name)) }
+        // The network back: every lost link tries again now, not at the end of its wait.
+        getSystemService(android.net.ConnectivityManager::class.java)?.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) {
+                scope.launch { reconnectLostNow() }
+            }
+        })
     }
 
     fun connection(nodeId: String): Connection? = _connections.value[nodeId]
@@ -153,12 +160,50 @@ class HerdlineApp : Application() {
         // Merged here on the main thread only; the map is never touched off it.
         if (passwords.isNotEmpty()) attemptSecrets[node.id] = attemptSecrets[node.id].orEmpty() + passwords
         val attempt = attemptSecrets[node.id].orEmpty()
+        lastDark[node.id] = dark
+        watchLoss(node.id, connection)
         scope.launch(Dispatchers.IO) {
             routeDocument(node, attempt, dark, remember, typed = passwords)
                 .fold(connection::start) { connection.fail(it.message.orEmpty()) }
         }
         ConnectionService.update(this)
         return connection
+    }
+
+    /** The theme each node last attached with, so an automatic reconnect draws the same. */
+    private val lastDark = mutableMapOf<String, Boolean>()
+    /** Automatic tries in a row since each node last connected. */
+    private val lossRetries = mutableMapOf<String, Int>()
+    /** One watcher per node, on its current connection only. */
+    private val lossWatchers = mutableMapOf<String, kotlinx.coroutines.Job>()
+
+    /**
+     * A link lost without the user asking reconnects on its own after
+     * [reconnectDelayMs]: the screen only says it is reconnecting. A loss
+     * that needs a decision (a sign-in, a host key, setup) is not one.
+     */
+    private fun watchLoss(nodeId: String, connection: Connection) {
+        lossWatchers.remove(nodeId)?.cancel()
+        lossWatchers[nodeId] = scope.launch {
+            connection.state.collectLatest { state ->
+                if (state is Connection.State.Connected) lossRetries.remove(nodeId)
+                if (!reconnectsByItself(state)) return@collectLatest
+                val tries = lossRetries[nodeId] ?: 0
+                kotlinx.coroutines.delay(reconnectDelayMs(tries))
+                if (_connections.value[nodeId] !== connection) return@collectLatest
+                lossRetries[nodeId] = tries + 1
+                reconnect(nodes.get(nodeId) ?: return@collectLatest, emptyMap(), lastDark[nodeId] ?: false)
+            }
+        }
+    }
+
+    /** Every link lost on its own reconnects now, from a fresh wait. */
+    private fun reconnectLostNow() {
+        _connections.value.forEach { (nodeId, connection) ->
+            if (!reconnectsByItself(connection.state.value)) return@forEach
+            lossRetries.remove(nodeId)
+            reconnect(nodes.get(nodeId) ?: return@forEach, emptyMap(), lastDark[nodeId] ?: false)
+        }
     }
 
     /** Passwords typed for the attach under way per node ID; cleared when that node is dropped. */
@@ -278,6 +323,9 @@ class HerdlineApp : Application() {
 
     fun disconnectAll() {
         holdNotes()
+        lossWatchers.values.forEach { it.cancel() }
+        lossWatchers.clear()
+        lossRetries.clear()
         _connections.value.values.forEach { it.close() }
         _connections.value = emptyMap()
         attemptSecrets.clear()
@@ -286,6 +334,8 @@ class HerdlineApp : Application() {
     }
 
     private fun drop(nodeId: String, keepSecrets: Boolean = false) {
+        lossWatchers.remove(nodeId)?.cancel()
+        lossRetries.remove(nodeId)
         _connections.value[nodeId]?.close()
         _connections.value = _connections.value - nodeId
         if (!keepSecrets) {
