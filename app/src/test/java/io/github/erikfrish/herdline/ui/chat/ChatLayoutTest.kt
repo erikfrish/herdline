@@ -98,9 +98,15 @@ class ChatLayoutTest {
     fun a_table_needs_its_separator_and_short_rows_are_padded() {
         assertEquals(listOf(MdBlock.Paragraph("| a | b |\n| 1 | 2 |")), markdownBlocks("| a | b |\n| 1 | 2 |"))
         assertEquals(
-            listOf(MdBlock.Table(listOf("a", "b"), listOf(listOf("1", "")))),
+            listOf(MdBlock.Table(listOf("a", "b"), listOf(listOf("1", "")), listOf(ColumnAlign.Start, ColumnAlign.Center))),
             markdownBlocks("| a | b |\n|---|:---:|\n| 1 |"),
         )
+    }
+
+    @Test
+    fun a_table_column_aligns_as_its_separator_marks_it() {
+        val table = markdownBlocks("| a | b | c | d |\n|:---|:---:|---:|---|\n| 1 | 2 | 3 | 4 |").single() as MdBlock.Table
+        assertEquals(listOf(ColumnAlign.Start, ColumnAlign.Center, ColumnAlign.End, ColumnAlign.Start), table.align)
     }
 
     @Test

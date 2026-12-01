@@ -74,10 +74,16 @@ sealed interface MdBlock {
     data class Quote(val text: String) : MdBlock
     /** A fenced block; one still being written has no closing fence yet and shows as code all the same. */
     data class Code(val language: String, val code: String) : MdBlock
-    /** A pipe table: a header row, a `---` separator, then [rows], each padded to the header's width. */
-    data class Table(val header: List<String>, val rows: List<List<String>>) : MdBlock
+    /**
+     * A pipe table: a header row, a `---` separator, then [rows], each padded to the header's width.
+     * [align] is each column's, from the separator: `:---` or `---` start, `:---:` centre, `---:` end.
+     */
+    data class Table(val header: List<String>, val rows: List<List<String>>, val align: List<ColumnAlign> = emptyList()) : MdBlock
     data object Rule : MdBlock
 }
+
+/** A table column's alignment, as its separator cell marks it. */
+enum class ColumnAlign { Start, Center, End }
 
 private val HEADING = Regex("^(#{1,6})\\s+(.*)$")
 private val BULLET = Regex("^(\\s*)([-*+]|\\d{1,3}[.)])\\s+(.*)$")
@@ -115,12 +121,21 @@ fun markdownBlocks(text: String): List<MdBlock> {
             flush()
             val header = cells(line)
             val rows = mutableListOf<List<String>>()
+            val marks = cells(lines[index + 1])
+            val align = header.indices.map { column ->
+                val mark = marks.getOrElse(column) { "" }
+                when {
+                    mark.startsWith(':') && mark.endsWith(':') && mark.length > 1 -> ColumnAlign.Center
+                    mark.endsWith(':') -> ColumnAlign.End
+                    else -> ColumnAlign.Start
+                }
+            }
             index += 2
             while (index < lines.size && lines[index].trimStart().startsWith("|")) {
                 val row = cells(lines[index++])
                 rows += List(header.size) { row.getOrElse(it) { "" } }
             }
-            blocks += MdBlock.Table(header, rows)
+            blocks += MdBlock.Table(header, rows, align)
             continue
         }
         val heading = HEADING.matchEntire(line)
@@ -477,7 +492,11 @@ private fun Table(table: MdBlock.Table, colors: ChatColors, code: SpanStyle, lin
                                     if (row < count - 1) drawLine(rule, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
                                 }
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
-                            contentAlignment = Alignment.CenterStart,
+                            contentAlignment = when (table.align.getOrNull(column)) {
+                                ColumnAlign.Center -> Alignment.Center
+                                ColumnAlign.End -> Alignment.CenterEnd
+                                else -> Alignment.CenterStart
+                            },
                         ) {
                             InlineText(inlineMarkdown(cell, code, link), style, colors, softWrap = false, maxLines = 1)
                         }
