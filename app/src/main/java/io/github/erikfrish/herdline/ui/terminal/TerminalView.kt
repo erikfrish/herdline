@@ -18,6 +18,9 @@ import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
+import android.view.ViewTreeObserver
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -286,8 +289,8 @@ class TerminalView(context: Context) : View(context) {
     private val offsetY: Float
         get() {
             val frame = frame ?: return 0f
-            val anchorRow = shownAnchorRow(frame, height, cellHeight)
-            return viewOffset(height, cellHeight, frame.rows, anchorRow)
+            val anchorRow = shownAnchorRow(frame, shownHeight, cellHeight)
+            return viewOffset(shownHeight, cellHeight, frame.rows, anchorRow)
         }
 
     /** What [onDraw] last drew, as the native core checks it (HG-VIS). */
@@ -303,7 +306,7 @@ class TerminalView(context: Context) : View(context) {
     private fun record(frame: RenderFrame?) {
         val seen = frame?.let {
             val offset = offsetY
-            val area = height
+            val area = shownHeight
             drawnRows(area.toFloat(), offset, cellHeight, it.rows)?.let { rows ->
                 Viewport(
                     frameRows = it.rows,
@@ -387,6 +390,42 @@ class TerminalView(context: Context) : View(context) {
         measureCells()
     }
 
+    /**
+     * How much of this view's bottom the keyboard covers, in px: 0 while the
+     * layout already made room for it. Where it did not (a window that was
+     * not resized, a popup under the keyboard), the rows drawn, the grid and
+     * the viewport the native core checks all end above the keyboard, so the
+     * prompt being typed into is never under it.
+     */
+    private var imeCover = 0
+    private val shownHeight: Int get() = height - imeCover
+    private val coverCheck = ViewTreeObserver.OnPreDrawListener {
+        val now = keyboardCover()
+        if (now != imeCover) {
+            imeCover = now
+            reportGrid()
+            invalidate()
+        }
+        true
+    }
+
+    private fun keyboardCover(): Int {
+        val ime = ViewCompat.getRootWindowInsets(this)?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
+        if (ime <= 0) return 0
+        val at = IntArray(2).also(::getLocationInWindow)
+        return (at[1] + height - (rootView.height - ime)).coerceIn(0, height)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        viewTreeObserver.addOnPreDrawListener(coverCheck)
+    }
+
+    override fun onDetachedFromWindow() {
+        viewTreeObserver.removeOnPreDrawListener(coverCheck)
+        super.onDetachedFromWindow()
+    }
+
     private fun measureCells() {
         paint.textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, fontSizeSp, resources.displayMetrics)
         paint.typeface = regular
@@ -412,7 +451,7 @@ class TerminalView(context: Context) : View(context) {
         val keep = !chat && keepsRows(keepRows, cols, cellWidth.toInt(), cellHeight.toInt(), lastGrid)
         // A new width or cell size is never chrome: keepsRows checks both.
         val chrome = !chat && !fit && !windowMoved && keepsRows(true, cols, cellWidth.toInt(), cellHeight.toInt(), lastGrid)
-        val rows = turn.rows(height, cellHeight, holdGrid, holdHeightPx, lastGrid[1], freeze.cap(width), keep, chrome)
+        val rows = turn.rows(shownHeight, cellHeight, holdGrid, holdHeightPx, lastGrid[1], freeze.cap(width), keep, chrome)
         val cw = cellWidth.toInt()
         val ch = cellHeight.toInt()
         if (!owed && (!chat || turn.fittingChat) &&
@@ -604,7 +643,9 @@ class TerminalView(context: Context) : View(context) {
             if (selection != null || e2.pointerCount > 1) return false
             if (!scrollDirectionDecided) {
                 scrollDirectionDecided = true
-                if (!multiTouchGesture && scrollPin != null && abs(distanceY) > abs(distanceX)) hideKeyboard()
+                // Only back into history (the finger moving down) puts the keyboard away;
+                // dragging toward the prompt keeps it, as a chat does.
+                if (!multiTouchGesture && scrollPin != null && abs(distanceY) > abs(distanceX) && distanceY < 0) hideKeyboard()
             }
             scrollBy(distanceY)
             return true

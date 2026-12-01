@@ -141,6 +141,11 @@ class ConnectionService : Service() {
             app.settings.update { it.copy(liveSummary = false) }
             return START_STICKY
         }
+        if (intent?.action == ACTION_SHOW_SUMMARY) {
+            // The user's own tap on the card: the counts-only dashboard, as its Settings toggle turns on.
+            app.settings.update { it.copy(liveSummary = true) }
+            return START_STICKY
+        }
         if (intent?.action == ACTION_CARD_DISMISSED || intent?.action == ACTION_UNPIN) {
             // Swipe and Unpin both unpin what the live update showed, never
             // pins the plain Attached content left unnamed (NB-C2). The
@@ -475,15 +480,20 @@ class ConnectionService : Service() {
             val disconnect = PendingIntent.getService(
                 this, 1, Intent(this, ConnectionService::class.java).setAction(ACTION_DISCONNECT_ALL), PendingIntent.FLAG_IMMUTABLE,
             )
+            val dashboard = PendingIntent.getService(
+                this, 5, Intent(this, ConnectionService::class.java).setAction(ACTION_SHOW_SUMMARY), PendingIntent.FLAG_IMMUTABLE,
+            )
             val words = attachedContent(ResourceTexts(local), shown.count, shown.title, shown.lock, locked, shown.fields, shown.agents, shown.needYou, shown.connection, attachedTitle(local, shown.connection))
             return builder
+                .setChannelId(AgentNotifications.CHANNEL_QUIET)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(words.main.title)
                 .setContentText(words.main.text)
                 .setShowWhen(false)
+                .addAction(0, local.getString(R.string.live_summary_show), dashboard)
                 .addAction(0, local.getString(R.string.disconnect), disconnect)
                 .setVisibility(AgentNotifications.visibility(shown.lock))
-                .setPublicVersion(AgentNotifications.publicOf(this, AgentNotifications.CHANNEL_LIVE, words.public).setOngoing(true).setShowWhen(false).build())
+                .setPublicVersion(AgentNotifications.publicOf(this, AgentNotifications.CHANNEL_QUIET, words.public).setOngoing(true).setShowWhen(false).build())
                 .build()
         }
         val main = fields.main
@@ -557,7 +567,7 @@ class ConnectionService : Service() {
         AgentNotifications.promotionRequested = promote
         // The pinned-agent preview must not pretend this aggregate is its pinned face.
         preview.value = null
-        fun face() = NotificationCompat.Builder(this, AgentNotifications.CHANNEL_LIVE)
+        fun face() = NotificationCompat.Builder(this, if (promote) AgentNotifications.CHANNEL_LIVE else AgentNotifications.CHANNEL_QUIET)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSmallIcon(glyphIcon(glyph))
@@ -612,6 +622,7 @@ class ConnectionService : Service() {
         private const val ACTION_CARD_DISMISSED = "io.github.erikfrish.herdline.CARD_DISMISSED"
         private const val ACTION_UNPIN = "io.github.erikfrish.herdline.UNPIN"
         private const val ACTION_HIDE_SUMMARY = "io.github.erikfrish.herdline.HIDE_SUMMARY"
+        private const val ACTION_SHOW_SUMMARY = "io.github.erikfrish.herdline.SHOW_SUMMARY"
 
 
         internal val preview = MutableStateFlow<NotificationCardPreview?>(null)

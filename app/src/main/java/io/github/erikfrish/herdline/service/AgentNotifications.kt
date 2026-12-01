@@ -68,6 +68,13 @@ object AgentNotifications {
     const val CHANNEL_CONNECTION = "connection_status"
     const val CHANNEL_LIVE = "live_card"
 
+    /**
+     * The foreground card while it has nothing to promote: plain Attached
+     * content, or a dashboard with every agent idle. Minimum importance, so
+     * it folds into the shade's silent group instead of holding its top.
+     */
+    const val CHANNEL_QUIET = "attached_quiet"
+
     /** Channel IDs of earlier versions, removed on upgrade. */
     private val OBSOLETE_CHANNELS = listOf("agents", "connection")
 
@@ -137,6 +144,7 @@ object AgentNotifications {
                 NotificationChannel(CHANNEL_DONE, texts.getString(R.string.channel_done), NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(CHANNEL_CONNECTION, texts.getString(R.string.channel_connection), NotificationManager.IMPORTANCE_LOW).apply { description = texts.getString(R.string.attached_detail) },
                 NotificationChannel(CHANNEL_LIVE, texts.getString(R.string.channel_live), NotificationManager.IMPORTANCE_LOW),
+                NotificationChannel(CHANNEL_QUIET, texts.getString(R.string.channel_quiet), NotificationManager.IMPORTANCE_MIN),
             ),
         )
     }

@@ -1259,8 +1259,10 @@ fun SessionScreen(
                 val sideComposer = sideComposerWidthDp(sessionWidth.value, typingShort)?.dp?.takeIf { !composerHidden }
                 // The terminal hears the column's height under the header as it is measured, before its own layout.
                 SessionColumn(sideComposer, Modifier.fillMaxSize().background(chromeColor).imePadding(), onRoom = { terminal?.chatRoomPx = it }) {
-                    // A flat wash of the node's colour behind the header, lent to the glass controls on it.
-                    val headerColor = accent.copy(alpha = if (dark) 0.14f else 0.1f).compositeOver(chromeColor)
+                    // A flat wash of the theme's primary over its page behind the header, lent to the glass
+                    // controls on it: the palette's own, in Chat and Terminal alike, never the node's hue.
+                    val headerColor = MaterialTheme.colorScheme.primary.copy(alpha = if (dark) 0.14f else 0.1f)
+                        .compositeOver(MaterialTheme.colorScheme.background)
                     // Compose 1.12 needs an important, non-merging header boundary to occlude its gaps too.
                     // isTraversalGroup does not participate in that pass; this adds no label, action or focus stop.
                     @Suppress("DEPRECATION")
