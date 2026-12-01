@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -93,6 +94,8 @@ internal fun updatesRowDetail(updates: UpdateChecker): String? {
                     stable != null && stable.installable(installed, sdk(), refused) -> stringResource(R.string.updates_stable_available, stable.versionName)
                     stable != null && stable.versionCode < installed -> stringResource(R.string.updates_ahead)
                     candidate != null && candidate.installable(installed, sdk(), refused) -> stringResource(R.string.updates_no_stable_candidate_row)
+                    // No stable build listed: "on the stable build" would be untrue on a test build.
+                    stable == null -> stringResource(R.string.updates_no_stable_newer)
                     else -> stringResource(R.string.updates_on_stable)
                 }
             }
@@ -129,6 +132,12 @@ internal fun AppUpdatesScreen(app: HerdlineApp, onBack: () -> Unit, modifier: Mo
     BackHandler(onBack = onBack)
     // "Updated to X" shows once: leaving the page settles it.
     DisposableEffect(updates) { onDispose { updates.acknowledgeUpdate() } }
+    // A list fetched before this phone updated names only older builds: fetch it again once, on open.
+    LaunchedEffect(updates) {
+        val listed = (updates.check.value as? ReleaseCheck.Checked)?.manifest ?: return@LaunchedEffect
+        val newest = listOfNotNull(listed.stable?.versionCode, listed.candidate?.versionCode).maxOrNull() ?: return@LaunchedEffect
+        if (newest < installed) app.scope.launch { updates.check(force = true) }
+    }
     // Back from Android's install-sources page, opened from here: hand on if allowed, else stay (no loop).
     LifecycleResumeEffect(updates) {
         updates.permissionReturned(app.scope)
