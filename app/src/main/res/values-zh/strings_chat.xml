@@ -79,6 +79,7 @@
     <string name="chat_answer_in_terminal_for">在终端中回答：%1$s</string>
     <string name="chat_error_title">工具失败后已停止</string>
     <string name="chat_empty">此会话中还没有消息。</string>
+    <string name="chat_empty_hint">在下方输入即可开始，代理的回复会显示在这里。</string>
     <string name="chat_you">你</string>
     <string name="chat_new_session_divider">此窗格中的新会话</string>
     <string name="chat_footer_last_reply">最近记录的回复</string>

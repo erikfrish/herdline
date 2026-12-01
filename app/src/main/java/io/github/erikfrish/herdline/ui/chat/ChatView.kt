@@ -117,6 +117,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.erikfrish.herdline.R
+import io.github.erikfrish.herdline.ui.components.ChatIcon
 import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.core.Connection
 import io.github.erikfrish.herdline.core.Harness
@@ -835,12 +836,7 @@ private fun ChatContent(
         Box(Modifier.fillMaxWidth().weight(1f).then(historyModifier)) {
             when {
                 !linkLive && shown == null -> Unit
-                linkLive && kept.read.pending -> Text(
-                    stringResource(R.string.chat_empty),
-                    style = ChatType.body.copy(color = colors.muted),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.align(Alignment.Center).padding(24.dp).testTag("chat:empty"),
-                )
+                linkLive && kept.read.pending -> EmptyChat(colors, Modifier.align(Alignment.Center))
                 unavailable -> Column(
                     Modifier.align(Alignment.Center).padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -867,12 +863,8 @@ private fun ChatContent(
                 }
                 // An empty session says so in the middle of the page; older history, if any, is still one tap away.
                 // A new session in the pane keeps its divider above even while it is empty (R1).
-                items.isEmpty() && !shown.hasOlder && !shown.newSession && status != AgentStatus.Working && status != AgentStatus.Blocked -> Text(
-                    stringResource(R.string.chat_empty),
-                    style = ChatType.body.copy(color = colors.muted),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.align(Alignment.Center).padding(24.dp).testTag("chat:empty"),
-                )
+                items.isEmpty() && !shown.hasOlder && !shown.newSession && status != AgentStatus.Working && status != AgentStatus.Blocked ->
+                    EmptyChat(colors, Modifier.align(Alignment.Center))
                 else -> LazyColumn(
                     state = list,
                     modifier = Modifier.fillMaxSize().testTag("chat:list"),
@@ -1060,6 +1052,21 @@ private fun LoadOlder(loading: Boolean, colors: ChatColors, onLoad: () -> Unit) 
                     .testTag("chat:older"),
             )
         }
+    }
+}
+
+/** A session with nothing in it yet: a bubble, the fact, and where to start. */
+@Composable
+private fun EmptyChat(colors: ChatColors, modifier: Modifier) {
+    Column(modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(ChatIcon, null, Modifier.size(40.dp), tint = colors.border)
+        Text(
+            stringResource(R.string.chat_empty),
+            style = ChatType.body.copy(color = colors.muted),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.testTag("chat:empty"),
+        )
+        Text(stringResource(R.string.chat_empty_hint), style = ChatType.meta.copy(color = colors.dim), textAlign = TextAlign.Center)
     }
 }
 

@@ -112,6 +112,7 @@
     <string name="chat_answer_in_terminal_for">Answer in Terminal: %1$s</string>
     <string name="chat_error_title">Stopped after a failed tool</string>
     <string name="chat_empty">No messages yet in this session.</string>
+    <string name="chat_empty_hint">Write below to start; the agent\'s replies appear here.</string>
     <string name="chat_you">You</string>
     <!-- CT-1: the pane read here vs Herdr's shared focus (design/CHAT-TARGET.md). -->
     <string name="chat_reading_here">Reading here</string>
