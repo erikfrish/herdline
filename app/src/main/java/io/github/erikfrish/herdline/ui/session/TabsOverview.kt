@@ -76,6 +76,11 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -254,27 +259,33 @@ fun TabsOverview(
                     }
                 }
             }
-            when {
-                // The header's subtitle says connecting or disconnected, as the List's does.
-                view == null || state !is Connection.State.Connected -> Unit
-                view.workspaces.isEmpty() -> GlassButton(
-                    stringResource(R.string.new_workspace),
-                    onClick = actions.newWorkspace,
-                    icon = Icons.Default.Add,
-                    modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 48.dp).testTag("overview:new-workspace"),
-                )
-                scoped.gone -> ScopeGone { onScope(null) }
-                rails != null -> if (narrowing && railList.all { it.cards.isEmpty() }) {
-                    NoneMatch(clear)
-                } else {
-                    OverviewRails(railList, rails, narrowing, pins, monitored, actions, unseen, onRailNewTab, hidden, { showHidden = true }) { picking = it.tab.id }
+            // The search, for the cards to mark its words in their titles as the List does.
+            CompositionLocalProvider(LocalOverviewQuery provides query) {
+                when {
+                    // The header's subtitle says connecting or disconnected, as the List's does.
+                    view == null || state !is Connection.State.Connected -> Unit
+                    view.workspaces.isEmpty() -> GlassButton(
+                        stringResource(R.string.new_workspace),
+                        onClick = actions.newWorkspace,
+                        icon = Icons.Default.Add,
+                        modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 48.dp).testTag("overview:new-workspace"),
+                    )
+                    scoped.gone -> ScopeGone { onScope(null) }
+                    rails != null -> if (narrowing && railList.all { it.cards.isEmpty() }) {
+                        NoneMatch(clear)
+                    } else {
+                        OverviewRails(railList, rails, narrowing, pins, monitored, actions, unseen, onRailNewTab, hidden, { showHidden = true }) { picking = it.tab.id }
+                    }
+                    sections.isEmpty() && hidden.count == 0 -> NoneMatch(clear)
+                    else -> OverviewRows(sections, headers, host, rows, pins, monitored, actions, unseen, currentTab, placed, { placed = true }, hidden, { showHidden = true }) { picking = it.tab.id }
                 }
-                sections.isEmpty() && hidden.count == 0 -> NoneMatch(clear)
-                else -> OverviewRows(sections, headers, host, rows, pins, monitored, actions, unseen, currentTab, placed, { placed = true }, hidden, { showHidden = true }) { picking = it.tab.id }
             }
         }
     }
 }
+
+/** The Tabs search, provided by [TabsOverview] to its cards. */
+private val LocalOverviewQuery = staticCompositionLocalOf { "" }
 
 /** The rows: a full-span header per workspace with All chosen, then its tabs in Herdr's tab order, up to two columns. */
 @Composable
@@ -513,8 +524,13 @@ private fun OverviewRow(
                     Text(hiddenBadge, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, maxLines = 1)
                 }
             }
+            val query = LocalOverviewQuery.current
+            val marks = remember(title, query) { matchRanges(title, query) }
             Text(
-                title,
+                if (marks.isEmpty()) AnnotatedString(title) else buildAnnotatedString {
+                    append(title)
+                    marks.forEach { addStyle(SpanStyle(color = scheme.primary, fontWeight = FontWeight.Bold), it.first, it.last + 1) }
+                },
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
