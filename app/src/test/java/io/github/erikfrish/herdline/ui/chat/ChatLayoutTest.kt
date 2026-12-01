@@ -147,6 +147,14 @@ class ChatLayoutTest {
     }
 
     @Test
+    fun escapes_read_as_written_and_an_image_is_a_link_by_its_alt() {
+        assertEquals("file_name and *not italic* and a\\b", inlineMarkdown("file\\_name and \\*not italic\\* and a\\b", SpanStyle()).text)
+        val image = inlineMarkdown("see ![the chart](https://x.dev/c.png)!", SpanStyle(), TextLinkStyles())
+        assertEquals("see the chart!", image.text)
+        assertEquals(listOf("https://x.dev/c.png"), image.getLinkAnnotations(0, image.length).map { (it.item as LinkAnnotation.Url).url })
+    }
+
+    @Test
     fun only_web_links_open() {
         assertTrue(openableLink("https://herdr.dev"))
         assertTrue(openableLink("HTTP://herdr.dev"))

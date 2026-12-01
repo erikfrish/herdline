@@ -177,6 +177,8 @@ fun inlineMarkdown(text: String, code: SpanStyle, link: TextLinkStyles? = null):
         val c = text[i]
         val closeAt = { token: String -> text.indexOf(token, i + token.length).takeIf { it > i + token.length - 1 } }
         when {
+            // A backslash-escaped mark is that character as written: file\_name reads file_name.
+            c == '\\' && text.getOrNull(i + 1)?.let { it in "\\`*_{}[]()#+-.!|~<>" } == true -> { append(text[i + 1]); i += 2 }
             c == '`' -> {
                 val end = closeAt("`")
                 if (end != null) {
@@ -210,6 +212,8 @@ fun inlineMarkdown(text: String, code: SpanStyle, link: TextLinkStyles? = null):
                     withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(inlineMarkdown(text.substring(i + 1, end), code, link)) }; i = end + 1
                 } else { append(c); i++ }
             }
+            // An image the chat cannot show reads as a link to it, its alt text the label: the ! goes.
+            c == '!' && text.getOrNull(i + 1) == '[' && text.indexOf("](", i).let { close -> close > i && text.indexOf(')', close) > close } -> i++
             c == '[' -> {
                 val close = text.indexOf("](", i)
                 val end = if (close > i) text.indexOf(')', close) else -1
