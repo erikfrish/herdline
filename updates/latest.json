@@ -4,10 +4,10 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10177,
-    "versionName": "0.6.123",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.123/herdline-0.6.123.apk",
-    "sha256": "3f8a1b9f16e49128d053b8731443381398f5961f9aefbed655ababff3d6fae1e",
+    "versionCode": 10178,
+    "versionName": "0.6.124",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.124/herdline-0.6.124.apk",
+    "sha256": "035b211772bc1598d8f03c4c67e3e3e2a4bca168997115f5536e984f7dcc2816",
     "size": 26431111,
     "minSdk": 29,
     "qa": {
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- App updates: a test build older than, or the same as, the one on the phone now says so instead of looking like a new update.\n- App updates: a list fetched before the phone updated is fetched again when you open the page.\n- About: with no stable build listed, the updates row no longer claims you're on the stable build.",
-      "zh": "- 应用更新：测试版本不比本机新或与本机相同时会明确说明，不再看起来像新更新。\n- 应用更新：如果列表是在本机更新之前获取的，打开页面时会重新获取。\n- 关于：未列出稳定版时，更新一栏不再误称你使用的是稳定版。"
+      "en": "- Chat: numbered lists past 9 keep their numbers (10. no longer wraps to 1), and numbers line up with their text.\n- Tabs: the List view labels the open tab \"current\", as the card views do.",
+      "zh": "- 聊天：超过 9 项的编号列表保留完整编号（10. 不再折成 1），编号与文字对齐。\n- 标签页：列表视图中当前标签页的标记与卡片视图一致。"
     }
   }
 }
