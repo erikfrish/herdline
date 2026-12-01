@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10186,
-    "versionName": "0.6.132",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.132/herdline-0.6.132.apk",
-    "sha256": "931f1ab76bfa9fa2e7b7af3355cfcc5b3261afc9720808f4d26bf7c23307f1c5",
-    "size": 26467547,
+    "versionCode": 10187,
+    "versionName": "0.6.133",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.133/herdline-0.6.133.apk",
+    "sha256": "f7fd36eedea91dcdbdc16d2918b9cda4842a857778a4b7053041110240ec58e5",
+    "size": 26485747,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Chat: sessions Herdr restored after a restart (run under flock) open in native Chat, not only in Terminal.\n- Chat: quieter. No To-line or metadata strip at rest; the newest answer shows its model and cost next to Copy; while the agent works, one line with Stop; a delivered message is its bubble, with no \"Sent\" notice; Terminal-only actions stay in Terminal.\n- Tabs: a tab Herdr named after its program (such as \"OMP\") is named by its task, as in Agents.\n- Tabs: pull the sheet down from its header to close it; the list still scrolls.",
-      "zh": "- 聊天：Herdr 重启后恢复的会话（经 flock 运行）可在原生聊天中打开，不再只能用终端。\n- 聊天：更简洁。空闲时不再显示收件行和元数据条；最新回复在“复制”旁显示模型和费用；代理工作时只显示一行及“停止”；已送达的消息即为气泡，不再提示“已发送”；仅限终端的操作留在终端。\n- 标签页：以程序命名的标签页（如“OMP”）改按任务命名，与“代理”一致。\n- 标签页：从标题处下拉即可关闭面板，列表仍可滚动。"
+      "en": "- Chat: your message appears the moment you send it, and settles once the agent has it.\n- Chat: new messages fade in smoothly; while the agent works you see what it is doing right now and how long the turn has run.\n- Chat: Send turns into Stop while the agent works; start typing to steer it instead.\n- Chat: Quote an answer or Edit your last message straight into the composer; Copy confirms with a check.\n- Light haptic feedback on Send, Stop, Copy and closing the Tabs sheet; loading and empty states fade instead of jumping.",
+      "zh": "- 聊天：消息一发送就立即显示，代理收到后即确定。\n- 聊天：新消息平滑淡入；代理工作时可看到它正在做什么以及本轮已用时。\n- 聊天：代理工作时发送按钮变为“停止”；开始输入即可改为引导。\n- 聊天：可将回复“引用”或将上一条消息“编辑”到输入框；复制后会显示对勾确认。\n- 发送、停止、复制及关闭标签页面板时有轻触反馈；加载和空状态以淡入淡出切换，不再跳变。"
     }
   }
 }
