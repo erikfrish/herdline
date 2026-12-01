@@ -137,6 +137,16 @@ class ChatLayoutTest {
     }
 
     @Test
+    fun a_bare_web_address_is_a_link_without_its_sentence_punctuation() {
+        val text = inlineMarkdown("See https://herdr.dev/a_b_c. Or (https://x.dev/p) and (https://w.org/A_(b)).", SpanStyle(), TextLinkStyles())
+        assertEquals("See https://herdr.dev/a_b_c. Or (https://x.dev/p) and (https://w.org/A_(b)).", text.text)
+        assertEquals(
+            listOf("https://herdr.dev/a_b_c", "https://x.dev/p", "https://w.org/A_(b)"),
+            text.getLinkAnnotations(0, text.length).map { (it.item as LinkAnnotation.Url).url },
+        )
+    }
+
+    @Test
     fun only_web_links_open() {
         assertTrue(openableLink("https://herdr.dev"))
         assertTrue(openableLink("HTTP://herdr.dev"))

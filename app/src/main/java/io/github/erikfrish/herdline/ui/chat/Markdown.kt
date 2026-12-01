@@ -186,6 +186,17 @@ fun inlineMarkdown(text: String, code: SpanStyle, link: TextLinkStyles? = null):
                     i = end + 1
                 } else { append(c); i++ }
             }
+            // A bare web address opens as a link; read before emphasis so its _ and * stay as written.
+            (text.startsWith("https://", i, ignoreCase = true) || text.startsWith("http://", i, ignoreCase = true)) &&
+                text.getOrNull(i - 1).let { it == null || it.isWhitespace() || it in "(<" } -> {
+                var end = i
+                while (end < text.length && !text[end].isWhitespace() && text[end] != '<' && text[end] != '>') end++
+                // Sentence punctuation after an address is not part of it; a closing ) is only with an opening one inside.
+                while (end > i && (text[end - 1] in ".,;:!?'\"" || (text[end - 1] == ')' && text.substring(i, end).count { it == '(' } < text.substring(i, end).count { it == ')' }))) end--
+                val target = text.substring(i, end)
+                if (link != null) withLink(LinkAnnotation.Url(target, link)) { append(target) } else append(target)
+                i = end
+            }
             text.startsWith("***", i) && span("***", bold.copy(fontStyle = FontStyle.Italic)) -> Unit
             text.startsWith("**", i) && span("**", bold) -> Unit
             // Not inside a word, as GitHub reads it: foo__bar__baz stays as written.
