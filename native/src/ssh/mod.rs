@@ -12,7 +12,7 @@
 
 mod auth;
 
-use crate::{Error, Result};
+use crate::{Error, Result, herdr_config};
 pub use auth::Credential;
 use herdr_client::{Stream, answer_remote_bridge, remote_bridge_command};
 use russh::{
@@ -202,8 +202,11 @@ pub fn open(route: Route, stop: &AtomicBool) -> Result<(Stream, Exec)> {
         return Err(Error::EmptyRoute);
     }
     let command = remote_bridge_command(&route.session)?;
+    let session = route.session.clone();
     let (mut ours, exec) = open_command(route, command, stop)?;
     answer_remote_bridge(&mut ours, stop)?;
+    // Herdr is up: off the connector, keep its pane scrollbar from making omp flicker.
+    herdr_config::spawn(exec.clone(), session);
     Ok((ours, exec))
 }
 
