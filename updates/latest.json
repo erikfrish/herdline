@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10185,
-    "versionName": "0.6.131",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.131/herdline-0.6.131.apk",
-    "sha256": "23c806728468b393842f7f3697c70e825c8bc9d8094be5e9bdc09c0f945097f0",
-    "size": 26448027,
+    "versionCode": 10186,
+    "versionName": "0.6.132",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.132/herdline-0.6.132.apk",
+    "sha256": "931f1ab76bfa9fa2e7b7af3355cfcc5b3261afc9720808f4d26bf7c23307f1c5",
+    "size": 26467547,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Keys: key cards show a key icon, matching the Settings row.",
-      "zh": "- 密钥：密钥卡片改用钥匙图标，与设置中的条目一致。"
+      "en": "- Chat: sessions Herdr restored after a restart (run under flock) open in native Chat, not only in Terminal.\n- Chat: quieter. No To-line or metadata strip at rest; the newest answer shows its model and cost next to Copy; while the agent works, one line with Stop; a delivered message is its bubble, with no \"Sent\" notice; Terminal-only actions stay in Terminal.\n- Tabs: a tab Herdr named after its program (such as \"OMP\") is named by its task, as in Agents.\n- Tabs: pull the sheet down from its header to close it; the list still scrolls.",
+      "zh": "- 聊天：Herdr 重启后恢复的会话（经 flock 运行）可在原生聊天中打开，不再只能用终端。\n- 聊天：更简洁。空闲时不再显示收件行和元数据条；最新回复在“复制”旁显示模型和费用；代理工作时只显示一行及“停止”；已送达的消息即为气泡，不再提示“已发送”；仅限终端的操作留在终端。\n- 标签页：以程序命名的标签页（如“OMP”）改按任务命名，与“代理”一致。\n- 标签页：从标题处下拉即可关闭面板，列表仍可滚动。"
     }
   }
 }
