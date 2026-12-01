@@ -98,6 +98,7 @@ import io.github.erikfrish.herdline.data.Node
 import io.github.erikfrish.herdline.ui.components.ConfirmDialog
 import io.github.erikfrish.herdline.ui.components.HelpDialog
 import io.github.erikfrish.herdline.ui.components.ConnectionGlyph
+import io.github.erikfrish.herdline.ui.components.StatusGlyph
 import io.github.erikfrish.herdline.ui.components.CopyIcon
 import io.github.erikfrish.herdline.ui.components.NodeAvatar
 import io.github.erikfrish.herdline.ui.components.Pill
@@ -666,10 +667,11 @@ private fun ReturnCard(connection: Connection, saved: SessionPlace?, onOpen: () 
     val view = connection.view.collectAsState().value
     val state = connection.state.collectAsState().value
     val host = connection.node.title
-    val place = view?.let { shown ->
-        (sessionEntry(shown, saved)?.tab ?: shown.focusedTab)?.let { shown.spokenTab(it, host) }
-    }
+    val tabId = view?.let { shown -> sessionEntry(shown, saved)?.tab ?: shown.focusedTab }
+    val place = tabId?.let { view.spokenTab(it, host) }
     val title = place?.title ?: host
+    // The tab's state beside its name, as the Tabs list shows it, so "done" reads before the tap.
+    val status = tabId?.let { id -> view.tabs.firstOrNull { it.id == id }?.status }
     Row(
         Modifier
             .fillMaxWidth()
@@ -687,7 +689,10 @@ private fun ReturnCard(connection: Connection, saved: SessionPlace?, onOpen: () 
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                status?.let { StatusGlyph(it, 10.dp) }
+                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             Text(
                 listOfNotNull(place?.workspace, host).distinct().joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
