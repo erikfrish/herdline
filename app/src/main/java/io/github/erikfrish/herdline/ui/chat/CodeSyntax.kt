@@ -35,7 +35,7 @@ private const val CODE_TEXT_CONTRAST = 4.5f
  */
 internal const val CODE_SCAN_LIMIT = 40_000
 
-internal enum class SyntaxKind { SHELL, JSON, PYTHON, JS, KOTLIN, RUST, YAML, TOML, DIFF }
+internal enum class SyntaxKind { SHELL, JSON, PYTHON, JS, KOTLIN, RUST, YAML, TOML, DIFF, GO, C, SWIFT, SQL }
 
 /**
  * Roles over [code] as marked by [language]'s fence label: sorted, never
@@ -125,6 +125,10 @@ private fun syntaxKind(language: String): SyntaxKind? = when (language.trim().lo
     "yaml", "yml" -> SyntaxKind.YAML
     "toml" -> SyntaxKind.TOML
     "diff", "patch", "udiff" -> SyntaxKind.DIFF
+    "go", "golang" -> SyntaxKind.GO
+    "c", "h", "cpp", "c++", "cc", "cxx", "hpp", "objc", "objective-c" -> SyntaxKind.C
+    "swift" -> SyntaxKind.SWIFT
+    "sql", "sqlite", "postgres", "postgresql", "psql", "mysql" -> SyntaxKind.SQL
     else -> null
 }
 
@@ -163,7 +167,48 @@ private val RUST_KEYWORDS = setOf(
     "in", "move", "ref", "dyn", "unsafe", "const", "static", "type", "true", "false",
 )
 private val RUST_TYPES = setOf("Option", "Result", "Some", "None", "Ok", "Err", "String", "Vec", "Box", "Rc", "Arc", "HashMap", "BTreeMap")
+private val GO_KEYWORDS = setOf(
+    "break", "case", "chan", "const", "continue", "default", "defer", "else", "fallthrough", "for", "func",
+    "go", "goto", "if", "import", "interface", "map", "package", "range", "return", "select", "struct",
+    "switch", "type", "var", "nil", "true", "false", "iota",
+)
+private val GO_TYPES = setOf(
+    "bool", "byte", "rune", "string", "error", "int", "int8", "int16", "int32", "int64", "uint", "uint8",
+    "uint16", "uint32", "uint64", "uintptr", "float32", "float64", "complex64", "complex128", "any",
+)
+private val C_KEYWORDS = setOf(
+    "if", "else", "for", "while", "do", "switch", "case", "default", "break", "continue", "return", "goto",
+    "struct", "union", "enum", "typedef", "sizeof", "static", "extern", "const", "volatile", "inline",
+    "class", "public", "private", "protected", "virtual", "override", "template", "typename", "namespace",
+    "using", "new", "delete", "this", "try", "catch", "throw", "nullptr", "NULL", "true", "false", "auto",
+    "constexpr", "noexcept", "operator", "friend", "explicit", "mutable",
+)
+private val C_TYPES = setOf(
+    "void", "char", "short", "int", "long", "float", "double", "signed", "unsigned", "bool", "size_t",
+    "int8_t", "int16_t", "int32_t", "int64_t", "uint8_t", "uint16_t", "uint32_t", "uint64_t", "std", "string", "vector",
+)
+private val SWIFT_KEYWORDS = setOf(
+    "func", "let", "var", "class", "struct", "enum", "protocol", "extension", "import", "if", "else", "guard",
+    "for", "in", "while", "repeat", "switch", "case", "default", "return", "break", "continue", "throw",
+    "throws", "try", "catch", "do", "defer", "init", "self", "Self", "super", "nil", "true", "false", "public",
+    "private", "fileprivate", "internal", "open", "static", "override", "mutating", "async", "await", "some",
+    "any", "where", "as", "is", "inout", "weak", "lazy", "final", "typealias",
+)
+private val SQL_KEYWORDS = setOf(
+    "SELECT", "FROM", "WHERE", "AND", "OR", "NOT", "IN", "IS", "NULL", "AS", "JOIN", "LEFT", "RIGHT", "INNER",
+    "OUTER", "FULL", "CROSS", "ON", "GROUP", "BY", "ORDER", "HAVING", "LIMIT", "OFFSET", "INSERT", "INTO",
+    "VALUES", "UPDATE", "SET", "DELETE", "CREATE", "TABLE", "INDEX", "VIEW", "DROP", "ALTER", "ADD", "COLUMN",
+    "PRIMARY", "KEY", "FOREIGN", "REFERENCES", "UNIQUE", "DEFAULT", "CHECK", "DISTINCT", "UNION", "ALL",
+    "CASE", "WHEN", "THEN", "ELSE", "END", "EXISTS", "BETWEEN", "LIKE", "ILIKE", "WITH", "RETURNING", "ASC",
+    "DESC", "BEGIN", "COMMIT", "ROLLBACK", "TRUE", "FALSE", "COUNT", "SUM", "AVG", "MIN", "MAX", "COALESCE",
+)
+private val SQL_TYPES = setOf(
+    "INT", "INTEGER", "BIGINT", "SMALLINT", "SERIAL", "BIGSERIAL", "TEXT", "VARCHAR", "CHAR", "BOOLEAN",
+    "BOOL", "DATE", "TIMESTAMP", "TIMESTAMPTZ", "NUMERIC", "DECIMAL", "REAL", "FLOAT", "JSON", "JSONB", "UUID", "BYTEA",
+)
 private val TOML_VALUES = setOf("true", "false")
+/** The grammars with C's `/* … */` comments. */
+private val BLOCK_COMMENT_KINDS = setOf(SyntaxKind.JS, SyntaxKind.KOTLIN, SyntaxKind.RUST, SyntaxKind.GO, SyntaxKind.C, SyntaxKind.SWIFT, SyntaxKind.SQL)
 
 /** Word characters: a name is never split mid-word, so `endif` stays itself. */
 private fun isWord(c: Char): Boolean = c.isLetterOrDigit() || c == '_' || c == '$'
@@ -195,11 +240,12 @@ private fun scan(code: String, kind: SyntaxKind, out: MutableList<CodeToken>) {
     val markedComments = kind == SyntaxKind.YAML || kind == SyntaxKind.TOML
     val lineComment = when (kind) {
         SyntaxKind.SHELL, SyntaxKind.PYTHON, SyntaxKind.YAML, SyntaxKind.TOML -> "#"
-        SyntaxKind.JS, SyntaxKind.KOTLIN, SyntaxKind.RUST -> "//"
+        SyntaxKind.JS, SyntaxKind.KOTLIN, SyntaxKind.RUST, SyntaxKind.GO, SyntaxKind.C, SyntaxKind.SWIFT -> "//"
+        SyntaxKind.SQL -> "--"
         else -> null
     }
-    val blockComment = kind == SyntaxKind.JS || kind == SyntaxKind.KOTLIN || kind == SyntaxKind.RUST
-    val triple = kind == SyntaxKind.PYTHON || kind == SyntaxKind.KOTLIN || kind == SyntaxKind.TOML
+    val blockComment = kind in BLOCK_COMMENT_KINDS
+    val triple = kind == SyntaxKind.PYTHON || kind == SyntaxKind.KOTLIN || kind == SyntaxKind.TOML || kind == SyntaxKind.SWIFT
 
     var i = 0
     /** Only whitespace since the line's start (or since a YAML list marker): a key may begin. */
@@ -353,7 +399,9 @@ private fun scan(code: String, kind: SyntaxKind, out: MutableList<CodeToken>) {
                         }
                     }
                 }
-                if (c == '\'' || c == '"' || (kind == SyntaxKind.JS && c == '`')) {
+                // Backticks quote a template in JS and a raw string in Go, both free to span lines.
+                val backtick = kind == SyntaxKind.JS || kind == SyntaxKind.GO
+                if (c == '\'' || c == '"' || (backtick && c == '`')) {
                     val end = stringEnd(i, c, multiline = c == '`')
                     if (end > i) {
                         val key = (kind == SyntaxKind.JSON || markedComments) && isKeyString(end)
@@ -408,6 +456,27 @@ private fun scan(code: String, kind: SyntaxKind, out: MutableList<CodeToken>) {
                         kind == SyntaxKind.RUST -> when {
                             word in RUST_KEYWORDS -> CodeRole.Keyword
                             word in RUST_TYPES -> CodeRole.Type
+                            else -> null
+                        }
+                        kind == SyntaxKind.GO -> when {
+                            word in GO_KEYWORDS -> CodeRole.Keyword
+                            word in GO_TYPES -> CodeRole.Type
+                            else -> null
+                        }
+                        kind == SyntaxKind.C -> when {
+                            word in C_KEYWORDS -> CodeRole.Keyword
+                            word in C_TYPES -> CodeRole.Type
+                            else -> null
+                        }
+                        kind == SyntaxKind.SWIFT -> when {
+                            word in SWIFT_KEYWORDS -> CodeRole.Keyword
+                            word.first().isUpperCase() -> CodeRole.Type
+                            else -> null
+                        }
+                        // SQL is written in either case; the sets are upper.
+                        kind == SyntaxKind.SQL -> when (word.uppercase()) {
+                            in SQL_KEYWORDS -> CodeRole.Keyword
+                            in SQL_TYPES -> CodeRole.Type
                             else -> null
                         }
                         kind == SyntaxKind.TOML -> if (word in TOML_VALUES) CodeRole.Keyword else null

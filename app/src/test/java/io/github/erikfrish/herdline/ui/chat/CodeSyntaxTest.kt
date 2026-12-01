@@ -70,6 +70,10 @@ class CodeSyntaxTest {
             "[[sec]]\n\"k\" = 'v'\n" to "toml",
             "fn main() { let s = \"}}\"; }\n" to "rust",
             "var x: Int = 1 // c\n" to "kotlin",
+            "func main() { s := `raw\nline` // c\n}\n" to "go",
+            "#include <stdio.h>\nint main(void) { return 0; } /* c */\n" to "c",
+            "let s = \"\"\"\nmulti\n\"\"\"\n" to "swift",
+            "select id from t -- note\nWHERE a = 'x';\n" to "sql",
             "a: 1\nb:\n  c: true\n" to "yaml",
         ).forEach { (code, language) ->
             var keyOk: Int? = null
@@ -101,5 +105,25 @@ class CodeSyntaxTest {
     fun a_label_with_extra_fence_text_still_names_its_grammar() {
         assertTrue(codeTokens("echo hi", "bash\n").isNotEmpty())
         assertTrue(codeTokens("echo hi", " shell").isNotEmpty())
+    }
+
+    @Test
+    fun sql_keywords_read_in_either_case_and_its_comment_is_double_dash() {
+        val code = "select id FROM t -- where not\n"
+        val tokens = codeTokens(code, "sql")
+        fun role(word: String) = tokens.firstOrNull { code.substring(it.start, it.end) == word }?.role
+        assertEquals(CodeRole.Keyword, role("select"))
+        assertEquals(CodeRole.Keyword, role("FROM"))
+        assertEquals(CodeRole.Comment, role("-- where not"))
+    }
+
+    @Test
+    fun a_go_raw_string_spans_lines_and_hides_its_keywords() {
+        val code = "x := `if\nfor`\nreturn x\n"
+        val tokens = codeTokens(code, "go")
+        val raw = tokens.single { it.start == code.indexOf('`') }
+        assertEquals(CodeRole.String, raw.role)
+        assertEquals("`if\nfor`", code.substring(raw.start, raw.end))
+        assertTrue(tokens.any { code.substring(it.start, it.end) == "return" && it.role == CodeRole.Keyword })
     }
 }
