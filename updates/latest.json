@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10173,
-    "versionName": "0.6.119",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.119/herdline-0.6.119.apk",
-    "sha256": "89de48ec5ed65770df13ad48ff3d503440803b8c4c3d5deef2d0361e11d8a120",
-    "size": 26413147,
+    "versionCode": 10174,
+    "versionName": "0.6.120",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.120/herdline-0.6.120.apk",
+    "sha256": "9709a6b8208614cc83a89541a5e196fd57a14e2a92d2a9c3bb94a70292b4c22a",
+    "size": 26429531,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Settings icons say what each page is: a palette for Appearance, a terminal for Terminal, a key for Keys.\n- The Tabs filter and Tabs view settings are pills that wrap whole, so no label breaks across lines.\n- When Chat can't reach the agent it says why in plain words, and a host without socat is told to install it.\n- Split right and Split down in the ⋮ menu show the split they make instead of arrows.",
-      "zh": "- 设置图标直观表示各页面：外观为调色板，终端为终端窗口，密钥为钥匙。\n- 标签页筛选和标签页视图设置改为整体换行的胶囊按钮，标签不再断成两行。\n- 聊天无法连接代理时会用通俗语言说明原因；主机缺少 socat 时会提示安装。\n- ⋮ 菜单中的\"向右拆分\"和\"向下拆分\"显示对应的拆分图形，而不是箭头。"
+      "en": "- Chat renders more of the Markdown agents write: checklists as boxes, ~~strikethrough~~, __bold__, ***bold italic***, and emphasis around code or links.\n- Bare web addresses in replies are tappable links; trailing punctuation stays outside them.\n- A table's first column is monospace only when it holds file names or paths, not plain words.\n- Keys: Add key is a floating button, as Add node is on Hosts.\n- Hosts: Duplicate in a host's menu shows a copy icon instead of Add's plus.",
+      "zh": "- 聊天支持更多代理常用的 Markdown：清单显示为复选框，支持 ~~删除线~~、__粗体__、***粗斜体***，以及包含代码或链接的强调。\n- 回复中的裸网址可点击打开；末尾标点不计入链接。\n- 表格首列仅在包含文件名或路径时使用等宽字体，普通文字保持正常字体。\n- 密钥：“添加密钥”改为悬浮按钮，与主机页的“添加节点”一致。\n- 主机：主机菜单中的“复制”使用复制图标，而不是加号。"
     }
   }
 }
