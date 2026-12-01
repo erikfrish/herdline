@@ -220,6 +220,12 @@ internal fun AppUpdatesScreen(app: HerdlineApp, onBack: () -> Unit, modifier: Mo
                                             stringResource(R.string.updates_not_offered),
                                             style = MaterialTheme.typography.bodyMedium,
                                         )
+                                        // A list fetched before this phone updated may still name an older build.
+                                        candidate.versionCode < installed -> Text(
+                                            stringResource(R.string.updates_ahead_candidate, versionName, candidate.versionName),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                        )
+                                        candidate.versionCode == installed -> Text(stringResource(R.string.updates_on_candidate), style = MaterialTheme.typography.bodyMedium)
                                         candidate.installable(installed, sdk(), refused) -> GlassButton(
                                             stringResource(R.string.updates_install_test),
                                             onClick = { confirm = candidate },

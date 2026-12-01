@@ -18,6 +18,8 @@
     <string name="updates_on_stable">You’re on the stable build</string>
     <string name="updates_ahead">Ahead of stable</string>
     <string name="updates_ahead_body">You’re ahead of stable. This phone runs %1$s; stable is %2$s. The app doesn’t install older builds.</string>
+    <string name="updates_on_candidate">You’re on this test build</string>
+    <string name="updates_ahead_candidate">This phone already runs %1$s, newer than this test build (%2$s). Check now for the latest list.</string>
     <string name="updates_no_stable_candidate_row">No stable update · test build available</string>
     <string name="updates_no_stable_newer">No stable build newer than yours</string>
     <string name="updates_not_checked">Not checked yet</string>

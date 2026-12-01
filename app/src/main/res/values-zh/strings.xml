@@ -310,6 +310,8 @@
     <string name="updates_on_stable">你使用的是稳定版</string>
     <string name="updates_ahead">领先于稳定版</string>
     <string name="updates_ahead_body">你领先于稳定版。本机运行 %1$s，稳定版为 %2$s。应用不会安装更旧的版本。</string>
+    <string name="updates_on_candidate">你使用的就是此测试版本</string>
+    <string name="updates_ahead_candidate">本机已运行 %1$s，比此测试版本（%2$s）更新。点“立即检查”获取最新列表。</string>
     <string name="updates_no_stable_candidate_row">没有稳定版更新 · 有测试版本</string>
     <string name="updates_no_stable_newer">没有比本机更新的稳定版</string>
     <string name="updates_not_checked">尚未检查</string>
