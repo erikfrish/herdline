@@ -386,7 +386,8 @@ fun CodeBlock(code: String, colors: ChatColors, language: String = "", modifier:
                 .border(1.dp, colors.border, shape)
                 .testTag("chat:code"),
         ) {
-            Row(Modifier.fillMaxWidth().height(28.dp).padding(start = 12.dp, end = 58.dp), verticalAlignment = Alignment.CenterVertically) {
+            // 28 dp at the default size; a larger font grows the bar instead of pressing the label into the code.
+            Row(Modifier.fillMaxWidth().heightIn(min = 28.dp).padding(start = 12.dp, end = 58.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(language, style = ChatType.codeBar.copy(color = colors.muted), maxLines = 1, modifier = Modifier.weight(1f))
             }
             Text(
@@ -422,7 +423,7 @@ fun CodeBlock(code: String, colors: ChatColors, language: String = "", modifier:
                 .testTag("chat:code:copy"),
             contentAlignment = Alignment.TopCenter,
         ) {
-            Box(Modifier.height(28.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.heightIn(min = 28.dp).padding(vertical = 2.dp), contentAlignment = Alignment.Center) {
                 Text(stringResource(R.string.chat_copy), style = ChatType.action.copy(color = colors.accentText))
             }
         }
