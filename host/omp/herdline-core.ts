@@ -13,6 +13,18 @@ import { ownsRole } from "./herdline-ingress";
 
 const KEYS = ["herdline.agent", "herdline.session_file", "herdline.session_id", "herdline.pid"] as const;
 
+/**
+ * One label queue and one owner per process. A handoff or new session loads
+ * this extension again in the same process: the newest copy owns the labels,
+ * and an older copy shutting down after it must not clear them.
+ */
+type Shared = { pending: Promise<void>; owner?: object };
+const SHARED = Symbol.for("herdline.core.labels");
+function shared(): Shared {
+	const slots = globalThis as unknown as Record<symbol, Shared | undefined>;
+	return (slots[SHARED] ??= { pending: Promise.resolve() });
+}
+
 export default function herdlineCore(pi: ExtensionAPI): void {
 	const terminal = process.env.HC_TERMINAL_ID;
 	if (!terminal || !ownsRole("core", import.meta.url)) return;
@@ -20,12 +32,14 @@ export default function herdlineCore(pi: ExtensionAPI): void {
 		.map(dir => join(dir, "herdr-core"))
 		.find(file => { try { accessSync(file, constants.X_OK); return true; } catch { return false; } });
 	if (!command) { pi.logger.warn("herdline-core: herdr-core executable not found"); return; }
-	let pending = Promise.resolve();
+	const queue = shared();
+	const me = {};
 	let epoch = 0;
 	let stopped = false;
 	const label = (values: string[], version: number) => {
-		pending = pending.then(() => new Promise<void>(resolve => {
-			if (version !== epoch) return resolve();
+		queue.pending = queue.pending.then(() => new Promise<void>(resolve => {
+			// Only this copy's latest call, and only while it still owns the labels.
+			if (version !== epoch || queue.owner !== me) return resolve();
 			const child = spawn(command, ["label", terminal, ...KEYS.map((key, i) => `${key}=${values[i] ?? ""}`)], {
 				stdio: "ignore", timeout: 5000,
 			});
@@ -38,10 +52,11 @@ export default function herdlineCore(pi: ExtensionAPI): void {
 				resolve();
 			});
 		}));
-		return pending;
+		return queue.pending;
 	};
 	const publish = (ctx: ExtensionContext) => {
-		if (stopped) return pending;
+		if (stopped) return queue.pending;
+		queue.owner = me;
 		const version = ++epoch;
 		const file = ctx.sessionManager.getSessionFile();
 		const id = ctx.sessionManager.getSessionId();
@@ -52,7 +67,8 @@ export default function herdlineCore(pi: ExtensionAPI): void {
 	};
 	pi.on("session_start", async (_event, ctx) => { await publish(ctx); status("idle"); });
 	pi.on("session_switch", async (_event, ctx) => { await publish(ctx); status(ctx.isIdle() ? "idle" : "working"); });
-	pi.on("agent_start", () => { status("working"); });
+	// Each turn says again who runs here, so labels lost elsewhere come back by the next prompt.
+	pi.on("agent_start", (_event, ctx) => { status("working"); void publish(ctx); });
 	pi.on("agent_end", event => {
 		if (event.willContinue || event.awaitingAsyncWork) { status("working"); return; }
 		const last = [...event.messages].reverse().find(message => message.role === "assistant");
@@ -61,6 +77,9 @@ export default function herdlineCore(pi: ExtensionAPI): void {
 	});
 	pi.on("session_shutdown", async () => {
 		stopped = true;
+		// A newer copy in this process took over: its labels stay.
+		if (queue.owner !== me) return;
 		await label([], ++epoch);
+		queue.owner = undefined;
 	});
 }
