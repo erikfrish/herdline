@@ -34,8 +34,10 @@ const INCOMING_CAPACITY: usize = 256;
 const VERIFIED_CAPACITY: usize = 64;
 /// How often deadlines are looked at with nothing else to do.
 const TICK: Duration = Duration::from_millis(500);
-/// How long `server.status` may take to prove the link alive.
-const LIVENESS: Duration = Duration::from_secs(8);
+/// How long the link may stay silent after a liveness check before it counts
+/// as dead: a phone just woken behind a VPN can take several seconds to pass
+/// anything, and a link ended too early only reconnects for nothing.
+const LIVENESS: Duration = Duration::from_secs(20);
 /// Longest event line kept while its newline has not arrived.
 const LINE_LIMIT: usize = 4 << 20;
 /// Frames for a channel whose attach is not answered yet.
@@ -496,6 +498,8 @@ impl Pump {
     }
 
     fn frame(&mut self, frame: Frame) -> Result<()> {
+        // Anything arriving proves the link alive; the status reply need not be first in line.
+        self.liveness = None;
         let channel = frame.channel;
         if channel == wire::CONTROL {
             if frame.kind == Some(Kind::Data) {
