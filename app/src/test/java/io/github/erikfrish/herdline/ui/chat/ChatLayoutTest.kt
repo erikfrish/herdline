@@ -159,6 +159,21 @@ class ChatLayoutTest {
     }
 
     @Test
+    fun each_finished_turn_offers_its_whole_reply_as_written() {
+        fun one(item: ChatItem) = ChatLine.Single(item, Gap.Turn, labelled = false)
+        val lines = listOf(
+            one(ChatItem.User("u1", "hi")),
+            one(ChatItem.Assistant("a1", "**First** part", false)),
+            one(ChatItem.Assistant("a2", "Second part\n", false)),
+            one(ChatItem.User("u2", "again")),
+            one(ChatItem.Assistant("a3", "Only one", false)),
+        )
+        assertEquals(mapOf("a2" to "**First** part\n\nSecond part", "a3" to "Only one"), turnReplies(lines))
+        // A turn with nothing the agent wrote offers nothing.
+        assertEquals(emptyMap<String, String>(), turnReplies(listOf(one(ChatItem.User("u", "hi")))))
+    }
+
+    @Test
     fun escapes_read_as_written_and_an_image_is_a_link_by_its_alt() {
         assertEquals("file_name and *not italic* and a\\b", inlineMarkdown("file\\_name and \\*not italic\\* and a\\b", SpanStyle()).text)
         val image = inlineMarkdown("see ![the chart](https://x.dev/c.png)!", SpanStyle(), TextLinkStyles())

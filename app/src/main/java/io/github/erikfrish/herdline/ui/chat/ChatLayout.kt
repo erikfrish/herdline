@@ -168,6 +168,31 @@ fun releasedRuns(lines: List<ChatLine>, held: Set<String>, follow: Boolean, seen
     return held.filterTo(HashSet()) { it in completed }
 }
 
+/**
+ * The reply of each agent turn, by the key of the turn's last line (the next
+ * line is the user's, or none follows): the turn's assistant messages as the
+ * agent wrote them, Markdown kept, a blank line between. A turn with no
+ * assistant text (tools only) has none.
+ */
+fun turnReplies(lines: List<ChatLine>): Map<String, String> {
+    val replies = HashMap<String, String>()
+    val parts = mutableListOf<String>()
+    lines.forEachIndexed { i, line ->
+        val item = (line as? ChatLine.Single)?.item
+        if (item is ChatItem.User) {
+            parts.clear()
+            return@forEachIndexed
+        }
+        if (item is ChatItem.Assistant && item.text.isNotBlank()) parts += item.text.trim()
+        val next = (lines.getOrNull(i + 1) as? ChatLine.Single)?.item
+        if ((i == lines.lastIndex || next is ChatItem.User) && parts.isNotEmpty()) {
+            replies[line.key] = parts.joinToString("\n\n")
+            parts.clear()
+        }
+    }
+    return replies
+}
+
 /** An http(s) address in tool output, ending before whitespace, quotes and closing punctuation. */
 private val OUTPUT_LINK = Regex("""https?://[^\s<>"'`]+""", RegexOption.IGNORE_CASE)
 

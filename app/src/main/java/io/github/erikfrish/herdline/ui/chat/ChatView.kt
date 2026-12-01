@@ -1,5 +1,7 @@
 package io.github.erikfrish.herdline.ui.chat
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -118,6 +120,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.ui.components.ChatIcon
+import io.github.erikfrish.herdline.ui.components.CopyIcon
 import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.core.Connection
 import io.github.erikfrish.herdline.core.Harness
@@ -694,6 +697,7 @@ private fun ChatContent(
     val lines = remember(items, asking) { chatLines(items, asking) }
     // Runs a reply ended, drawn as the "Worked" fold, each with that reply.
     val runs = remember(lines) { lines.completedRuns() }
+    val replies = remember(lines) { turnReplies(lines) }
     val titled = remember(lines) { lines.titledKey }
     val unavailable = chatUnavailable(shown != null, problem != null, readHere, live = linkLive)
     val refused = refusal.takeIf { unavailable }
@@ -904,6 +908,10 @@ private fun ChatContent(
                                         ToolGroupRow(line, colors, expanded, runs[line.key], dense)
                                     }
                                 }
+                                // A finished turn ends on Copy, its reply as written; the turn still being written has none yet.
+                                replies[line.key]?.takeIf { line.key != lines.last().key || status != AgentStatus.Working }?.let { reply ->
+                                    CopyReply(reply, colors)
+                                }
                             }
                         }
                     }
@@ -1033,6 +1041,27 @@ private fun AgentLabel(colors: ChatColors, tabTitle: String?, agent: String) {
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.padding(bottom = 4.dp),
     )
+}
+
+/** Copy under a finished reply: the turn's text with its Markdown, for pasting elsewhere. */
+@Composable
+private fun CopyReply(reply: String, colors: ChatColors) {
+    val context = LocalContext.current
+    Row(
+        Modifier
+            .heightIn(min = 48.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button) {
+                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("reply", reply))
+            }
+            .padding(horizontal = 4.dp)
+            .testTag("chat:copy_reply"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(CopyIcon, null, Modifier.size(15.dp), tint = colors.muted)
+        Text(stringResource(R.string.chat_copy), style = ChatType.action.copy(color = colors.muted))
+    }
 }
 
 @Composable
