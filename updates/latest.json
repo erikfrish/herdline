@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10188,
-    "versionName": "0.6.134",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.134/herdline-0.6.134.apk",
-    "sha256": "723223e108b719ace11567d8a826ac21ce10cf17c7d4508a7f8085e5d77b3a60",
-    "size": 26492915,
+    "versionCode": 10189,
+    "versionName": "0.6.135",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.135/herdline-0.6.135.apk",
+    "sha256": "015ea881971ecf0db93366ecdba4eebe6426547181cd7332a66e8cb113d7d841",
+    "size": 26492891,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Chat: Stop works through OMP's own stop instead of pressing a key in the pane, so a pane sized for another screen no longer blocks it. Update the OMP integration in Settings and restart OMP sessions to get it.\n- Chat: no more \"Use checked pane input\" choice; when OMP has no control API, Chat types into the checked pane on its own, with the same safety checks.\n- Chat: Quote and Edit open the keyboard right away.",
-      "zh": "- 聊天：“停止”改用 OMP 自身的停止，而不是在窗格中按键，因此为其他屏幕调整尺寸的窗格不再阻止停止。请在设置中更新 OMP 集成并重启 OMP 会话。\n- 聊天：不再需要选择“使用经过检查的窗格输入”；OMP 没有控制 API 时，聊天会自动在经过检查的窗格中输入，安全检查不变。\n- 聊天：“引用”和“编辑”会立即打开键盘。"
+      "en": "- Chat: the status line is back over the message box, as one quiet line: model and folder, with cost or tokens on the right. Tap it for details. While the agent works it turns into the working line.",
+      "zh": "- 聊天：输入框上方的状态行回来了，精简为一行：模型和文件夹，右侧显示费用或令牌数；点按查看详情。代理工作时它会变为工作状态行。"
     }
   }
 }
