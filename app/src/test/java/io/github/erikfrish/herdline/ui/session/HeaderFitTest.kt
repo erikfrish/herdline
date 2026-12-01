@@ -53,4 +53,13 @@ class HeaderFitTest {
         assertEquals(HeaderFit(glyphs = false, wrapped = true), headerFit(308.dp, 130.dp, 110.dp))
         assertEquals(wrappedGlyphs, headerFit(307.dp, 130.dp, 110.dp))
     }
+
+    @Test
+    fun aLargerFontKeepsTheTabNameReadableByTakingGlyphs() {
+        // 411 dp at font 1.5, words about 165 dp: 411 - 108 - 12 - 165 = 126 dp, over 96 but under 144.
+        assertEquals(words, headerFit(411.dp, 165.dp, null))
+        assertEquals(glyphs, headerFit(411.dp, 165.dp, null, fontScale = 1.5f))
+        // Font 1.0 is unchanged.
+        assertEquals(words, headerFit(346.dp, 130.dp, null, fontScale = 1f))
+    }
 }

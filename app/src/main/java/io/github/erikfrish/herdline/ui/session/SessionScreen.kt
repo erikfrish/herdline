@@ -293,10 +293,13 @@ internal data class HeaderFit(val glyphs: Boolean, val wrapped: Boolean)
  * without the chip always stay on one row (the place keeps its 48 dp floor). With the chip, one row
  * only while the place keeps [PlaceNarrow] and the chip its whole count; else the chip, Chat | Terminal
  * and ⋮ move to a second row under ← and the place, in words if they fit there, else as glyphs.
+ * At a larger [fontScale] the place needs as much more room before words win, so the tab's name
+ * is not cut to a few letters beside Chat | Terminal.
  */
-internal fun headerFit(width: Dp, modeWords: Dp, chip: Dp?): HeaderFit {
+internal fun headerFit(width: Dp, modeWords: Dp, chip: Dp?, fontScale: Float = 1f): HeaderFit {
     val chipWidth = chip?.coerceAtLeast(48.dp)
-    if (width - HeaderFixed - 4.dp * 3 - (chipWidth?.plus(4.dp) ?: 0.dp) - modeWords >= PlaceNarrow) return HeaderFit(glyphs = false, wrapped = false)
+    val placeNarrow = PlaceNarrow * fontScale.coerceAtLeast(1f)
+    if (width - HeaderFixed - 4.dp * 3 - (chipWidth?.plus(4.dp) ?: 0.dp) - modeWords >= placeNarrow) return HeaderFit(glyphs = false, wrapped = false)
     if (chipWidth == null || width - HeaderFixed - 1.dp * 4 - chipWidth - 48.dp * 2 >= PlaceNarrow) return HeaderFit(glyphs = true, wrapped = false)
     return HeaderFit(glyphs = chipWidth + 4.dp + modeWords + 4.dp + 48.dp > width - 12.dp, wrapped = true)
 }
@@ -1452,7 +1455,7 @@ fun SessionScreen(
                                         // One rule for Chat and Terminal: Chat | Terminal shows its words only while they
                                         // leave the place its room (and, merged, the strip its share); else its glyphs.
                                         // Merged, the place is at most MergedPlaceWidth and the strip keeps at least PlaceNarrow.
-                                        val fit = headerFit(maxWidth, modeWords, chipWidth)
+                                        val fit = headerFit(maxWidth, modeWords, chipWidth, LocalDensity.current.fontScale)
                                         val compactMode = if (short) {
                                             maxWidth - HeaderFixed - 4.dp * 4 - chipShare - modeWords < MergedPlaceWidth + PlaceNarrow
                                         } else {
