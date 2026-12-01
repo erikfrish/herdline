@@ -195,4 +195,12 @@ class SwitcherModelTest {
         assertEquals(listOf("t:t4", "p:p5"), calm.without(hidden.keys).rows().map { it.key })
         assertEquals(HiddenRows(emptySet(), 0), calm.hiddenRows(hideShells = false, hideIdleDone = false))
     }
+
+    @Test
+    fun aResultTitleMarksEveryQueryWordItHolds() {
+        assertEquals(listOf(0..2, 13..15), matchRanges("ompchat stockomp", "OMP"))
+        // Two words that touch merge into one mark; a word not there marks nothing.
+        assertEquals(listOf(0..6), matchRanges("ompchat", "omp chat zzz"))
+        assertEquals(emptyList<IntRange>(), matchRanges("ompchat", "  "))
+    }
 }

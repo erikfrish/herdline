@@ -82,6 +82,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -276,7 +279,7 @@ fun Switcher(
     val hereRow = if (reading && here == null) null else hereKey(view, here)
     val desktopRow = hereKey(view, view?.focusedPane).takeIf { reading && it != hereRow }
     val spoken = mapOf(hereRow to readingHere, desktopRow to onDesktop).filterKeys { reading && it != null }
-    val style = RowStyle(accent, pins.toSet(), monitored, actions, hereRow, held, view, unseen, spoken)
+    val style = RowStyle(accent, pins.toSet(), monitored, actions, hereRow, held, view, unseen, spoken, query)
     // Split tabs start expanded when they hold the focused or a needs-you pane.
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
     fun startsOpen(tab: SwitchTarget.TabRow): Boolean {
@@ -492,6 +495,8 @@ private class RowStyle(
     val unseen: Set<String>,
     /** A row's spoken state by key (CT-1: "Reading here", "On desktop"); empty outside Chat. */
     val spoken: Map<String?, String> = emptyMap(),
+    /** The search typed, whose words each result's title marks. */
+    val query: String = "",
 ) {
     /** The pane behind [target] whose delivery is unconfirmed, or null; a tab is held when any of its panes is. */
     fun heldPane(target: SwitchTarget): String? = when (target) {
@@ -926,6 +931,7 @@ private fun TargetRow(
                 hiddenBadge,
             ),
             hereLabel = stringResource(R.string.switcher_here),
+            highlight = style.query,
             trailing = if (target.panes > 1) {
                 {
                     IconButton(onClick = { onToggle?.invoke() }, modifier = Modifier.testTag("switcher:expand:${target.tab.id}")) {
@@ -982,6 +988,7 @@ private fun TargetRow(
                 hiddenBadge,
             ),
             hereLabel = stringResource(R.string.switcher_here),
+            highlight = style.query,
             pinned = pinned,
             tag = if (target.agent != null) "agent:${target.pane.id}" else "pane:${target.pane.id}",
             menu = { close ->
@@ -1010,6 +1017,8 @@ private fun Entry(
     detail: String?,
     badges: List<String>,
     hereLabel: String,
+    /** Search words to mark in [title]. */
+    highlight: String = "",
     tag: String,
     minHeight: Dp = 48.dp,
     pinned: Boolean = false,
@@ -1058,8 +1067,13 @@ private fun Entry(
         ) {
             leading()
             Column(Modifier.weight(1f).padding(vertical = if (compact) 4.dp else 8.dp)) {
+                // The search's words stand out in each result, so why it matched reads at a glance.
+                val marks = remember(title, highlight) { matchRanges(title, highlight) }
                 Text(
-                    title,
+                    if (marks.isEmpty()) AnnotatedString(title) else buildAnnotatedString {
+                        append(title)
+                        marks.forEach { addStyle(SpanStyle(color = accent, fontWeight = FontWeight.Bold), it.first, it.last + 1) }
+                    },
                     style = titleStyle,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1,

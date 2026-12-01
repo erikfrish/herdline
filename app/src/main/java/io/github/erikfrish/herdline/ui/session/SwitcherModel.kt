@@ -192,6 +192,27 @@ fun List<WorkspaceGroup>.narrowed(query: String, filter: SwitcherFilter): List<W
     }
 }
 
+/**
+ * Where [query]'s words occur in [text], as [narrowed] reads them (ignoring
+ * case): sorted and merged where they touch or overlap, for a result's title
+ * to mark what matched.
+ */
+fun matchRanges(text: String, query: String): List<IntRange> {
+    val words = query.split(' ').filter { it.isNotBlank() }
+    if (words.isEmpty() || text.isEmpty()) return emptyList()
+    val hits = words.flatMap { word ->
+        generateSequence(text.indexOf(word, ignoreCase = true).takeIf { it >= 0 }) { from ->
+            text.indexOf(word, from + 1, ignoreCase = true).takeIf { it >= 0 }
+        }.map { it until it + word.length }.toList()
+    }.sortedBy { it.first }
+    val merged = mutableListOf<IntRange>()
+    for (hit in hits) {
+        val last = merged.lastOrNull()
+        if (last != null && hit.first <= last.last + 1) merged[merged.lastIndex] = last.first..maxOf(last.last, hit.last) else merged += hit
+    }
+    return merged
+}
+
 private fun haystack(row: SwitchTarget): String {
     val parts = mutableListOf(row.workspace.label, row.workspace.branch, row.workspace.worktree, row.tab.label)
     when (row) {
