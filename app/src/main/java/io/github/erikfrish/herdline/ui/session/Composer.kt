@@ -83,6 +83,7 @@ import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -1813,6 +1814,10 @@ private fun Editor(
     }
     // The one gate both buttons, the + menu and the larger editor share.
     val busy = draftBusy
+    // The field locks while a delivery runs; unlocking a focused field shows the keyboard again.
+    // A Send with the keyboard down drops focus first, so the keyboard stays down once it settles.
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(busy) { if (busy && !imeVisible) focusManager.clearFocus() }
     // Files hold the draft back until each is uploaded for this very target.
     val attachReady = attachState == AttachmentsState.None || attachState == AttachmentsState.Ready
     // Why Insert is off, named in the + menu; the desktop is never moved for it (TC-RCPT-4).
