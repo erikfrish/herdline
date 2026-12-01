@@ -36,6 +36,7 @@ internal fun Modifier.pullToDismiss(onDismiss: () -> Unit, zone: Dp = 96.dp, thr
     var pull by remember { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()
     val dismiss by rememberUpdatedState(onDismiss)
+    val tick = io.github.erikfrish.herdline.ui.components.rememberTick()
     pointerInput(Unit) {
         val top = zone.toPx()
         val far = threshold.toPx()
@@ -69,6 +70,7 @@ internal fun Modifier.pullToDismiss(onDismiss: () -> Unit, zone: Dp = 96.dp, thr
                 change.consume()
             }
             if (dragged > far || tracker.calculateVelocity().y > flick) {
+                tick()
                 dismiss()
             } else {
                 scope.launch { animate(pull, 0f) { value, _ -> pull = value } }

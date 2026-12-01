@@ -10,6 +10,13 @@ import io.github.erikfrish.herdline.ui.components.glide
 import io.github.erikfrish.herdline.ui.components.jelly
 import io.github.erikfrish.herdline.ui.components.motionAllowed
 import io.github.erikfrish.herdline.ui.components.motionSpec
+import io.github.erikfrish.herdline.ui.components.rememberTick
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import kotlinx.coroutines.coroutineScope
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -906,6 +913,8 @@ fun Composer(
     fittedChat: Boolean = false,
     presentation: ShellView? = view,
     sessionReady: Boolean = true,
+    /** Chat's memory: a send from Chat shows there at once as its bubble. Null in Terminal. */
+    outbox: io.github.erikfrish.herdline.ui.chat.ChatMemory? = null,
 ) {
     val context = LocalContext.current
     val store = remember { DraftStore.get(context) }
@@ -948,6 +957,7 @@ fun Composer(
                     viewed = viewed,
                     desktop = desktop,
                     reading = reading != null,
+                    outbox = outbox,
                     onOpenPane = onOpenPane,
                     onShowShared = onShowShared,
                     view = view,
@@ -990,6 +1000,8 @@ private fun Editor(
     /** Herdr's shared focus; differs from [viewed] only in Chat ([reading]). */
     desktop: String?,
     reading: Boolean,
+    /** Chat's memory, which shows a send at once as its bubble; null in Terminal. */
+    outbox: io.github.erikfrish.herdline.ui.chat.ChatMemory?,
     onOpenPane: (String) -> Unit,
     onShowShared: (String) -> Unit,
     view: ShellView?,
@@ -1126,6 +1138,16 @@ private fun Editor(
         // An ended steer's notice goes with the user's next edit.
         steer = SteerPhase.Idle
         save(edited)
+    }
+
+    // A message's Quote or Edit in Chat lands here, after whatever is typed; nothing is sent.
+    val chatKept = outbox?.takeIf { reading }?.of(key.pane)
+    val asked = chatKept?.prefill
+    LaunchedEffect(asked) {
+        val words = asked ?: return@LaunchedEffect
+        chatKept.prefill = null
+        val text = if (value.text.isBlank()) words else value.text.trimEnd() + "\n\n" + words
+        edit(TextFieldValue(text, TextRange(text.length)))
     }
 
     /**
@@ -1490,6 +1512,8 @@ private fun Editor(
         refusalNotice = null
         sending = true
         onDeliveryStart()
+        // Chat shows the message at once; a refusal, where nothing left, takes it back.
+        val posted = outbox?.takeIf { reading }?.post(key.pane, text)
         // As for the pane route: on disk before the request may leave, so a
         // restart before the answer reads back unconfirmed, with the id Check asks for.
         // The text and files this request carries are kept by its id with it: a
@@ -1517,6 +1541,7 @@ private fun Editor(
                 save(draft.copy(sent = sent, queued = if (outcome is IngressSend.Refused) draft.queued - id else draft.queued))
             }
             sending = false
+            if (outcome is IngressSend.Refused || outcome == IngressSend.Absent) posted?.let { outbox?.unsend(key.pane, it) }
             when (outcome) {
                 IngressSend.Absent -> typeIn()
                 is IngressSend.Refused -> ComposerRefusal.endpoint(outcome, via, liveConnection)?.let { refusalNotice = it }
@@ -1541,6 +1566,7 @@ private fun Editor(
         refusalNotice = null
         sending = true
         onDeliveryStart()
+        val posted = outbox?.takeIf { reading && submit }?.post(key.pane, text)
         val seen = captureViewport()
         // Recorded before the text may leave, and on disk before the call:
         // should the app stop before the answer, it reads back as unconfirmed.
@@ -1577,7 +1603,10 @@ private fun Editor(
                         else -> pending = p
                     }
                 }
-                is Connection.Delivery.Refused -> refusalNotice = ComposerRefusal(outcome.reason)
+                is Connection.Delivery.Refused -> {
+                    posted?.let { outbox?.unsend(key.pane, it) }
+                    refusalNotice = ComposerRefusal(outcome.reason)
+                }
                 // Never "not sent": the Uncertain notice offers Check and Unlock.
                 is Connection.Delivery.Uncertain -> {}
             }
@@ -2254,6 +2283,8 @@ private fun Editor(
         locked = draft.unsettled && !waiting,
         inFlight = waiting,
         namesPane = !reading,
+        // While Chat's agent works, the empty slot is its Stop; typing turns it back into Send or Steer.
+        onStop = outbox?.takeIf { reading }?.of(key.pane)?.workingFooter?.takeIf { !it.stopping }?.onStop,
         onAttachImage = { menu = false; withConsent { pickImages.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
         onAttachFile = { menu = false; withConsent { pickFiles.launch(arrayOf("*/*")) } },
         attachReason = when (attachBlocked) {
@@ -2436,6 +2467,8 @@ internal fun ComposerBand(
     fieldCanFocus: Boolean = true,
     /** The To-line names the pane; off in Chat, whose header already does. */
     namesPane: Boolean = true,
+    /** Stop the running turn: shown in the slot while the field is empty; null where no turn runs or none can stop. */
+    onStop: (() -> Unit)? = null,
 ) {
     val lockedDescription = stringResource(R.string.composer_locked_description)
     val sendingDescription = stringResource(R.string.composer_sending_description)
@@ -2693,21 +2726,35 @@ internal fun ComposerBand(
                     .then(a.tag?.let { Modifier.testTag(it) } ?: Modifier),
             ) { Text(a.label, maxLines = 1) }
         }
-        // The only primary action: Send, once the native check allows.
-        Box(
-            Modifier
-                .heightIn(min = 48.dp)
-                .widthIn(min = 48.dp)
-                // The accessibility node must say what the visuals say: a
-                // greyed Send is disabled even though the tap target stays
-                // clickable so the precheck notice explains the refusal
-                // (lab.3 D5).
-                .semantics { if (!sendEnabled) disabled() }
-                .clickable(enabled = sendEnabled, onClickLabel = sendHint, role = Role.Button, onClick = onSend)
-                .testTag("composer:send"),
-            contentAlignment = Alignment.Center,
-        ) {
-            SendFace(sendEnabled, accent, face, sends)
+        // The only primary action: Send, once the native check allows; while a turn runs and
+        // nothing is typed, Stop in its place. The two faces swap with a quick scale and fade.
+        val tick = rememberTick()
+        val motion = motionAllowed()
+        AnimatedContent(
+            targetState = onStop != null && !hasText,
+            transitionSpec = {
+                if (motion) (scaleIn(glide(), initialScale = 0.6f) + fadeIn(tween(120))) togetherWith (scaleOut(tween(100), targetScale = 0.6f) + fadeOut(tween(100)))
+                else fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+            },
+            label = "sendOrStop",
+        ) { stops ->
+            if (stops) {
+                StopButton(accent) { tick(); onStop?.invoke() }
+            } else Box(
+                Modifier
+                    .heightIn(min = 48.dp)
+                    .widthIn(min = 48.dp)
+                    // The accessibility node must say what the visuals say: a
+                    // greyed Send is disabled even though the tap target stays
+                    // clickable so the precheck notice explains the refusal
+                    // (lab.3 D5).
+                    .semantics { if (!sendEnabled) disabled() }
+                    .clickable(enabled = sendEnabled, onClickLabel = sendHint, role = Role.Button) { tick(); onSend() }
+                    .testTag("composer:send"),
+                contentAlignment = Alignment.Center,
+            ) {
+                SendFace(sendEnabled, accent, face, sends)
+            }
         }
     }
 }
@@ -3075,6 +3122,23 @@ private fun SendButton(enabled: Boolean, accent: Color, hint: String?, face: Slo
         contentAlignment = Alignment.Center,
     ) {
         SendFace(enabled, accent, face, sends)
+    }
+}
+
+/** Stop the running turn: a filled round slot with a square, where Send sits. */
+@Composable
+private fun StopButton(accent: Color, onStop: () -> Unit) {
+    Box(
+        Modifier
+            .heightIn(min = 48.dp)
+            .widthIn(min = 48.dp)
+            .clickable(onClickLabel = stringResource(R.string.chat_stop), role = Role.Button, onClick = onStop)
+            .testTag("composer:stop"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(40.dp).background(accent, CircleShape), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(13.dp).background(Color.White, RoundedCornerShape(3.dp)))
+        }
     }
 }
 

@@ -1,7 +1,20 @@
 package io.github.erikfrish.herdline.ui.chat
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,26 +22,20 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -43,7 +50,9 @@ import io.github.erikfrish.herdline.core.Connection
 import io.github.erikfrish.herdline.core.TranscriptEntry
 import io.github.erikfrish.herdline.core.TranscriptKind
 import io.github.erikfrish.herdline.core.TranscriptUsage
+import io.github.erikfrish.herdline.ui.components.motionAllowed
 import io.github.erikfrish.herdline.ui.glass.GlassAlertDialog
+import kotlinx.coroutines.delay
 import java.text.NumberFormat
 import java.util.Currency
 import java.util.Locale
@@ -51,10 +60,16 @@ import java.util.Locale
 /** Recorded metadata of the latest assistant message, never a guessed live model or session total. */
 internal data class ChatFooterData(val model: String?, val provider: String?, val usage: TranscriptUsage?)
 
-/** Presentation only; the callback retains Chat's existing checked Stop route. */
+/**
+ * A running turn as the line over the editor shows it. [onStop] is Chat's
+ * existing checked Stop route, offered by the composer's own button;
+ * [activity] what the agent says it is doing, [since] when the turn began
+ * (epoch ms), both null when the history doesn't say.
+ */
 internal data class WorkingFooterState(
     val onStop: (() -> Unit)?, val stopping: Boolean,
     val problem: String?, val reason: String?,
+    val activity: String? = null, val since: Long? = null,
 )
 
 internal fun chatFooterData(entries: List<TranscriptEntry>): ChatFooterData {
@@ -71,36 +86,38 @@ internal fun replyCost(cost: Double?, locale: Locale = Locale.getDefault()): Str
     }.format(cost)
 }
 
-/** Compact metadata immediately above the editor; the whole strip remains a 48 dp details target. */
+/** A turn's running time: 0:07, 12:40, 1:02:05. */
+internal fun turnClock(ms: Long): String {
+    val s = (ms / 1000).coerceAtLeast(0)
+    val (h, m, sec) = Triple(s / 3600, s / 60 % 60, s % 60)
+    return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
+}
+
+/** Compact metadata of the last reply; the whole strip remains a 48 dp details target. */
 @Composable
-internal fun ChatFooter(data: ChatFooterData, cwd: String?, cached: Boolean, colors: ChatColors, working: WorkingFooterState? = null) {
+internal fun ChatFooter(data: ChatFooterData, cwd: String?, cached: Boolean, colors: ChatColors) {
     val model = listOfNotNull(data.provider?.takeIf { it.isNotBlank() }, data.model?.takeIf { it.isNotBlank() }).joinToString("/")
     val cost = remember(data.usage?.cost) { replyCost(data.usage?.cost) }
     val directory = cwd?.takeIf { it.isNotBlank() }
-    if (model.isEmpty() && directory == null && cost == null && data.usage == null && working == null) return
+    if (model.isEmpty() && directory == null && cost == null && data.usage == null) return
     var details by remember { mutableStateOf(false) }
     val lastReply = stringResource(R.string.chat_footer_last_reply)
     val lastCost = cost?.let { stringResource(R.string.chat_footer_reply_cost, it) }
     val cachedWord = stringResource(R.string.chat_footer_cached)
     val spoken = listOfNotNull(cachedWord.takeIf { cached }, lastReply.takeIf { model.isNotEmpty() }, model.takeIf { it.isNotEmpty() }, directory, lastCost).joinToString(", ")
     val compact = ChatType.meta.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp)
-    Column(Modifier.fillMaxWidth().testTag(if (working == null) "chat:metadata" else "chat:working")) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     Column(
-        Modifier.weight(1f)
+        Modifier.fillMaxWidth()
             .clickable(role = Role.Button) { details = true }
             .semantics { contentDescription = spoken }
             .heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 2.dp).testTag("chat:footer"),
         verticalArrangement = Arrangement.Center,
     ) {
-        if (model.isNotEmpty() || cached || working != null) Row(
+        if (model.isNotEmpty() || cached) Row(
             Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (working != null) CircularProgressIndicator(Modifier.size(10.dp), strokeWidth = 1.5.dp, color = colors.working)
-            if (working != null && model.isNotEmpty()) Text(stringResource(R.string.chat_working), style = compact.copy(color = colors.muted), maxLines = 1)
             if (cached) Text(cachedWord, style = compact.copy(color = colors.blocked), maxLines = 1)
             if (model.isNotEmpty()) Text(model, style = compact.copy(color = colors.accentText), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            else if (working != null) Text(stringResource(R.string.chat_working), style = ChatType.meta.copy(color = colors.muted), maxLines = 1)
         }
         if (directory != null || lastCost != null || data.usage != null) Row(
             Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
@@ -111,27 +128,6 @@ internal fun ChatFooter(data: ChatFooterData, cwd: String?, cached: Boolean, col
             }
             if (lastCost != null) Text(lastCost, style = compact.copy(color = colors.done), maxLines = 1)
         }
-    }
-    // Stop is the one action while a turn runs: an outlined pill with a stop square, not a bare word.
-    if (working != null && (working.onStop != null || working.reason != null)) OutlinedButton(
-        onClick = { working.onStop?.invoke() }, enabled = working.onStop != null && !working.stopping,
-        contentPadding = PaddingValues(horizontal = 12.dp),
-        modifier = Modifier.heightIn(min = 36.dp).padding(start = 8.dp).testTag("chat:stop"),
-    ) {
-        Box(Modifier.size(10.dp).clip(RoundedCornerShape(2.dp)).background(LocalContentColor.current))
-        Spacer(Modifier.size(6.dp))
-        Text(stringResource(R.string.chat_stop), style = ChatType.meta)
-    }
-    }
-    val note = when {
-        working?.problem == "unconfirmed" -> stringResource(R.string.chat_stop_failed)
-        working?.problem == "none_running" -> stringResource(R.string.chat_stop_none_running)
-        working?.problem != null -> stringResource(stopRefusalRes(working.problem))
-        working?.stopping == true -> stringResource(R.string.chat_stopping)
-        else -> working?.reason
-    }
-    if (note != null) Text(note, style = ChatType.meta.copy(color = colors.muted),
-        modifier = Modifier.padding(horizontal = 4.dp).testTag(if (working?.stopping == true && working.problem == null) "chat:stopping" else "chat:stop:problem"))
     }
     if (details) GlassAlertDialog(
         onDismissRequest = { details = false },
@@ -152,14 +148,93 @@ internal fun ChatFooter(data: ChatFooterData, cwd: String?, cached: Boolean, col
 }
 
 /**
- * The strip above the editor while a turn runs: a spinner, Working and Stop.
- * At rest nothing shows there; the last reply's quiet line carries its model
- * and cost. Reuses Chat's existing pane memory; performs no read or input.
+ * Three dots breathing in turn while the agent works; with motion off they
+ * stand still at full strength, and the words beside them say the same.
  */
+@Composable
+internal fun WorkingDots(colors: ChatColors, modifier: Modifier = Modifier) {
+    val motion = motionAllowed()
+    val beat = rememberInfiniteTransition(label = "workingDots")
+    Row(modifier.testTag("chat:working_dots"), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+        repeat(3) { i ->
+            val lift by beat.animateFloat(
+                initialValue = 0.3f, targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(520, delayMillis = i * 140), RepeatMode.Reverse),
+                label = "dot$i",
+            )
+            val shown = if (motion) lift else 1f
+            Box(
+                Modifier.size(6.dp).graphicsLayer {
+                    alpha = shown
+                    scaleX = 0.7f + 0.3f * shown
+                    scaleY = 0.7f + 0.3f * shown
+                }.background(colors.working, CircleShape),
+            )
+        }
+    }
+}
+
+/**
+ * The one line over the editor while a turn runs: breathing dots, what the
+ * agent does now (a new step slides in over the old one), and the turn's
+ * clock. Stop is the composer's button; this line only says why it is
+ * missing or how a stop went.
+ */
+@Composable
+internal fun WorkingStrip(working: WorkingFooterState, cached: Boolean, colors: ChatColors) {
+    val motion = motionAllowed()
+    val now by produceState(System.currentTimeMillis(), working.since) {
+        while (working.since != null) {
+            value = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+    val what = working.activity?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_working)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp).testTag("chat:working")) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 36.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            WorkingDots(colors)
+            AnimatedContent(
+                targetState = what,
+                transitionSpec = {
+                    if (motion) {
+                        (slideInVertically(tween(220)) { it / 2 } + fadeIn(tween(220))) togetherWith
+                            (slideOutVertically(tween(160)) { -it / 2 } + fadeOut(tween(160)))
+                    } else {
+                        fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                    }
+                },
+                modifier = Modifier.weight(1f),
+                label = "workingWhat",
+            ) { shown ->
+                Text(shown, style = ChatType.meta.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("chat:working_what"))
+            }
+            if (cached) Text(stringResource(R.string.chat_footer_cached), style = ChatType.meta.copy(color = colors.blocked), maxLines = 1)
+            working.since?.let { since ->
+                Text(turnClock(now - since), style = ChatType.meta.copy(color = colors.dim, fontFeatureSettings = "tnum"), maxLines = 1, modifier = Modifier.testTag("chat:working_clock"))
+            }
+        }
+        val note = when {
+            working.problem == "unconfirmed" -> stringResource(R.string.chat_stop_failed)
+            working.problem == "none_running" -> stringResource(R.string.chat_stop_none_running)
+            working.problem != null -> stringResource(stopRefusalRes(working.problem))
+            working.stopping -> stringResource(R.string.chat_stopping)
+            working.onStop == null -> working.reason
+            else -> null
+        }
+        if (note != null) Text(note, style = ChatType.meta.copy(color = colors.muted),
+            modifier = Modifier.padding(bottom = 4.dp).testTag(if (working.stopping && working.problem == null) "chat:stopping" else "chat:stop:problem"))
+    }
+}
+
+/** The line over the editor while a turn runs; at rest nothing. Reuses Chat's pane memory; performs no read or input. */
 @Composable
 internal fun ChatSessionFooter(connection: Connection, pane: String, memory: ChatMemory, colors: ChatColors) {
     val kept = memory.of(pane)
     val working = kept.workingFooter ?: return
     val state by connection.state.collectAsState()
-    ChatFooter(ChatFooterData(null, null, null), null, state !is Connection.State.Connected || kept.read.problem != null, colors, working)
+    WorkingStrip(working, state !is Connection.State.Connected || kept.read.problem != null, colors)
 }

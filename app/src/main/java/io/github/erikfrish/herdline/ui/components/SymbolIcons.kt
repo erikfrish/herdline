@@ -61,6 +61,11 @@ val CopyIcon: ImageVector by lazy {
     )
 }
 
+/** Two closing quote marks: Quote a message (Icons.Filled.FormatQuote, Apache-2.0). */
+val QuoteIcon: ImageVector by lazy {
+    symbol("FormatQuote", "M6,17h3l2,-4V7H5v6h3zM14,17h3l2,-4V7h-6v6h3z")
+}
+
 /** A window cut into a left and a right pane: Split right. Drawn here, not copied. */
 val SplitRightIcon: ImageVector by lazy {
     symbol("SplitRight", "M3,4h18v16H3z M5,6v12h6V6z M13,6v12h6V6z", PathFillType.EvenOdd)

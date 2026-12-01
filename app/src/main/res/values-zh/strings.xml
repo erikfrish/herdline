@@ -524,4 +524,8 @@
     <string name="chat_image_unreadable">无法安全读取此图片。</string>
     <string name="chat_steer_steering">引导消息</string>
     <string name="chat_steer_live">已并入进行中的回复</string>
+    <string name="chat_outgoing_unconfirmed">尚未出现在记录中</string>
+    <string name="chat_copied">已复制</string>
+    <string name="chat_quote">引用回复</string>
+    <string name="chat_edit_message">编辑后重新发送</string>
 </resources>

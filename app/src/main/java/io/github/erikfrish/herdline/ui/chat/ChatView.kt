@@ -6,6 +6,12 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.alpha
+import io.github.erikfrish.herdline.ui.components.glide
+import io.github.erikfrish.herdline.ui.components.motionAllowed
+import io.github.erikfrish.herdline.ui.components.rememberTick
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -47,6 +53,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -121,6 +128,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.ui.components.ChatIcon
 import io.github.erikfrish.herdline.ui.components.CopyIcon
+import io.github.erikfrish.herdline.ui.components.QuoteIcon
 import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.core.Connection
 import io.github.erikfrish.herdline.core.Harness
@@ -245,6 +253,20 @@ class ChatMemory {
 
     /** Whether [pane] holds history read through this memory. */
     internal fun holds(pane: String): Boolean = panes[pane]?.history != null
+
+    /** A Chat send to [pane] just left the editor: its bubble shows at once. Returns the handle [unsend] takes. */
+    fun post(pane: String, text: String): Long {
+        val id = ++posted
+        if (text.isNotBlank()) of(pane).outbox.add(Outgoing(id, text, System.currentTimeMillis()))
+        return id
+    }
+
+    /** The send [id] to [pane] was refused, so nothing left: its bubble goes. */
+    fun unsend(pane: String, id: Long) {
+        panes[pane]?.outbox?.removeAll { it.id == id }
+    }
+
+    private var posted = 0L
 }
 
 /**
@@ -304,6 +326,10 @@ fun rememberHarnessRuntime(connection: Connection, memory: ChatMemory, pane: Str
 internal class ChatKept {
     var history by mutableStateOf<ChatHistory?>(null)
     var workingFooter by mutableStateOf<WorkingFooterState?>(null)
+    /** Chat sends the history doesn't show yet, oldest first. */
+    val outbox = mutableStateListOf<Outgoing>()
+    /** Text a message's Quote or Edit hands the composer; it takes it once and clears it. */
+    var prefill by mutableStateOf<String?>(null)
     val read = ChatReadState()
     val expanded = mutableStateMapOf<String, Boolean>()
     var seen by mutableStateOf<String?>(null)
@@ -576,6 +602,9 @@ private fun ChatContent(
         if (stopTarget != null && linkLive) footerStop else null,
         stopping, stopProblem,
         if (stopTarget == null) controlReason(identity?.agent, HarnessKey.Stop, R.string.control_stop_unavailable) else null,
+        activity = workingOn(persistedItems),
+        // The turn runs from the user's newest message; none read yet, no clock.
+        since = persistedItems.lastOrNull { it is ChatItem.User }?.timestamp,
     ) else null
     androidx.compose.runtime.SideEffect { kept.workingFooter = footerWorking }
     androidx.compose.runtime.DisposableEffect(kept) {
@@ -741,6 +770,25 @@ private fun ChatContent(
         releasedRuns(lines, held, follow, seenUser, newestUser).forEach { expanded.remove("held:$it") }
         seenUser = newestUser
     }
+    val outbox = kept.outbox
+    val motion = motionAllowed()
+    // Quote and Edit hand their text to the composer under this Chat; none where it has none.
+    val prefill: ((String) -> Unit)? = if (footerByEditor) ({ text -> kept.prefill = text }) else null
+    // Each Chat send shows at once, pale, until the history has it; only a read history can settle it.
+    LaunchedEffect(newestUser, outbox.size, shown != null) {
+        if (shown != null) settleOutbox(outbox, newestUser, System.currentTimeMillis())
+    }
+    // The user's own send brings the end into view, as any chat does.
+    var outboxSeen by remember { mutableStateOf(outbox.size) }
+    LaunchedEffect(outbox.size) {
+        if (outbox.size > outboxSeen) {
+            follow = true
+            // The bubble is laid out on the next frame; then the end includes it.
+            androidx.compose.runtime.withFrameNanos { }
+            list.animateScrollToItem((list.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
+        }
+        outboxSeen = outbox.size
+    }
 
     // To the very end, also when the last item is taller than the list. A scroll of the reader's
     // own outranks it and wins; then their scroll decides.
@@ -839,10 +887,23 @@ private fun ChatContent(
             DetachedStrip(detachment, kept.read.identifying, dense) { identifyTap.trySend(Unit) }
         }
         Box(Modifier.fillMaxWidth().weight(1f).then(historyModifier)) {
-            when {
-                !linkLive && shown == null -> Unit
-                linkLive && kept.read.pending -> EmptyChat(colors, Modifier.align(Alignment.Center))
-                unavailable -> Column(
+            // Loading, empty, unreadable and the history fade into one another instead of cutting.
+            val phase = when {
+                !linkLive && shown == null -> ChatPhase.Nothing
+                linkLive && kept.read.pending -> ChatPhase.Empty
+                unavailable -> ChatPhase.Unavailable
+                shown == null -> ChatPhase.Loading
+                // An empty session says so in the middle of the page; older history, if any, is still one tap away.
+                // A new session in the pane keeps its divider above even while it is empty (R1).
+                items.isEmpty() && outbox.isEmpty() && !shown.hasOlder && !shown.newSession && status != AgentStatus.Working && status != AgentStatus.Blocked -> ChatPhase.Empty
+                else -> ChatPhase.List
+            }
+            androidx.compose.animation.Crossfade(phase, animationSpec = tween(if (motion) 220 else 0), label = "chatPhase") { p ->
+            Box(Modifier.fillMaxSize()) {
+            when (p) {
+                ChatPhase.Nothing -> Unit
+                ChatPhase.Empty -> EmptyChat(colors, Modifier.align(Alignment.Center))
+                ChatPhase.Unavailable -> Column(
                     Modifier.align(Alignment.Center).padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -858,19 +919,8 @@ private fun ChatContent(
                         GlassButton(stringResource(R.string.chat_open_terminal), onClick = onTerminal, accent = accent)
                     }
                 }
-                shown == null -> Row(
-                    Modifier.align(Alignment.Center),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = accent)
-                    Text(stringResource(R.string.chat_loading), style = ChatType.body.copy(color = colors.muted))
-                }
-                // An empty session says so in the middle of the page; older history, if any, is still one tap away.
-                // A new session in the pane keeps its divider above even while it is empty (R1).
-                items.isEmpty() && !shown.hasOlder && !shown.newSession && status != AgentStatus.Working && status != AgentStatus.Blocked ->
-                    EmptyChat(colors, Modifier.align(Alignment.Center))
-                else -> LazyColumn(
+                ChatPhase.Loading -> ChatSkeleton(colors, motion, Modifier.align(Alignment.BottomCenter))
+                ChatPhase.List -> shown?.let { shown -> LazyColumn(
                     state = list,
                     modifier = Modifier.fillMaxSize().testTag("chat:list"),
                     verticalArrangement = Arrangement.Bottom,
@@ -898,11 +948,12 @@ private fun ChatContent(
                     }
                     items(lines, key = { it.key }) { line ->
                         CompositionLocalProvider(LocalChatImages provides images) {
-                            Column(Modifier.padding(top = line.gap.dp())) {
+                            // A new line fades in and the rest glide up to make room; nothing moves with motion off.
+                            Column((if (motion) Modifier.animateItem(fadeInSpec = tween(220), placementSpec = glide(), fadeOutSpec = null) else Modifier).padding(top = line.gap.dp())) {
                                 when (line) {
                                     is ChatLine.Single -> {
                                         if (line.labelled) AgentLabel(colors, tabTitle.takeIf { line.key == titled }, identity?.agent ?: view?.agentIn(pane)?.agent.orEmpty())
-                                        ChatRow(line.item, colors, expanded, dense)
+                                        ChatRow(line.item, colors, expanded, dense, onPrefill = prefill.takeIf { line.item.key == newestUser })
                                     }
                                     is ChatLine.ToolGroup -> {
                                         if (line.labelled) AgentLabel(colors, tabTitle.takeIf { line.key == titled }, identity?.agent ?: view?.agentIn(pane)?.agent.orEmpty())
@@ -912,10 +963,14 @@ private fun ChatContent(
                                 // A finished turn ends on Copy, its reply as written; the turn still being written has none yet,
                                 // and the short window over the keyboard ([dense]) keeps its rows for the reply itself.
                                 replies[line.key]?.takeIf { !dense && (line.key != lines.last().key || status != AgentStatus.Working) }?.let { reply ->
-                                    CopyReply(reply, colors, footer.takeIf { line.key == lastReply })
+                                    CopyReply(reply, colors, footer.takeIf { line.key == lastReply }, onQuote = prefill)
                                 }
                             }
                         }
+                    }
+                    items(outbox, key = { "out:" + it.id }) { out ->
+                        val shift = if (motion) Modifier.animateItem(fadeInSpec = tween(160), placementSpec = glide(), fadeOutSpec = null) else Modifier
+                        OutgoingBubble(out, colors, dense, shift.padding(top = ChatSpace.turn))
                     }
                     dialogs.forEach { dialog ->
                         item(key = "dialog:" + dialog.id) {
@@ -976,7 +1031,9 @@ private fun ChatContent(
                         failure != null -> item(key = "error") { LiveGap { ErrorRow(failure, colors, onTerminal) } }
                         else -> Unit
                     }
-                }
+                } }
+            }
+            }
             }
             if (pill || away) {
                 // Dense: the reader is mid-list, so no padding keeps the lines read clear of a centred pill.
@@ -997,6 +1054,34 @@ private fun ChatContent(
     }
 }
 
+/** What the history area shows; Crossfade keys on it, so a fading screen keeps its own state. */
+private enum class ChatPhase { Nothing, Empty, Unavailable, Loading, List }
+
+/**
+ * The history's shape while it loads: a question bubble and an answer's
+ * lines, breathing faintly; still with motion off. Never a pretend message.
+ */
+@Composable
+private fun ChatSkeleton(colors: ChatColors, motion: Boolean, modifier: Modifier) {
+    val beat = androidx.compose.animation.core.rememberInfiniteTransition(label = "skeleton")
+    val glow by beat.animateFloat(
+        0.35f, 0.7f,
+        androidx.compose.animation.core.infiniteRepeatable(tween(900), androidx.compose.animation.core.RepeatMode.Reverse),
+        label = "skeletonGlow",
+    )
+    val shade = colors.border.copy(alpha = if (motion) glow else 0.5f)
+    Column(
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp).testTag("chat:loading"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.align(Alignment.End).size(width = 180.dp, height = 40.dp).clip(RoundedCornerShape(18.dp)).background(shade))
+        Spacer(Modifier.size(8.dp))
+        listOf(0.9f, 0.75f, 0.55f).forEach { width ->
+            Box(Modifier.fillMaxWidth(width).height(14.dp).clip(RoundedCornerShape(7.dp)).background(shade))
+        }
+    }
+}
+
 private fun Gap.dp() = when (this) {
     Gap.None -> 0.dp
     Gap.Turn -> ChatSpace.turn
@@ -1010,7 +1095,8 @@ private fun workingOn(items: List<ChatItem>): String? {
     val last = items.lastOrNull()
     val tool = (items.lastOrNull { it is ChatItem.Tool } as? ChatItem.Tool)?.takeIf { it.running }
     return when {
-        tool != null -> tool.call?.name ?: tool.result?.name
+        // What the agent said it is doing, as OMP shows it; else the tool's name.
+        tool != null -> tool.call?.intent ?: tool.call?.name ?: tool.result?.name
         last is ChatItem.Thinking -> stringResource(R.string.chat_thinking)
         else -> null
     }
@@ -1047,7 +1133,7 @@ private fun AgentLabel(colors: ChatColors, tabTitle: String?, agent: String) {
  * anything, its cost ([meta]).
  */
 @Composable
-private fun CopyReply(reply: String, colors: ChatColors, meta: ChatFooterData? = null) {
+private fun CopyReply(reply: String, colors: ChatColors, meta: ChatFooterData? = null, onQuote: ((String) -> Unit)? = null) {
     val context = LocalContext.current
     val facts = remember(meta) {
         listOfNotNull(
@@ -1055,6 +1141,10 @@ private fun CopyReply(reply: String, colors: ChatColors, meta: ChatFooterData? =
             meta?.usage?.cost?.takeIf { it > 0 }?.let { replyCost(it) },
         ).joinToString(" · ").ifEmpty { null }
     }
+    val tick = rememberTick()
+    // The tap answers in place: a check and "Copied" for a moment, then Copy again.
+    var copied by remember { mutableStateOf(0) }
+    LaunchedEffect(copied) { if (copied > 0) { kotlinx.coroutines.delay(1500); copied = 0 } }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Row(
             Modifier
@@ -1062,21 +1152,64 @@ private fun CopyReply(reply: String, colors: ChatColors, meta: ChatFooterData? =
                 .clip(CircleShape)
                 .clickable(role = Role.Button) {
                     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("reply", reply))
+                    tick()
+                    copied++
                 }
                 .padding(horizontal = 4.dp)
                 .testTag("chat:copy_reply"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(CopyIcon, null, Modifier.size(15.dp), tint = colors.muted)
-            Text(stringResource(R.string.chat_copy), style = ChatType.action.copy(color = colors.muted))
+            androidx.compose.animation.AnimatedContent(copied > 0, label = "copied") { done ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (done) Icon(Icons.Default.Check, null, Modifier.size(15.dp), tint = colors.done)
+                    else Icon(CopyIcon, null, Modifier.size(15.dp), tint = colors.muted)
+                    Text(stringResource(if (done) R.string.chat_copied else R.string.chat_copy), style = ChatType.action.copy(color = colors.muted))
+                }
+            }
         }
+        onQuote?.let { quote -> QuietAction(QuoteIcon, stringResource(R.string.chat_quote), colors, "chat:quote") { tick(); quote(quoted(reply)) } }
         facts?.let {
             Text(
                 it, style = ChatType.meta.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = 8.dp).testTag("chat:reply_meta"),
             )
         }
+    }
+}
+
+/** [text] as a Markdown quote, ready for the user's reply below it. */
+internal fun quoted(text: String): String = text.trimEnd().lines().joinToString("\n") { "> $it" } + "\n\n"
+
+/** A small icon action in a message's quiet line: 48 dp to hit, drawn at 15 dp, said by [label]. */
+@Composable
+private fun QuietAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, colors: ChatColors, tag: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .semantics { contentDescription = label }.testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, Modifier.size(15.dp), tint = colors.muted)
+    }
+}
+
+/**
+ * Under the user's newest message: Copy, and Edit, which puts its text back
+ * in the composer to change and send again; nothing is sent by the tap.
+ */
+@Composable
+private fun UserActions(text: String, colors: ChatColors, onPrefill: (String) -> Unit) {
+    val context = LocalContext.current
+    val tick = rememberTick()
+    var copied by remember { mutableStateOf(0) }
+    LaunchedEffect(copied) { if (copied > 0) { kotlinx.coroutines.delay(1500); copied = 0 } }
+    Row(Modifier.testTag("chat:user_actions")) {
+        QuietAction(if (copied > 0) Icons.Default.Check else CopyIcon, stringResource(if (copied > 0) R.string.chat_copied else R.string.chat_copy), colors, "chat:copy_user") {
+            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("message", text))
+            tick()
+            copied++
+        }
+        QuietAction(Icons.Default.Edit, stringResource(R.string.chat_edit_message), colors, "chat:edit_user") { tick(); onPrefill(text) }
     }
 }
 
@@ -1170,38 +1303,62 @@ private fun LatestPill(count: Int, colors: ChatColors, modifier: Modifier, compa
     }
 }
 
+/**
+ * The user's own message: a bubble at the prose's end edge. [pale] while it
+ * has left the editor but the history doesn't show it yet; [above] says how
+ * OMP took it in, [below] what is still unknown about it.
+ */
 @Composable
-private fun ChatRow(item: ChatItem, colors: ChatColors, expanded: MutableMap<String, Boolean>, dense: Boolean) {
+private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifier: Modifier = Modifier, pale: Boolean = false, tag: String = "chat:user", above: String? = null, below: String? = null, actions: (@Composable () -> Unit)? = null) {
+    // The row ends on the prose edge, so a bubble never sits far right of the reply.
+    BoxWithConstraints(modifier.widthIn(max = ProseMaxWidth).fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        // The small corner points at the end edge, where the turn sits; it mirrors in RTL.
+        val shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomEnd = 6.dp, bottomStart = 18.dp)
+        val bubbleWidth = minOf(maxWidth * 0.85f, BubbleMaxWidth)
+        Column(horizontalAlignment = Alignment.End) {
+            above?.let { Text(it, style = ChatType.meta.copy(color = colors.muted), modifier = Modifier.padding(bottom = 4.dp).testTag("chat:steer")) }
+            Box(
+                Modifier
+                    .widthIn(max = bubbleWidth)
+                    .alpha(if (pale) 0.6f else 1f)
+                    .clip(shape)
+                    .background(colors.userBubble)
+                    .border(1.dp, colors.bubbleEdge, shape)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .testTag(tag),
+            ) {
+                Markdown(text, colors, dense = dense)
+            }
+            below?.let { Text(it, style = ChatType.meta.copy(color = colors.muted), modifier = Modifier.padding(top = 4.dp).testTag("chat:outgoing_doubt")) }
+            actions?.invoke()
+        }
+    }
+}
+
+/** A send the history doesn't show yet: pale at once, and after a while it says so, quietly. */
+@Composable
+private fun OutgoingBubble(out: Outgoing, colors: ChatColors, dense: Boolean, modifier: Modifier) {
+    val doubtful by produceState(System.currentTimeMillis() - out.at >= OUTGOING_DOUBT_MS, out) {
+        val left = OUTGOING_DOUBT_MS - (System.currentTimeMillis() - out.at)
+        if (left > 0) kotlinx.coroutines.delay(left)
+        value = true
+    }
+    UserBubble(out.text, colors, dense, modifier, pale = true, tag = "chat:outgoing",
+        below = if (doubtful) stringResource(R.string.chat_outgoing_unconfirmed) else null)
+}
+
+@Composable
+private fun ChatRow(item: ChatItem, colors: ChatColors, expanded: MutableMap<String, Boolean>, dense: Boolean, onPrefill: ((String) -> Unit)? = null) {
     val open = expanded[item.key] == true
     val toggle = { expanded[item.key] = !open }
     when (item) {
         // The row ends on the prose edge, so a bubble never sits far right of the reply.
-        is ChatItem.User -> BoxWithConstraints(Modifier.widthIn(max = ProseMaxWidth).fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            // The small corner points at the end edge, where the turn sits; it mirrors in RTL.
-            val shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomEnd = 6.dp, bottomStart = 18.dp)
-            val bubbleWidth = minOf(maxWidth * 0.85f, BubbleMaxWidth)
-            Column(horizontalAlignment = Alignment.End) {
-                // Already in the history: how OMP took it in, never a queue it still waits in.
-                item.steer?.let { steer ->
-                    Text(
-                        stringResource(if (steer == TranscriptSteer.Live) R.string.chat_steer_live else R.string.chat_steer_steering),
-                        style = ChatType.meta.copy(color = colors.muted),
-                        modifier = Modifier.padding(bottom = 4.dp).testTag("chat:steer"),
-                    )
-                }
-                Box(
-                    Modifier
-                        .widthIn(max = bubbleWidth)
-                        .clip(shape)
-                        .background(colors.userBubble)
-                        .border(1.dp, colors.bubbleEdge, shape)
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                        .testTag("chat:user"),
-                ) {
-                    Markdown(item.text, colors, dense = dense)
-                }
-            }
-        }
+        is ChatItem.User -> UserBubble(
+            item.text, colors, dense,
+            actions = onPrefill?.let { prefill -> { UserActions(item.text, colors, prefill) } },
+            // Already in the history: how OMP took it in, never a queue it still waits in.
+            above = item.steer?.let { stringResource(if (it == TranscriptSteer.Live) R.string.chat_steer_live else R.string.chat_steer_steering) },
+        )
         is ChatItem.Assistant -> Column(Modifier.fillMaxWidth().testTag("chat:assistant")) {
             Markdown(item.text, colors, dense = dense)
             if (item.truncated) Text(stringResource(R.string.chat_truncated), style = ChatType.meta.copy(color = colors.dim), modifier = Modifier.padding(top = 4.dp))

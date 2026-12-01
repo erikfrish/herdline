@@ -2000,6 +2000,8 @@ fun SessionScreen(
                             },
                             // In Chat the pane read here, also once it has closed (S5): the draft never drifts to the desktop's.
                             reading = displayReading?.takeIf { chatMode },
+                            // The memory Chat reads through, so a send shows there at once.
+                            outbox = (retained?.memory ?: chatMemory).takeIf { chatMode },
                             fittedChat = fittedChatPane != null && fittedChatPane == composerPane,
                             onOpenPane = { if (ready) choosePane(it) },
                             onShowShared = { if (ready) connection.focusPane(it) },
