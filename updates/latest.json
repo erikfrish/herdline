@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10172,
-    "versionName": "0.6.118",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.118/herdline-0.6.118.apk",
-    "sha256": "fca7aa71f803b9ba4180545624dbe62c39ce8ccc5037e507eb37d05d34f6584d",
-    "size": 26412439,
+    "versionCode": 10173,
+    "versionName": "0.6.119",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.119/herdline-0.6.119.apk",
+    "sha256": "89de48ec5ed65770df13ad48ff3d503440803b8c4c3d5deef2d0361e11d8a120",
+    "size": 26413147,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Large font sizes keep the tab name readable in the session header; Chat and Terminal switch to icons first.\n- On a phone held sideways, the Tabs header is a single row, so more tabs fit on screen.\n- Inline code in Chat no longer covers the space that follows it.",
-      "zh": "- 大字号下会话标题栏仍可读出标签页名称；聊天和终端切换会先改为图标。\n- 横屏时标签页面板的标题栏合并为一行，可显示更多标签页。\n- 聊天中的行内代码不再遮住其后的空格。"
+      "en": "- Settings icons say what each page is: a palette for Appearance, a terminal for Terminal, a key for Keys.\n- The Tabs filter and Tabs view settings are pills that wrap whole, so no label breaks across lines.\n- When Chat can't reach the agent it says why in plain words, and a host without socat is told to install it.\n- Split right and Split down in the ⋮ menu show the split they make instead of arrows.",
+      "zh": "- 设置图标直观表示各页面：外观为调色板，终端为终端窗口，密钥为钥匙。\n- 标签页筛选和标签页视图设置改为整体换行的胶囊按钮，标签不再断成两行。\n- 聊天无法连接代理时会用通俗语言说明原因；主机缺少 socat 时会提示安装。\n- ⋮ 菜单中的\"向右拆分\"和\"向下拆分\"显示对应的拆分图形，而不是箭头。"
     }
   }
 }
