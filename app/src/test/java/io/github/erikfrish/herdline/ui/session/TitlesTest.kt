@@ -44,6 +44,17 @@ class TitlesTest {
     }
 
     @Test
+    fun aTabHerdrNamedAfterItsProgramIsNamedByItsTask() {
+        // Herdr names a tab started from the OMP template "OMP"; Agents names it by the task, so Tabs does too.
+        val started = view.copy(
+            tabs = view.tabs + Tab("t4", "w1", 4, "OMP", false, false, AgentStatus.Idle),
+            panes = view.panes + Pane("p4", "w1", "t4", null, "/tmp/work", false),
+            agents = view.agents + Agent("p4", "w1", "t4", null, "omp", "π > GRADE: Revert binding", AgentStatus.Idle, false),
+        )
+        assertEquals("GRADE: Revert binding", started.tabTitle("t4"))
+    }
+
+    @Test
     fun aPaneCueNamesTheTabTheHeaderShowsNotThePaneTask() {
         // QA 10076: Opening Terminal said the pane's "work" under the tab named l6-unread.
         assertEquals("alice", view.paneTabTitle("p1"))

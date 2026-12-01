@@ -11,9 +11,16 @@ import io.github.erikfrish.herdline.core.readableTitle
  * through readableTitle, the one sanitizer, before it is shown.
  */
 
-/** A label the user gave the tab, as opposed to Herdr's default number. */
-private val Tab.userLabel: String?
-    get() = readableTitle(label)?.takeIf { it != number.toString() }
+/**
+ * A label the user gave the tab, as opposed to Herdr's default number or the
+ * program name Herdr gives a tab it starts from a template ("OMP"): such a
+ * tab is named by its agent's task, as Agents names it.
+ */
+internal fun ShellView.userLabel(tab: Tab): String? =
+    readableTitle(tab.label)?.takeIf { label ->
+        label != tab.number.toString() &&
+            panesOf(tab.id).none { pane -> agentIn(pane.id)?.agent?.equals(label, ignoreCase = true) == true }
+    }
 
 /**
  * The pane's title: the agent's task title, then the tab's own label when the
@@ -25,7 +32,7 @@ fun ShellView.paneTitle(paneId: String): String {
     val tab = pane?.let { p -> tabs.firstOrNull { it.id == p.tab } }
     val agent = agentIn(paneId)
     return agent?.let { readableTitle(it.title, it.agent) }
-        ?: tab?.takeIf { panesOf(it.id).size == 1 }?.userLabel
+        ?: tab?.takeIf { panesOf(it.id).size == 1 }?.let(::userLabel)
         ?: readableTitle(pane?.label, agent?.agent)
         ?: pane?.cwd?.trimEnd('/')?.substringAfterLast('/')?.takeIf { it.isNotEmpty() }
         ?: tab?.let { "Tab ${it.number}" }
@@ -40,7 +47,7 @@ fun ShellView.paneTitle(paneId: String): String {
  */
 fun ShellView.tabTitle(tabId: String): String {
     val tab = tabs.firstOrNull { it.id == tabId } ?: return "Tab"
-    tab.userLabel?.let { return it }
+    userLabel(tab)?.let { return it }
     val panes = panesOf(tabId)
     val lead = panes.firstOrNull { it.focused } ?: panes.firstOrNull()
     return lead?.let { paneTitle(it.id) } ?: "Tab ${tab.number}"
@@ -58,7 +65,7 @@ fun ShellView.paneTabTitle(paneId: String): String =
 fun ShellView.paneWhere(paneId: String): String {
     val pane = panes.firstOrNull { it.id == paneId } ?: return ""
     val workspace = workspaces.firstOrNull { it.id == pane.workspace }?.label
-    val tab = tabs.firstOrNull { it.id == pane.tab }?.let { it.userLabel ?: it.number.toString() }
+    val tab = tabs.firstOrNull { it.id == pane.tab }?.let { userLabel(it) ?: it.number.toString() }
     return listOfNotNull(workspace, tab).joinToString(" › ")
 }
 

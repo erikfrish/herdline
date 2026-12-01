@@ -77,8 +77,8 @@ fun ShellView.destinationOf(paneId: String, state: String?, maxColumns: Int, hos
         Destination(
             pane = p.id,
             tabId = p.tab,
-            // The user's tab label (as Titles.kt Tab.userLabel), else "Tab N".
-            tab = tab?.let { t -> readableTitle(t.label)?.takeIf { it != t.number.toString() } ?: "Tab ${t.number}" } ?: "Tab",
+            // The user's tab label (as Titles.kt userLabel), else "Tab N".
+            tab = tab?.let { t -> userLabel(t) ?: "Tab ${t.number}" } ?: "Tab",
             workspace = where,
             label = readableTitle(p.label, agent?.agent),
             program = agent?.agent,
