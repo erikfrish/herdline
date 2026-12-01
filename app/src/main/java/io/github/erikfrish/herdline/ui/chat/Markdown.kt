@@ -140,6 +140,12 @@ fun markdownBlocks(text: String): List<MdBlock> {
                 }
             }
             line.startsWith(">") -> { flush(); blocks += MdBlock.Quote(line.removePrefix(">").trimStart()) }
+            // A line right under a list item, with no blank between, continues that item (its wrapped
+            // text), as CommonMark reads it: it stays under the item's text, not a paragraph of its own.
+            paragraph.isEmpty() && index > 0 && lines[index - 1].isNotBlank() && blocks.lastOrNull() is MdBlock.Bullet -> {
+                val item = blocks.removeAt(blocks.lastIndex) as MdBlock.Bullet
+                blocks += item.copy(text = item.text + "\n" + line.trim())
+            }
             else -> paragraph.append(line).append('\n')
         }
         index++

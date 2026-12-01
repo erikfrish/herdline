@@ -117,6 +117,18 @@ class ChatLayoutTest {
     }
 
     @Test
+    fun a_wrapped_list_item_keeps_its_lines_and_a_blank_line_ends_it() {
+        assertEquals(
+            listOf(
+                MdBlock.Bullet("•", "first line\nwrapped on", 0),
+                MdBlock.Bullet("2.", "next", 0),
+                MdBlock.Paragraph("After the list."),
+            ),
+            markdownBlocks("- first line\n  wrapped on\n2. next\n\nAfter the list."),
+        )
+    }
+
+    @Test
     fun only_a_column_with_code_marks_is_set_in_monospace() {
         fun table(vararg first: String) = MdBlock.Table(listOf("a", "b"), first.map { listOf(it, "1") })
         assertTrue(identifierColumn(table("SessionScreen.kt", "Composer")))
