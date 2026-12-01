@@ -118,6 +118,13 @@ class ChatLayoutTest {
     }
 
     @Test
+    fun br_tags_break_lines_and_entities_read_as_characters() {
+        assertEquals("a\nb\nc & <d> \"e\" 'f'", inlineMarkdown("a<br>b<BR />c &amp; &lt;d&gt; &quot;e&quot; &#39;f&#39;", SpanStyle()).text)
+        // Code keeps what was written; a lone & or < is text.
+        assertEquals("&amp; x < y & z", inlineMarkdown("`&amp;` x < y & z", SpanStyle()).text)
+    }
+
+    @Test
     fun a_checklist_item_is_a_task_not_literal_brackets() {
         assertEquals(
             listOf(

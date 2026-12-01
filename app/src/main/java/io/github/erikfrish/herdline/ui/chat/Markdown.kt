@@ -90,6 +90,8 @@ private val BULLET = Regex("^(\\s*)([-*+]|\\d{1,3}[.)])\\s+(.*)$")
 private val TASK = Regex("^\\[([ xX])]\\s+(.*)$")
 private val CLOSING_HASHES = Regex("\\s+#+\\s*$")
 private val QUOTE_MARKS = Regex("^(\\s*>)+\\s*")
+private val BREAK_TAG = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
+private val ENTITIES = mapOf("&amp;" to "&", "&lt;" to "<", "&gt;" to ">", "&quot;" to "\"", "&#39;" to "'", "&nbsp;" to "\u00A0")
 private val RULE = Regex("^\\s*([-*_])(\\s*\\1){2,}\\s*$")
 private val TABLE_SEPARATOR = Regex("^\\s*\\|?\\s*:?-{3,}:?\\s*(\\|\\s*:?-{3,}:?\\s*)*\\|?\\s*$")
 
@@ -239,6 +241,16 @@ fun inlineMarkdown(text: String, code: SpanStyle, link: TextLinkStyles? = null):
             }
             // An image the chat cannot show reads as a link to it, its alt text the label: the ! goes.
             c == '!' && text.getOrNull(i + 1) == '[' && text.indexOf("](", i).let { close -> close > i && text.indexOf(')', close) > close } -> i++
+            // The HTML agents put in Markdown: <br> breaks the line (often inside a table cell), and
+            // the common entities read as their character.
+            c == '<' -> {
+                val tag = BREAK_TAG.matchAt(text, i)
+                if (tag != null) { append('\n'); i += tag.value.length } else { append(c); i++ }
+            }
+            c == '&' -> {
+                val entity = ENTITIES.keys.firstOrNull { text.startsWith(it, i) }
+                if (entity != null) { append(ENTITIES.getValue(entity)); i += entity.length } else { append(c); i++ }
+            }
             c == '[' -> {
                 val close = text.indexOf("](", i)
                 val end = if (close > i) text.indexOf(')', close) else -1
@@ -502,7 +514,8 @@ private fun Table(table: MdBlock.Table, colors: ChatColors, code: SpanStyle, lin
                                 else -> Alignment.CenterStart
                             },
                         ) {
-                            InlineText(inlineMarkdown(cell, code, link), style, colors, softWrap = false, maxLines = 1)
+                            // One line a cell, so the columns' rows stay in step: a <br> in a cell reads " · ".
+                            InlineText(inlineMarkdown(cell.replace(BREAK_TAG, " · "), code, link), style, colors, softWrap = false, maxLines = 1)
                         }
                     }
                 }
