@@ -1,0 +1,120 @@
+package io.github.erikfrish.herdline.ui.chat.tsp
+
+import io.github.erikfrish.herdline.core.AskDialog
+import io.github.erikfrish.herdline.core.AskDraft
+import io.github.erikfrish.herdline.core.OmpAsk
+import io.github.erikfrish.herdline.core.OmpReply
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class OmpAskTest {
+    private val reply = """{"ok":true,"dialogs":[{"id":"d1","at":1700,"questions":[
+        {"id":"q1","question":"Colour?","header":"Pick","options":[{"label":"Red","description":"warm"},{"label":"Green"},{"label":"Blue"}],"recommended":"Green","required":true,"other":true},
+        {"id":"q2","question":"Which toppings?","options":[{"label":"A"},{"label":"B"},{"label":"C"}],"multi":true,"recommended":[0,2]},
+        {"id":"q3","question":"Your name?","options":[],"text":"text","required":true},
+        {"question":"no id","options":[]}]},{"questions":[]}]}"""
+
+    private val dialog: AskDialog = ((OmpAsk.dialogs(reply)) as OmpReply.Ok).value.single()
+
+    @Test
+    fun dialogsParse() {
+        assertEquals("d1", dialog.id)
+        assertEquals(1700L, dialog.at)
+        assertEquals(listOf("q1", "q2", "q3"), dialog.questions.map { it.id })
+        val q1 = dialog.questions[0]
+        assertEquals("Pick", q1.header)
+        assertEquals(listOf("Red", "Green", "Blue"), q1.options.map { it.label })
+        assertEquals("warm", q1.options[0].description)
+        assertNull(q1.options[1].description)
+        assertEquals(setOf("Green"), q1.recommended)
+        assertTrue(q1.required && q1.other && !q1.multi)
+        assertEquals(setOf("A", "C"), dialog.questions[1].recommended)
+        assertTrue(dialog.questions[1].multi)
+        assertTrue(dialog.questions[2].isText)
+        assertEquals("text", dialog.questions[2].text)
+    }
+
+    @Test
+    fun refusalsAndEmpty() {
+        assertEquals(OmpReply.Refused("unsupported"), OmpAsk.dialogs("""{"ok":false,"reason":"unsupported"}"""))
+        assertEquals(emptyList<AskDialog>(), (OmpAsk.dialogs("""{"ok":true,"dialogs":[]}""") as OmpReply.Ok).value)
+        assertEquals(OmpReply.Refused("bad_answer"), OmpAsk.dialogs("""{"ok":true}"""))
+    }
+
+    @Test
+    fun singleChoicePicksOneAndOtherReplacesIt() {
+        val q = dialog.questions[0]
+        var d = OmpAsk.toggle(q, AskDraft(), "Red")
+        d = OmpAsk.toggle(q, d, "Blue")
+        assertEquals(listOf("Blue"), d.selected)
+        d = OmpAsk.toggleOther(q, d)
+        assertTrue(d.otherOn)
+        assertEquals(emptyList<String>(), d.selected)
+        d = OmpAsk.toggle(q, d, "Green")
+        assertFalse(d.otherOn)
+        assertEquals(listOf("Green"), d.selected)
+    }
+
+    @Test
+    fun multiChoiceTogglesAndKeepsOther() {
+        val q = dialog.questions[1]
+        var d = OmpAsk.toggle(q, AskDraft(), "C")
+        d = OmpAsk.toggle(q, d, "A")
+        assertEquals(listOf("C", "A"), d.selected)
+        d = OmpAsk.toggle(q, d, "C")
+        assertEquals(listOf("A"), d.selected)
+        d = OmpAsk.toggleOther(q, d)
+        assertTrue(d.otherOn && d.selected == listOf("A"))
+    }
+
+    @Test
+    fun requiredQuestionsBlockSending() {
+        val q1 = dialog.questions[0]
+        val q3 = dialog.questions[2]
+        assertEquals("Required", OmpAsk.problem(q1, AskDraft()))
+        assertNull(OmpAsk.problem(dialog.questions[1], AskDraft()))
+        assertEquals("Required", OmpAsk.problem(q3, AskDraft(text = "  ")))
+        assertEquals("Type your answer", OmpAsk.problem(q1, AskDraft(otherOn = true)))
+        assertNull(OmpAsk.problem(q1, AskDraft(otherOn = true, other = "teal")))
+        assertFalse(OmpAsk.ready(dialog, mapOf("q1" to AskDraft(selected = listOf("Red")))))
+        assertNull(OmpAsk.answers(dialog, emptyMap()))
+    }
+
+    @Test
+    fun answersCarryLabelsInOptionOrderOtherTextAndNote() {
+        val drafts = mapOf(
+            "q1" to AskDraft(otherOn = true, other = " teal ", note = "  bright "),
+            "q2" to AskDraft(selected = listOf("C", "A")),
+            "q3" to AskDraft(text = " Ada "),
+        )
+        assertTrue(OmpAsk.ready(dialog, drafts))
+        val a = OmpAsk.answers(dialog, drafts)!!
+        assertEquals(3, a.length())
+        a.getJSONObject(0).let {
+            assertEquals("q1", it.getString("id"))
+            assertEquals(0, it.getJSONArray("selected").length())
+            assertEquals("teal", it.getString("other"))
+            assertEquals("bright", it.getString("note"))
+        }
+        a.getJSONObject(1).let {
+            assertEquals(listOf("A", "C"), (0 until it.getJSONArray("selected").length()).map { i -> it.getJSONArray("selected").getString(i) })
+            assertFalse(it.has("other"))
+            assertFalse(it.has("note"))
+        }
+        a.getJSONObject(2).let {
+            assertEquals(0, it.getJSONArray("selected").length())
+            assertEquals("Ada", it.getString("other"))
+        }
+    }
+
+    @Test
+    fun refusalsReadShort() {
+        assertEquals("No longer asked", OmpAsk.refusal("gone"))
+        assertEquals("OMP did not accept that answer", OmpAsk.refusal("bad_answer"))
+        assertEquals("Not confirmed: check the terminal", OmpAsk.refusal("uncertain"))
+        assertTrue(OmpAsk.refusal("x").contains("x"))
+    }
+}

@@ -215,9 +215,16 @@ pub fn run(exec: &Exec, source: transcript::BackendSource<'_>, mut request: Requ
         return Ok(absent());
     };
     let discovery = discover(exec, source, &request.pane, pid, &request.instance);
+    // An OMP without the queue and dialog hooks still takes a basic send, its
+    // status and its state, when its sidecar says so: no typing into the pane.
+    let mut basic = false;
     let endpoint = match discovery {
         Discovery::Found(endpoint) => endpoint,
         Discovery::Absent => return Ok(absent()),
+        Discovery::Partial(endpoint, _) if basic_route(&request, &endpoint) => {
+            basic = true;
+            endpoint
+        }
         Discovery::Unsupported(missing) | Discovery::Partial(_, missing) => {
             return Ok(json!({"endpoint": "unsupported", "missing": missing}).to_string());
         }
@@ -241,7 +248,7 @@ pub fn run(exec: &Exec, source: transcript::BackendSource<'_>, mut request: Requ
                     }
                 }
             }
-            send_line(&request, &endpoint)
+            send_line(&request, &endpoint, basic)
         }
         Op::Status | Op::State => json!({"v": 1, "id": request.id, "op": "status"}).to_string(),
         Op::Withdraw => json!({"v": 1, "id": request.id, "op": "withdraw"}).to_string(),
@@ -299,6 +306,18 @@ pub fn run(exec: &Exec, source: transcript::BackendSource<'_>, mut request: Requ
             &answer,
         )
         .ok_or(Error::BadReply),
+    }
+}
+
+/// Whether `request` can go to an endpoint whose OMP lacks the queue and
+/// dialog hooks: a send (a steer only where it says it steers), the status
+/// of one, or the state; nothing else needs a missing hook less.
+fn basic_route(request: &Request, endpoint: &Endpoint) -> bool {
+    let has = |cap: &str| endpoint.caps.iter().any(|c| c == cap);
+    match request.op {
+        Op::Send => has("send_basic") && (request.deliver_as != Some(DeliverAs::Steer) || has("steer_basic")),
+        Op::Status | Op::State => has("send_basic"),
+        _ => false,
     }
 }
 
@@ -648,7 +667,7 @@ fn valid_id(id: &str) -> bool {
 
 /// The wire's send request: images go as images, files as `@"path"`
 /// mentions after the text, as the PTY route sends them.
-fn send_line(request: &Request, endpoint: &Endpoint) -> String {
+fn send_line(request: &Request, endpoint: &Endpoint, basic: bool) -> String {
     let attachments: Vec<Value> = request
         .attachments
         .iter()
@@ -658,6 +677,9 @@ fn send_line(request: &Request, endpoint: &Endpoint) -> String {
     let mut line = Map::new();
     line.insert("v".into(), json!(1));
     line.insert("id".into(), json!(request.id));
+    if basic {
+        line.insert("op".into(), json!("send_basic"));
+    }
     line.insert(
         "instance".into(),
         json!({

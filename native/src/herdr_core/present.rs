@@ -279,7 +279,8 @@ impl Pump {
                                 "idle" => AgentStatus::Idle,
                                 "working" => AgentStatus::Working,
                                 "blocked" => AgentStatus::Blocked,
-                                "done" => AgentStatus::Done,
+                                // A turn that ended in an error leaves the agent at rest at its prompt.
+                                "done" | "error" => AgentStatus::Done,
                                 _ => AgentStatus::Unknown,
                             }),
                         },

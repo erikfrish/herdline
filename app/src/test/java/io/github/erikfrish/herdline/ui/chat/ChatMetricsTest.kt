@@ -45,6 +45,8 @@ class ChatMetricsTest {
         assertNull(ReplyMetrics(null, 11_000, 0, 1_000, null, null).tokensPerSecond)
         assertNull(ReplyMetrics(null, null, 0, 1_000, null, 1_000).tokensPerSecond)
         assertNull(ReplyMetrics(null, 500, 0, 1_000, null, 1_000).tokensPerSecond)
+        // A one-word reply: 4 tokens in 12 ms after the first one is no rate (seen live as "333 tok/s").
+        assertNull(ReplyMetrics(null, 3_500, 4, 4, null, 3_488).tokensPerSecond)
     }
 
     @Test

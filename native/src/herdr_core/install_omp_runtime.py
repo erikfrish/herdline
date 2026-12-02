@@ -11,9 +11,9 @@ import secrets
 import stat
 import sys
 
-FILES = ('herdline-core.ts', 'herdline-ingress.ts', 'live-subagents.ts')
-if len(sys.argv) != 4:
-    sys.exit('The installer takes the three bundled runtime files.')
+FILES = ('herdline-core.ts', 'herdline-ingress.ts', 'live-subagents.ts', 'herdline-dialogs.ts')
+if len(sys.argv) != 5:
+    sys.exit('The installer takes the four bundled runtime files.')
 payloads = [base64.b64decode(argument, validate=True) for argument in sys.argv[1:]]
 digest = hashlib.sha256()
 for payload in payloads:

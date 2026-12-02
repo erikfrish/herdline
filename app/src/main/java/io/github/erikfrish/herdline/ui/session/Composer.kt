@@ -2824,7 +2824,8 @@ internal fun ComposerBand(
         Row(bandModifier, verticalAlignment = Alignment.Bottom, content = fieldRow)
     } else {
         Column(bandModifier) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, content = fieldRow)
+            // The field gives way first: weighted children are measured after the fixed bar row.
+            Row(Modifier.fillMaxWidth().weight(1f, fill = false), verticalAlignment = Alignment.Bottom, content = fieldRow)
             // A fixed height and a fixed Send: the keyboard never shrinks this row.
             Row(
                 Modifier.fillMaxWidth().height(48.dp).padding(start = 12.dp),

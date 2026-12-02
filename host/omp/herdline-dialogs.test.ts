@@ -1,0 +1,48 @@
+import { expect, test } from "bun:test";
+import { askResult, formQuestions, formResult, parseForm } from "./herdline-dialogs";
+
+const questions = (html: string) => formQuestions(parseForm(html) ?? { fields: [], hidden: [] });
+
+test("a question is named by its label, its legend, or the text before it", () => {
+	expect(
+		questions(
+			'<form><label for="a">First</label><input id="a" name="a">' +
+				"<p>Second</p><input name='b'>" +
+				'<label>Third <input name="c"></label><input name="d_e"></form>',
+		).map(q => q.question),
+	).toEqual(["First", "Second", "Third", "d e"]);
+});
+
+test("entities and markup in labels are read as text", () => {
+	const [q] = questions('<form><fieldset><legend>Tom &amp; <b>Jerry</b>?</legend><label><input type="radio" name="x" value="1"> A &lt; B</label></fieldset></form>');
+	expect(q).toMatchObject({ question: "Tom & Jerry?", options: [{ label: "A < B" }] });
+});
+
+test("forms with cards, no named field, or only buttons are not read", () => {
+	expect(parseForm("<form><booldeck><card name='q'>x</card></booldeck></form>")).toBeUndefined();
+	expect(parseForm('<form><input type="text"><button>Go</button></form>')).toBeUndefined();
+	expect(parseForm('<form><input type="submit" name="s"></form>')).toBeUndefined();
+});
+
+test("a single checkbox is yes or nothing, and a lone option never offers other text", () => {
+	const form = parseForm('<form><label><input type="checkbox" name="ok" value="yes"> I agree</label></form>');
+	expect(form && formQuestions(form)).toEqual([{ id: "ok", question: "I agree", options: [{ label: "I agree" }] }]);
+	expect(form && formResult(form, [{ id: "ok", selected: ["I agree"] }])?.data).toEqual({ ok: "yes" });
+	expect(form && formResult(form, [{ id: "ok", selected: [] }])?.data).toEqual({});
+});
+
+test("an explicit Other option replaces the free-text other, and a select takes none", () => {
+	const radios = parseForm('<form><label><input type="radio" name="r" value="1"> One</label><label><input type="radio" name="r" value="o"> Other</label></form>');
+	expect(radios && formQuestions(radios)[0]?.other).toBeUndefined();
+	const select = parseForm('<form><select name="s"><option>x</option><option>y</option></select></form>');
+	expect(select && formResult(select, [{ id: "s", selected: ["y"] }])?.data).toEqual({ s: "y" });
+	expect(select && formResult(select, [{ id: "s", selected: [], other: "z" }])).toBeUndefined();
+});
+
+test("askDialog answers need one choice or text per question, only the question's options", () => {
+	const q = [{ id: "a", question: "A?", options: [{ label: "x" }] }];
+	expect(askResult(q, [{ id: "a", selected: ["x"] }])).toMatchObject({ kind: "submit" });
+	expect(askResult(q, [{ id: "a", selected: ["z"] }])).toBeUndefined();
+	expect(askResult(q, [{ id: "a", selected: [] }])).toBeUndefined();
+	expect(askResult(q, [])).toBeUndefined();
+});

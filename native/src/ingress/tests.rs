@@ -809,6 +809,7 @@ fn images_go_as_images_and_files_as_mentions() {
             Some(DeliverAs::Steer),
         ),
         &host_endpoint,
+        false,
     ))
     .unwrap_or_else(|error| {
         panic!(
@@ -834,6 +835,7 @@ fn a_photo_alone_is_sent_with_empty_text() {
     let line: Value = serde_json::from_str(&send_line(
         &request("", vec![attachment(Kind::Image, "a.png")], None),
         &endpoint_for_line(),
+        false,
     ))
     .unwrap_or_else(|error| {
         panic!(
@@ -1064,4 +1066,91 @@ fn an_omp_native_pane_is_controlled_through_tsp() {
     let reply = control(&exec, transcript::BackendSource::Core(&core), control_request("models", json!({})))
         .unwrap_or_default();
     assert_eq!(serde_json::from_str::<Value>(&reply).unwrap_or_default(), json!({"ok": false, "reason": "tsp"}));
+}
+
+#[test]
+fn ask_dialogs_and_answers_travel_under_their_own_ops() {
+    let list = control_line(&control_request("dialogs", json!({}))).unwrap_or_default();
+    assert_eq!(list["op"], "ask_dialogs");
+    let answers = json!([{"id": "colour", "selected": ["Blue"]}, {"id": "t", "selected": [], "other": "x", "note": "n"}]);
+    let line = control_line(&control_request("answer", json!({"dialog": "tc-1", "answers": answers})))
+        .unwrap_or_default();
+    assert_eq!((&line["op"], &line["dialog"], &line["answers"]), (&json!("ask_answer"), &json!("tc-1"), &answers));
+    for bad in [
+        json!({}),
+        json!({"dialog": "tc-1"}),
+        json!({"dialog": "", "answers": answers}),
+        json!({"dialog": "tc-1", "answers": []}),
+        json!({"dialog": "tc-1", "answers": "x"}),
+        json!({"dialog": "tc-1", "answers": [1]}),
+    ] {
+        assert_eq!(control_line(&control_request("answer", bad.clone())), None, "{bad}");
+    }
+}
+
+#[test]
+fn ask_dialog_answers_keep_their_shape_and_an_answer_may_be_refused() {
+    let reply = |op: ControlOp, answer: Value| -> Value {
+        serde_json::from_str(&control::answer_reply(op, &answer)).unwrap_or_default()
+    };
+    let dialogs = json!([{"id": "tc-1", "questions": [], "at": 1}]);
+    assert_eq!(
+        reply(ControlOp::Dialogs, json!({"ok": true, "dialogs": dialogs, "x": 1})),
+        json!({"ok": true, "dialogs": dialogs})
+    );
+    assert_eq!(reply(ControlOp::Dialogs, json!({"ok": true})), json!({"ok": false, "reason": "bad_answer"}));
+    assert_eq!(reply(ControlOp::Answer, json!({"ok": true})), json!({"ok": true}));
+    assert_eq!(reply(ControlOp::Answer, json!({"ok": false, "reason": "gone"})), json!({"ok": false, "reason": "gone"}));
+    assert_eq!(reply(ControlOp::Answer, json!({"ok": false, "reason": "bad_answer"})), json!({"ok": false, "reason": "bad_answer"}));
+}
+
+#[test]
+fn an_omp_without_the_hooks_takes_a_basic_send_status_and_state_and_nothing_more() {
+    let with = |caps: &[&str]| Endpoint {
+        caps: caps.iter().map(|c| (*c).to_owned()).collect(),
+        ..endpoint_for_line()
+    };
+    let asked = |op: Op, deliver_as: Option<DeliverAs>| Request {
+        op,
+        deliver_as,
+        ..request("hi", Vec::new(), deliver_as)
+    };
+    let both = with(&["send_basic", "steer_basic"]);
+    assert!(basic_route(&asked(Op::Send, None), &both));
+    assert!(basic_route(&asked(Op::Send, Some(DeliverAs::Steer)), &both));
+    assert!(basic_route(&asked(Op::Status, None), &both));
+    assert!(basic_route(&asked(Op::State, None), &both));
+    // A steer needs the cap that says it steers.
+    let send_only = with(&["send_basic"]);
+    assert!(basic_route(&asked(Op::Send, Some(DeliverAs::Auto)), &send_only));
+    assert!(!basic_route(&asked(Op::Send, Some(DeliverAs::Steer)), &send_only));
+    // Without the cap the pane route stays what the app falls back to.
+    assert!(!basic_route(&asked(Op::Send, None), &with(&["commands"])));
+    // Everything that needs a missing hook is still unsupported.
+    for op in [Op::Withdraw, Op::Dialogs, Op::DialogSubmit, Op::Abort] {
+        assert!(!basic_route(&asked(op, None), &both), "{op:?}");
+    }
+}
+
+#[test]
+fn a_basic_send_line_is_the_send_wire_under_its_own_op() {
+    let line = |basic| -> Value {
+        serde_json::from_str(&send_line(&request("hi", Vec::new(), Some(DeliverAs::Steer)), &endpoint_for_line(), basic))
+            .unwrap_or_default()
+    };
+    assert_eq!(line(false).get("op"), None);
+    let basic = line(true);
+    assert_eq!((&basic["op"], &basic["deliverAs"], &basic["text"], &basic["id"]), (&json!("send_basic"), &json!("steer"), &json!("hi"), &json!(ID)));
+    assert_eq!(basic["instance"]["nonce"], NONCE);
+    // The extension's answer is read as any send's: no queue to report is fine.
+    let reply: Value = serde_json::from_str(
+        &answer_reply(Op::Send, ID, None, &json!({"id": ID, "outcome": "admitted", "state": {"idle": false, "queued": []}})).unwrap_or_default(),
+    )
+    .unwrap_or_default();
+    assert_eq!((&reply["endpoint"], &reply["outcome"]), (&json!("live"), &json!("admitted")));
+    let reply: Value = serde_json::from_str(
+        &answer_reply(Op::Send, ID, None, &json!({"id": ID, "outcome": "refused", "reason": "agent_working"})).unwrap_or_default(),
+    )
+    .unwrap_or_default();
+    assert_eq!((&reply["outcome"], &reply["reason"]), (&json!("refused"), &json!("agent_working")));
 }

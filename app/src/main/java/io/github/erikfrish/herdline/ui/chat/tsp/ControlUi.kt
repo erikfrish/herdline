@@ -6,11 +6,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import io.github.erikfrish.herdline.core.OmpControl
 import io.github.erikfrish.herdline.core.OmpModels
-import kotlinx.coroutines.launch
 
 /** The model picker of an ordinary OMP: its own list in the omp-native sheet, a pick sets the model. */
 @Composable
@@ -20,7 +18,6 @@ fun OmpModelSheet(control: OmpControl, c: TspColors, onDismiss: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var scope by remember { mutableStateOf<String?>(null) }
     val picker = remember(all, query, scope) { modelPicker(all, query, scope) }
-    val rs = rememberCoroutineScope()
     PickerSheet(
         picker, c,
         onQuery = { _, new -> query = new },
@@ -28,7 +25,7 @@ fun OmpModelSheet(control: OmpControl, c: TspColors, onDismiss: () -> Unit) {
         onTab = {},
         onAction = {},
         onPick = { key ->
-            all.items.firstOrNull { it.key == key }?.let { m -> rs.launch { control.setModel(m) } }
+            all.items.firstOrNull { it.key == key }?.let(control::pick)
             onDismiss()
         },
         onDismiss = onDismiss,

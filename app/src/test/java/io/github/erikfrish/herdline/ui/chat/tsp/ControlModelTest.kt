@@ -144,7 +144,7 @@ class ControlModelTest {
         fun ids(q: String, s: String?) = modelPicker(models, q, s).rows.filterIsInstance<TspPickerRow.Item>().map { it.item.id }
         assertEquals(listOf("local/tiny", "local/mid"), ids("", "local"))
         assertEquals(listOf("anthropic/opus"), ids("opus", null))
-        assertEquals(listOf("anthropic/opus"), ids("anth ops", "all"))
+        assertEquals(listOf("anthropic/opus"), ids("anth opu", "all"))
         assertEquals(emptyList<String>(), ids("zzz", null))
         assertEquals("No models match “zzz”", modelPicker(models, "zzz", null).empty)
     }
@@ -258,5 +258,37 @@ class ControlModelTest {
         val known = listOf("action", "plus", "history", "restart", "model", "cpu", "rename", "edit", "fast", "login", "key", "vibe", "wave", "skill", "dir", "folder", "file", "trash", "settings", "copy", "terminal", "message", "git-branch".takeIf { false }).filterNotNull()
         for (n in known) assertTrue(n, tspIcon(n) !== neutral)
         assertTrue(tspIcon(null) === neutral)
+    }
+
+    private fun m(provider: String, id: String) = OmpModel(provider, id, id, null, false, null, null)
+
+    @Test
+    fun searchRanksExactThenSubstringThenWordStartAndLettersOnlyAsALastResort() {
+        val items = listOf(
+            m("a", "gpt-opus-x"), m("prism-home/dia-proxy", "claude-opus-5-5"), m("b", "opus"),
+            m("c", "claude-sonnet-5"), m("d", "o-p-u-s"), m("e", "sonnet"),
+        )
+        // exact id first, then inside provider/id in list order; the letters-in-order one is not shown at all
+        assertEquals(listOf("opus", "gpt-opus-x", "claude-opus-5-5"), rankModels(items, "opus").map { it.id })
+        assertEquals(listOf("claude-opus-5-5"), rankModels(items, "opus-5-5").map { it.id })
+        assertEquals(listOf("sonnet", "claude-sonnet-5"), rankModels(items, "sonnet").map { it.id })
+        assertEquals(listOf("prism-home/dia-proxy/claude-opus-5-5"), rankModels(items, "dia-proxy/claude").map { it.key })
+        // only letters in order: then those show
+        assertEquals(listOf("o-p-u-s"), rankModels(listOf(m("x", "zzz"), m("d", "o-p-u-s")), "ops").map { it.id })
+        assertEquals(items, rankModels(items, " "))
+    }
+
+    @Test
+    fun pickerCountsWhatMatchedAndPutsTheCurrentModelFirst() {
+        val all = listOf(m("p", "one"), m("q", "two"), m("p", "three"), m("q", "four"))
+        val models = OmpModels(all[2], null, emptyList(), all, 4)
+        val plain = modelPicker(models, "", null).rows
+        assertEquals(
+            listOf("Current:1", "p/three", "p:1", "p/one", "q:2", "q/two", "q/four"),
+            plain.map { r -> when (r) { is TspPickerRow.Group -> r.label + ":" + r.count; is TspPickerRow.Item -> r.item.id } },
+        )
+        val found = modelPicker(models, "t", null)
+        assertEquals(listOf("Models:" + found.count), found.rows.filterIsInstance<TspPickerRow.Group>().map { it.label + ":" + it.count })
+        assertEquals(2, found.count)
     }
 }

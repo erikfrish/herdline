@@ -20,8 +20,8 @@ android {
         // loader supports from API 29; older releases refuse the library.
         minSdk = 29
         targetSdk = 36
-        versionCode = 10209
-        versionName = "0.6.155"
+        versionCode = 10210
+        versionName = "0.6.156"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -83,6 +83,7 @@ val buildRust = tasks.register<Exec>("buildRust") {
     inputs.dir(native.dir("src"))
     inputs.file(rootProject.layout.projectDirectory.file("host/omp/herdline-core.ts"))
     inputs.file(rootProject.layout.projectDirectory.file("host/omp/herdline-ingress.ts"))
+    inputs.file(rootProject.layout.projectDirectory.file("host/omp/herdline-dialogs.ts"))
     inputs.file(rootProject.layout.projectDirectory.file("host/omp/live-subagents.ts"))
     inputs.file(native.file("Cargo.toml"))
     inputs.file(rootProject.layout.projectDirectory.file("Cargo.toml"))

@@ -46,6 +46,7 @@ fn install_is_private_idempotent_and_reported() {
         first["files"],
         serde_json::json!([
             "herdline-core.ts",
+            "herdline-dialogs.ts",
             "herdline-ingress.ts",
             "live-subagents.ts",
             "package.json"

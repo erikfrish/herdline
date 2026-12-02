@@ -50,6 +50,7 @@ pub(crate) fn command(action: Action) -> String {
             &include_bytes!("../../../host/omp/herdline-core.ts")[..],
             include_bytes!("../../../host/omp/herdline-ingress.ts"),
             include_bytes!("../../../host/omp/live-subagents.ts"),
+            include_bytes!("../../../host/omp/herdline-dialogs.ts"),
         ] {
             command.push_str(&format!(" '{}'", STANDARD.encode(payload)));
         }

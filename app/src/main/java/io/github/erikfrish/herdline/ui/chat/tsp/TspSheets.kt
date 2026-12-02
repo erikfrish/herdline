@@ -255,9 +255,6 @@ private fun PickerRow(item: TspPickerItem, columns: List<TspColumn>, c: TspColor
             item.icon != null -> TspIconView(item.icon, c.muted, 22.dp, Modifier.width(26.dp))
         }
         Column(Modifier.weight(1f)) {
-            // The id takes the width and may wrap to a second line; the provider is muted and small before it.
-            val spans = if (item.prefix.isEmpty()) item.label else listOf(TspSpan(item.prefix, "muted")) + item.label
-            TspText(spans, c, Modifier, if (item.mono || item.prefix.isNotEmpty()) monoStyle(13.sp, 18.sp) else TextStyle(fontSize = 14.sp, lineHeight = 19.sp), c.text, mono = item.mono || item.prefix.isNotEmpty(), maxLines = 2)
             if (item.chips.isNotEmpty() || item.badges.isNotEmpty()) {
                 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
                 androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {

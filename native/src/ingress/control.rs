@@ -23,6 +23,8 @@ use serde_json::{Map, Value, json};
 /// OMP's thinking levels, as `setThinkingLevel` takes them.
 const LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 const NAME_MAX: usize = 256;
+/// Most questions one ask carries.
+const MAX_ANSWERS: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -32,6 +34,10 @@ pub enum ControlOp {
     SetModel,
     SetThinking,
     Context,
+    /// The `ask` dialogs waiting for an answer.
+    Dialogs,
+    /// The answers to one of them.
+    Answer,
 }
 
 impl ControlOp {
@@ -43,11 +49,15 @@ impl ControlOp {
             Self::SetModel => "set_model",
             Self::SetThinking => "set_thinking",
             Self::Context => "context",
+            // Not `dialogs` and `dialog_submit`: those are the hook-based
+            // ops of a send-capable OMP.
+            Self::Dialogs => "ask_dialogs",
+            Self::Answer => "ask_answer",
         }
     }
 
     fn changes(self) -> bool {
-        matches!(self, Self::SetModel | Self::SetThinking)
+        matches!(self, Self::SetModel | Self::SetThinking | Self::Answer)
     }
 }
 
@@ -70,6 +80,12 @@ pub struct Control {
     /// `set_thinking`: one of OMP's levels.
     #[serde(default)]
     pub level: Option<String>,
+    /// `answer`: the dialog's id (from `dialogs`) and one answer per question:
+    /// `[{id, selected: [label...], other?, note?}]`.
+    #[serde(default)]
+    pub dialog: Option<String>,
+    #[serde(default)]
+    pub answers: Option<Value>,
 }
 
 pub(crate) fn failed(reason: &str) -> String {
@@ -105,7 +121,15 @@ pub(super) fn line(request: &Control, endpoint: &Endpoint) -> Option<String> {
             let level = request.level.as_deref().filter(|level| LEVELS.contains(level))?;
             line.insert("level".into(), json!(level));
         }
-        ControlOp::Commands | ControlOp::Models | ControlOp::Context => {}
+        ControlOp::Answer => {
+            line.insert("dialog".into(), json!(name(&request.dialog)?));
+            let answers = request.answers.as_ref().and_then(Value::as_array)?;
+            if answers.is_empty() || answers.len() > MAX_ANSWERS || !answers.iter().all(Value::is_object) {
+                return None;
+            }
+            line.insert("answers".into(), Value::Array(answers.clone()));
+        }
+        ControlOp::Commands | ControlOp::Models | ControlOp::Context | ControlOp::Dialogs => {}
     }
     Some(Value::Object(line).to_string())
 }
@@ -126,6 +150,8 @@ fn shape(op: ControlOp) -> (Required, &'static [&'static str]) {
             &["current", "thinking", "total"],
         ),
         ControlOp::Context => (&[("context", is_object_or_null)], &[]),
+        ControlOp::Dialogs => (&[("dialogs", Value::is_array)], &[]),
+        ControlOp::Answer => (&[], &[]),
         ControlOp::SetModel => (&[], &[]),
         ControlOp::SetThinking => (&[], &["thinking"]),
     }

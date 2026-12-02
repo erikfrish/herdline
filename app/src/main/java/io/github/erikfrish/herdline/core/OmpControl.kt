@@ -2,6 +2,7 @@ package io.github.erikfrish.herdline.core
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -40,7 +41,7 @@ object OmpControlJson {
     private fun JSONObject.long(key: String) = if (has(key) && !isNull(key)) optDouble(key).takeIf { !it.isNaN() }?.toLong() else null
     private fun JSONObject.dbl(key: String) = if (has(key) && !isNull(key)) optDouble(key).takeIf { !it.isNaN() } else null
 
-    private fun <T> reply(text: String?, read: (JSONObject) -> T): OmpReply<T> {
+    internal fun <T> reply(text: String?, read: (JSONObject) -> T): OmpReply<T> {
         val json = try { JSONObject(text ?: return OmpReply.Refused("no_answer")) } catch (e: org.json.JSONException) { return OmpReply.Refused("bad_answer") }
         if (json.optBoolean("ok") != true) return OmpReply.Refused(json.str("reason") ?: "refused")
         return try { OmpReply.Ok(read(json)) } catch (e: org.json.JSONException) { OmpReply.Refused("bad_answer") }
@@ -97,18 +98,29 @@ fun nextLevel(levels: List<String>, current: String?): String? =
  * the raw reply, or null where nothing can be sent. A pane the line says `tsp` or `unsupported`
  * for stays [supported] false until [reset].
  */
-class OmpControl(private val send: (op: String, extra: Map<String, String>) -> String?) {
+class OmpControl(private val send: (op: String, extra: Map<String, Any>) -> String?) {
     private val _supported = MutableStateFlow<Boolean?>(null)
     private val _models = MutableStateFlow<OmpModels?>(null)
     private val _context = MutableStateFlow<OmpContext?>(null)
     private val _commands = MutableStateFlow<List<OmpCommand>>(emptyList())
     private val lock = Mutex()
+    // Follow-ups outlive the sheet that started them.
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
 
     /** Null until the first answer; false for a pane with no control line. */
     val supported: StateFlow<Boolean?> = _supported
     val models: StateFlow<OmpModels?> = _models
     val context: StateFlow<OmpContext?> = _context
     val commands: StateFlow<List<OmpCommand>> = _commands
+
+    private val _dialogs = MutableStateFlow<List<AskDialog>>(emptyList())
+    private val _asks = MutableStateFlow<Boolean?>(null)
+
+    /** The `ask` dialogs waiting for an answer, as the last read found them. */
+    val dialogs: StateFlow<List<AskDialog>> = _dialogs
+
+    /** Whether the extension answers asks at all: null until asked once. */
+    val asksSupported: StateFlow<Boolean?> = _asks
 
     /** What the field holds now, for the slash list over it. */
     val typed = MutableStateFlow("")
@@ -121,6 +133,35 @@ class OmpControl(private val send: (op: String, extra: Map<String, String>) -> S
         _models.value = null
         _context.value = null
         _commands.value = emptyList()
+        _dialogs.value = emptyList()
+        _asks.value = null
+    }
+
+    fun clearDialogs() {
+        _dialogs.value = emptyList()
+    }
+
+    /** Reads the waiting dialogs; a control line without the ask ops says so once and stops being asked. */
+    suspend fun refreshDialogs() = withContext(Dispatchers.IO) {
+        lock.withLock {
+            if (_asks.value == false) return@withLock
+            when (val r = OmpAsk.dialogs(send("dialogs", emptyMap()))) {
+                is OmpReply.Ok -> {
+                    _asks.value = true
+                    _dialogs.value = r.value
+                }
+                is OmpReply.Refused -> if (r.reason == "unsupported") {
+                    _asks.value = false
+                    _dialogs.value = emptyList()
+                }
+            }
+        }
+    }
+
+    /** Answers [dialog]; null when OMP took it, else the refusal's reason (`gone`, `bad_answer`, `uncertain`, …). */
+    suspend fun answer(dialog: String, answers: org.json.JSONArray): String? = withContext(Dispatchers.IO) {
+        val r = lock.withLock { OmpControlJson.ok(send("answer", mapOf("dialog" to dialog, "answers" to answers))) }
+        if (r is OmpReply.Refused) r.reason else null
     }
 
     private fun <T> take(reply: OmpReply<T>, use: (T) -> Unit) {
@@ -144,12 +185,24 @@ class OmpControl(private val send: (op: String, extra: Map<String, String>) -> S
         }
     }
 
-    suspend fun setModel(model: OmpModel): Boolean {
-        val done = withContext(Dispatchers.IO) {
-            lock.withLock { OmpControlJson.ok(send("set_model", mapOf("provider" to model.provider, "model" to model.id))) is OmpReply.Ok }
+    /**
+     * Picks [model]: the chip shows it at once, `set_model` follows, and the list is read again right after
+     * and once more shortly later, in case OMP's current lags. A refusal puts the old model back.
+     * Runs on its own scope, so closing the sheet does not cut it short.
+     */
+    fun pick(model: OmpModel) {
+        val before = _models.value
+        _models.value = before?.copy(current = model)
+        scope.launch {
+            val done = lock.withLock { OmpControlJson.ok(send("set_model", mapOf("provider" to model.provider, "model" to model.id))) is OmpReply.Ok }
+            if (!done) {
+                if (_models.value?.current == model) _models.value = _models.value?.copy(current = before?.current)
+                return@launch
+            }
+            refresh()
+            kotlinx.coroutines.delay(600)
+            refresh()
         }
-        if (done) refresh()
-        return done
     }
 
     /** Moves the thinking level one step along the model's levels. */

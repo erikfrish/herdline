@@ -92,18 +92,64 @@ private fun price(m: OmpModel): String? {
     return if (i == null || o == null) null else if (i == 0.0 && o == 0.0) "free" else "$${p(i)}·${p(o)}"
 }
 
-/** Whether every letter of [query] shows in [text] in order, or sits inside it. */
-fun modelMatches(m: OmpModel, query: String): Boolean {
-    if (query.isBlank()) return true
-    val hay = "${m.provider}/${m.id} ${m.name}"
-    return query.trim().lowercase().split(' ').filter { it.isNotEmpty() }.all { slashRank(hay, it) != null }
+private val WORD_SPLIT = Regex("[-_/.: ]+")
+
+/** A term's tier on [m]: 0 the id or `provider/id` itself, 1 inside `provider/id` or the name, 2 starting a word, 3 letters in order; null no match. */
+private fun termTier(m: OmpModel, term: String): Int? {
+    val key = m.key.lowercase()
+    val t = term.lowercase()
+    if (m.id.lowercase() == t || key == t) return 0
+    if (key.contains(t) || m.name.lowercase().contains(t)) return 1
+    if ((key.split(WORD_SPLIT) + m.name.lowercase().split(WORD_SPLIT)).any { it.startsWith(t) }) return 2
+    return if (slashRank(key, t) != null) 3 else null
+}
+
+/**
+ * [items] matching [query], best first: the id exactly, then the text inside `provider/id`, then word starts;
+ * letters in order only where nothing better matched. Several words must all match; the list's order
+ * breaks ties.
+ */
+fun rankModels(items: List<OmpModel>, query: String): List<OmpModel> {
+    val terms = query.trim().split(' ').filter { it.isNotEmpty() }
+    if (terms.isEmpty()) return items
+    val tiers = items.mapNotNull { m ->
+        val each = terms.map { termTier(m, it) ?: return@mapNotNull null }
+        m to each.max()
+    }
+    val solid = tiers.filter { it.second <= 2 }
+    return (solid.ifEmpty { tiers }).sortedBy { it.second }.map { it.first }
+}
+
+/** Whether [m] matches [query] at all. */
+fun modelMatches(m: OmpModel, query: String): Boolean = rankModels(listOf(m), query).isNotEmpty()
+
+/**
+ * The picker's rows. Searching: one list under a header counting what matched. Not searching: the current
+ * model first, then the rest grouped by provider in the order they came.
+ */
+private fun modelRows(items: List<TspPickerItem>, current: String?, plain: Boolean): List<TspPickerRow> {
+    if (items.isEmpty()) return emptyList()
+    fun rows(list: List<TspPickerItem>) = list.map { TspPickerRow.Item(it) }
+    if (!plain) return listOf<TspPickerRow>(TspPickerRow.Group("Models", items.size)) + rows(items)
+    val now = items.firstOrNull { it.id == current }
+    val out = ArrayList<TspPickerRow>()
+    if (now != null) {
+        out += TspPickerRow.Group("Current", 1)
+        out += TspPickerRow.Item(now)
+    }
+    val byProvider = items.filter { it !== now }.groupBy { it.prefix.removeSuffix("/") }
+    for ((provider, list) in byProvider) {
+        out += TspPickerRow.Group(provider.ifEmpty { "Models" }, list.size)
+        out += rows(list)
+    }
+    return out
 }
 
 /** The model picker over OMP's own list: provider scopes, the search text and current model applied here. */
 fun modelPicker(models: OmpModels, query: String, scope: String?): TspPicker {
     val current = models.current?.key
     val providers = models.items.groupingBy { it.provider }.eachCount()
-    val shown = models.items.filter { (scope == null || scope == "all" || it.provider == scope) && modelMatches(it, query) }
+    val shown = rankModels(models.items.filter { scope == null || scope == "all" || it.provider == scope }, query)
     val items = shown.map { m ->
         TspPickerItem(
             id = m.key,
@@ -135,7 +181,7 @@ fun modelPicker(models: OmpModels, query: String, scope: String?): TspPicker {
         scopes = providers.map { (p, n) -> TspScope(p, p, TspMark(p.take(2).replaceFirstChar { it.uppercase() }, p), null, n, null, false) },
         scope = scope ?: "all",
         columns = listOf(TspColumn("ctx", "Ctx", "num"), TspColumn("price", "$/M", "price")),
-        rows = if (items.isEmpty()) emptyList() else listOf<TspPickerRow>(TspPickerRow.Group("Models", models.total ?: models.items.size)) + items.map { TspPickerRow.Item(it) },
+        rows = modelRows(items, current, query.isBlank()),
         total = models.total,
         selected = current,
         empty = if (query.isBlank()) "No models" else "No models match “$query”",

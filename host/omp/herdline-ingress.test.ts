@@ -19,7 +19,7 @@ type QueueEntry = { text: string; requestId?: string };
 type Sent = { content: unknown; options: { deliverAs?: string; requestId?: string } };
 
 /** An OMP session as the extension sees it through the public API, recording what it is asked. */
-function fakeOmp(options: { hooks?: boolean; control?: boolean; entries?: Entry[] } = {}) {
+function fakeOmp(options: { hooks?: boolean; control?: boolean; ask?: boolean; entries?: Entry[] } = {}) {
 	const handlers = new Map<string, ((event: unknown, ctx: unknown) => unknown)[]>();
 	const bus = new Map<string, Set<(data: unknown) => void>>();
 	const events = {
@@ -71,6 +71,13 @@ function fakeOmp(options: { hooks?: boolean; control?: boolean; entries?: Entry[
 		},
 		logger: { warn: () => {}, debug: () => {} },
 	} as { [key: string]: unknown };
+	// The terminal's dialogs: each waits for `finish`, or for its signal, which closes it with no answer.
+	const native: { call: string; first: unknown; signal?: AbortSignal; abandon?: () => void; finish: (r: unknown) => void }[] = [];
+	const dialogCall = (call: string) => (first: unknown, o: { signal?: AbortSignal; onAbandon?: () => void } = {}) =>
+		new Promise(resolve => {
+			native.push({ call, first, signal: o.signal, abandon: o.onAbandon, finish: resolve });
+			o.signal?.addEventListener("abort", () => resolve(undefined));
+		});
 	const MODELS = [
 		{ provider: "anthropic", id: "opus", name: "Opus", contextWindow: 200000, reasoning: true, cost: { input: 15, output: 75 }, thinking: { efforts: ["low", "high"] } },
 		{ provider: "local", id: "tiny", name: "Tiny", contextWindow: 8000, reasoning: false, cost: undefined },
@@ -103,8 +110,15 @@ function fakeOmp(options: { hooks?: boolean; control?: boolean; entries?: Entry[
 	const ctx: { [key: string]: unknown } = {
 		sessionManager,
 		isIdle: () => omp.idle,
-		ui,
 	};
+	// OMP's UI: the handler context sees it through a proxy of the one object the tools use.
+	ctx.hasUI = true;
+	if (options.ask !== false) {
+		Object.assign(ui, { formDialog: dialogCall("form"), askDialog: dialogCall("ask") });
+	} else if (options.ask === false) {
+		// A UI whose dialogs are getters, as an RPC host's: nothing to wrap.
+	}
+	ctx.ui = new Proxy(Object.assign(Object.create(ui), { setWidget: () => {} }), {});
 	if (options.control !== false) {
 		ctx.models = { list: () => MODELS, current: () => control.model };
 		ctx.getContextUsage = () => control.usage;
@@ -141,6 +155,8 @@ function fakeOmp(options: { hooks?: boolean; control?: boolean; entries?: Entry[
 	return {
 		omp,
 		control,
+		native,
+		ui,
 		pi: pi as unknown as ExtensionAPI,
 		ctx: ctx as unknown as ExtensionContext,
 		log,
@@ -156,7 +172,7 @@ afterEach(async () => {
 	for (const done of cleanup.splice(0)) await done();
 });
 
-async function setup(options: { hooks?: boolean; control?: boolean; entries?: Entry[] } = {}) {
+async function setup(options: { hooks?: boolean; control?: boolean; ask?: boolean; entries?: Entry[] } = {}) {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), "hi-"));
 	const runtimeDir = path.join(root, "run");
 	const stagingRoot = path.join(root, "staging");
@@ -521,6 +537,215 @@ describe("control requests", () => {
 	});
 });
 
+describe("the ask dialogs of a plain omp", () => {
+	const FORM = '<form><fieldset><legend>Which colour do you prefer?</legend>' +
+		'<label><input type="radio" name="colour" value="red"> Red</label>' +
+		'<label><input type="radio" name="colour" value="green" checked> Green</label>' +
+		'<label><input type="radio" name="colour" value="blue"> Blue</label></fieldset></form>';
+	type S = Awaited<ReturnType<typeof setup>>;
+	/** What the `ask` tool does: the session's UI object, read when called, not the handler's proxy. */
+	const formDialog = (s: S, html: string, signal?: AbortSignal) =>
+		(s.ui.formDialog as (h: string, o: unknown) => Promise<unknown>)(html, { signal, timeout: 5 });
+	const askDialog = (s: S, questions: unknown, signal?: AbortSignal) =>
+		(s.ui.askDialog as (q: unknown, o: unknown) => Promise<unknown>)(questions, { signal });
+	const pending = async (s: S) => ((await s.ask({ op: "ask_dialogs" })) as { dialogs: { id: string; questions: unknown[] }[] }).dialogs;
+	const answer = (s: S, answers: unknown, dialog = "d1") => s.ask({ op: "ask_answer", dialog, answers });
+
+	test("the caps say so only where the UI's dialogs can be wrapped", async () => {
+		const s = await setup();
+		expect(s.sidecar.caps).toEqual(expect.arrayContaining(["ask_dialogs", "ask_answer"]));
+		const plain = await setup({ ask: false });
+		expect(plain.sidecar.caps).not.toContain("ask_dialogs");
+		expect(await plain.ask({ op: "ask_dialogs" })).toEqual({ id: OTHER, ok: false, reason: "unsupported" });
+		// A UI of getters, as an RPC host's, is left alone.
+		const rpc = fakeOmp({ ask: false });
+		Object.defineProperty(rpc.ui, "formDialog", { get: () => () => Promise.resolve(undefined), enumerable: true, configurable: true });
+		const root = fs.mkdtempSync(path.join(os.tmpdir(), "hi-"));
+		fs.mkdirSync(path.join(root, "run"), { mode: 0o700 });
+		const ingress = install(rpc.pi, { runtimeDir: path.join(root, "run"), stagingRoot: root, pid: PID });
+		cleanup.push(async () => {
+			await ingress.unpublish();
+			fs.rmSync(root, { recursive: true, force: true });
+		});
+		await ingress.publish(rpc.ctx);
+		expect(JSON.parse(fs.readFileSync(ingress.sidecar as string, "utf8")).caps).not.toContain("ask_dialogs");
+	});
+
+	test("an answer from Herdline wins: the terminal dialog closes and the result is its own shape", async () => {
+		const s = await setup();
+		const running = formDialog(s, FORM);
+		await Promise.resolve();
+		expect(await pending(s)).toEqual([
+			{
+				id: "d1",
+				at: expect.any(Number),
+				questions: [
+					{
+						id: "colour",
+						question: "Which colour do you prefer?",
+						options: [{ label: "Red" }, { label: "Green" }, { label: "Blue" }],
+						other: true,
+						recommended: 1,
+					},
+				],
+			},
+		]);
+		expect(await answer(s, [{ id: "colour", selected: ["Blue"] }])).toEqual({ id: OTHER, ok: true });
+		expect(s.native[0]?.signal?.aborted).toBe(true);
+		expect(await running).toEqual({ data: { colour: "blue" }, timedOut: false });
+		expect(await pending(s)).toEqual([]);
+		expect(await answer(s, [{ id: "colour", selected: ["Blue"] }])).toMatchObject({ ok: false, reason: "gone" });
+	});
+
+	test("the terminal's own answer wins untouched and unlists the dialog", async () => {
+		const s = await setup();
+		const running = formDialog(s, FORM);
+		await Promise.resolve();
+		const native = { data: { colour: "red" }, timedOut: false };
+		s.native[0]?.finish(native);
+		expect(await running).toBe(native);
+		expect(await pending(s)).toEqual([]);
+		expect(await answer(s, [{ id: "colour", selected: ["Red"] }])).toMatchObject({ reason: "gone" });
+	});
+
+	test("the tool's own abort reaches the terminal dialog and is its result", async () => {
+		const s = await setup();
+		const abort = new AbortController();
+		const running = formDialog(s, FORM, abort.signal);
+		await Promise.resolve();
+		abort.abort();
+		expect(await running).toBeUndefined();
+		expect(s.native[0]?.signal?.aborted).toBe(true);
+		expect(await pending(s)).toEqual([]);
+	});
+
+	test("a dialog the user abandons in the terminal, which never settles, is unlisted and the caller told", async () => {
+		const s = await setup();
+		let told = false;
+		const running = (s.ui.formDialog as (h: string, o: unknown) => Promise<unknown>)(FORM, { onAbandon: () => (told = true) });
+		await Promise.resolve();
+		expect(await pending(s)).toHaveLength(1);
+		s.native[0]?.abandon?.();
+		expect(await running).toBeUndefined();
+		expect(told).toBe(true);
+		expect(await pending(s)).toEqual([]);
+	});
+
+	test("every kind of field: other text, a list, a select, text, number and the defaults of the rest", async () => {
+		const s = await setup();
+		const html =
+			'<form><input type="hidden" name="token" value="t1">' +
+			'<fieldset><legend>Tags</legend><label><input type="checkbox" name="tags" value="a"> A</label>' +
+			'<label><input type="checkbox" name="tags" value="b" checked> B</label>' +
+			'<label><input type="checkbox" name="tags" value="c"> C</label></fieldset>' +
+			'<p>Pick a size</p><select name="size"><option value="s">Small</option><option value="l">Large</option></select>' +
+			'<label>Your name <input type="text" name="who" required></label>' +
+			'<label for="n">How many</label><input type="number" id="n" name="n" min="1" max="9" value="2">' +
+			'<label>Why <textarea name="why">because</textarea></label></form>';
+		const running = formDialog(s, html);
+		await Promise.resolve();
+		const [dialog] = await pending(s);
+		expect(dialog?.questions).toEqual([
+			{ id: "tags", question: "Tags", options: [{ label: "A" }, { label: "B" }, { label: "C" }], multi: true, other: true, recommended: undefined },
+			{ id: "size", question: "Pick a size", options: [{ label: "Small" }, { label: "Large" }], recommended: 0 },
+			{ id: "who", question: "Your name", options: [], text: "text", other: true, required: true },
+			{ id: "n", question: "How many", options: [], text: "number", other: true },
+			{ id: "why", question: "Why", options: [], text: "textarea", other: true },
+		].map(q => JSON.parse(JSON.stringify(q))));
+		// A required text field with no answer, and a number out of range, are not answers.
+		expect(await answer(s, [{ id: "tags", selected: ["A"] }])).toMatchObject({ reason: "bad_answer" });
+		expect(await answer(s, [{ id: "who", selected: [], other: "Ann" }, { id: "n", selected: [], other: "12" }])).toMatchObject({ reason: "bad_answer" });
+		expect(
+			await answer(s, [
+				{ id: "tags", selected: ["A", "C"], other: "zz" },
+				{ id: "size", selected: ["Large"] },
+				{ id: "who", selected: [], other: "Ann" },
+				{ id: "n", selected: [], other: "7" },
+			]),
+		).toEqual({ id: OTHER, ok: true });
+		expect(await running).toEqual({
+			data: { token: "t1", tags: ["a", "c", "zz"], size: "l", who: "Ann", n: 7, why: "because" },
+			timedOut: false,
+		});
+	});
+
+	test("an answer that does not fit the form is refused and the dialog stays open", async () => {
+		const s = await setup();
+		const running = formDialog(s, FORM);
+		await Promise.resolve();
+		for (const bad of [
+			"x",
+			[],
+			[{ id: "nope", selected: ["Red"] }],
+			[{ id: "colour", selected: ["Mauve"] }],
+			[{ id: "colour", selected: ["Red", "Blue"] }],
+			[{ id: "colour", selected: ["Red"] }, { id: "colour", selected: ["Blue"] }],
+			[{ id: "colour", selected: ["Red"], other: "x" }],
+			[{ id: "colour", selected: "Red" }],
+			[{ id: "colour", selected: [], other: 5 }],
+		]) {
+			expect(await answer(s, bad)).toEqual({ id: OTHER, ok: false, reason: "bad_answer" });
+		}
+		expect(await pending(s)).toHaveLength(1);
+		expect(s.native[0]?.signal?.aborted).toBe(false);
+		expect(await answer(s, [{ id: "colour", selected: [], other: "teal" }], "d9")).toMatchObject({ reason: "gone" });
+		expect(await answer(s, [{ id: "colour", selected: [], other: "teal" }])).toMatchObject({ ok: true });
+		expect(await running).toEqual({ data: { colour: "teal" }, timedOut: false });
+	});
+
+	test("an askDialog's questions are answered with a submit result", async () => {
+		const s = await setup();
+		const questions = [
+			{ id: "q1", question: "Pick", options: [{ label: "x", description: "d" }, { label: "y" }], recommended: 1 },
+			{ id: "q2", question: "Tags", options: [{ label: "a" }, { label: "b" }], multi: true },
+		];
+		const running = askDialog(s, questions);
+		await Promise.resolve();
+		expect((await pending(s))[0]?.questions[0]).toEqual({
+			id: "q1",
+			question: "Pick",
+			options: [{ label: "x", description: "d" }, { label: "y" }],
+			other: true,
+			recommended: 1,
+		});
+		expect(await answer(s, [{ id: "q1", selected: [] }, { id: "q2", selected: ["a"] }])).toMatchObject({ reason: "bad_answer" });
+		await answer(s, [{ id: "q2", selected: ["a", "b"], note: "n" }, { id: "q1", selected: ["x"] }]);
+		expect(await running).toEqual({
+			kind: "submit",
+			results: [
+				{ id: "q1", question: "Pick", options: ["x", "y"], multi: false, selectedOptions: ["x"] },
+				{ id: "q2", question: "Tags", options: ["a", "b"], multi: true, selectedOptions: ["a", "b"], note: "n" },
+			],
+		});
+	});
+
+	test("a form with cards, or none to answer, is the terminal's alone, and a second session wraps nothing twice", async () => {
+		const s = await setup();
+		for (const html of ["<form><booldeck><card name='a'>Q</card></booldeck></form>", "<p>nothing to fill</p>"]) {
+			const running = formDialog(s, html);
+			await Promise.resolve();
+			expect(await pending(s)).toEqual([]);
+			s.native.at(-1)?.finish("native");
+			expect(await running).toBe("native");
+		}
+		await s.fire("session_start", {});
+		const running = formDialog(s, FORM);
+		await Promise.resolve();
+		expect(s.native.filter(n => n.call === "form")).toHaveLength(3);
+		// The session switch published afresh: its own nonce, one listed dialog, not two.
+		const sidecar = JSON.parse(fs.readFileSync(s.ingress.sidecar as string, "utf8"));
+		const listed = (await s.ingress.handle({
+			v: 1,
+			id: OTHER,
+			op: "ask_dialogs",
+			instance: { sessionId: sidecar.sessionId, sessionFile: sidecar.sessionFile, pid: sidecar.pid, nonce: sidecar.nonce },
+		})) as { dialogs: unknown[] };
+		expect(listed.dialogs).toHaveLength(1);
+		s.native.at(-1)?.finish(1);
+		await running;
+	});
+});
+
 describe("publishing", () => {
 	test("a private socket and sidecar name the session", async () => {
 		const s = await setup();
@@ -541,12 +766,13 @@ describe("publishing", () => {
 			"submitDialog",
 			"flush",
 		]);
-		expect(s.sidecar.caps).toEqual(["commands", "models", "set_model", "set_thinking", "context"]);
+		expect(s.sidecar.caps).toEqual(["send_basic", "steer_basic", "commands", "models", "set_model", "set_thinking", "context", "ask_dialogs", "ask_answer"]);
 		expect(s.sidecar.ops).toBeUndefined();
 		expect(fs.statSync(s.ingress.socket as string).mode & 0o777).toBe(0o600);
 		// What needs a missing hook is refused exactly as with no endpoint: nothing is sent.
 		expect(await s.send()).toMatchObject({ id: ID, outcome: "refused", reason: "unsupported" });
-		expect(await s.ask({ op: "status" })).toMatchObject({ outcome: "refused", reason: "unsupported" });
+		// A status check is answered from the records, with no queue to list.
+		expect(await s.ask({ op: "status" })).toMatchObject({ outcome: "uncertain", state: { idle: false, queued: [] } });
 		expect(await s.ask({ op: "dialogs" })).toBeUndefined();
 		expect(await s.ask({ op: "withdraw" })).toBeUndefined();
 		expect(await s.ask({ op: "abort" })).toBeUndefined();
@@ -556,12 +782,12 @@ describe("publishing", () => {
 	});
 
 	test("an OMP with none of the control calls lists no caps and answers each request unsupported", async () => {
-		const s = await setup({ control: false });
-		expect(s.sidecar.caps).toBeUndefined();
-		for (const op of ["commands", "models", "set_model", "set_thinking", "context"]) {
+		const s = await setup({ control: false, ask: false });
+		expect(s.sidecar.caps).toEqual(["send_basic", "steer_basic"]);
+		for (const op of ["commands", "models", "set_model", "set_thinking", "context", "ask_dialogs", "ask_answer"]) {
 			expect(await s.ask({ op })).toEqual({ id: OTHER, ok: false, reason: "unsupported" });
 		}
-		expect(await s.ask({ op: "caps" })).toEqual({ id: OTHER, ok: true, caps: [] });
+		expect(await s.ask({ op: "caps" })).toEqual({ id: OTHER, ok: true, caps: ["send_basic", "steer_basic"] });
 		// Send is untouched.
 		expect((await s.send()).outcome).toBe("accepted");
 	});
@@ -646,4 +872,79 @@ test("one copy per process keeps a role: the discovered one and the -e one never
 	expect(ownsRole(role, `${discovered}?mtime=123`)).toBe(true);
 	// Roles are separate: the staged core is free to act.
 	expect(ownsRole(`${role}-core`, staged)).toBe(true);
+});
+
+describe("a basic send, for an OMP without the queue and dialog hooks", () => {
+	/** `sendUserMessage` of an idle agent: the user message reaches message_end, the call ends with the turn. */
+	const startsTurn = (s: Awaited<ReturnType<typeof setup>>) => {
+		s.omp.onSend = call => {
+			s.omp.idle = false;
+			void s.fire("message_end", { message: { role: "user", content: String(call.content) } });
+			return new Promise<void>(() => {});
+		};
+	};
+	const basic = (s: Awaited<ReturnType<typeof setup>>, fields: { [key: string]: unknown } = {}) =>
+		s.ingress.handle({ v: 1, id: ID, op: "send_basic", instance: s.instance, text: "hello", deliverAs: "auto", ...fields }) as Promise<{
+			[key: string]: unknown;
+		}>;
+
+	test("to an idle agent starts a turn and is admitted at its user message; the same id is never sent again", async () => {
+		const s = await setup({ hooks: false });
+		s.omp.idle = true;
+		startsTurn(s);
+		expect(await basic(s)).toMatchObject({ id: ID, outcome: "admitted", state: { idle: false, queued: [] } });
+		expect(s.sent).toEqual([{ content: "hello", options: { requestId: ID } }]);
+		expect(recorded(s.entries).map(r => r.outcome)).toEqual(["pending", "admitted"]);
+		expect(await basic(s)).toMatchObject({ outcome: "replayed" });
+		expect(await basic(s, { text: "other" })).toMatchObject({ outcome: "uncertain" });
+		expect(s.sent).toHaveLength(1);
+		expect(await s.ask({ op: "status" })).toMatchObject({ outcome: "uncertain" });
+		expect(await s.ingress.handle({ v: 1, id: ID, op: "status", instance: s.instance })).toMatchObject({ outcome: "admitted" });
+	});
+
+	test("to a working agent is a steer, accepted once OMP queued it", async () => {
+		const s = await setup({ hooks: false });
+		s.omp.idle = false;
+		s.omp.onSend = () => Promise.resolve();
+		expect(await basic(s)).toMatchObject({ outcome: "accepted" });
+		expect(s.sent).toEqual([{ content: "hello", options: { deliverAs: "steer", requestId: ID } }]);
+		expect(await basic(s)).toMatchObject({ outcome: "replayed" });
+		expect(s.sent).toHaveLength(1);
+	});
+
+	test("never goes into the wrong state: a prompt to a working agent, a steer to an idle one, an open dialog", async () => {
+		const s = await setup({ hooks: false });
+		s.omp.idle = false;
+		expect(await basic(s, { deliverAs: "prompt" })).toMatchObject({ outcome: "refused", reason: "agent_working" });
+		s.omp.idle = true;
+		expect(await basic(s, { deliverAs: "steer" })).toMatchObject({ outcome: "refused", reason: "agent_idle" });
+		const form = '<form><label><input type="radio" name="a" value="1"> One</label><label><input type="radio" name="a" value="2"> Two</label></form>';
+		const dialog = (s.ui.formDialog as (h: string, o: unknown) => Promise<unknown>)(form, {});
+		await Promise.resolve();
+		expect(await basic(s)).toMatchObject({ outcome: "refused", reason: "dialog_open" });
+		s.native[0]?.finish(undefined);
+		await dialog;
+		expect(s.sent).toHaveLength(0);
+		expect(recorded(s.entries)).toHaveLength(0);
+		expect(await basic(s, { instance: { ...s.instance, nonce: "x" } })).toMatchObject({ reason: "instance_changed" });
+		expect(await basic(s, { text: "  " })).toMatchObject({ reason: "empty" });
+	});
+
+	test("a send OMP drops is refused, and stays refused", async () => {
+		const s = await setup({ hooks: false });
+		s.omp.idle = true;
+		s.omp.onSend = () => Promise.reject(new PromptDroppedError());
+		expect(await basic(s)).toMatchObject({ outcome: "refused", reason: "dropped" });
+		expect(await basic(s)).toMatchObject({ outcome: "refused", reason: "dropped" });
+		expect(s.sent).toHaveLength(1);
+	});
+
+	test("a prompt whose user message never shows is uncertain, not accepted", async () => {
+		const s = await setup({ hooks: false });
+		s.omp.idle = true;
+		s.omp.onSend = () => new Promise<void>(() => {});
+		expect(await basic(s)).toMatchObject({ outcome: "uncertain" });
+		expect(await basic(s)).toMatchObject({ outcome: "uncertain" });
+		expect(s.sent).toHaveLength(1);
+	});
 });

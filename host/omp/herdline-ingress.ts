@@ -41,7 +41,6 @@ const IMAGE_TYPES: Record<string, true> = { "image/png": true, "image/jpeg": tru
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const TOKEN = /^[A-Za-z0-9_-]{1,128}$/;
 /** Read and control requests that need no Send hook, each gated by the capability of the same name. */
-export const CONTROL_OPS = ["commands", "models", "set_model", "set_thinking", "context"] as const;
 type ControlOp = (typeof CONTROL_OPS)[number];
 /** Most slash commands and models one answer carries. */
 export const COMMANDS_MAX = 500;
@@ -221,7 +220,6 @@ export class Ingress {
 			sessionFile,
 			nonce: randomBytes(24).toString("base64url"),
 			sidecar: path.join(dir, `${base}.json`),
-			caps: controlCaps(this.#pi, ctx),
 		};
 		const missing = missingHooks(ctx);
 		const socket = path.join(dir, `${base}.sock`);

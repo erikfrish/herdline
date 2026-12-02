@@ -4,15 +4,15 @@
 # modules when it starts, so the integration takes effect at its next start
 # (or `/exit`, then `omp --resume <id>` in the same pane).
 #
-#   omp_discovery.py status    <core b64> <ingress b64> <subagents b64>
-#   omp_discovery.py install   <core b64> <ingress b64> <subagents b64>
+#   omp_discovery.py status    <core b64> <ingress b64> <subagents b64> <dialogs b64>
+#   omp_discovery.py install   <core b64> <ingress b64> <subagents b64> <dialogs b64>
 #   omp_discovery.py uninstall
 #
 # Run as a file from a checkout with no payloads, `status` and `install`
-# read the three files from host/omp/ instead.
+# read the four files from host/omp/ instead.
 #
 # One private folder is written, ~/.omp/agent/extensions/herdline-chat/
-# (0700, files 0600): the three runtime files, a package.json that names the
+# (0700, files 0600): the four runtime files, a package.json that names the
 # two entry points (OMP's documented `omp.extensions` manifest) and an
 # ownership record with each file's digest. No OMP config file is read or
 # changed. A folder of that name that this installer did not write, or whose
@@ -30,7 +30,7 @@ import shutil
 import stat
 import sys
 
-FILES = ('herdline-core.ts', 'herdline-ingress.ts', 'live-subagents.ts')
+FILES = ('herdline-core.ts', 'herdline-ingress.ts', 'live-subagents.ts', 'herdline-dialogs.ts')
 NAME = 'herdline-chat'
 RECORD = '.herdline-install.json'
 OWNER = 'herdline'
@@ -49,7 +49,7 @@ class Refused(Exception):
 def payloads(arguments):
     if arguments:
         if len(arguments) != len(FILES):
-            raise Refused('The installer takes the three bundled runtime files.')
+            raise Refused('The installer takes the four bundled runtime files.')
         return [base64.b64decode(argument, validate=True) for argument in arguments]
     source = os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', '..', '..', 'host', 'omp')
     contents = []

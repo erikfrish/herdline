@@ -10,6 +10,7 @@ import androidx.compose.ui.draw.alpha
 import io.github.erikfrish.herdline.ui.components.glide
 import io.github.erikfrish.herdline.ui.components.motionAllowed
 import io.github.erikfrish.herdline.ui.components.rememberTick
+import io.github.erikfrish.herdline.ui.chat.tsp.OmpAskCard
 import io.github.erikfrish.herdline.ui.chat.tsp.TspCardView
 import io.github.erikfrish.herdline.ui.chat.tsp.TspNotices
 import io.github.erikfrish.herdline.ui.chat.tsp.TspSheets
@@ -533,6 +534,23 @@ private fun ChatContent(
             }
         }
     }
+    // The asks a blocked ordinary OMP waits on, answered over the same control line; read only while it is blocked.
+    val controlSupported by control.supported.collectAsState()
+    val askDialogs by control.dialogs.collectAsState()
+    val asksSupported by control.asksSupported.collectAsState()
+    val blockedNow = status == AgentStatus.Blocked
+    LaunchedEffect(control, linkLive, blockedNow, controlSupported) {
+        if (!blockedNow || !linkLive || controlSupported != true) {
+            control.clearDialogs()
+            return@LaunchedEffect
+        }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                control.refreshDialogs()
+                delay(ASK_POLL_MS)
+            }
+        }
+    }
     // A turn that just ended moved the context and the cost.
     var wasBusy by remember { mutableStateOf(false) }
     LaunchedEffect(busy) {
@@ -1015,7 +1033,7 @@ private fun ChatContent(
                         val shift = if (motion) Modifier.animateItem(fadeInSpec = tween(160), placementSpec = glide(), fadeOutSpec = null) else Modifier
                         OutgoingBubble(out, colors, dense, shift.padding(top = ChatSpace.turn))
                     }
-                    (if (tspCards.isEmpty()) dialogs else emptyList()).forEach { dialog ->
+                    (if (tspCards.isEmpty() && askDialogs.isEmpty()) dialogs else emptyList()).forEach { dialog ->
                         item(key = "dialog:" + dialog.id) {
                             LiveGap {
                                 ChatFormCard(
@@ -1040,13 +1058,16 @@ private fun ChatContent(
                     tspCards.forEach { card ->
                         item(key = "tsp:" + card.id) { LiveGap { TspCardView(card, tspColors, tsp, tspView.focus) } }
                     }
+                    askDialogs.forEach { ask ->
+                        item(key = "ask:" + ask.id) { LiveGap { OmpAskCard(ask, control, tspColors) } }
+                    }
                     val children = serverChildren?.takeIf { it.first == identity }?.second
                     if (children != null && children.sessions.isNotEmpty()) {
                         item(key = "children") { LiveGap { ChildrenRow(children, colors) } }
                     }
                     val failure = (items.lastOrNull() as? ChatItem.Tool)?.takeIf { it.failed }
                     when {
-                        status == AgentStatus.Blocked && dialogs.isEmpty() && tspCards.isEmpty() -> item(key = "blocked") {
+                        status == AgentStatus.Blocked && dialogs.isEmpty() && tspCards.isEmpty() && askDialogs.isEmpty() && asksSupported != true -> item(key = "blocked") {
                             // An OMP with no control endpoint: why Chat can't answer, never the raw read failure.
                             val noControl = ompControlMissing(identity?.agent, ompProbe)
                             val answerReason = when {
@@ -1103,6 +1124,7 @@ private fun ChatContent(
 }
 
 private const val CONTROL_REFRESH_MS = 20_000L
+private const val ASK_POLL_MS = 2_000L
 
 /** What the history area shows; Crossfade keys on it, so a fading screen keeps its own state. */
 private enum class ChatPhase { Nothing, Empty, Unavailable, Loading, List }

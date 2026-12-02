@@ -372,8 +372,9 @@ impl Core {
         let identity = STANDARD.encode(include_bytes!("../../../host/omp/herdline-core.ts"));
         let ingress = STANDARD.encode(include_bytes!("../../../host/omp/herdline-ingress.ts"));
         let subagents = STANDARD.encode(include_bytes!("../../../host/omp/live-subagents.ts"));
+        let dialogs = STANDARD.encode(include_bytes!("../../../host/omp/herdline-dialogs.ts"));
         let output = self.exec()?.run(
-            format!("python3 -c {} '{identity}' '{ingress}' '{subagents}'", shell_quote(script)),
+            format!("python3 -c {} '{identity}' '{ingress}' '{subagents}' '{dialogs}'", shell_quote(script)),
             READ_WAIT,
             8192,
         )?;

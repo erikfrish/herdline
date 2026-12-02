@@ -602,7 +602,6 @@ class Connection(val node: Node) {
         synchronized(controlTargets) { controlTargets[pane] = target }
     }
 
-    private fun controlCall(pane: String, op: String, extra: Map<String, String>): String? {
         val target = synchronized(controlTargets) { controlTargets[pane] } ?: return null
         val session = ingressSession(target) ?: return null
         val request = ingressRequest(op, target, UUID.randomUUID().toString())

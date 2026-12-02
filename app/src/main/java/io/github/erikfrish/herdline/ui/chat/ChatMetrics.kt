@@ -16,15 +16,21 @@ data class ReplyMetrics(
     val cacheRead: Long?,
     val ttftMs: Long?,
 ) {
-    /** Output tokens per second after the first token, when both times are known. */
+    /**
+     * Output tokens per second after the first token, when both times are known and the generation
+     * after it lasted long enough to mean something (a one-word reply gives no rate).
+     */
     val tokensPerSecond: Double?
         get() {
             val d = durationMs ?: return null
             val t = ttftMs ?: return null
-            if (d <= t || output <= 0) return null
+            if (d - t < MIN_RATE_WINDOW_MS || output <= 0) return null
             return output / ((d - t) / 1000.0)
         }
 }
+
+/** The shortest generation after the first token a tok/s figure is drawn for. */
+private const val MIN_RATE_WINDOW_MS = 500L
 
 /** 950, 2.9K, 235K, 1.2M: a token count at a glance. */
 fun compactCount(n: Long): String {
