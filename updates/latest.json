@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10211,
-    "versionName": "0.6.157",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.157/herdline-0.6.157.apk",
-    "sha256": "7c2ad66455adebe2e5ca129fbc0b3c5d200f9be60f458846ef10fbb98feb77fb",
-    "size": 27467278,
+    "versionCode": 10212,
+    "versionName": "0.6.158",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.158/herdline-0.6.158.apk",
+    "sha256": "d4252a0d8ebcf25bcf82eac1de77d915b8bd1043c17a72d33a168c0f4e6981da",
+    "size": 28399706,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against a sandboxed herdr-core, an omp-native host and a mock agent (send through stdin on both routes); unit suites green; not yet on the live host"
+      "reason": "Emulator-checked against a sandboxed herdr-core and a mock agent; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- Fixed a disconnect during connecting leaving the connection open in the background, and duplicate notifications with more than one host.\n- A malformed update from the host no longer closes the app.\n- Stop no longer freezes other connections while it waits for the host.\n- Large messages (over about 128 KB) are sent instead of being reported as not confirmed; live subagents of ordinary omp chats show in Chat.\n- Answering an omp question that was not confirmed can't be sent twice; question and picker text is translated and reads correctly with TalkBack.",
-      "zh": "- 修复：连接过程中断开会让连接在后台保持打开；有多个主机时通知重复。\n- 主机发来的格式错误的更新不会再导致应用关闭。\n- 停止操作在等待主机时不会再冻结其他连接。\n- 较大的消息（约 128 KB 以上）会正常发送，不再显示为未确认；普通 omp 聊天的实时子智能体会显示在 Chat 中。\n- 未确认的 omp 提问回答不能再重复发送；提问和选择器文本已翻译，并可被 TalkBack 正确朗读。"
+      "en": "- Chat shows the agent's todo list and its running subagents right above the message box: one line each, tap to open.\n- In a session whose Herdline hook is older than the app, Send in Chat types into the pane instead of refusing.\n- A message sent from Chat no longer shows twice when the session's history appears after it was delivered.",
+      "zh": "- 聊天在输入框上方显示智能体的待办清单和正在运行的子智能体：各占一行，点按展开。\n- 若会话中的 Herdline 钩子比应用旧，聊天里的“发送”会改为输入到窗格，不再拒绝。\n- 从聊天发送的消息，在会话记录于送达后才出现时，不再显示两次。"
     }
   }
 }
