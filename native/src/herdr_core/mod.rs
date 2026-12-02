@@ -760,14 +760,14 @@ impl Core {
             && let Some(core) = self.instance(&request.pane)
             && let (Some(state), Some(pid)) = (core.host_state.clone(), core.identity.pid)
         {
-            if !request.attachments.is_empty() {
-                return Ok(refused("core_image_needs_ingress"));
-            }
+            // Images were refused above (they need OMP's own paste); files, already checked on the
+            // host, ride in the text as the pane route sends them.
             let Ok(exec) = self.exec() else {
                 return Ok(refused("not_connected"));
             };
             let receipt = format!("core-{}-{}", self.shared.link, self.shared.next());
-            return Ok(match ingress::host_call(&exec, &state, pid, &receipt, "prompt", &request.text) {
+            let text = attach::with_files(&request.text, &request.attachments);
+            return Ok(match ingress::host_call(&exec, &state, pid, &receipt, "prompt", &text) {
                 ingress::HostAnswer::Done => match self.commands.try_send(Command::Answered { receipt: receipt.clone() }) {
                     Ok(()) => json!({"outcome": "queued", "receipt": receipt}).to_string(),
                     // It went, but its answer cannot come: unconfirmed, never refused.
