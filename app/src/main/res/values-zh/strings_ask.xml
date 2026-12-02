@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ask_title">提问</string>
+    <string name="ask_submit">提交</string>
+    <string name="ask_required">必填</string>
+    <string name="ask_other">其他…</string>
+    <string name="ask_type_own">输入你自己的答案</string>
+    <string name="ask_recommended">推荐</string>
+    <string name="ask_refused_gone">已不再询问</string>
+    <string name="ask_refused_bad_answer">OMP 未接受该回答</string>
+    <string name="ask_refused_uncertain">未确认：请查看终端</string>
+    <string name="ask_refused_other">无法回答</string>
+    <string name="tsp_scope">范围</string>
+    <string name="tsp_scope_all">全部</string>
+</resources>

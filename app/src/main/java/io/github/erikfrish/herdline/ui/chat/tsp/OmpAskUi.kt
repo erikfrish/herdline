@@ -41,6 +41,13 @@ import androidx.compose.ui.unit.sp
 import io.github.erikfrish.herdline.core.AskDialog
 import io.github.erikfrish.herdline.core.AskDraft
 import io.github.erikfrish.herdline.core.AskQuestion
+import io.github.erikfrish.herdline.core.AskRefusal
+import io.github.erikfrish.herdline.R
+import io.github.erikfrish.herdline.ui.components.AgentChoiceRow
+import io.github.erikfrish.herdline.ui.components.ChoiceColors
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import io.github.erikfrish.herdline.core.OmpAsk
 import io.github.erikfrish.herdline.core.OmpControl
 import kotlinx.coroutines.launch
@@ -50,7 +57,10 @@ import kotlinx.coroutines.launch
 fun OmpAskCard(dialog: AskDialog, control: OmpControl, c: TspColors, modifier: Modifier = Modifier) {
     val drafts = remember(dialog.id) { mutableStateMapOf<String, AskDraft>() }
     var sending by remember(dialog.id) { mutableStateOf(false) }
-    var refused by remember(dialog.id) { mutableStateOf<String?>(null) }
+    var refused by remember(dialog.id) { mutableStateOf<AskRefusal?>(null) }
+    var refusedReason by remember(dialog.id) { mutableStateOf("") }
+    // After "uncertain" OMP may already have the answer: stay locked for this dialog, as the ingress forms do.
+    var uncertain by remember(dialog.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val shape = RoundedCornerShape(16.dp)
     Column(
@@ -58,13 +68,18 @@ fun OmpAskCard(dialog: AskDialog, control: OmpControl, c: TspColors, modifier: M
             .padding(horizontal = 16.dp, vertical = 14.dp).testTag("ask:card"),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text("ask", color = c.accent, style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold))
+        Text(stringResource(R.string.ask_title), color = c.accent, style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold))
         for (q in dialog.questions) {
             val draft = drafts[q.id] ?: AskDraft()
-            QuestionView(q, draft, c) { drafts[q.id] = it; refused = null }
+            QuestionView(q, draft, c) { drafts[q.id] = it; if (!uncertain) refused = null }
         }
         val ready = OmpAsk.ready(dialog, drafts)
-        refused?.let { Text(it, color = c.chat.err, fontSize = 13.sp, modifier = Modifier.testTag("ask:refused")) }
+        refused?.let { Text(when (it) {
+            AskRefusal.Gone -> stringResource(R.string.ask_refused_gone)
+            AskRefusal.BadAnswer -> stringResource(R.string.ask_refused_bad_answer)
+            AskRefusal.Uncertain -> stringResource(R.string.ask_refused_uncertain)
+            AskRefusal.Other -> stringResource(R.string.ask_refused_other) + " ($refusedReason)"
+        }, color = c.chat.err, fontSize = 13.sp, modifier = Modifier.testTag("ask:refused")) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Button(
                 onClick = {
@@ -74,13 +89,17 @@ fun OmpAskCard(dialog: AskDialog, control: OmpControl, c: TspColors, modifier: M
                     scope.launch {
                         val reason = control.answer(dialog.id, answers)
                         sending = false
-                        if (reason != null) refused = OmpAsk.refusal(reason)
+                        if (reason != null) {
+                            refusedReason = reason
+                            refused = OmpAsk.refusal(reason)
+                            if (refused == AskRefusal.Uncertain) uncertain = true
+                        }
                         control.refreshDialogs()
                     }
                 },
-                enabled = ready && !sending,
+                enabled = OmpAsk.canSubmit(ready, sending, uncertain),
                 modifier = Modifier.testTag("ask:submit"),
-            ) { Text("Submit", maxLines = 1, softWrap = false, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
+            ) { Text(stringResource(R.string.ask_submit), maxLines = 1, softWrap = false, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
         }
     }
 }
@@ -90,7 +109,7 @@ private fun QuestionView(q: AskQuestion, draft: AskDraft, c: TspColors, change: 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             q.header?.let { TspBadgeChip(it, c.accent, Modifier) }
-            if (q.required && OmpAsk.problem(q, draft) != null) Text("required", color = c.dim, fontSize = 11.sp)
+            if (q.required && OmpAsk.problem(q, draft) != null) Text(stringResource(R.string.ask_required), color = c.dim, fontSize = 11.sp)
         }
         Text(q.question, color = c.text, style = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium))
         if (q.isText) {
@@ -106,40 +125,26 @@ private fun QuestionView(q: AskQuestion, draft: AskDraft, c: TspColors, change: 
             )
             return@Column
         }
-        for (o in q.options) {
-            ChoiceRow(o.label, o.description, o.label in draft.selected, q.multi, o.label in q.recommended, c) { change(OmpAsk.toggle(q, draft, o.label)) }
+        val tone = ChoiceColors(c.accent, c.text, c.muted, c.dim)
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            for (o in q.options) {
+                AgentChoiceRow(
+                    AnnotatedString(o.label), o.description?.let { AnnotatedString(it) }, o.label in draft.selected, q.multi, enabled = true, recommended = o.label in q.recommended, colors = tone,
+                ) { change(OmpAsk.toggle(q, draft, o.label)) }
+            }
+            if (q.other) {
+                AgentChoiceRow(
+                    AnnotatedString(stringResource(R.string.ask_other)), null, draft.otherOn, q.multi, enabled = true, recommended = false, colors = tone,
+                ) { change(OmpAsk.toggleOther(q, draft)) }
+            }
         }
         if (q.other) {
-            ChoiceRow("Other…", null, draft.otherOn, q.multi, false, c) { change(OmpAsk.toggleOther(q, draft)) }
             if (draft.otherOn) {
                 OutlinedTextField(
                     value = draft.other, onValueChange = { change(draft.copy(other = it)) }, modifier = Modifier.fillMaxWidth(),
-                    singleLine = true, placeholder = { Text("type your own") }, textStyle = MaterialTheme.typography.bodyMedium,
+                    singleLine = true, placeholder = { Text(stringResource(R.string.ask_type_own)) }, textStyle = MaterialTheme.typography.bodyMedium,
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun ChoiceRow(label: String, description: String?, on: Boolean, multi: Boolean, recommended: Boolean, c: TspColors, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(12.dp)
-    Row(
-        Modifier.fillMaxWidth().clip(shape).background(if (on) c.accent.copy(alpha = 0.12f) else Color.Transparent)
-            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp).heightIn(min = 37.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val box = if (multi) RoundedCornerShape(4.dp) else CircleShape
-        Box(Modifier.size(18.dp).border(1.5.dp, if (on) c.accent else c.dim, box).let { if (on && multi) it.background(c.accent, box) else it }, contentAlignment = Alignment.Center) {
-            if (on && multi) Icon(Icons.Default.Check, null, Modifier.size(13.dp), tint = Color.White)
-            else if (on) Box(Modifier.size(8.dp).background(c.accent, CircleShape))
-        }
-        Column(Modifier.weight(1f)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(label, color = c.text, style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium), modifier = Modifier.weight(1f, fill = false))
-                if (recommended) TspBadgeChip("recommended", c.accent, Modifier)
-            }
-            description?.takeIf { it.isNotBlank() }?.let { Text(it, color = c.muted, style = TextStyle(fontSize = 12.5.sp, lineHeight = 17.sp)) }
         }
     }
 }

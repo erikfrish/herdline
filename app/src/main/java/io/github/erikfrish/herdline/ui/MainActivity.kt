@@ -1,6 +1,7 @@
 /* Part of Bellterm, Copyright (c) 2026 Terry Wang, Apache-2.0. Modified for Herdline, 2026: Herdline identity and app changes. */
 package io.github.erikfrish.herdline.ui
 
+import androidx.compose.runtime.LaunchedEffect
 import android.Manifest
 import android.content.Context
 import android.app.ActivityManager
@@ -258,12 +259,14 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<Pair<Stri
     // A pair that arrives while its session already shows is applied too (the
     // session focuses the pane itself); left pending, the next push would
     // rebuild the stack under it.
-    opened.value?.let { (nodeId, pane) ->
-        val pair = nodeId to pane
-        val inStack = "session:$nodeId" in stack
-        if (connections.containsKey(nodeId) && (!inStack || appliedOpened != pair)) {
-            appliedOpened = pair
-            if (stack.lastOrNull() != "session:$nodeId") openSession(nodeId, pane)
+    LaunchedEffect(opened.value, connections, stack, appliedOpened) {
+        opened.value?.let { (nodeId, pane) ->
+            val pair = nodeId to pane
+            val inStack = "session:$nodeId" in stack
+            if (connections.containsKey(nodeId) && (!inStack || appliedOpened != pair)) {
+                appliedOpened = pair
+                if (stack.lastOrNull() != "session:$nodeId") openSession(nodeId, pane)
+            }
         }
     }
 
@@ -335,7 +338,7 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<Pair<Stri
                 val nodeId = target.removePrefix("session:")
                 val connection = connections[nodeId]
                 if (connection == null) {
-                    pop()
+                    LaunchedEffect(target) { pop() }
                 } else {
                     androidx.compose.runtime.key(connection.node.session) {
                         val requested = opened.value?.takeIf { it.first == nodeId }

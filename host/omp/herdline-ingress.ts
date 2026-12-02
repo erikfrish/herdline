@@ -67,7 +67,6 @@ type Cap = ControlOp | "send_basic" | "steer_basic";
 /** Most slash commands and models one answer carries. */
 export const COMMANDS_MAX = 500;
 export const MODELS_MAX = 500;
-const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 /** A dialog of OMP's waiting for its answer: from its own terminal dialog or from the socket. */
 interface PendingDialog {
 	id: string;
@@ -564,7 +563,7 @@ export class Ingress {
 				}
 				case "set_thinking": {
 					const level = line.level;
-					if (typeof level !== "string" || !THINKING_LEVELS.includes(level)) return refuse("bad_level");
+					if (typeof level !== "string" || !this.#levels(ctx).includes(level)) return refuse("bad_level");
 					this.#pi.setThinkingLevel(level as Parameters<ExtensionAPI["setThinkingLevel"]>[0]);
 					return { id, ok: true, thinking: this.#pi.getThinkingLevel() ?? null };
 				}
@@ -587,6 +586,13 @@ export class Ingress {
 		});
 	}
 
+	/** The thinking levels the current model takes, as OMP reports them: `off` and its efforts. */
+	#levels(ctx: ExtensionContext): string[] {
+		const current = ctx.models.current();
+		const efforts: string[] = current?.reasoning ? (current.thinking?.efforts ?? []) : [];
+		return efforts.length > 0 ? ["off", ...efforts] : [];
+	}
+
 	#models(ctx: ExtensionContext): object {
 		const describe = (m: ReturnType<ExtensionContext["models"]["list"]>[number]) => ({
 			provider: m.provider,
@@ -601,11 +607,10 @@ export class Ingress {
 		let items = all.slice(0, MODELS_MAX);
 		// The one in use is always there to pick the list's position by.
 		if (current && !items.some(m => m.provider === current.provider && m.id === current.id)) items = [current, ...items.slice(1)];
-		const efforts = current?.reasoning ? (current.thinking?.efforts ?? []) : [];
 		return {
 			current: current ? { provider: current.provider, id: current.id, name: current.name } : null,
 			thinking: typeof this.#pi.getThinkingLevel === "function" ? (this.#pi.getThinkingLevel() ?? null) : null,
-			levels: efforts.length > 0 ? ["off", ...efforts] : [],
+			levels: this.#levels(ctx),
 			items: items.map(describe),
 			total: all.length,
 		};

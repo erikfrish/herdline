@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import io.github.erikfrish.herdline.ui.components.AgentChoiceRow
+import io.github.erikfrish.herdline.ui.components.ChoiceColors
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -766,61 +768,43 @@ private fun optionLabel(option: FormOption): List<FormSpan> =
 
 @Composable
 private fun Radios(field: FormField.Choice, draft: ChoiceDraft, colors: ChatColors, editable: Boolean, set: (ChoiceDraft) -> Unit) {
-    val radio = RadioButtonDefaults.colors(selectedColor = colors.accentText, unselectedColor = colors.muted)
+    val tone = ChoiceColors(colors.accentText, colors.text, colors.muted, colors.dim)
     Column(Modifier.selectableGroup()) {
         field.options.forEach { option ->
             val chosen = !draft.otherOn && option.value in draft.selected
-            OptionRow(
-                spanned(optionLabel(option), colors), colors, enabled = !option.disabled,
-                Modifier.selectable(chosen, enabled = editable && !option.disabled, role = Role.RadioButton) {
-                    set(ChoiceDraft(listOf(option.value), otherOn = false, otherText = draft.otherText))
-                },
-            ) { RadioButton(chosen, onClick = null, enabled = !option.disabled, colors = radio) }
+            AgentChoiceRow(
+                spanned(optionLabel(option), colors), null, chosen, multi = false, enabled = editable && !option.disabled, recommended = false,
+                colors = tone, dimmed = option.disabled,
+            ) { set(ChoiceDraft(listOf(option.value), otherOn = false, otherText = draft.otherText)) }
         }
         if (field.other) {
-            OptionRow(
-                AnnotatedString(stringResource(R.string.form_other)), colors, enabled = true,
-                Modifier.selectable(draft.otherOn, enabled = editable, role = Role.RadioButton) {
-                    set(draft.copy(selected = emptyList(), otherOn = true))
-                },
-            ) { RadioButton(draft.otherOn, onClick = null, colors = radio) }
+            AgentChoiceRow(
+                AnnotatedString(stringResource(R.string.form_other)), null, draft.otherOn, multi = false, enabled = editable, recommended = false, colors = tone,
+            ) { set(draft.copy(selected = emptyList(), otherOn = true)) }
         }
     }
 }
 
 @Composable
 private fun Checks(field: FormField.Choice, draft: ChoiceDraft, colors: ChatColors, editable: Boolean, set: (ChoiceDraft) -> Unit) {
-    val box = CheckboxDefaults.colors(checkedColor = colors.accentText, uncheckedColor = colors.muted, checkmarkColor = colors.bg)
+    val tone = ChoiceColors(colors.accentText, colors.text, colors.muted, colors.dim)
     Column {
         field.options.forEach { option ->
             val chosen = option.value in draft.selected
-            OptionRow(
-                spanned(optionLabel(option), colors), colors, enabled = !option.disabled,
-                Modifier.toggleable(chosen, enabled = editable && !option.disabled, role = Role.Checkbox) { on ->
-                    // Kept in the options' order, as OMP's form data would list them.
-                    val next = field.options.map { it.value }.filter { if (it == option.value) on else it in draft.selected }
-                    set(draft.copy(selected = next))
-                },
-            ) { Checkbox(chosen, onCheckedChange = null, enabled = !option.disabled, colors = box) }
+            AgentChoiceRow(
+                spanned(optionLabel(option), colors), null, chosen, multi = true, enabled = editable && !option.disabled, recommended = false,
+                colors = tone, dimmed = option.disabled,
+            ) {
+                // Kept in the options' order, as OMP's form data would list them.
+                val next = field.options.map { it.value }.filter { if (it == option.value) !chosen else it in draft.selected }
+                set(draft.copy(selected = next))
+            }
         }
         if (field.other) {
-            OptionRow(
-                AnnotatedString(stringResource(R.string.form_other)), colors, enabled = true,
-                Modifier.toggleable(draft.otherOn, enabled = editable, role = Role.Checkbox) { on -> set(draft.copy(otherOn = on)) },
-            ) { Checkbox(draft.otherOn, onCheckedChange = null, colors = box) }
+            AgentChoiceRow(
+                AnnotatedString(stringResource(R.string.form_other)), null, draft.otherOn, multi = true, enabled = editable, recommended = false, colors = tone,
+            ) { set(draft.copy(otherOn = !draft.otherOn)) }
         }
-    }
-}
-
-@Composable
-private fun OptionRow(label: AnnotatedString, colors: ChatColors, enabled: Boolean, modifier: Modifier, control: @Composable () -> Unit) {
-    Row(
-        modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        control()
-        Spacer(Modifier.width(12.dp))
-        Text(label, style = ChatType.body.copy(color = if (enabled) colors.text else colors.dim), modifier = Modifier.weight(1f))
     }
 }
 

@@ -13,15 +13,12 @@
 //! have reached OMP without an answer.
 
 use super::{
-    Discovery, EXCHANGE_ROOM, EXCHANGE_TIMEOUT, Endpoint, Exchange, discover, exchange_script,
-    parse_exchange, sh, token, valid_id,
+    Discovery, Endpoint, Exchange, discover, exchange, token, valid_id,
 };
 use crate::{Error, Result, ssh::Exec, transcript::{self, Identity}};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-/// OMP's thinking levels, as `setThinkingLevel` takes them.
-const LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 const NAME_MAX: usize = 256;
 /// Most questions one ask carries.
 const MAX_ANSWERS: usize = 64;
@@ -118,7 +115,9 @@ pub(super) fn line(request: &Control, endpoint: &Endpoint) -> Option<String> {
             line.insert("model".into(), json!(name(&request.model)?));
         }
         ControlOp::SetThinking => {
-            let level = request.level.as_deref().filter(|level| LEVELS.contains(level))?;
+            // Which levels exist is OMP's to say (its models answer lists them, the
+            // extension checks the current model's); only the token is checked here.
+            let level = request.level.as_deref().filter(|level| token(level, 1))?;
             line.insert("level".into(), json!(level));
         }
         ControlOp::Answer => {
@@ -210,12 +209,8 @@ pub fn control(exec: &Exec, source: transcript::BackendSource<'_>, request: Cont
         return Ok(failed("bad_request"));
     };
     let silent = if request.op.changes() { "uncertain" } else { "no_answer" };
-    let exchange = match exec.run(
-        sh(&exchange_script(&endpoint, &line, &request.id)),
-        EXCHANGE_TIMEOUT,
-        EXCHANGE_ROOM,
-    ) {
-        Ok(output) => parse_exchange(output.exit_status, &output.tail, &request.id),
+    let exchange = match exchange(exec, &endpoint, &line, &request.id) {
+        Ok(exchange) => exchange,
         Err(error) => {
             tracing::warn!(%error, op = request.op.name(), "ingress control not answered");
             Exchange::NoAnswer

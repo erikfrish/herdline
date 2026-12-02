@@ -20,7 +20,9 @@ import java.util.UUID
  * publishes the latest frame and shell view as state; the UI renders whatever
  * is current, so it never falls behind the daemon.
  */
-class Connection(val node: Node) {
+class Connection internal constructor(val node: Node, private val link: NativeLink) {
+    constructor(node: Node) : this(node, NativeLink.Real)
+
     sealed interface State {
         data object Connecting : State
         /**
@@ -172,6 +174,9 @@ class Connection(val node: Node) {
     @Volatile
     private var closed = false
 
+    /** Orders [start]'s publication of a session against [close]. */
+    private val lifecycle = Any()
+
     /** The grid the view wants; re-sent once the daemon's boot is known. */
     @Volatile
     private var grid: IntArray? = null
@@ -181,133 +186,156 @@ class Connection(val node: Node) {
     /** Whether the user disconnected; a closed connection is not a lost one. */
     val isClosed: Boolean get() = closed
 
-    /** [configJson] is the route document; it holds secrets and is not kept. */
+    /**
+     * [configJson] is the route document; it holds secrets and is not kept.
+     * A connection is single-use: once closed, starting it does nothing.
+     */
     fun start(configJson: String) {
+        if (closed) return
         // A saved backend this app does not know is never attached as another one.
         if (node.backend == null) {
             _state.value = State.Disconnected(ReasonCode.UNSUPPORTED_BACKEND)
             return
         }
         _state.value = State.Connecting
-        closed = false
         val session = try {
-            Native.connect(configJson)
+            link.connect(configJson)
         } catch (e: IOException) {
-            _state.value = State.Disconnected(e.message ?: "Could not connect")
+            if (!closed) _state.value = State.Disconnected(e.message ?: "Could not connect")
             return
         }
-        id = session
+        synchronized(lifecycle) {
+            // Closed while connecting: nobody owns this session, so end it at once.
+            if (closed) {
+                link.disconnect(session)
+                return
+            }
+            id = session
+        }
         Thread({ pump(session) }, "herdline-events").apply { isDaemon = true }.start()
     }
 
     fun fail(reason: String) {
-        _state.value = State.Failed(reason)
+        if (!closed) _state.value = State.Failed(reason)
     }
 
     fun settingUp() {
-        _state.value = State.SettingUp
+        if (!closed) _state.value = State.SettingUp
     }
 
     fun setupFailed(outcome: HerdrSetup) {
-        _state.value = State.SetupFailed(outcome.exitStatus, outcome.output)
+        if (!closed) _state.value = State.SetupFailed(outcome.exitStatus, outcome.output)
     }
 
     private fun pump(session: Long) {
         while (!closed && id == session) {
-            val json = Native.nextEvent(session, 500) ?: continue
-            val event = JSONObject(json)
-            when (event.optString("type")) {
-                "frame" -> Native.takeFrame(session)?.let { RenderFrame.parse(it) }?.let { _frame.value = it }
-                "snapshot" -> Native.takeView(session)?.let {
-                    val first = _view.value == null
-                    _view.value = ShellView.parse(it)
-                    // A resize before the first snapshot had no boot to carry.
-                    if (first) grid?.let { g -> Native.resize(session, g[0], g[1], g[2], g[3]) }
-                }
-                "connected" -> {
-                    val backend = if (event.isNull("backend")) Backend.Herdr else Backend.fromKey(event.optString("backend"))
-                    if (backend == null) {
-                        _state.value = State.Disconnected(ReasonCode.UNSUPPORTED_BACKEND)
-                        finish(session)
-                        return
-                    }
-                    _state.value = State.Connected(
-                        event.optString("server_version"),
-                        backend,
-                        Capabilities.parse(event.optJSONObject("capabilities"), backend),
-                    )
-                }
-                "core_restarted" -> _events.tryEmit(Event.CoreRestarted)
-                "notification" -> _events.tryEmit(
-                    Event.Notification(
-                        event.optString("title"),
-                        event.optString("body").takeUnless { event.isNull("body") },
-                        event.optBoolean("attention"),
-                        event.optString("pane").takeUnless { event.isNull("pane") },
-                    ),
-                )
-                "clipboard" -> _events.tryEmit(Event.Clipboard(event.optString("text")))
-                "bell" -> _events.tryEmit(Event.Bell)
-                "response" -> {
-                    val requestId = event.optString("request_id")
-                    val envelope = event.optJSONObject("response")
-                    // No readable answer is neither a refusal nor a success: its waiter learns the outcome is unknown.
-                    val replied = if (envelope != null) RequestReply.Answered(envelope) else RequestReply.Uncertain
-                    if (!answer(requestId, replied)) {
-                        // Nobody awaits it: a refused or failed action must still be seen, never taken for done.
-                        val refused = if (envelope != null) refusal(envelope) else BAD_REPLY
-                        settle(requestId, confirmed = refused == null, reason = refused)
-                    }
-                }
-                "rejected" -> if (event.isNull("request_id")) {
-                    _events.tryEmit(Event.Problem(event.optString("reason")))
-                } else {
-                    val requestId = event.optString("request_id")
-                    answer(requestId, RequestReply.Refused(event.optString("reason")))
-                    settle(requestId, confirmed = false, reason = event.optString("reason"))
-                }
-                "version_mismatch" -> _state.value = State.Incompatible.parse(event)
-                "herdr_missing" -> {
-                    _state.value = State.HerdrMissing
-                    finish(session)
-                    return
-                }
-                "core_missing" -> {
-                    _state.value = State.CoreMissing
-                    finish(session)
-                    return
-                }
-                "auth_rejected" -> {
-                    _state.value = State.AuthRejected(event.optInt("hop"), event.optString("host"))
-                    finish(session)
-                    return
-                }
-                "host_key" -> {
-                    _state.value = State.UntrustedHostKey(
-                        event.optInt("hop"),
-                        event.optString("host"),
-                        event.optString("fingerprint"),
-                        event.optBoolean("changed"),
-                    )
-                    finish(session)
-                    return
-                }
-                "disconnected", "closed" -> {
-                    val reason = event.optString("reason")
-                    if (reason == State.Disconnected.CORE_RESTARTED) _events.tryEmit(Event.CoreRestarted)
-                    if (_state.value !is State.Incompatible) {
-                        // The daemon's own "closed" can follow a close(); it stays the user's disconnect.
-                        _state.value = State.Disconnected(reason.ifBlank { State.Disconnected.UNNAMED }, byUser = closed)
-                    }
-                    finish(session)
-                    return
-                }
+            val json = link.nextEvent(session, 500) ?: continue
+            // One unreadable event is that event's loss, never the link's.
+            val done = try {
+                handle(session, json)
+            } catch (e: Exception) {
+                _events.tryEmit(Event.Problem("Unreadable event: ${e.message}"))
+                false
             }
+            if (done) return
         }
     }
 
+    /** Applies one native event; true when the link has ended and the pump must stop. */
+    private fun handle(session: Long, json: String): Boolean {
+        val event = JSONObject(json)
+        when (event.optString("type")) {
+            "frame" -> link.takeFrame(session)?.let { RenderFrame.parse(it) }?.let { _frame.value = it }
+            "snapshot" -> link.takeView(session)?.let {
+                val first = _view.value == null
+                _view.value = ShellView.parse(it)
+                // A resize before the first snapshot had no boot to carry.
+                if (first) grid?.let { g -> link.resize(session, g[0], g[1], g[2], g[3]) }
+            }
+            "connected" -> {
+                val backend = if (event.isNull("backend")) Backend.Herdr else Backend.fromKey(event.optString("backend"))
+                if (backend == null) {
+                    _state.value = State.Disconnected(ReasonCode.UNSUPPORTED_BACKEND)
+                    finish(session)
+                    return true
+                }
+                _state.value = State.Connected(
+                    event.optString("server_version"),
+                    backend,
+                    Capabilities.parse(event.optJSONObject("capabilities"), backend),
+                )
+            }
+            "core_restarted" -> _events.tryEmit(Event.CoreRestarted)
+            "notification" -> _events.tryEmit(
+                Event.Notification(
+                    event.optString("title"),
+                    event.optString("body").takeUnless { event.isNull("body") },
+                    event.optBoolean("attention"),
+                    event.optString("pane").takeUnless { event.isNull("pane") },
+                ),
+            )
+            "clipboard" -> _events.tryEmit(Event.Clipboard(event.optString("text")))
+            "bell" -> _events.tryEmit(Event.Bell)
+            "response" -> {
+                val requestId = event.optString("request_id")
+                val envelope = event.optJSONObject("response")
+                // No readable answer is neither a refusal nor a success: its waiter learns the outcome is unknown.
+                val replied = if (envelope != null) RequestReply.Answered(envelope) else RequestReply.Uncertain
+                if (!answer(requestId, replied)) {
+                    // Nobody awaits it: a refused or failed action must still be seen, never taken for done.
+                    val refused = if (envelope != null) refusal(envelope) else BAD_REPLY
+                    settle(requestId, confirmed = refused == null, reason = refused)
+                }
+            }
+            "rejected" -> if (event.isNull("request_id")) {
+                _events.tryEmit(Event.Problem(event.optString("reason")))
+            } else {
+                val requestId = event.optString("request_id")
+                answer(requestId, RequestReply.Refused(event.optString("reason")))
+                settle(requestId, confirmed = false, reason = event.optString("reason"))
+            }
+            "version_mismatch" -> _state.value = State.Incompatible.parse(event)
+            "herdr_missing" -> {
+                _state.value = State.HerdrMissing
+                finish(session)
+                return true
+            }
+            "core_missing" -> {
+                _state.value = State.CoreMissing
+                finish(session)
+                return true
+            }
+            "auth_rejected" -> {
+                _state.value = State.AuthRejected(event.optInt("hop"), event.optString("host"))
+                finish(session)
+                return true
+            }
+            "host_key" -> {
+                _state.value = State.UntrustedHostKey(
+                    event.optInt("hop"),
+                    event.optString("host"),
+                    event.optString("fingerprint"),
+                    event.optBoolean("changed"),
+                )
+                finish(session)
+                return true
+            }
+            "disconnected", "closed" -> {
+                val reason = event.optString("reason")
+                if (reason == State.Disconnected.CORE_RESTARTED) _events.tryEmit(Event.CoreRestarted)
+                if (_state.value !is State.Incompatible) {
+                    // The daemon's own "closed" can follow a close(); it stays the user's disconnect.
+                    _state.value = State.Disconnected(reason.ifBlank { State.Disconnected.UNNAMED }, byUser = closed)
+                }
+                finish(session)
+                return true
+            }
+        }
+        return false
+    }
+
     private fun finish(session: Long) {
-        Native.disconnect(session)
+        link.disconnect(session)
         if (id == session) id = 0
         settleUncertain()
     }
@@ -394,10 +422,11 @@ class Connection(val node: Node) {
     }
 
     fun close() {
-        closed = true
-        val session = id
-        id = 0
-        if (session != 0L) Native.disconnect(session)
+        val session = synchronized(lifecycle) {
+            closed = true
+            id.also { id = 0 }
+        }
+        if (session != 0L) link.disconnect(session)
         settleUncertain()
         if (_state.value is State.Connecting || _state.value is State.Connected) {
             _state.value = State.Disconnected(State.Disconnected.UNNAMED, byUser = true)
@@ -1002,5 +1031,25 @@ internal class PendingReplies {
         waiting.values.forEach { it.complete(reply) }
         waiting.clear()
         early.clear()
+    }
+}
+
+/** The native calls a [Connection] makes to open, read and end its session. */
+internal interface NativeLink {
+    fun connect(configJson: String): Long
+    fun nextEvent(session: Long, timeoutMs: Int): String?
+    fun takeFrame(session: Long): ByteArray?
+    fun takeView(session: Long): String?
+    fun resize(session: Long, cols: Int, rows: Int, cellWidth: Int, cellHeight: Int)
+    fun disconnect(session: Long)
+
+    object Real : NativeLink {
+        override fun connect(configJson: String) = Native.connect(configJson)
+        override fun nextEvent(session: Long, timeoutMs: Int) = Native.nextEvent(session, timeoutMs)
+        override fun takeFrame(session: Long) = Native.takeFrame(session)
+        override fun takeView(session: Long) = Native.takeView(session)
+        override fun resize(session: Long, cols: Int, rows: Int, cellWidth: Int, cellHeight: Int) =
+            Native.resize(session, cols, rows, cellWidth, cellHeight)
+        override fun disconnect(session: Long) = Native.disconnect(session)
     }
 }

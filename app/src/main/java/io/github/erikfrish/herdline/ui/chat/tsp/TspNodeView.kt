@@ -32,6 +32,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.text.AnnotatedString
+import io.github.erikfrish.herdline.ui.components.AgentChoiceRow
+import io.github.erikfrish.herdline.ui.components.ChoiceColors
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -385,29 +389,18 @@ private fun TspListItem(n: TspNode, list: TspNode, c: TspColors, live: TspLive) 
 /** An ask's options: radio rows, the highlighted one filled with an accent bar, descriptions under the labels. */
 @Composable
 private fun TspAskOptions(list: TspNode, c: TspColors, live: TspLive, modifier: Modifier) {
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         for (o in tspOptions(list)) {
-            val shape = RoundedCornerShape(12.dp)
             val tone = when {
                 o.error -> c.chat.err
                 o.accent -> c.accent
                 else -> c.text
             }
-            Row(
-                Modifier.fillMaxWidth().clip(shape).background(if (o.selected) c.accent.copy(alpha = 0.12f) else Color.Transparent)
-                    .clickable(enabled = !o.disabled) { live.select(list.id, o.id) }
-                    .padding(horizontal = 12.dp, vertical = 8.dp).heightIn(min = 37.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(18.dp).border(1.5.dp, if (o.selected) c.accent else c.dim, CircleShape), contentAlignment = Alignment.Center) {
-                    if (o.selected) Box(Modifier.size(8.dp).background(c.accent, CircleShape))
-                }
-                Column(Modifier.weight(1f)) {
-                    TspText(o.label, c, style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium), color = tone)
-                    if (o.detail.isNotEmpty()) TspText(o.detail, c, style = TextStyle(fontSize = 12.5.sp, lineHeight = 17.sp), color = c.muted)
-                }
-                if (o.value.isNotEmpty()) TspText(o.value, c, style = TextStyle(fontSize = 12.sp), color = c.dim, maxLines = 1)
-            }
+            AgentChoiceRow(
+                tspAnnotated(o.label, c), tspAnnotated(o.detail, c).takeIf { it.isNotEmpty() }, o.selected, multi = false, enabled = !o.disabled, recommended = false,
+                colors = ChoiceColors(c.accent, tone, c.muted, c.dim), dimmed = o.disabled,
+                trailing = if (o.value.isNotEmpty()) { { TspText(o.value, c, style = TextStyle(fontSize = 12.sp), color = c.dim, maxLines = 1) } } else null,
+            ) { live.select(list.id, o.id) }
         }
     }
 }

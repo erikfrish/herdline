@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ask_title">ask</string>
+    <string name="ask_submit">Submit</string>
+    <string name="ask_required">required</string>
+    <string name="ask_other">Other…</string>
+    <string name="ask_type_own">type your own</string>
+    <string name="ask_recommended">recommended</string>
+    <string name="ask_refused_gone">No longer asked</string>
+    <string name="ask_refused_bad_answer">OMP did not accept that answer</string>
+    <string name="ask_refused_uncertain">Not confirmed: check the terminal</string>
+    <string name="ask_refused_other">Could not answer</string>
+    <string name="tsp_scope">Scope</string>
+    <string name="tsp_scope_all">All</string>
+</resources>

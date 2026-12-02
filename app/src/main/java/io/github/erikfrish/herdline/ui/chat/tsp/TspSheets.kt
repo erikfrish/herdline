@@ -187,7 +187,6 @@ private fun ScopeSelector(picker: TspPicker, c: TspColors, onScope: (String) -> 
             Modifier.clip(CircleShape).border(1.dp, c.outline, CircleShape).clickable { open = true }.padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp).testTag("tsp:scope"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(current?.label ?: "Scope", color = c.text, fontSize = 14.sp, maxLines = 1, modifier = Modifier.widthIn(max = 160.dp))
             Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp), tint = c.muted)
         }
         DropdownMenu(open, { open = false }) {

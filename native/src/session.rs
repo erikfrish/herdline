@@ -554,7 +554,7 @@ impl Herdr {
         if screen.is_some() && !fenced(self.read_instance(pane).as_ref()) {
             return refused(pty::Refusal::AgentChanged);
         }
-        let holds = hold::holds();
+        let mut holds = hold::holds();
         let mut steers = steer::steers();
         if holds.is_held(&target) || steers.takes(&target, self.shared.link) {
             return refused(pty::Refusal::Unsettled);
@@ -577,15 +577,17 @@ impl Herdr {
         };
         let pty::Key::Esc = key;
         // Off the surface the key goes to exactly that pane through Herdr's
-        // own per-pane input, the instance fenced once more right before it;
-        // the headless client's input only reaches the surface it draws.
+        // own per-pane input (the instance was fenced just above, before the
+        // locks: the host round-trips of a fence or a press never run under
+        // them); the headless client's input only reaches the surface it draws.
         if screen.is_some() {
-            if !fenced(self.read_instance(pane).as_ref()) {
-                return refused(pty::Refusal::AgentChanged);
-            }
-            let pressed = pty::press(exec, &self.shared.session, pane, key);
+            // The target is reserved while the key is pressed, so no delivery
+            // slips in between; the locks are free for the round-trip.
+            holds.hold(target.clone());
             drop(steers);
             drop(holds);
+            let pressed = pty::press(exec, &self.shared.session, pane, key);
+            hold::holds().unlock(&target);
             match pressed {
                 pty::Press::Pressed => {}
                 pty::Press::Unsent => return refused(pty::Refusal::KeyUnsent),

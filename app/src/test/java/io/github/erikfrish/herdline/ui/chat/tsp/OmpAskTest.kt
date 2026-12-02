@@ -2,6 +2,8 @@ package io.github.erikfrish.herdline.ui.chat.tsp
 
 import io.github.erikfrish.herdline.core.AskDialog
 import io.github.erikfrish.herdline.core.AskDraft
+import io.github.erikfrish.herdline.core.AskProblem
+import io.github.erikfrish.herdline.core.AskRefusal
 import io.github.erikfrish.herdline.core.OmpAsk
 import io.github.erikfrish.herdline.core.OmpReply
 import org.junit.Assert.assertEquals
@@ -74,10 +76,10 @@ class OmpAskTest {
     fun requiredQuestionsBlockSending() {
         val q1 = dialog.questions[0]
         val q3 = dialog.questions[2]
-        assertEquals("Required", OmpAsk.problem(q1, AskDraft()))
+        assertEquals(AskProblem.Required, OmpAsk.problem(q1, AskDraft()))
         assertNull(OmpAsk.problem(dialog.questions[1], AskDraft()))
-        assertEquals("Required", OmpAsk.problem(q3, AskDraft(text = "  ")))
-        assertEquals("Type your answer", OmpAsk.problem(q1, AskDraft(otherOn = true)))
+        assertEquals(AskProblem.Required, OmpAsk.problem(q3, AskDraft(text = "  ")))
+        assertEquals(AskProblem.TypeAnswer, OmpAsk.problem(q1, AskDraft(otherOn = true)))
         assertNull(OmpAsk.problem(q1, AskDraft(otherOn = true, other = "teal")))
         assertFalse(OmpAsk.ready(dialog, mapOf("q1" to AskDraft(selected = listOf("Red")))))
         assertNull(OmpAsk.answers(dialog, emptyMap()))
@@ -112,9 +114,12 @@ class OmpAskTest {
 
     @Test
     fun refusalsReadShort() {
-        assertEquals("No longer asked", OmpAsk.refusal("gone"))
-        assertEquals("OMP did not accept that answer", OmpAsk.refusal("bad_answer"))
-        assertEquals("Not confirmed: check the terminal", OmpAsk.refusal("uncertain"))
-        assertTrue(OmpAsk.refusal("x").contains("x"))
+        assertEquals(AskRefusal.Gone, OmpAsk.refusal("gone"))
+        assertEquals(AskRefusal.BadAnswer, OmpAsk.refusal("bad_answer"))
+        assertEquals(AskRefusal.Uncertain, OmpAsk.refusal("uncertain"))
+        assertFalse(OmpAsk.canSubmit(ready = true, sending = false, uncertain = true))
+        assertTrue(OmpAsk.canSubmit(ready = true, sending = false, uncertain = false))
+        assertFalse(OmpAsk.canSubmit(ready = true, sending = true, uncertain = false))
+        assertEquals(AskRefusal.Other, OmpAsk.refusal("x"))
     }
 }

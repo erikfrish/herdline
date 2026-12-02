@@ -488,6 +488,15 @@ describe("control requests", () => {
 		const s = await setup();
 		expect(await s.ask({ op: "set_thinking", level: "high" })).toEqual({ id: OTHER, ok: true, thinking: "high" });
 		expect(await s.ask({ op: "set_thinking", level: "ludicrous" })).toEqual({ id: OTHER, ok: false, reason: "bad_level" });
+		// Only what the current model's efforts offer: "medium" was once hardcoded, "off" always goes.
+		expect(await s.ask({ op: "set_thinking", level: "medium" })).toMatchObject({ ok: false, reason: "bad_level" });
+		expect(await s.ask({ op: "set_thinking", level: "off" })).toEqual({ id: OTHER, ok: true, thinking: "off" });
+		// A level OMP adds later is accepted without a change here.
+		s.control.model = { ...s.control.model, thinking: { efforts: ["low", "ultra"] } };
+		expect(await s.ask({ op: "set_thinking", level: "ultra" })).toEqual({ id: OTHER, ok: true, thinking: "ultra" });
+		s.control.model = { ...s.control.model, reasoning: false };
+		expect(await s.ask({ op: "set_thinking", level: "ultra" })).toMatchObject({ ok: false, reason: "bad_level" });
+		s.control.thinking = "high";
 		expect(await s.ask({ op: "set_thinking" })).toMatchObject({ ok: false, reason: "bad_level" });
 		expect(s.control.thinking).toBe("high");
 	});

@@ -158,6 +158,17 @@ impl Host {
         path
     }
 
+    /// The exec shell's environment, as [`Host::sh`] sets it.
+    fn env(&self) -> Vec<(String, String)> {
+        let bin = self.home.path().join(".local/bin");
+        let mut env = vec![
+            ("HOME".to_owned(), self.home.path().display().to_string()),
+            ("PATH".to_owned(), format!("{}:/usr/bin:/bin", bin.display())),
+        ];
+        env.extend(self.xdg.borrow().iter().map(|dir| ("XDG_RUNTIME_DIR".to_owned(), dir.display().to_string())));
+        env
+    }
+
     fn sh(&self, script: &str) -> (Option<u32>, Vec<u8>) {
         let bin = self.home.path().join(".local/bin");
         let output = Command::new("/bin/sh")
@@ -500,8 +511,8 @@ fn endpoint(sidecar: &Path, socket: &Path) -> Endpoint {
 }
 
 fn exchange(host: &Host, endpoint: &Endpoint, line: &str) -> Exchange {
-    let (status, bytes) = host.sh(&exchange_script(endpoint, line, ID));
-    parse_exchange(status, &bytes, ID)
+    let exec = Exec::local(host.env());
+    super::exchange(&exec, endpoint, line, ID).unwrap_or_else(|error| panic!("exchange ran: {error}"))
 }
 
 #[test]
@@ -862,10 +873,23 @@ fn endpoint_for_line() -> Endpoint {
     }
 }
 
+/// [`NATIVE_HOST`] with `args` and `input` on stdin.
+#[allow(clippy::unwrap_used)]
+fn python_with_stdin(args: &[&str], input: &str) -> std::process::Output {
+    let mut child = Command::new("python3")
+        .args(["-c", NATIVE_HOST])
+        .args(args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+    child.wait_with_output().unwrap()
+}
+
 /// Run [`NATIVE_HOST`] for `op` against `state` and answer it as a host at `port` would.
 #[allow(clippy::unwrap_used)]
 fn native_host_run(state: &Path, pid: &str, op: &str, text: &str, listener: std::net::TcpListener, answer: Value) -> (Option<i32>, String, Vec<Value>) {
-    use base64::Engine;
     let server = thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();
         let mut reader = BufReader::new(stream.try_clone().unwrap());
@@ -882,12 +906,8 @@ fn native_host_run(state: &Path, pid: &str, op: &str, text: &str, listener: std:
         writeln!(stream, "{answer}").unwrap();
         got
     });
-    let encoded = base64::engine::general_purpose::STANDARD.encode(text);
-    let images = base64::engine::general_purpose::STANDARD.encode(r#"["/home/u/.cache/herdline/attachments/x/a.png"]"#);
-    let output = Command::new("python3")
-        .args(["-c", NATIVE_HOST, &state.to_string_lossy(), pid, ID, op, &encoded, &images])
-        .output()
-        .unwrap();
+    let input = json!({"text": text, "images": ["/home/u/.cache/herdline/attachments/x/a.png"]}).to_string();
+    let output = python_with_stdin(&[&state.to_string_lossy(), pid, ID, op], &input);
     (output.status.code(), String::from_utf8_lossy(&output.stdout).into_owned(), server.join().unwrap())
 }
 
@@ -911,10 +931,7 @@ fn the_omp_native_host_takes_a_prompt_only_for_the_omp_it_runs() {
     );
 
     // A state file naming another OMP: nothing is sent, and the caller hears it went nowhere.
-    let output = Command::new("python3")
-        .args(["-c", NATIVE_HOST, &state.to_string_lossy(), "43", ID, "prompt", "eA==", "W10="])
-        .output()
-        .unwrap();
+    let output = python_with_stdin(&[&state.to_string_lossy(), "43", ID, "prompt"], r#"{"text":"x","images":[]}"#);
     assert_eq!(output.status.code(), Some(3));
     assert!(output.stdout.is_empty());
 }
@@ -971,13 +988,18 @@ fn control_lines_name_the_instance_and_only_what_they_can_act_on() {
     assert_eq!((&set["provider"], &set["model"], &set["op"]), (&json!("anthropic"), &json!("opus"), &json!("set_model")));
     let level = control_line(&control_request("set_thinking", json!({"level": "high"}))).unwrap_or_default();
     assert_eq!(level["level"], "high");
+    // A level OMP adds later goes through: the extension judges it.
+    let newer = control_line(&control_request("set_thinking", json!({"level": "ultra"}))).unwrap_or_default();
+    assert_eq!(newer["level"], "ultra");
 
     for bad in [
         control_request("set_model", json!({"provider": "anthropic"})),
         control_request("set_model", json!({"provider": "", "model": "x"})),
         control_request("set_model", json!({"provider": "p", "model": "x".repeat(300)})),
         control_request("set_thinking", json!({})),
-        control_request("set_thinking", json!({"level": "ludicrous"})),
+        control_request("set_thinking", json!({"level": ""})),
+        control_request("set_thinking", json!({"level": "high\nx"})),
+        control_request("set_thinking", json!({"level": "x".repeat(300)})),
     ] {
         assert_eq!(control_line(&bad), None, "{bad:?}");
     }
@@ -1153,4 +1175,98 @@ fn a_basic_send_line_is_the_send_wire_under_its_own_op() {
     )
     .unwrap_or_default();
     assert_eq!((&reply["outcome"], &reply["reason"]), (&json!("refused"), &json!("agent_working")));
+}
+
+/// Between 128 KiB (one argument's cap on Linux) and `LINE_MAX`: the line
+/// reaches the socket whole, and no part of it is in the command.
+#[test]
+fn a_line_over_one_arguments_cap_reaches_the_socket_through_stdin() {
+    let host = Host::new();
+    let big = json!({"v": 1, "id": ID, "op": "send", "text": "я".repeat(100 * 1024)}).to_string();
+    assert!(big.len() > 200 * 1024 && big.len() <= LINE_MAX);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (endpoint, server) = served(&host, move |line, stream| {
+        tx.send(line).unwrap_or_else(|error| panic!("send: {error}"));
+        writeln!(stream, r#"{{"id":"{ID}","outcome":"accepted"}}"#).unwrap_or_else(|error| panic!("answer: {error}"));
+    });
+    let script = sh(&exchange_script(&endpoint, ID));
+    assert!(script.len() < 4096, "the line is never part of the command");
+    let answer = exchange(&host, &endpoint, &big);
+    server.join().unwrap_or_else(|_| panic!("server"));
+    assert_eq!(rx.recv().unwrap_or_default(), format!("{big}\n"));
+    let Exchange::Answer(answer) = answer else {
+        panic!("no answer: {answer:?}");
+    };
+    assert_eq!(answer["outcome"], "accepted");
+}
+
+/// The omp-native host takes a prompt past one argument's cap the same way.
+#[test]
+#[allow(clippy::unwrap_used)]
+fn a_prompt_over_one_arguments_cap_reaches_the_omp_native_host() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("lab1.json");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    fs::write(&state, json!({"port": port, "token": "tok", "pid": 7, "omp": PID}).to_string()).unwrap();
+    let text = "x".repeat(200 * 1024);
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut got = Vec::new();
+        for _ in 0..2 {
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            got.push(serde_json::from_str::<Value>(&line).unwrap());
+        }
+        writeln!(stream, "{}", json!({"t": "prompt", "id": ID, "ok": true})).unwrap();
+        got
+    });
+    let exec = Exec::local(vec![("PATH".to_owned(), "/usr/bin:/bin".to_owned())]);
+    let images = vec!["/home/u/.cache/herdline/attachments/x/a.png".to_owned()];
+    let answer = host_call(&exec, &state.to_string_lossy(), PID, ID, "prompt", &text, &images);
+    assert!(matches!(answer, HostAnswer::Done(_)), "{answer:?}");
+    let got = server.join().unwrap();
+    assert_eq!(got[1]["text"], text.as_str());
+    assert_eq!(got[1]["images"], json!(images));
+    // Past the extension's own limit nothing is sent.
+    let huge = "x".repeat(LINE_MAX + 1);
+    assert_eq!(host_call(&exec, &state.to_string_lossy(), PID, ID, "prompt", &huge, &[]), HostAnswer::Refused(Refusal::TooLarge));
+}
+
+#[test]
+fn the_state_keeps_the_live_subagents_in_their_documented_shape() {
+    let row = |id: &str| json!({"id": id, "parentCallId": "call-1", "agent": id, "status": "running", "task": "t"});
+    let mut subagents = vec![row("a"), json!({"id": "x"}), json!("s"), json!({"id": 1, "parentCallId": "c"}),
+        json!({"id": "y".repeat(257), "parentCallId": "c"}), row("b")];
+    subagents.extend((0..70).map(|n| row(&format!("c{n}"))));
+    let answer = json!({"id": ID, "outcome": "accepted", "state": {"idle": true, "queued": [], "subagents": subagents}});
+    let reply: Value = serde_json::from_str(&answer_reply(Op::State, ID, None, &answer).unwrap_or_default()).unwrap_or_default();
+    let rows = reply["state"]["subagents"].as_array().cloned().unwrap_or_default();
+    assert_eq!(rows.len(), 64);
+    assert_eq!((&rows[0], &rows[1]), (&row("a"), &row("b")));
+    // A send's answer carries them as well; an extension with none sends none.
+    let sent = json!({"id": ID, "outcome": "accepted", "state": answer["state"].clone()});
+    let reply: Value = serde_json::from_str(&answer_reply(Op::Send, ID, None, &sent).unwrap_or_default()).unwrap_or_default();
+    assert_eq!(reply["state"]["subagents"].as_array().map(Vec::len), Some(64));
+    assert_eq!(state(&json!({"idle": false, "queued": []})), Some(json!({"idle": false, "queued": []})));
+}
+
+#[test]
+fn an_omp_native_send_is_checked_for_its_attachments_like_every_route() {
+    let core = transcript::Core {
+        identity: expected(),
+        session_id: "s".into(),
+        argv: Vec::new(),
+        status: String::new(),
+        session: "lab".into(),
+        run: None,
+        host_state: Some("/state.json".into()),
+    };
+    // Staged for another node: refused with admit's reason, nothing run on the host.
+    let mut stray = attachment(Kind::Image, "a.png");
+    stray.node = "other".into();
+    let exec = Exec::local(Vec::new());
+    let reply = run(&exec, transcript::BackendSource::Core(&core), request("hi", vec![stray], None)).unwrap_or_default();
+    assert_eq!(reply, refused(Refusal::AttachmentTarget));
 }

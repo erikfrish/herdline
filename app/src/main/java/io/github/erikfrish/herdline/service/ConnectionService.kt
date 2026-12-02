@@ -36,6 +36,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
 /**
@@ -149,9 +151,7 @@ class ConnectionService : Service() {
         if (state.summary != null) summaryUpdates.trySend(Unit)
         if (watcher == null) {
             watcher = app.scope.launch {
-                app.connections.collectLatest { connections ->
-                    connections.values.forEach { connection -> launch { forward(app, connection) } }
-                }
+                forwardEach(app.connections) { connection -> forward(app, connection) }
             }
         }
         if (card == null) card = watchCard(app)
@@ -462,5 +462,16 @@ class ConnectionService : Service() {
                 ContextCompat.startForegroundService(context, intent)
             }
         }
+    }
+}
+
+/**
+ * Runs [forward] for every value of each emitted map, and ends all of them
+ * when the map changes: the next map's collectors replace the last one's
+ * instead of piling up beside them.
+ */
+internal suspend fun <T> forwardEach(maps: Flow<Map<String, T>>, forward: suspend (T) -> Unit) {
+    maps.collectLatest { items ->
+        coroutineScope { items.values.forEach { item -> launch { forward(item) } } }
     }
 }

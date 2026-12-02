@@ -1,8 +1,10 @@
 """Hand one prompt, stop or state read to the omp-native host that runs a confirmed OMP.
 
-argv: the host's state file, the OMP pid native confirmed, the request id,
-the op (`prompt`, `stop` or `state`), the prompt text as base64 of its
-UTF-8, and the staged image paths as base64 of a JSON list.
+argv: the host's state file, the OMP pid native confirmed, the request id
+and the op (`prompt`, `stop` or `state`). stdin: one JSON object, the prompt
+`text` and the staged image paths as the list `images`; it goes on stdin, not
+argv, because Linux caps one argument at 128 KiB. It is read whole first,
+whatever the answer, so the caller's write never fails with the script.
 
 The state file is the host's own (`--state` in its argv, as the core reports
 its foreground): this user's, a regular file, not a link. It names the host's
@@ -11,7 +13,6 @@ The answer is the host's one line for this id, printed as it came; no answer
 in time prints nothing (exit 4), so the caller cannot tell whether it went.
 """
 
-import base64
 import json
 import os
 import socket
@@ -21,15 +22,18 @@ import time
 
 
 def main():
-    if len(sys.argv) != 7:
+    raw = sys.stdin.buffer.read()
+    if len(sys.argv) != 5:
         return 1
-    state_path, pid, request_id, op, encoded, encoded_images = sys.argv[1:]
+    state_path, pid, request_id, op = sys.argv[1:]
     try:
-        text = base64.b64decode(encoded, validate=True).decode("utf-8")
-        images = json.loads(base64.b64decode(encoded_images, validate=True).decode("utf-8"))
+        payload = json.loads(raw.decode("utf-8"))
     except ValueError:
         return 1
-    if not isinstance(images, list) or not all(isinstance(path, str) for path in images):
+    if not isinstance(payload, dict):
+        return 1
+    text, images = payload.get("text"), payload.get("images")
+    if not isinstance(text, str) or not isinstance(images, list) or not all(isinstance(path, str) for path in images):
         return 1
     try:
         info = os.lstat(state_path)

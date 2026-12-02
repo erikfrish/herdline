@@ -179,6 +179,14 @@ pub fn run(exec: &Exec, source: transcript::BackendSource<'_>, mut request: Requ
     if !valid_id(&request.id) {
         return Err(Error::BadReply);
     }
+    let send = request.op == Op::Send;
+    if send {
+        request.text = composer::clean(&request.text);
+        // Every route takes the same attachments: limits and kinds first.
+        if let Err(reason) = attach::admit(&request.attachments, request.bound()) {
+            return Ok(refused(reason));
+        }
+    }
     // An OMP the omp-native host runs has no terminal to type into: its host takes the prompt.
     if let transcript::BackendSource::Core(core) = source
         && let Some(state) = core.host_state.as_deref()
@@ -201,13 +209,6 @@ pub fn run(exec: &Exec, source: transcript::BackendSource<'_>, mut request: Requ
     if request.deliver_as == Some(DeliverAs::Queue) {
         // Its wire knows auto and steer only: never send a queue as either.
         return Ok(json!({"endpoint": "unsupported", "missing": ["queue"]}).to_string());
-    }
-    let send = request.op == Op::Send;
-    if send {
-        request.text = composer::clean(&request.text);
-        if let Err(reason) = attach::admit(&request.attachments, request.bound()) {
-            return Ok(refused(reason));
-        }
     }
     // Without the agent's PID no sidecar can be named: this instance has
     // no endpoint the app could use.
@@ -282,12 +283,8 @@ pub fn run(exec: &Exec, source: transcript::BackendSource<'_>, mut request: Requ
     if line.len() > LINE_MAX {
         return Ok(refused(Refusal::TooLarge));
     }
-    let exchange = match exec.run(
-        sh(&exchange_script(&endpoint, &line, &request.id)),
-        EXCHANGE_TIMEOUT,
-        EXCHANGE_ROOM,
-    ) {
-        Ok(output) => parse_exchange(output.exit_status, &output.tail, &request.id),
+    let exchange = match exchange(exec, &endpoint, &line, &request.id) {
+        Ok(exchange) => exchange,
         Err(error) if send => {
             tracing::warn!(%error, "ingress send not confirmed");
             Exchange::NoAnswer
@@ -364,22 +361,18 @@ pub enum HostAnswer {
 /// merged); with `images`, which only OMP's paste attaches, the host pastes
 /// them and the text into an empty composer and presses Enter.
 pub fn host_call(exec: &Exec, state: &str, pid: u32, id: &str, op: &str, text: &str, images: &[String]) -> HostAnswer {
-    use base64::Engine;
-    let engine = base64::engine::general_purpose::STANDARD;
-    let encoded = engine.encode(composer::clean(text).as_bytes());
-    let encoded_images = engine.encode(Value::from(images.to_vec()).to_string());
+    // The prompt rides on stdin: one argument may be at most 128 KiB.
+    let input = json!({"text": composer::clean(text), "images": images}).to_string().into_bytes();
     let command = format!(
-        "python3 -c {} {} {pid} {} {op} {} {}",
+        "python3 -c {} {} {pid} {} {op}",
         shell_quote(NATIVE_HOST),
         shell_quote(state),
         shell_quote(id),
-        shell_quote(&encoded),
-        shell_quote(&encoded_images),
     );
-    if command.len() > LINE_MAX {
+    if input.len() > LINE_MAX {
         return HostAnswer::Refused(Refusal::TooLarge);
     }
-    let output = match exec.run(command, EXCHANGE_TIMEOUT, EXCHANGE_ROOM) {
+    let output = match exec.run_stdin(command, input, EXCHANGE_TIMEOUT, EXCHANGE_ROOM) {
         Ok(output) => output,
         Err(error) => {
             tracing::warn!(%error, op, "omp-native host not answered");
@@ -716,30 +709,44 @@ fn mime(name: &str) -> &'static str {
     }
 }
 
-/// Check the endpoint is still the one discovery read, then send `line` and
+/// Send `line` to `endpoint` (see [`exchange_script`]) and parse the
+/// outcome. The line travels on stdin, never in the command: a shell
+/// argument may be at most 128 KiB, a line up to [`LINE_MAX`].
+fn exchange(exec: &Exec, endpoint: &Endpoint, line: &str, id: &str) -> Result<Exchange> {
+    let mut input = Vec::with_capacity(line.len() + 1);
+    input.extend_from_slice(line.as_bytes());
+    input.push(b'\n');
+    let output = exec.run_stdin(sh(&exchange_script(endpoint, id)), input, EXCHANGE_TIMEOUT, EXCHANGE_ROOM)?;
+    Ok(parse_exchange(output.exit_status, &output.tail, id))
+}
+
+/// Read the request line from stdin (all of it first, so the sender never
+/// meets a closed pipe), check the endpoint is still the one discovery
+/// read, then send the line and
 /// copy what comes back until the line answering `id`. The connection is
 /// never half-closed before that answer: the extension, like any Node
 /// server, drops a socket whose other side ended. `@@stale` means nothing
 /// was sent; `@@end unconnected` means `socat` never connected, so neither
 /// was anything sent. Errors are silenced so they never mix with the data.
-fn exchange_script(endpoint: &Endpoint, line: &str, id: &str) -> String {
+fn exchange_script(endpoint: &Endpoint, id: &str) -> String {
     let mut content = endpoint.content.clone();
     content.push('x');
     format!(
         r#"exec 2>/dev/null
 trap '' PIPE
-stale() {{ printf '@@stale\n'; exit 0; }}
+stale() {{ rm -rf "$t"; cat > /dev/null; printf '@@stale\n'; exit 0; }}
+t=$(mktemp -d) || stale
+cat > "$t/line" || stale
 c={sidecar}; k={socket}
 [ -f "$c" ] && [ ! -L "$c" ] && [ -O "$c" ] && [ "$(stat -c %a "$c")" = 600 ] || stale
 [ "$(cat "$c"; printf x)" = {content} ] || stale
 [ -S "$k" ] && [ ! -L "$k" ] && [ -O "$k" ] && [ "$(stat -c %a "$k")" = 600 ] || stale
-t=$(mktemp -d) || stale
-mkfifo "$t/in" "$t/out" || {{ rm -rf "$t"; stale; }}
+mkfifo "$t/in" "$t/out" || stale
 printf '@@open\n'
 socat -T {SOCKET_IDLE} - UNIX-CONNECT:"$k" < "$t/in" > "$t/out" 2> "$t/err" &
 p=$!
 exec 3> "$t/in" 4< "$t/out"
-printf '%s\n' {line} >&3
+cat "$t/line" >&3
 sed '/"id":"{id}"/q' <&4
 exec 3>&- 4<&-
 kill "$p"
@@ -751,7 +758,6 @@ printf '\n@@end %s\n' "$s"
         sidecar = shell_quote(&endpoint.sidecar),
         socket = shell_quote(&endpoint.socket),
         content = shell_quote(&content),
-        line = shell_quote(line),
     )
 }
 
@@ -846,10 +852,12 @@ pub fn reached(reply: &str) -> bool {
     serde_json::from_str::<Value>(reply).is_ok_and(|reply| reply["endpoint"] == "live")
 }
 
-/// The queue as the extension reports it, kept to the documented shape.
-pub(crate) fn state(state: &Value) -> Option<Value> {
-    let idle = state["idle"].as_bool()?;
-    let queued: Vec<Value> = state["queued"]
+/// The queue as the extension reports it, kept to the documented shape,
+/// and its live subagents: at most 64 objects naming a string `id` and
+/// `parentCallId` of at most 256 chars, each as the extension sent it.
+pub(crate) fn state(state_in: &Value) -> Option<Value> {
+    let idle = state_in["idle"].as_bool()?;
+    let queued: Vec<Value> = state_in["queued"]
         .as_array()?
         .iter()
         .filter_map(|entry| {
@@ -861,7 +869,24 @@ pub(crate) fn state(state: &Value) -> Option<Value> {
             Some(json!({"requestId": request_id, "text": text, "queue": queue}))
         })
         .collect();
-    Some(json!({"idle": idle, "queued": queued}))
+    let mut state = json!({"idle": idle, "queued": queued});
+    if let Some(rows) = state_rows(&state_in["subagents"]) {
+        state["subagents"] = Value::Array(rows);
+    }
+    Some(state)
+}
+
+fn state_rows(subagents: &Value) -> Option<Vec<Value>> {
+    let named = |entry: &Value, key: &str| entry[key].as_str().is_some_and(|id| id.chars().count() <= 256);
+    Some(
+        subagents
+            .as_array()?
+            .iter()
+            .filter(|entry| entry.is_object() && named(entry, "id") && named(entry, "parentCallId"))
+            .take(64)
+            .cloned()
+            .collect(),
+    )
 }
 
 fn split<'a>(bytes: &'a [u8], marker: &[u8]) -> Option<(&'a [u8], &'a [u8])> {

@@ -154,6 +154,25 @@ impl Exec {
         outcome.blocking_recv().map_err(|_| Error::SshClosed)?
     }
 
+    /// [`Exec::run`] with `input` fed to the command's stdin, which closes
+    /// after it. A request too big for one argument (Linux caps each at
+    /// 128 KiB) goes this way. The command must read all of stdin before it
+    /// can end, or the write fails with the command. Blocks like `run`.
+    pub fn run_stdin(
+        &self,
+        command: String,
+        input: Vec<u8>,
+        timeout: Duration,
+        limit: usize,
+    ) -> Result<Output> {
+        let upload = self.upload(command, timeout, limit)?;
+        {
+            let writer = upload.writer().ok_or(Error::SshClosed)?;
+            writer.write(input)?;
+        }
+        upload.finish()
+    }
+
     /// A TCP connection from the last host to `127.0.0.1:port`, as a
     /// blocking stream: a forwarded channel, or, once the host has refused
     /// forwarding, [`Exec::relay`]. It runs beside other commands and ends
@@ -241,7 +260,7 @@ impl Exec {
     pub(crate) fn local_forwarding(env: Vec<(String, String)>, forwarding: bool) -> Self {
         let (jobs, mut queue) = tokio::sync::mpsc::channel::<Job>(4);
         thread::spawn(move || {
-            while let Some(job) = queue.blocking_recv() {
+            while let Some(mut job) = queue.blocking_recv() {
                 if let Some((how, socket)) = job.forward {
                     let _ = job.reply.send(match how {
                         Forward::Direct(_) if !forwarding => Err(Error::Ssh(
@@ -253,13 +272,39 @@ impl Exec {
                     });
                     continue;
                 }
-                let output = std::process::Command::new("/bin/sh")
+                let mut command = std::process::Command::new("/bin/sh");
+                command
                     .arg("-c")
                     .arg(&job.command)
                     .env_clear()
                     .envs(env.iter().cloned())
-                    .stdin(std::process::Stdio::null())
-                    .output()
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::piped())
+                    .stdin(if job.input.is_some() {
+                        std::process::Stdio::piped()
+                    } else {
+                        std::process::Stdio::null()
+                    });
+                let output = command
+                    .spawn()
+                    .and_then(|mut child| {
+                        let feeder = job.input.take().zip(child.stdin.take()).map(
+                            |(mut chunks, mut stdin)| {
+                                thread::spawn(move || {
+                                    while let Some(chunk) = chunks.blocking_recv() {
+                                        if std::io::Write::write_all(&mut stdin, &chunk).is_err() {
+                                            break;
+                                        }
+                                    }
+                                })
+                            },
+                        );
+                        let output = child.wait_with_output();
+                        if let Some(feeder) = feeder {
+                            let _ = feeder.join();
+                        }
+                        output
+                    })
                     .map_err(Error::Io)
                     .map(|output| {
                         let mut tail = output.stdout;

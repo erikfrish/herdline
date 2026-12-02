@@ -1,5 +1,7 @@
 package io.github.erikfrish.herdline.ui.session
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -1095,6 +1097,7 @@ private fun Editor(
     // Which OMP process and session run in the pane: only the host knows, so
     // it is read there, again on any change Herdr reports for the agent and
     // every few seconds while the composer shows.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     var instanceNow by remember(key, connection, boot) { mutableStateOf<InstanceRead>(InstanceRead.Unread) }
     val stateSeq = view?.agentIn(key.pane)?.stateSeq
     LaunchedEffect(key, connection, boot, agentNow, stateSeq) {
@@ -1103,10 +1106,12 @@ private fun Editor(
             instanceNow = InstanceRead.Read(null)
             return@LaunchedEffect
         }
-        while (true) {
-            val read = withContext(Dispatchers.IO) { connection.composerInstance(key.pane) }
-            instanceNow = read.fold({ InstanceRead.Read(it) }, { InstanceRead.Unread })
-            delay(INSTANCE_POLL_MS)
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val read = withContext(Dispatchers.IO) { connection.composerInstance(key.pane) }
+                instanceNow = read.fold({ InstanceRead.Read(it) }, { InstanceRead.Unread })
+                delay(INSTANCE_POLL_MS)
+            }
         }
     }
     val binding = draft.binding(boot, agentNow, instanceNow)
@@ -1348,11 +1353,13 @@ private fun Editor(
     LaunchedEffect(probeTarget, connection, paneWorking) {
         val target = probeTarget ?: return@LaunchedEffect
         val instance = target.instance ?: return@LaunchedEffect
-        while (true) {
-            val epoch = probeEpoch
-            val read = withContext(Dispatchers.IO) { connection.ingressState(target) }
-            if (epoch == probeEpoch && withdrawing == null) probeRead = read.getOrNull()?.let { ProbeRead(instance, it) }
-            delay(INSTANCE_POLL_MS)
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val epoch = probeEpoch
+                val read = withContext(Dispatchers.IO) { connection.ingressState(target) }
+                if (epoch == probeEpoch && withdrawing == null) probeRead = read.getOrNull()?.let { ProbeRead(instance, it) }
+                delay(INSTANCE_POLL_MS)
+            }
         }
     }
     val probe = probeFor(probeRead, draft.instance)

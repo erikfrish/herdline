@@ -26,6 +26,12 @@ data class AskDialog(val id: String, val at: Long?, val questions: List<AskQuest
 /** What the user has put in for one question. [otherOn]: the free-text choice is picked, [other] its text. */
 data class AskDraft(val selected: List<String> = emptyList(), val otherOn: Boolean = false, val other: String = "", val text: String = "", val note: String = "")
 
+/** Why a question can't be sent yet; the UI words it. */
+enum class AskProblem { Required, TypeAnswer }
+
+/** How OMP refused an answer ([OmpAsk.refusal]); the UI words it. */
+enum class AskRefusal { Gone, BadAnswer, Uncertain, Other }
+
 object OmpAsk {
     private fun JSONObject.str(key: String) = if (has(key) && !isNull(key)) optString(key).takeIf { it.isNotEmpty() } else null
 
@@ -82,11 +88,11 @@ object OmpAsk {
         else -> draft.copy(selected = emptyList(), otherOn = true)
     }
 
-    /** Why this question can't be sent yet, in a word or two; null when it can. */
-    fun problem(q: AskQuestion, d: AskDraft): String? = when {
-        q.isText -> if (d.text.isBlank() && q.required) "Required" else null
-        d.otherOn && d.other.isBlank() -> "Type your answer"
-        q.required && d.selected.isEmpty() && !d.otherOn -> "Required"
+    /** Why this question can't be sent yet; null when it can. */
+    fun problem(q: AskQuestion, d: AskDraft): AskProblem? = when {
+        q.isText -> if (d.text.isBlank() && q.required) AskProblem.Required else null
+        d.otherOn && d.other.isBlank() -> AskProblem.TypeAnswer
+        q.required && d.selected.isEmpty() && !d.otherOn -> AskProblem.Required
         else -> null
     }
 
@@ -112,11 +118,17 @@ object OmpAsk {
         return out
     }
 
-    /** A refusal's reason as one short line. */
-    fun refusal(reason: String): String = when (reason) {
-        "gone" -> "No longer asked"
-        "bad_answer" -> "OMP did not accept that answer"
-        "uncertain" -> "Not confirmed: check the terminal"
-        else -> "Could not answer ($reason)"
+    /** A refusal's reason as a code. */
+    fun refusal(reason: String): AskRefusal = when (reason) {
+        "gone" -> AskRefusal.Gone
+        "bad_answer" -> AskRefusal.BadAnswer
+        "uncertain" -> AskRefusal.Uncertain
+        else -> AskRefusal.Other
     }
+
+    /**
+     * Whether Submit is live. After an `uncertain` refusal OMP may already have taken the answer,
+     * so it stays locked for this dialog (as the ingress forms do) rather than answering twice.
+     */
+    fun canSubmit(ready: Boolean, sending: Boolean, uncertain: Boolean): Boolean = ready && !sending && !uncertain
 }
