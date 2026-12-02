@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10204,
-    "versionName": "0.6.150",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.150/herdline-0.6.150.apk",
-    "sha256": "c25cecae977378b48068b42237b9b16eb46aba55e1af49635eb603f5963042e6",
-    "size": 26939095,
+    "versionCode": 10205,
+    "versionName": "0.6.151",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.151/herdline-0.6.151.apk",
+    "sha256": "995b4dff2e1e0d025b1adbeb9e3e58c871a0b0bc47cd7046877ea6d2aa8ba7ef",
+    "size": 26875743,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked (release build opens a session and Chat) against a sandboxed herdr-core and a mock agent; file sending to omp-native not exercised; no live-host QA"
+      "reason": "Emulator-checked (release build opens a session and Chat; image sent to omp-native) against a sandboxed herdr-core and a mock agent; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- Files attached in Chat now reach OMP in omp-native panels too (images not yet).",
-      "zh": "- 在 Chat 中附加的文件现在也能发送给 omp-native 面板中的 OMP（图片暂不支持）。"
+      "en": "- Images attached in Chat now reach OMP in omp-native panels too.\n- Pinning an agent as a live update is gone: the notification is always the agent counts. The Attached card's content choice keeps Host and Counts.",
+      "zh": "- 在 Chat 中附加的图片现在也能发送给 omp-native 面板中的 OMP。\n- 移除了将智能体固定为实时通知的功能：通知始终显示智能体计数。已连接卡片的内容选项只保留主机和计数。"
     }
   }
 }
