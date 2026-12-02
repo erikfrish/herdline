@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10212,
-    "versionName": "0.6.158",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.158/herdline-0.6.158.apk",
-    "sha256": "d4252a0d8ebcf25bcf82eac1de77d915b8bd1043c17a72d33a168c0f4e6981da",
-    "size": 28399706,
+    "versionCode": 10213,
+    "versionName": "0.6.159",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.159/herdline-0.6.159.apk",
+    "sha256": "6be6369a203002b5f62c79e02fa18e27775c7a7d94152319ebdcb02b08e79015",
+    "size": 28343666,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Chat shows the agent's todo list and its running subagents right above the message box: one line each, tap to open.\n- In a session whose Herdline hook is older than the app, Send in Chat types into the pane instead of refusing.\n- A message sent from Chat no longer shows twice when the session's history appears after it was delivered.",
-      "zh": "- 聊天在输入框上方显示智能体的待办清单和正在运行的子智能体：各占一行，点按展开。\n- 若会话中的 Herdline 钩子比应用旧，聊天里的“发送”会改为输入到窗格，不再拒绝。\n- 从聊天发送的消息，在会话记录于送达后才出现时，不再显示两次。"
+      "en": "- Leaving Chat while a message is on its way no longer loses its outcome: the send finishes and shows as sent when you come back.\n- Internal restructuring of the app, its native core and the OMP hook, with no other visible change.",
+      "zh": "- 消息发送途中离开聊天，不再丢失结果：发送会完成，返回时显示为已发送。\n- 应用、原生核心和 OMP 钩子的内部重构，无其他可见变化。"
     }
   }
 }
