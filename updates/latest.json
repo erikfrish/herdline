@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10206,
-    "versionName": "0.6.152",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.152/herdline-0.6.152.apk",
-    "sha256": "6a8122e1c0c0501c2b65bf0972ab1f48342412e6671334fb498ab50e901e4de3",
-    "size": 26895071,
+    "versionCode": 10207,
+    "versionName": "0.6.153",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.153/herdline-0.6.153.apk",
+    "sha256": "59dac427eff821813be2e60cfe390e5e0f433dac95b24bbe54e6402f5fbbbb8f",
+    "size": 26895583,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Checked on the owner's phone against the live host: the omp-native panel's Chat shows its session; sending not exercised"
+      "reason": "Checked on the owner's phone against the live host: the omp-native tab opens Chat with no Panes row"
     },
     "accepted": false,
     "notes": {
-      "en": "- omp-native panels open Chat again when Herdr also keeps the panel's host terminal in the tab; before, Chat said it could not read the session.",
-      "zh": "- 当 Herdr 在标签页中同时保留 omp-native 面板的宿主终端时，Chat 现在可以正常打开；此前会提示无法读取会话。"
+      "en": "- An omp-native tab no longer shows a phantom second pane, and the Panes row with its idle Zoom (shared) button is gone from phones; Zoom only ever changed the desktop's layout.",
+      "zh": "- omp-native 标签页不再显示多余的第二个窗格；手机上不再显示带有无效 Zoom (shared) 按钮的窗格栏，Zoom 只会改变桌面端布局。"
     }
   }
 }
