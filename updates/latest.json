@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10203,
-    "versionName": "0.6.149",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.149/herdline-0.6.149.apk",
-    "sha256": "e46d4c2841c773a70dc3f221bd62ced5e0901bb1ed27de1f115f77e86fe46c14",
-    "size": 26938647,
+    "versionCode": 10204,
+    "versionName": "0.6.150",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.150/herdline-0.6.150.apk",
+    "sha256": "c25cecae977378b48068b42237b9b16eb46aba55e1af49635eb603f5963042e6",
+    "size": 26939095,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked (release build, session and Chat opened, send to omp-native) against a sandboxed herdr-core and a mock agent; no live-host QA"
+      "reason": "Emulator-checked (release build opens a session and Chat) against a sandboxed herdr-core and a mock agent; file sending to omp-native not exercised; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- Fixed the app crashing as soon as a session opened in 0.6.148. Send still goes on the first tap.",
-      "zh": "- 修复 0.6.148 中一打开会话应用就崩溃的问题。发送仍然第一次点击即可发出。"
+      "en": "- Files attached in Chat now reach OMP in omp-native panels too (images not yet).",
+      "zh": "- 在 Chat 中附加的文件现在也能发送给 omp-native 面板中的 OMP（图片暂不支持）。"
     }
   }
 }
