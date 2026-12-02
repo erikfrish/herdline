@@ -163,6 +163,7 @@ import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.core.startAgent
 import io.github.erikfrish.herdline.core.Connection
+import io.github.erikfrish.herdline.core.OmpChatIntegration
 import io.github.erikfrish.herdline.core.ompChatIntegration
 import io.github.erikfrish.herdline.core.isChatAgent
 import io.github.erikfrish.herdline.core.Pane
@@ -839,6 +840,16 @@ fun SessionScreen(
     }
     fun installChat() {
         installAsked = true
+    }
+    // An integration the user installed earlier is kept current on its own, once per connection: an OMP started
+    // after that loads the new hook, where an old one keeps the fixes out until the user finds the Install tap.
+    // Only `outdated`, Herdline's own files: an absent one is never installed without the user's tap.
+    LaunchedEffect(connection, live) {
+        if (!live || node.backend != Backend.HerdrCore) return@LaunchedEffect
+        withContext(Dispatchers.IO) {
+            val status = connection.ompChatIntegration(OmpChatIntegration.Action.Status).getOrNull()
+            if (status?.state == OmpChatIntegration.State.Outdated) connection.ompChatIntegration(OmpChatIntegration.Action.Install)
+        }
     }
     // The pane Terminal shows, as herdr-core reports it: no terminal at all, or watched without control.
     val desktopRecord = desktopPane?.let { p -> view?.panes?.firstOrNull { it.id == p } }

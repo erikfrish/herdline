@@ -3198,21 +3198,16 @@ private fun SendFace(enabled: Boolean, accent: Color, face: SlotFace, sends: Int
         alpha = fade.value
     }
     when (face) {
-        SlotFace.Steer -> Row(
+        // Send's own 40 dp circle with Steer's mark: a word made the button wider and squeezed the field.
+        SlotFace.Steer -> Box(
             popped
-                .height(40.dp)
+                .size(40.dp)
                 .background(fill, CircleShape)
                 .border(1.5.dp, edge, CircleShape)
-                .padding(horizontal = 14.dp)
                 .testTag("composer:steer"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            // The word never truncates: at large font the glyph goes first.
-            if (LocalDensity.current.fontScale < STEER_GLYPH_FONT_SCALE) {
-                Icon(SteerGlyph, null, tint = ink, modifier = Modifier.size(18.dp).then(flicked))
-            }
-            Text(stringResource(R.string.composer_steer), color = ink, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+            Icon(SteerGlyph, stringResource(R.string.composer_steer), tint = ink, modifier = Modifier.size(20.dp).then(flicked))
         }
         SlotFace.Queue -> Box(
             popped
@@ -3234,9 +3229,6 @@ private fun SendFace(enabled: Boolean, accent: Color, face: SlotFace, sends: Int
         }
     }
 }
-
-/** At this font scale and above, Steer's face is its word alone. */
-private const val STEER_GLYPH_FONT_SCALE = 1.3f
 
 /**
  * Steer's mark: a course that runs straight, then bends 45° up and right;
