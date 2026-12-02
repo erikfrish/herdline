@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10202,
-    "versionName": "0.6.148",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.148/herdline-0.6.148.apk",
-    "sha256": "2c3be0d68698b07e5b678c93dd4d07065fb6dba811cc17c968387a446991f581",
+    "versionCode": 10203,
+    "versionName": "0.6.149",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.149/herdline-0.6.149.apk",
+    "sha256": "e46d4c2841c773a70dc3f221bd62ced5e0901bb1ed27de1f115f77e86fe46c14",
     "size": 26938647,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against a sandboxed herdr-core and a mock agent; no live-host QA"
+      "reason": "Emulator-checked (release build, session and Chat opened, send to omp-native) against a sandboxed herdr-core and a mock agent; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- Fixed Send doing nothing when tapped: a draft could still count as unbound for a moment after the agent was read, and the tap was dropped without a word. Send now goes on the first tap, in Chat and in Terminal.",
-      "zh": "- 修复点击发送没有反应的问题：读取到智能体后，草稿可能在短时间内仍被视为未绑定，点击被悄悄丢弃。现在在 Chat 和终端中，第一次点击发送即可发出。"
+      "en": "- Fixed the app crashing as soon as a session opened in 0.6.148. Send still goes on the first tap.",
+      "zh": "- 修复 0.6.148 中一打开会话应用就崩溃的问题。发送仍然第一次点击即可发出。"
     }
   }
 }
