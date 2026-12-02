@@ -10,6 +10,10 @@ import androidx.compose.ui.draw.alpha
 import io.github.erikfrish.herdline.ui.components.glide
 import io.github.erikfrish.herdline.ui.components.motionAllowed
 import io.github.erikfrish.herdline.ui.components.rememberTick
+import io.github.erikfrish.herdline.ui.chat.tsp.TspCardView
+import io.github.erikfrish.herdline.ui.chat.tsp.TspNotices
+import io.github.erikfrish.herdline.ui.chat.tsp.TspSheets
+import io.github.erikfrish.herdline.ui.chat.tsp.rememberTspColors
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.animation.expandVertically
@@ -173,6 +177,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
@@ -499,6 +504,14 @@ private fun ChatContent(
     var serverChildren by remember { mutableStateOf<Pair<io.github.erikfrish.herdline.core.TranscriptIdentity, IngressChildren>?>(null) }
     val status = chatStatus(linkLive, pane, view?.agentIn(pane), serverRunning?.takeIf { it.first == history?.identity }?.second)
     val busy by rememberUpdatedState(status == AgentStatus.Working || status == AgentStatus.Blocked)
+    // An omp-native pane's own live UI (model picker, completion, asks); nothing of Chat changes where the pane has none.
+    val tsp = remember(connection, pane) { connection.tsp(pane) }
+    val tspView by tsp.view.collectAsState()
+    val tspColors = rememberTspColors(accent)
+    val tspCards = tspView.cards
+    LaunchedEffect(tsp, linkLive) {
+        if (linkLive) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { tsp.hold() }
+    }
 
     // Whether this Chat has read the pane itself yet: until then a failure kept from an earlier one
     // (another pane read, or Chat closed meanwhile) says nothing about the pane now.
@@ -832,7 +845,7 @@ private fun ChatContent(
         }
     }
     LaunchedEffect(items, follow) { if (follow) seen = items.lastOrNull()?.key }
-    LaunchedEffect(lines, status) {
+    LaunchedEffect(lines, status, tspCards.size) {
         val kept = anchor
         if (kept != null) {
             // Older messages went in above: the one being read stays where it was on screen.
@@ -856,6 +869,7 @@ private fun ChatContent(
 
     // The terminal stays laid out underneath so its pane keeps its size; touches stop here.
     Column(modifier.fillMaxSize().background(colors.bg).pointerInput(Unit) {}.testTag("chat")) {
+        if (tspView.available) TspSheets(tspView, tsp, tspColors)
         val since = outage.since
         // R-F1c: the cause More opened, held outside the strip so a good read never
         // closes it or changes its words; keyed to the pane and agent, so a switch
@@ -973,7 +987,7 @@ private fun ChatContent(
                         val shift = if (motion) Modifier.animateItem(fadeInSpec = tween(160), placementSpec = glide(), fadeOutSpec = null) else Modifier
                         OutgoingBubble(out, colors, dense, shift.padding(top = ChatSpace.turn))
                     }
-                    dialogs.forEach { dialog ->
+                    (if (tspCards.isEmpty()) dialogs else emptyList()).forEach { dialog ->
                         item(key = "dialog:" + dialog.id) {
                             LiveGap {
                                 ChatFormCard(
@@ -994,13 +1008,17 @@ private fun ChatContent(
                             LiveGap { ChatFormCard(dialog, colors, submitting = false, submitError = null, onSubmit = { _, _ -> }, settled = outcome) }
                         }
                     }
+                    // omp-native's own live cards (an ask), answered through the host's own protocol.
+                    tspCards.forEach { card ->
+                        item(key = "tsp:" + card.id) { LiveGap { TspCardView(card, tspColors, tsp, tspView.focus) } }
+                    }
                     val children = serverChildren?.takeIf { it.first == identity }?.second
                     if (children != null && children.sessions.isNotEmpty()) {
                         item(key = "children") { LiveGap { ChildrenRow(children, colors) } }
                     }
                     val failure = (items.lastOrNull() as? ChatItem.Tool)?.takeIf { it.failed }
                     when {
-                        status == AgentStatus.Blocked && dialogs.isEmpty() -> item(key = "blocked") {
+                        status == AgentStatus.Blocked && dialogs.isEmpty() && tspCards.isEmpty() -> item(key = "blocked") {
                             // An OMP with no control endpoint: why Chat can't answer, never the raw read failure.
                             val noControl = ompControlMissing(identity?.agent, ompProbe)
                             val answerReason = when {
@@ -1036,6 +1054,7 @@ private fun ChatContent(
             }
             }
             }
+            if (tspView.available) TspNotices(tspView, Modifier.align(Alignment.BottomCenter))
             if (pill || away) {
                 // Dense: the reader is mid-list, so no padding keeps the lines read clear of a centred pill.
                 // It moves to the end gutter instead, where it covers at most a long line's trailing end.

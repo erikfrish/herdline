@@ -422,11 +422,11 @@ fn entries_keep_the_branch_links_and_cap_untrusted_text() {
 fn messages_keep_their_time_usage_stop_reason_and_exit_code() {
     let lines = [
         r#"{"type":"message","id":"u","timestamp":"2026-11-09T13:23:53.579Z","message":{"role":"user","content":"hi","timestamp":1794230633466,"model":"untrusted-user-model","provider":"untrusted-user-provider"}}"#,
-        r#"{"type":"message","id":"a","message":{"role":"assistant","model":"recorded-model","provider":"recorded-provider","content":[],"timestamp":1794230634000,"stopReason":"toolUse","usage":{"input":10,"output":5,"cacheRead":0,"totalTokens":15,"cost":{"total":0.25}}}}"#,
+        r#"{"type":"message","id":"a","message":{"role":"assistant","model":"recorded-model","provider":"recorded-provider","content":[],"timestamp":1794230634000,"stopReason":"toolUse","duration":7052.6,"ttft":4058.03,"usage":{"input":10,"output":5,"cacheRead":0,"cacheWrite":7,"totalTokens":15,"cost":{"total":0.25}}}}"#,
         r#"{"type":"message","id":"r","message":{"role":"toolResult","toolCallId":"t1","toolName":"bash","content":[],"details":{"exitCode":-1,"wallTimeMs":3.5}}}"#,
         // Untrusted numbers: a negative count drops the usage, a bad cost only the cost.
         r#"{"type":"message","id":"b","message":{"role":"assistant","content":[],"usage":{"input":-1,"output":0,"totalTokens":0}}}"#,
-        r#"{"type":"message","id":"c","message":{"role":"assistant","content":[],"usage":{"input":1,"output":1,"totalTokens":2,"cost":{"total":-3}}}}"#,
+        r#"{"type":"message","id":"c","message":{"role":"assistant","content":[],"duration":-4,"usage":{"input":1,"output":1,"totalTokens":2,"cost":{"total":-3}}}}"#,
         r#"{"type":"message","id":"h","message":{"role":"custom","display":false,"timestamp":5,"content":"x"}}"#,
     ];
     let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
@@ -447,7 +447,11 @@ fn messages_keep_their_time_usage_stop_reason_and_exit_code() {
             input: 10,
             output: 5,
             total_tokens: 15,
-            cost: Some(0.25)
+            cost: Some(0.25),
+            cache_read: Some(0),
+            cache_write: Some(7),
+            duration_ms: Some(7053),
+            ttft_ms: Some(4058),
         })
     );
     let Block::ToolResult { exit_code, .. } = &entries[2].blocks[0] else {
@@ -456,7 +460,7 @@ fn messages_keep_their_time_usage_stop_reason_and_exit_code() {
     assert_eq!(*exit_code, Some(-1));
     assert_eq!(entries[2].timestamp, None);
     assert_eq!(entries[3].usage, None);
-    assert_eq!(entries[4].usage.map(|usage| usage.cost), Some(None));
+    assert_eq!(entries[4].usage.map(|usage| (usage.cost, usage.duration_ms)), Some((None, None)));
     assert_eq!((entries[5].kind, entries[5].timestamp), (Kind::Other, None));
 
     let json = serde_json::to_value(&entries[1]).unwrap();

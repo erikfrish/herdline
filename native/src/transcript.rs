@@ -383,8 +383,9 @@ pub enum Steer {
     Live,
 }
 
-/// An assistant message's token counts and OMP's own cost estimate in USD.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+/// An assistant message's token counts and OMP's own cost estimate in USD,
+/// with the cache reads and writes and the turn's timing when OMP wrote them.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Default)]
 pub struct Usage {
     pub input: u64,
     pub output: u64,
@@ -392,6 +393,16 @@ pub struct Usage {
     /// Absent when OMP has no price for the model.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cost: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cache_read: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cache_write: Option<u64>,
+    /// How long the reply took, milliseconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
+    /// Time to its first token, milliseconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ttft_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -1733,7 +1744,7 @@ pub(super) fn entry(value: &Value, offset: u64, end: u64) -> Entry {
     role,
     blocks,
     timestamp: message["timestamp"].as_u64(),
-    usage: usage(&message["usage"]),
+    usage: message_usage(message),
     stop_reason: message["stopReason"]
         .as_str()
         .map(|reason| cap(reason, 32).0),
@@ -1774,6 +1785,23 @@ pub(super) fn usage(usage: &Value) -> Option<Usage> {
         cost: usage["cost"]["total"]
             .as_f64()
             .filter(|cost| cost.is_finite() && *cost >= 0.0),
+        cache_read: usage["cacheRead"].as_u64(),
+        cache_write: usage["cacheWrite"].as_u64(),
+    })
+}
+
+/// OMP's usage of an assistant `message`, with the turn's timing.
+fn message_usage(message: &Value) -> Option<Usage> {
+    let millis = |key: &str| {
+        message[key]
+            .as_f64()
+            .filter(|ms| ms.is_finite() && *ms >= 0.0)
+            .map(|ms| ms.round() as u64)
+    };
+    usage(&message["usage"]).map(|usage| Usage {
+        duration_ms: millis("duration"),
+        ttft_ms: millis("ttft"),
+        ..usage
     })
 }
 

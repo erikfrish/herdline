@@ -163,6 +163,10 @@ import io.github.erikfrish.herdline.ui.glass.GlassAlertDialog
 import io.github.erikfrish.herdline.ui.chat.ChatColors
 import io.github.erikfrish.herdline.ui.chat.ChatType
 import io.github.erikfrish.herdline.ui.chat.chatColors
+import io.github.erikfrish.herdline.ui.chat.tsp.NoTspView
+import io.github.erikfrish.herdline.ui.chat.tsp.TspBarParts
+import io.github.erikfrish.herdline.ui.chat.tsp.rememberTspColors
+import io.github.erikfrish.herdline.ui.chat.tsp.tspComposer
 import io.github.erikfrish.herdline.ui.chat.historyEnd
 import io.github.erikfrish.herdline.ui.chat.ptyTurnLanded
 import kotlinx.coroutines.Dispatchers
@@ -1127,6 +1131,10 @@ private fun Editor(
     val latestOnAttachments by rememberUpdatedState(onAttachments)
     DisposableEffect(Unit) { onDispose { latestOnAttachments(0) } }
 
+    val tspLive = remember(connection, viewed, reading) { if (reading && viewed != null) connection.tsp(viewed) else null }
+    val tspView by (tspLive?.view ?: NoTspView).collectAsState()
+    val tspOn = tspLive != null && tspView.available
+
     fun write(text: String, cursor: Int = text.length) {
         value = TextFieldValue(text, TextRange(cursor))
         save(draft.copy(text = text, selectionStart = cursor, selectionEnd = cursor))
@@ -1143,6 +1151,26 @@ private fun Editor(
         // An ended steer's notice goes with the user's next edit.
         steer = SteerPhase.Idle
         save(edited)
+    }
+
+    // An omp-native pane's own live composer (model chip, cost, completion): its editor mirrors this field
+    // once the field's text changes, and takes over what omp's completion changed.
+    var tspSeen by remember(key) { mutableStateOf<String?>(null) }
+    LaunchedEffect(tspOn, value.text, value.selection.end) {
+        val live = tspLive
+        if (!tspOn || live == null) {
+            tspSeen = null
+            return@LaunchedEffect
+        }
+        val before = tspSeen
+        tspSeen = value.text
+        if (before != null && before != value.text) live.mirror(value.text, value.selection.end)
+    }
+    LaunchedEffect(tspLive) {
+        tspLive?.pulled?.collect {
+            tspSeen = it.text
+            edit(TextFieldValue(it.text, TextRange(it.cursor.coerceIn(0, it.text.length))))
+        }
     }
 
     // A message's Quote or Edit in Chat lands here, after whatever is typed; nothing is sent.
@@ -1622,6 +1650,8 @@ private fun Editor(
     fun deliver(submit: Boolean) {
         if (sending || pending != null || steer.active || withdrawing != null || !draft.mayDeliver(draft.binding(boot, agentNow, instanceNow))) return
         if (attachState != AttachmentsState.None && attachState != AttachmentsState.Ready) return
+        // omp's own editor holds the mirrored text: emptied first, so the delivery does not double it.
+        tspLive?.takeIf { tspOn }?.clearEditor()
         if (endpointRoute(reading, draft.instance, submit, checkedPane)) {
             // The verb the button showed: Queue while a queueing runtime works.
             endpointSend(if (queueVerb) "queue" else "auto") { typeIn(submit) }
@@ -1688,6 +1718,7 @@ private fun Editor(
      */
     fun steerStart() {
         if (draftBusy || !draft.mayDeliver(draft.binding(boot, agentNow, instanceNow)) || (holdsDraft && viewed != null && viewed != key.pane)) return
+        tspLive?.takeIf { tspOn }?.clearEditor()
         if (endpointRoute(reading, draft.instance, submit = true, checkedPane = checkedPane)) {
             if (attachState != AttachmentsState.None && attachState != AttachmentsState.Ready) return
             if (draft.attachments.isNotEmpty() && !endpointSteer) return
@@ -2451,6 +2482,8 @@ internal fun ComposerBand(
     onStop: (() -> Unit)? = null,
     /** Each increase focuses the field and shows the keyboard (a message's Quote or Edit). */
     focusAsk: Int = 0,
+    /** omp-native's bar (model, rate, cost) for the band's bottom row; Send moves into it. Null: the band is one row. */
+    tspBar: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null,
 ) {
     val requester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -2469,17 +2502,47 @@ internal fun ComposerBand(
     // Radius only (M4): the band's heights, paddings and fill are ComposerFit's. Rounder than cards, as the
     // one control the thumb lives on.
     val shape = RoundedCornerShape(24.dp)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = fit.bandMin.dp, max = fit.bandMax.dp)
-            .clip(shape)
-            // A held draft's field is read-only and looks it (R1).
-            .background(if (locked) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-            .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f), shape)
-            .padding(start = 4.dp, end = 4.dp, top = fit.bandTop.dp, bottom = fit.band.dp),
-        verticalAlignment = Alignment.Bottom,
-    ) {
+    // The only primary action: Send, once the native check allows; while a turn runs and
+    // nothing is typed, Stop in its place. The two faces swap with a quick scale and fade.
+    val tick = rememberTick()
+    val motion = motionAllowed()
+    val sendSlot: @Composable () -> Unit = {
+        AnimatedContent(
+            targetState = onStop != null && !hasText,
+            transitionSpec = {
+                if (motion) (scaleIn(glide(), initialScale = 0.6f) + fadeIn(tween(120))) togetherWith (scaleOut(tween(100), targetScale = 0.6f) + fadeOut(tween(100)))
+                else fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+            },
+            label = "sendOrStop",
+        ) { stops ->
+            if (stops) {
+                StopButton(accent) { tick(); onStop?.invoke() }
+            } else Box(
+                Modifier
+                    .heightIn(min = 48.dp)
+                    .widthIn(min = 48.dp)
+                    // The accessibility node must say what the visuals say: a
+                    // greyed Send is disabled even though the tap target stays
+                    // clickable so the precheck notice explains the refusal
+                    // (lab.3 D5).
+                    .semantics { if (!sendEnabled) disabled() }
+                    .clickable(enabled = sendEnabled, onClickLabel = sendHint, role = Role.Button) { tick(); onSend() }
+                    .testTag("composer:send"),
+                contentAlignment = Alignment.Center,
+            ) {
+                SendFace(sendEnabled, accent, face, sends)
+            }
+        }
+    }
+    val bandModifier = Modifier
+        .fillMaxWidth()
+        .heightIn(min = fit.bandMin.dp, max = if (tspBar == null) fit.bandMax.dp else androidx.compose.ui.unit.Dp.Infinity)
+        .clip(shape)
+        // A held draft's field is read-only and looks it (R1).
+        .background(if (locked) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+        .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f), shape)
+        .padding(start = 4.dp, end = 4.dp, top = fit.bandTop.dp, bottom = fit.band.dp)
+    val fieldRow: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
         Box {
             Box(
                 Modifier
@@ -2717,34 +2780,17 @@ internal fun ComposerBand(
                     .then(a.tag?.let { Modifier.testTag(it) } ?: Modifier),
             ) { Text(a.label, maxLines = 1) }
         }
-        // The only primary action: Send, once the native check allows; while a turn runs and
-        // nothing is typed, Stop in its place. The two faces swap with a quick scale and fade.
-        val tick = rememberTick()
-        val motion = motionAllowed()
-        AnimatedContent(
-            targetState = onStop != null && !hasText,
-            transitionSpec = {
-                if (motion) (scaleIn(glide(), initialScale = 0.6f) + fadeIn(tween(120))) togetherWith (scaleOut(tween(100), targetScale = 0.6f) + fadeOut(tween(100)))
-                else fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-            },
-            label = "sendOrStop",
-        ) { stops ->
-            if (stops) {
-                StopButton(accent) { tick(); onStop?.invoke() }
-            } else Box(
-                Modifier
-                    .heightIn(min = 48.dp)
-                    .widthIn(min = 48.dp)
-                    // The accessibility node must say what the visuals say: a
-                    // greyed Send is disabled even though the tap target stays
-                    // clickable so the precheck notice explains the refusal
-                    // (lab.3 D5).
-                    .semantics { if (!sendEnabled) disabled() }
-                    .clickable(enabled = sendEnabled, onClickLabel = sendHint, role = Role.Button) { tick(); onSend() }
-                    .testTag("composer:send"),
-                contentAlignment = Alignment.Center,
-            ) {
-                SendFace(sendEnabled, accent, face, sends)
+        if (tspBar == null) sendSlot()
+    }
+    // omp-native's own composer bar sits in the band's bottom row, left of Send; others keep the one row.
+    if (tspBar == null) {
+        Row(bandModifier, verticalAlignment = Alignment.Bottom, content = fieldRow)
+    } else {
+        Column(bandModifier) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, content = fieldRow)
+            Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                tspBar()
+                sendSlot()
             }
         }
     }

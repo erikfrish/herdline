@@ -826,5 +826,6 @@ fn rsplit<'a>(bytes: &'a [u8], marker: &[u8]) -> Option<(&'a [u8], &'a [u8])> {
     Some((&bytes[..at], &bytes[at + marker.len()..]))
 }
 
+pub use control::{Control, control};
 #[cfg(test)]
 mod tests;

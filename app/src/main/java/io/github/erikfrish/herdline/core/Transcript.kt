@@ -240,15 +240,32 @@ enum class TranscriptSteer {
 /** [Boundary]: the history shown stops here at another session's turns, which are not shown. */
 enum class TranscriptKind { Message, Compaction, Boundary, Other }
 
-/** An assistant message's tokens and OMP's own cost estimate in USD, null when OMP has no price. */
-data class TranscriptUsage(val input: Long, val output: Long, val totalTokens: Long, val cost: Double?) {
+/**
+ * An assistant message's tokens and OMP's own cost estimate in USD, null when OMP has no price;
+ * cache reads/writes and the reply's duration and time to first token, null when not recorded.
+ */
+data class TranscriptUsage(
+    val input: Long,
+    val output: Long,
+    val totalTokens: Long,
+    val cost: Double?,
+    val cacheRead: Long? = null,
+    val cacheWrite: Long? = null,
+    val durationMs: Long? = null,
+    val ttftMs: Long? = null,
+) {
     companion object {
         fun parse(json: JSONObject?): TranscriptUsage? = json?.let {
+            fun long(key: String) = if (it.has(key) && !it.isNull(key)) it.optLong(key) else null
             TranscriptUsage(
                 input = it.optLong("input"),
                 output = it.optLong("output"),
                 totalTokens = it.optLong("total_tokens"),
                 cost = if (it.has("cost") && !it.isNull("cost")) it.optDouble("cost") else null,
+                cacheRead = long("cache_read"),
+                cacheWrite = long("cache_write"),
+                durationMs = long("duration_ms"),
+                ttftMs = long("ttft_ms"),
             )
         }
     }

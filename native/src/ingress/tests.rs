@@ -1,4 +1,5 @@
 use super::*;
+use control::ControlOp;
 use std::{
     fs,
     io::{BufRead, BufReader, Write},
@@ -912,4 +913,153 @@ fn the_omp_native_host_takes_a_prompt_only_for_the_omp_it_runs() {
         .unwrap();
     assert_eq!(output.status.code(), Some(3));
     assert!(output.stdout.is_empty());
+}
+
+fn control_request(op: &str, extra: Value) -> Control {
+    let mut request = json!({
+        "op": op, "node": "n", "session": "lab", "boot": "b", "pane": "p1",
+        "instance": expected(), "id": ID,
+    });
+    request.as_object_mut().unwrap_or_else(|| panic!("an object")).extend(
+        extra.as_object().cloned().unwrap_or_default(),
+    );
+    serde_json::from_value(request).unwrap_or_else(|error| panic!("a control request: {error}"))
+}
+
+fn control_line(request: &Control) -> Option<Value> {
+    let line = control::line(request, &endpoint_for_line())?;
+    serde_json::from_str(&line).ok()
+}
+
+#[test]
+fn a_sidecar_with_control_caps_serves_them_even_without_the_send_hooks() {
+    let mut sidecar = sidecar_json("s1");
+    sidecar["caps"] = json!(["commands", "models", "bad cap\n"]);
+    let Discovery::Found(found) = sidecar_at("s1", &sidecar) else {
+        panic!("found");
+    };
+    assert_eq!(found.caps, ["commands", "models"]);
+
+    sidecar["unsupported"] = json!(["getQueuedMessages"]);
+    let Discovery::Partial(found, missing) = sidecar_at("s1", &sidecar) else {
+        panic!("partial");
+    };
+    assert_eq!((found.caps.len(), missing), (2, vec!["getQueuedMessages".to_owned()]));
+
+    // A broken nonce only matters where there is something to serve.
+    sidecar["nonce"] = json!("short");
+    assert_eq!(
+        sidecar_at("s1", &sidecar),
+        Discovery::Unsupported(vec!["getQueuedMessages".into()])
+    );
+}
+
+#[test]
+fn control_lines_name_the_instance_and_only_what_they_can_act_on() {
+    let line = control_line(&control_request("models", json!({}))).unwrap_or_default();
+    assert_eq!(
+        line,
+        json!({"v": 1, "id": ID, "op": "models", "instance": {
+            "sessionId": "s1", "sessionFile": SESSION_FILE, "pid": PID, "nonce": NONCE}})
+    );
+    let set = control_line(&control_request("set_model", json!({"provider": "anthropic", "model": "opus"})))
+        .unwrap_or_default();
+    assert_eq!((&set["provider"], &set["model"], &set["op"]), (&json!("anthropic"), &json!("opus"), &json!("set_model")));
+    let level = control_line(&control_request("set_thinking", json!({"level": "high"}))).unwrap_or_default();
+    assert_eq!(level["level"], "high");
+
+    for bad in [
+        control_request("set_model", json!({"provider": "anthropic"})),
+        control_request("set_model", json!({"provider": "", "model": "x"})),
+        control_request("set_model", json!({"provider": "p", "model": "x".repeat(300)})),
+        control_request("set_thinking", json!({})),
+        control_request("set_thinking", json!({"level": "ludicrous"})),
+    ] {
+        assert_eq!(control_line(&bad), None, "{bad:?}");
+    }
+}
+
+#[test]
+fn control_answers_pass_on_only_the_shape_each_op_defines() {
+    let reply = |op: ControlOp, answer: Value| -> Value {
+        serde_json::from_str(&control::answer_reply(op, &answer)).unwrap_or_default()
+    };
+    let commands = json!([{"name": "review", "description": "", "source": "prompt"}]);
+    assert_eq!(
+        reply(ControlOp::Commands, json!({"id": ID, "ok": true, "commands": commands, "extra": 1})),
+        json!({"ok": true, "commands": commands})
+    );
+    assert_eq!(
+        reply(ControlOp::Models, json!({"ok": true, "items": [], "levels": ["off"], "current": null, "thinking": "low", "total": 3, "x": 1})),
+        json!({"ok": true, "items": [], "levels": ["off"], "current": null, "thinking": "low", "total": 3})
+    );
+    assert_eq!(reply(ControlOp::Context, json!({"ok": true, "context": null})), json!({"ok": true, "context": null}));
+    assert_eq!(reply(ControlOp::SetModel, json!({"ok": true, "junk": 1})), json!({"ok": true}));
+    assert_eq!(reply(ControlOp::SetThinking, json!({"ok": true, "thinking": "high"})), json!({"ok": true, "thinking": "high"}));
+    // An answer that says ok without what it was asked for is not ok.
+    assert_eq!(reply(ControlOp::Commands, json!({"ok": true})), json!({"ok": false, "reason": "bad_answer"}));
+    assert_eq!(reply(ControlOp::Commands, json!({"ok": true, "commands": "x"})), json!({"ok": false, "reason": "bad_answer"}));
+    assert_eq!(reply(ControlOp::Context, json!({"ok": true, "context": 5})), json!({"ok": false, "reason": "bad_answer"}));
+    // A refusal keeps its word when it is a plain one.
+    assert_eq!(reply(ControlOp::SetModel, json!({"ok": false, "reason": "no_key"})), json!({"ok": false, "reason": "no_key"}));
+    assert_eq!(reply(ControlOp::SetModel, json!({"ok": false, "reason": "no key!"})), json!({"ok": false, "reason": "refused"}));
+    assert_eq!(reply(ControlOp::SetModel, json!({"id": ID})), json!({"ok": false, "reason": "refused"}));
+}
+
+#[test]
+fn a_control_request_reaches_the_socket_and_its_answer_comes_back() {
+    let host = Host::new();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (endpoint, server) = served(&host, move |line, stream| {
+        tx.send(line).unwrap_or_else(|error| panic!("send: {error}"));
+        writeln!(stream, r#"{{"id":"{ID}","ok":true,"commands":[{{"name":"review","description":"","source":"prompt"}}]}}"#)
+            .unwrap_or_else(|error| panic!("answer: {error}"));
+    });
+    let request = control_request("commands", json!({}));
+    let line = control::line(&request, &Endpoint { nonce: NONCE.into(), ..endpoint.clone() })
+        .unwrap_or_else(|| panic!("a line"));
+    let Exchange::Answer(answer) = exchange(&host, &endpoint, &line) else {
+        panic!("no answer");
+    };
+    server.join().unwrap_or_else(|_| panic!("server"));
+    let sent: Value = serde_json::from_str(&rx.recv().unwrap_or_default()).unwrap_or_default();
+    assert_eq!(sent["op"], "commands");
+    let reply: Value = serde_json::from_str(&control::answer_reply(ControlOp::Commands, &answer)).unwrap_or_default();
+    assert_eq!(reply["commands"][0]["name"], "review");
+}
+
+#[test]
+fn only_an_omp_with_the_extension_and_the_capability_is_controlled() {
+    // The request names no pane's instance as anything but an OMP's.
+    let mut other = control_request("models", json!({}));
+    other.instance.agent = "claude".into();
+    let exec = Exec::local(Vec::new());
+    let reply = |request: Control| -> Value {
+        serde_json::from_str(&control(&exec, transcript::BackendSource::Herdr("lab"), request).unwrap_or_default())
+            .unwrap_or_default()
+    };
+    assert_eq!(reply(other), json!({"ok": false, "reason": "unsupported"}));
+    let mut pidless = control_request("models", json!({}));
+    pidless.instance.pid = None;
+    assert_eq!(reply(pidless), json!({"ok": false, "reason": "unsupported"}));
+    let mut bad_id = control_request("models", json!({}));
+    bad_id.id = "x".into();
+    assert!(control(&exec, transcript::BackendSource::Herdr("lab"), bad_id).is_err());
+}
+
+#[test]
+fn an_omp_native_pane_is_controlled_through_tsp() {
+    let core = transcript::Core {
+        identity: expected(),
+        session_id: "s".into(),
+        argv: Vec::new(),
+        status: String::new(),
+        session: "lab".into(),
+        run: None,
+        host_state: Some("/state.json".into()),
+    };
+    let exec = Exec::local(Vec::new());
+    let reply = control(&exec, transcript::BackendSource::Core(&core), control_request("models", json!({})))
+        .unwrap_or_default();
+    assert_eq!(serde_json::from_str::<Value>(&reply).unwrap_or_default(), json!({"ok": false, "reason": "tsp"}));
 }

@@ -120,6 +120,20 @@ object Native {
     external fun transcript(id: Long, requestJson: String): String
 
     /**
+     * The live view of an omp-native pane as JSON (`rev`, `available`, `dock`,
+     * `layer`, `cards`, …): blocks up to [waitMs] for a revision after [since],
+     * so never call it on the main thread. `{"rev":0,"available":false}` when
+     * the pane has no omp-native host.
+     */
+    external fun tspPoll(id: Long, pane: String, since: Long, waitMs: Long): String
+
+    /** Writes one TSP client message (`{"t":"ev",…}`, `{"t":"in",…}`) to the pane's host; false when there is no link. */
+    external fun tspSend(id: Long, pane: String, messageJson: String): Boolean
+
+    /** Drops the pane's TSP link: its Chat is gone. */
+    external fun tspClose(id: Long, pane: String)
+
+    /**
      * One call to an OMP instance's ingress endpoint (send, status, state or
      * withdraw; see core/Ingress.kt); blocks on the host, so never call it
      * on the main thread.

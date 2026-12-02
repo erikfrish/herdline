@@ -1,0 +1,482 @@
+[
+ {
+  "name": "exit",
+  "description": "Exit the application",
+  "icon": "action"
+ },
+ {
+  "name": "new",
+  "description": "Start a new session",
+  "icon": "plus"
+ },
+ {
+  "name": "resume",
+  "description": "Resume a different session",
+  "icon": "history"
+ },
+ {
+  "name": "reload-plugins",
+  "description": "Reload plugin skills, commands, agents, and MCP (restart for extension hooks/tools)",
+  "icon": "restart"
+ },
+ {
+  "name": "security",
+  "description": "Plan, run, inspect, import, and compare OMP-native security scans",
+  "icon": "shield"
+ },
+ {
+  "name": "settings",
+  "description": "Open settings menu",
+  "icon": "settings"
+ },
+ {
+  "name": "setup",
+  "description": "Open provider setup",
+  "icon": "gear"
+ },
+ {
+  "name": "plan",
+  "description": "Toggle plan mode (agent plans before executing)",
+  "icon": "plan"
+ },
+ {
+  "name": "plan-review",
+  "description": "Re-open the plan review for the latest plan (plan mode only)",
+  "icon": "plan"
+ },
+ {
+  "name": "vibe",
+  "description": "Toggle vibe mode (direct persistent fast/good worker sessions; read-only toolset)",
+  "icon": "wave"
+ },
+ {
+  "name": "goal",
+  "description": "Toggle goal mode (persistent autonomous objective for this session)",
+  "icon": "goal"
+ },
+ {
+  "name": "guided-goal",
+  "description": "Have the agent interview you in chat, then set up goal mode",
+  "icon": "compass"
+ },
+ {
+  "name": "loop",
+  "description": "Toggle loop mode. While enabled, the next prompt you send re-submits after every yield. Bound it with a count/duration, or gate it with `--until '<cmd>'` / `--while '<cmd>'` — the command's exit status decides whether the next iteration runs.󱊷suspends the ongoing loop; /loop again to disable.",
+  "icon": "loop"
+ },
+ {
+  "name": "queue",
+  "description": "Queue a message for after the agent yields",
+  "icon": "inbox"
+ },
+ {
+  "name": "model",
+  "description": "Switch model for this session",
+  "icon": "model"
+ },
+ {
+  "name": "switch",
+  "description": "Switch model for this session (same as Alt+P); accepts fuzzy ids, provider/id, @role, :level",
+  "icon": "swap"
+ },
+ {
+  "name": "fast",
+  "description": "Toggle fast service (priority tier)",
+  "icon": "fast"
+ },
+ {
+  "name": "ultrafast",
+  "description": "Toggle Ultrafast service on supported OpenAI-family models",
+  "icon": "rocket"
+ },
+ {
+  "name": "slow",
+  "description": "Toggle slow mode: flex tier on OpenAI/Google; on Anthropic, continue at low priority after the Claude session limit",
+  "icon": "fast"
+ },
+ {
+  "name": "skillful",
+  "description": "Toggle listing available skills in the system prompt (session only)",
+  "icon": "compass"
+ },
+ {
+  "name": "extended-context",
+  "description": "Toggle extended context windows",
+  "icon": "expand"
+ },
+ {
+  "name": "computer",
+  "description": "Toggle computer use for this session",
+  "icon": "computer"
+ },
+ {
+  "name": "ratchet",
+  "description": "Build (or reuse) an eval for an LLM flow, then hillclimb it unattended",
+  "icon": "loop"
+ },
+ {
+  "name": "prewalk",
+  "description": "Arm, restart, or cancel a one-shot model handoff",
+  "icon": "prewalk"
+ },
+ {
+  "name": "modelpreset",
+  "description": "Save and switch model presets (role models + thinking level)",
+  "icon": "model"
+ },
+ {
+  "name": "effort",
+  "description": "Set reasoning effort (thinking level, intelligence) for this session;󰘶󰌒cycles levels",
+  "icon": "gauge"
+ },
+ {
+  "name": "advisor",
+  "description": "Toggle the advisor (a second model that reviews each turn and injects notes)",
+  "icon": "advisor"
+ },
+ {
+  "name": "export",
+  "description": "Export session to HTML file",
+  "icon": "export"
+ },
+ {
+  "name": "trace",
+  "description": "Open this session's trace in the stats dashboard",
+  "icon": "stats"
+ },
+ {
+  "name": "dump",
+  "description": "Copy session transcript to clipboard (and write LLM request JSON to tmp)",
+  "icon": "clipboard"
+ },
+ {
+  "name": "share",
+  "description": "Share session via an encrypted link (share server or secret gist)",
+  "icon": "share"
+ },
+ {
+  "name": "collab",
+  "description": "Share this session live via a relay",
+  "icon": "broadcast"
+ },
+ {
+  "name": "join",
+  "description": "Join a shared collab session",
+  "icon": "signIn"
+ },
+ {
+  "name": "leave",
+  "description": "Leave the collab session",
+  "icon": "signOut"
+ },
+ {
+  "name": "browser",
+  "description": "Toggle browser eval-prelude headless vs visible mode",
+  "icon": "globe"
+ },
+ {
+  "name": "copy",
+  "description": "Pick text or code from the conversation to copy",
+  "icon": "copy"
+ },
+ {
+  "name": "open",
+  "description": "Open the last link from the conversation in your browser (or pick one with /copy)",
+  "icon": "globe"
+ },
+ {
+  "name": "schedule",
+  "description": "Send a prompt later: after a duration, at a time, or when the rate limit resets",
+  "icon": "history"
+ },
+ {
+  "name": "todo",
+  "description": "View or modify the agent's todo list",
+  "icon": "todo"
+ },
+ {
+  "name": "session",
+  "description": "Session management commands",
+  "icon": "session"
+ },
+ {
+  "name": "jobs",
+  "description": "Show async background jobs status",
+  "icon": "jobs"
+ },
+ {
+  "name": "usage",
+  "description": "Show provider usage and limits",
+  "icon": "gauge"
+ },
+ {
+  "name": "stats",
+  "description": "Launch the local stats dashboard",
+  "icon": "stats"
+ },
+ {
+  "name": "changelog",
+  "description": "Show changelog entries",
+  "icon": "news"
+ },
+ {
+  "name": "hotkeys",
+  "description": "Show all keyboard shortcuts",
+  "icon": "keyboard"
+ },
+ {
+  "name": "tools",
+  "description": "Show tools currently visible to the agent",
+  "icon": "tools"
+ },
+ {
+  "name": "context",
+  "description": "Browse context usage and detailed content",
+  "icon": "context"
+ },
+ {
+  "name": "extensions",
+  "description": "Open Extension Control Center dashboard",
+  "icon": "extension"
+ },
+ {
+  "name": "agents",
+  "description": "Open the agents hub (per-agent model, prewalk, and advisor)",
+  "icon": "agents"
+ },
+ {
+  "name": "git",
+  "description": "Open the git UI (split diff viewer, staging, commit composer)",
+  "icon": "branch"
+ },
+ {
+  "name": "local",
+  "description": "Open a session local:// file in $EDITOR (picker when no name given)",
+  "icon": "pencil"
+ },
+ {
+  "name": "hub",
+  "description": "Open the live Agent Hub (subagents, including finished ones)",
+  "icon": "agents"
+ },
+ {
+  "name": "branch",
+  "description": "Rewind to a previous message in a new session, keeping this one unchanged",
+  "icon": "branch"
+ },
+ {
+  "name": "fork",
+  "description": "Fork this session, or open it in a multiplexer pane or window",
+  "icon": "branch"
+ },
+ {
+  "name": "tree",
+  "description": "Navigate session tree (switch branches)",
+  "icon": "tree"
+ },
+ {
+  "name": "login",
+  "description": "Login with OAuth provider",
+  "icon": "signIn"
+ },
+ {
+  "name": "logout",
+  "description": "Logout from OAuth provider",
+  "icon": "signOut"
+ },
+ {
+  "name": "mcp",
+  "description": "Manage MCP servers (add, list, remove, test)",
+  "icon": "mcp"
+ },
+ {
+  "name": "commit",
+  "description": "Commit only the changes this agent and its subagents made",
+  "icon": "branch"
+ },
+ {
+  "name": "ssh",
+  "description": "Manage SSH hosts (add, list, remove)",
+  "icon": "host"
+ },
+ {
+  "name": "fresh",
+  "description": "Reset provider stream state without changing the local transcript",
+  "icon": "restart"
+ },
+ {
+  "name": "clear",
+  "description": "Clear the conversation context in place, keeping the session",
+  "icon": "eraser"
+ },
+ {
+  "name": "delete",
+  "description": "Delete the current session and start a new one",
+  "icon": "trash"
+ },
+ {
+  "name": "compact",
+  "description": "Manually compact the session context",
+  "icon": "compress"
+ },
+ {
+  "name": "shake",
+  "description": "Drop heavy content from context (tool results, large blocks)",
+  "icon": "vibrate"
+ },
+ {
+  "name": "handoff",
+  "description": "Compact in the background with a handoff summary (alias for /compact handoff)",
+  "icon": "handoff"
+ },
+ {
+  "name": "pin",
+  "description": "Pin or unpin a session at the top of the resume list",
+  "icon": "pin"
+ },
+ {
+  "name": "unpin",
+  "description": "Unpin a session from the top of the resume list",
+  "icon": "pin"
+ },
+ {
+  "name": "btw",
+  "description": "Ask a side question, or browse this session's BTW history",
+  "icon": "question"
+ },
+ {
+  "name": "tan",
+  "description": "Run a full background agent on tangential work",
+  "icon": "rocket"
+ },
+ {
+  "name": "omfg",
+  "description": "Forge a TTSR rule from a complaint to stop a recurring behavior",
+  "icon": "rule"
+ },
+ {
+  "name": "cleanse",
+  "description": "Detect and fix project diagnostics with weighted parallel subagents",
+  "icon": "stethoscope"
+ },
+ {
+  "name": "retry",
+  "description": "Retry the last failed agent turn",
+  "icon": "redo"
+ },
+ {
+  "name": "debug",
+  "description": "Open debug tools selector",
+  "icon": "bug"
+ },
+ {
+  "name": "memory",
+  "description": "Inspect and operate memory maintenance",
+  "icon": "memory"
+ },
+ {
+  "name": "rename",
+  "description": "Rename the current session (omit title to generate)",
+  "icon": "pencil"
+ },
+ {
+  "name": "move",
+  "description": "Move the current session to a different directory",
+  "icon": "folderMove"
+ },
+ {
+  "name": "wt",
+  "description": "Move this session into a new worktree, changes included",
+  "icon": "folderMove"
+ },
+ {
+  "name": "add-dir",
+  "description": "Add a workspace directory to this session (multi-root)",
+  "icon": "folderPlus"
+ },
+ {
+  "name": "remove-dir",
+  "description": "Remove a workspace directory from this session",
+  "icon": "folderMinus"
+ },
+ {
+  "name": "dirs",
+  "description": "List this session's workspace directories",
+  "icon": "action"
+ },
+ {
+  "name": "restart",
+  "description": "Restart omp with the same launch flags, resuming this session and its running subagents",
+  "icon": "restart"
+ },
+ {
+  "name": "marketplace",
+  "description": "Manage marketplace plugin sources and installed plugins",
+  "icon": "cart"
+ },
+ {
+  "name": "plugins",
+  "description": "View and manage installed plugins",
+  "icon": "package"
+ },
+ {
+  "name": "skills",
+  "description": "Search, install, and update registry skills; review learned skills",
+  "icon": "skill"
+ },
+ {
+  "name": "force",
+  "description": "Force next turn to use a specific tool",
+  "icon": "hammer"
+ },
+ {
+  "name": "live",
+  "description": "Start Codex-backed realtime voice mode",
+  "icon": "voice"
+ },
+ {
+  "name": "record",
+  "description": "Start or stop recording this screen to a replayable file (omp play)",
+  "icon": "export"
+ },
+ {
+  "name": "pause",
+  "description": "Freeze all agents (main, subagents, advisor) until resumed",
+  "icon": "pause"
+ },
+ {
+  "name": "forget-approvals",
+  "description": "Forget every file and folder approval Ask and remember has recorded",
+  "icon": "trash"
+ },
+ {
+  "name": "quit",
+  "description": "Quit the application",
+  "icon": "power"
+ },
+ {
+  "name": "autoresearch",
+  "description": "Toggle builtin autoresearch mode, or pass off / clear, or a goal message.",
+  "icon": "extension"
+ },
+ {
+  "name": "green",
+  "description": "Generate a prompt to iterate on CI failures until the branch is green (bundled)",
+  "icon": "prompt"
+ },
+ {
+  "name": "review",
+  "description": "Launch interactive code review (bundled)",
+  "icon": "prompt"
+ },
+ {
+  "name": "annotate",
+  "description": "Annotate a diff or text from a file, prompt, latest reply, or session (bundled)",
+  "icon": "prompt"
+ },
+ {
+  "name": "init",
+  "description": "Generate AGENTS.md for current codebase",
+  "icon": "prompt"
+ }
+]

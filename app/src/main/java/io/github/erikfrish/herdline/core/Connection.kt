@@ -572,6 +572,23 @@ class Connection(val node: Node) {
         }
     }
 
+    private val tspLives = HashMap<String, io.github.erikfrish.herdline.ui.chat.tsp.TspLive>()
+
+    /**
+     * The live omp-native view of [pane] (TSP). Always the same object for a pane;
+     * its link is open only while a Chat [hold][io.github.erikfrish.herdline.ui.chat.tsp.TspLive.hold]s it.
+     */
+    fun tsp(pane: String): io.github.erikfrish.herdline.ui.chat.tsp.TspLive = synchronized(tspLives) {
+        tspLives.getOrPut(pane) {
+            io.github.erikfrish.herdline.ui.chat.tsp.TspLive(
+                pane,
+                poll = { p, since, waitMs -> live().takeIf { it != 0L }?.let { Native.tspPoll(it, p, since, waitMs) } },
+                write = { p, message -> live().takeIf { it != 0L }?.let { Native.tspSend(it, p, message) } ?: false },
+                drop = { p -> live().takeIf { it != 0L }?.let { Native.tspClose(it, p) } },
+            )
+        }
+    }
+
     /**
      * One image of a pane's transcript ([mediaRequest]). A refusal is a
      * success; a lost link or a bad reply is a failure. Blocks on the host:
