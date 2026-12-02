@@ -2606,8 +2606,9 @@ private fun ModeSegment(label: String, selected: Boolean, enabled: Boolean, tag:
  * The Panes row: on a split tab, the focused tab's panes as outlined chips,
  * so a phone too narrow to read a split can still pick a pane by name. As the
  * wide layout's pane toolbar ([toolbar]) it also carries Split, Zoom and Close
- * pane, the ⋮ menu's pane group on phones. Zoom and splits are Herdr's and
- * every attached client sees them, so each says "(shared)".
+ * pane. Zoom and splits are Herdr's and every attached client sees them, so
+ * each says "(shared)"; a phone shows one pane anyway, so Zoom there would
+ * change only the desktop and is left out.
  */
 @Composable
 private fun PaneBar(
@@ -2671,8 +2672,8 @@ private fun PaneBar(
         if (toolbar) {
             PaneAction(stringResource(R.string.session_split_right_shared), false, accent, "session:split_right") { onSplit("right") }
             PaneAction(stringResource(R.string.session_split_down_shared), false, accent, "session:split_down") { onSplit("down") }
+            PaneAction(stringResource(if (zoomed) R.string.session_unzoom_shared else R.string.zoom_shared), zoomed, accent, "session:zoom", onZoom)
         }
-        PaneAction(stringResource(if (zoomed) R.string.session_unzoom_shared else R.string.zoom_shared), zoomed, accent, "session:zoom", onZoom)
         if (toolbar && split) {
             PaneAction(stringResource(R.string.session_close_pane), false, accent, "session:close_pane", onClosePane)
         }

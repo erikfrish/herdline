@@ -204,6 +204,9 @@ impl Pump {
                     // An omp-native block is a mod panel here too, but its OMP's host
                     // terminal gives it an agent, a status and Chat.
                     let (kind, terminal) = match doc::content(block) {
+                        // Herdr may also place the host terminal as a pane of its own: the
+                        // block already shows that OMP, so the phone shows it once.
+                        doc::Content::Terminal(terminal) if self.host_of.values().any(|host| host == terminal) => continue,
                         doc::Content::Terminal(terminal) => ("terminal", Some(terminal)),
                         doc::Content::Unsupported => ("mod", self.host_of.get(pane_id).map(String::as_str)),
                     };
