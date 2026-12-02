@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10195,
-    "versionName": "0.6.141",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.141/herdline-0.6.141.apk",
-    "sha256": "237bc6ef108ae051c733bfa6aa856eb6009e3edb358e4f1a699a94b64fb7acd9",
-    "size": 26897199,
+    "versionCode": 10196,
+    "versionName": "0.6.142",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.142/herdline-0.6.142.apk",
+    "sha256": "6b231a7c1390566beb0920d0c124be2a69addaf04b53df02c24ca127b46a07e9",
+    "size": 26897147,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against a sandboxed herdr-core and a mock agent (flock restore, /new, nested OMP, header theme, keyboard, quiet card and promotion); no live-host QA"
+      "reason": "Emulator-checked against a sandboxed herdr-core and a mock agent (header theme, unpinned live card, Hide); Samsung Now Bar not checked"
     },
     "accepted": false,
     "notes": {
-      "en": "- Chat: an OMP restored by Herdr that later switched session (/new, a handoff), or one that started another OMP inside its terminal, no longer falls back to \"Started before the Chat integration\". Update the OMP integration in Settings and restart the sessions.\n- The session header follows the app theme instead of the node colour.\n- Terminal: scrolling down keeps the keyboard; only scrolling back into history puts it away. The prompt is never drawn under the keyboard.\n- Notifications: with nothing to show, Herdline's card folds into the silent group. Its \"Status in Now Bar\" button turns on the working/waiting/idle counts, which go to the Now Bar while an agent works or waits.",
-      "zh": "- 聊天：由 Herdr 恢复后切换过会话（/new、交接）的 OMP，或在其终端内启动了另一个 OMP 的会话，不再显示\"在聊天集成之前启动\"。请在设置中更新 OMP 集成并重启会话。\n- 会话标题栏跟随应用主题，而不是节点颜色。\n- 终端：向下滚动不再收起键盘，只有回看历史时才收起。提示符不会被键盘遮挡。\n- 通知：没有可显示内容时，Herdline 的卡片会收进静默分组。其\"在 Now Bar 显示状态\"按钮会开启工作/等待/空闲计数，代理工作或等待时显示在 Now Bar。"
+      "en": "- The session header uses the theme's own surface colour instead of a green-tinted wash.\n- With nothing pinned, the live card shows the agents that are working, with their state and time, so the Now Bar has something to show; Hide on the card hides them until their run ends. With lock-screen detail set to Hidden the card stays quiet. The \"Status in Now Bar\" button is gone.",
+      "zh": "- 会话标题栏使用主题自身的表面颜色，不再带绿色色调。\n- 未固定任何代理时，实时卡片会显示正在工作的代理及其状态和时间，让 Now Bar 有内容可显示；卡片上的\"隐藏\"会隐藏它们直到本轮结束。锁屏详情设为\"隐藏\"时卡片保持安静。\"在 Now Bar 显示状态\"按钮已移除。"
     }
   }
 }
