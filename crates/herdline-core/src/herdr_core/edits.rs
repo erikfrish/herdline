@@ -261,7 +261,7 @@ impl Pump {
                     .as_u64()
                     .and_then(|offset| usize::try_from(offset).ok())
                     .unwrap_or(0);
-                let Some(terminal) = self.terminal_of.get(&pane).cloned() else {
+                let Some(terminal) = self.docs.terminal_of.get(&pane).cloned() else {
                     missing(self, &id);
                     return Ok(());
                 };
@@ -417,7 +417,7 @@ impl Pump {
                     return Ok(());
                 };
                 let cwd = self
-                    .terminal_of
+                    .docs.terminal_of
                     .get(pane)
                     .and_then(|terminal| self.cwd_of(terminal));
                 (space, tab, cwd)
@@ -466,7 +466,7 @@ impl Pump {
         };
         let placed = self.place_of(&pane);
         if doc::target(&self.doc, &edit).is_none()
-            || self.terminal_of.get(&pane) != Some(&shell)
+            || self.docs.terminal_of.get(&pane) != Some(&shell)
             || placed.as_ref().map(|(_, at)| at) != Some(&tab)
         {
             self.refuse(&ui, "pane_changed", "pane_changed");
@@ -622,7 +622,7 @@ impl Pump {
                 self.document_changed();
                 self.answer(&flow.ui, created_reply(&flow.edit, flow.focus));
                 for terminal in removed {
-                    if !self.pane_of.contains_key(&terminal) {
+                    if !self.docs.pane_of.contains_key(&terminal) {
                         self.kill(&terminal)?;
                     }
                 }
@@ -652,7 +652,7 @@ impl Pump {
         }
         self.refuse(&flow.ui, &kind, &message);
         if let Some(created) = &flow.created
-            && !self.pane_of.contains_key(created)
+            && !self.docs.pane_of.contains_key(created)
         {
             self.kill(created)?;
         }
@@ -779,7 +779,7 @@ impl Pump {
         row: u16,
         lines: u16,
     ) -> Result<()> {
-        let Some(terminal) = self.terminal_of.get(pane).cloned() else {
+        let Some(terminal) = self.docs.terminal_of.get(pane).cloned() else {
             return Ok(());
         };
         let Some(term) = self.terms.get(&terminal) else {

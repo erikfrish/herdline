@@ -15,6 +15,8 @@
 //! runtime whose history this core cannot read for a stop is answered as
 //! unconfirmed, never as stopped.
 
+use crate::util::{sh};
+use crate::agent::Agent;
 use crate::composer::{
     Editor, Registry, Surface, claude_blocker, claude_editor, omp_editor, lit_pane_rows, pane_rows, pi_editor,
 };
@@ -77,18 +79,18 @@ enum Rule {
     Hint(fn(&[String]) -> bool),
 }
 
-fn rule(agent: &str) -> Option<Rule> {
+fn rule(agent: Agent) -> Option<Rule> {
     match agent {
         // omp 18.18.8 input-controller.ts:526-640 `editor.onEscape`: panels,
         // maintenance, loop and a focused subagent take Esc first; only then
         // does it abort the turn, ended `stopReason: "aborted"`.
-        "omp" => Some(Rule::Pinned(|rows| omp_editor(rows) == Ok(Editor::Empty))),
+        Agent::Omp => Some(Rule::Pinned(|rows| omp_editor(rows) == Ok(Editor::Empty))),
         // pi interactive-mode.js:2523-2526: Esc while streaming aborts.
-        "pi" => Some(Rule::Pinned(|rows| pi_editor(rows) == Ok(Editor::Empty))),
+        Agent::Pi => Some(Rule::Pinned(|rows| pi_editor(rows) == Ok(Editor::Empty))),
         // Herdr manifests/claude.toml:20-23 `live_turn_working`: its mode
         // row directly under Claude's own empty prompt box, which a dialog
         // replaces, and no other row a dialog draws.
-        "claude" => Some(Rule::Hint(|rows| {
+        Agent::Claude => Some(Rule::Hint(|rows| {
             footer_rows(rows).any(|at| {
                 claude_hint(&rows[at])
                     && claude_editor(&rows[..at]) == Ok(Editor::Empty)
@@ -98,13 +100,13 @@ fn rule(agent: &str) -> Option<Rule> {
         // Herdr manifests/codex.toml:112-115: the hint names the key, which
         // the user may remap; only the `(… • esc to interrupt)` timer, as
         // codex draws it while it works, presses Esc.
-        "codex" => Some(Rule::Hint(|rows| footer(rows).any(|row| codex_hint(row)))),
+        Agent::Codex => Some(Rule::Hint(|rows| footer(rows).any(|row| codex_hint(row)))),
         // gemini 0.68.0 (bundle interactiveCli-ZJ2ZELJM.js): Esc cancels the
         // turn while it responds, unless an embedded shell has focus
         // (:28634-28645); the input box passes it on only with no search,
         // suggestion list or shell mode open (:22012-22057); the
         // `(esc to cancel, …)` timer is drawn only while it responds (:23274).
-        "gemini" => Some(Rule::Hint(gemini_stoppable)),
+        Agent::Gemini => Some(Rule::Hint(gemini_stoppable)),
         // kimi pins Esc (editor-keyboard.ts:273-290), but this core reads no
         // kimi screen: a btw panel or a compaction would take it unseen.
         _ => None,
@@ -193,7 +195,7 @@ fn gemini_hint(row: &str) -> bool {
 
 /// The key to press for `agent` in `pane_rows`, while Herdr reports
 /// `status`; the caller has checked boot, pane, program, popup and scroll.
-pub fn decide(agent: &str, status: Option<AgentStatus>, rows: &[String]) -> Result<Key, Refusal> {
+pub fn decide(agent: Agent, status: Option<AgentStatus>, rows: &[String]) -> Result<Key, Refusal> {
     if status != Some(AgentStatus::Working) {
         return Err(Refusal::NotWorking);
     }
@@ -215,7 +217,7 @@ pub fn admit(
     surface: &Surface<'_>,
     boot: &str,
     pane: &str,
-    agent: &str,
+    agent: Agent,
     read: Option<&[String]>,
 ) -> Result<Key, Refusal> {
     if registry.boot.as_deref() != Some(boot) {
@@ -225,7 +227,7 @@ pub fn admit(
     if !facts
         .agent
         .as_deref()
-        .is_some_and(|now| now.eq_ignore_ascii_case(agent))
+        .is_some_and(|now| now.eq_ignore_ascii_case(agent.name()))
     {
         return Err(Refusal::AgentChanged);
     }
@@ -233,7 +235,7 @@ pub fn admit(
         return Err(Refusal::PopupOpen);
     }
     // OMP's dim predicted prompt behind an empty box is not a draft.
-    let shown = surface.frame.and_then(|frame| if agent.eq_ignore_ascii_case("omp") { lit_pane_rows(frame, pane) } else { pane_rows(frame, pane) });
+    let shown = surface.frame.and_then(|frame| if agent == Agent::Omp { lit_pane_rows(frame, pane) } else { pane_rows(frame, pane) });
     let rows = shown.as_deref().or(read).ok_or(Refusal::NotVisible)?;
     if surface
         .scroll
@@ -273,7 +275,7 @@ exec "$herdr" --session {session} pane read {pane} --source visible --format tex
     );
     let output = exec
         .run(
-            format!("/bin/sh -c {}", shell_quote(&script)),
+            sh(&script),
             SCREEN_WAIT,
             SCREEN_ROOM + 1,
         )
@@ -320,7 +322,7 @@ exec "$herdr" --session {session} pane send-keys {pane} esc </dev/null"#,
 pub fn press(exec: &Exec, session: &str, pane: &str, key: Key) -> Press {
     let script = press_script(session, pane, key);
     match exec.run(
-        format!("/bin/sh -c {}", shell_quote(&script)),
+        sh(&script),
         SCREEN_WAIT,
         4096,
     ) {
@@ -380,8 +382,8 @@ fn footer_rows(rows: &[String]) -> impl Iterator<Item = usize> + '_ {
 }
 
 /// Whether this core reads `agent`'s history for a stop at all.
-pub fn confirms(agent: &str) -> bool {
-    matches!(agent, "omp" | "pi")
+pub fn confirms(agent: Agent) -> bool {
+    agent.path_ref()
 }
 
 /// Whether `entries`, appended after the tap, record a stopped turn.

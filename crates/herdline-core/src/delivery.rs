@@ -7,6 +7,7 @@
 //! held. Input queued without its request may still land: *uncertain*, held
 //! until the user unlocks the target (see [`crate::hold`]).
 
+use crate::reply::Delivery;
 use crate::{
     Result, attach,
     composer::{Refusal, Request, SteerRequest},
@@ -80,15 +81,18 @@ fn queue(
 }
 
 pub fn refused(reason: Refusal) -> String {
-    json!({"outcome": "refused", "reason": reason}).to_string()
+    crate::reply::refused(reason)
 }
 
 fn uncertain() -> String {
-    json!({"outcome": "uncertain", "reason": Refusal::Unconfirmed}).to_string()
+    Delivery::Uncertain {
+        reason: Refusal::Unconfirmed,
+    }
+    .json()
 }
 
 fn queued(id: &str) -> String {
-    json!({"outcome": "queued", "receipt": id}).to_string()
+    Delivery::Queued { receipt: id }.json()
 }
 
 /// Deliver `request` as one paste and, when submitting, one Enter, unless
@@ -155,7 +159,7 @@ pub fn stage_steer(
             receipt,
         )? {
             Queued::Receipt(id) => {
-                let staged = json!({"outcome": "staged", "receipt": id}).to_string();
+                let staged = Delivery::Staged { receipt: &id }.json();
                 steers.stage(
                     target,
                     Staged {

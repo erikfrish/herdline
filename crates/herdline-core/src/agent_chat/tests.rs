@@ -1,3 +1,4 @@
+use crate::agent::Agent;
 use super::*;
 
 const ID: &str = "0b5d3c1e-8f2a-4c6d-9e7b-1a2b3c4d5e6f";
@@ -8,7 +9,7 @@ fn codex() -> Identity {
         terminal_id: "term_1".to_owned(),
         pid: Some(42),
         path: "0b5d3c1e-8f2a-4c6d-9e7b-1a2b3c4d5e6f".to_owned(),
-        agent: "codex".to_owned(),
+        agent: Agent::Codex,
         source: "herdr:codex".to_owned(),
         kind: "id".to_owned(),
         start: None,
@@ -18,7 +19,7 @@ fn codex() -> Identity {
 fn opencode() -> Identity {
     Identity {
         path: "ses_a1b2c3d4e5f6GhI7JkL8MnO9Pq".to_owned(),
-        agent: "opencode".to_owned(),
+        agent: Agent::OpenCode,
         source: "herdr:opencode".to_owned(),
         ..codex()
     }
@@ -42,9 +43,9 @@ fn engines_route_by_the_agent_the_instance_names() {
     // Anything else goes to the caller's validated PTY route, as a bare
     // report of absence, never a guessed call.
     let mut instance = codex();
-    instance.agent = "claude".to_owned();
+    instance.agent = Agent::Claude;
     assert_eq!(Engine::Pty, engine(&instance));
-    instance.agent = "kilo".to_owned();
+    instance.agent = Agent::Kilo;
     assert_eq!(Engine::Kilo, engine(&instance));
 }
 

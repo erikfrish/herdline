@@ -13,6 +13,8 @@
 #[cfg(test)]
 mod tests;
 
+use crate::util::{lock, sh};
+use crate::agent::Agent;
 use crate::{
     Result,
     composer::Refusal as SendRefusal,
@@ -24,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     sync::{
-        Arc, LazyLock, Mutex, PoisonError,
+        Arc, LazyLock, Mutex,
         atomic::{AtomicI64, AtomicU64, Ordering},
     },
     thread,
@@ -110,7 +112,7 @@ impl Begin {
     /// target's own server takes less.
     pub fn limit(&self) -> u64 {
         match &self.instance {
-            Some(instance) if instance.agent == "opencode" => self.kind.limit().min(OPENCODE_LIMIT),
+            Some(instance) if instance.agent == Agent::OpenCode => self.kind.limit().min(OPENCODE_LIMIT),
             _ => self.kind.limit(),
         }
     }
@@ -318,10 +320,6 @@ rm -rf "$dir"
     )
 }
 
-fn sh(script: &str) -> String {
-    format!("/bin/sh -c {}", shell_quote(script))
-}
-
 /// What the upload command reported: its directory, then what it wrote.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Part {
@@ -391,11 +389,11 @@ static UPLOADS: LazyLock<Mutex<HashMap<i64, Arc<Staging>>>> = LazyLock::new(Mute
 static NEXT_UPLOAD: AtomicI64 = AtomicI64::new(1);
 
 fn uploads() -> std::sync::MutexGuard<'static, HashMap<i64, Arc<Staging>>> {
-    UPLOADS.lock().unwrap_or_else(PoisonError::into_inner)
+    lock(&UPLOADS)
 }
 
 fn refused(reason: Refusal) -> String {
-    serde_json::json!({"outcome": "refused", "reason": reason}).to_string()
+    crate::reply::refused(reason)
 }
 
 /// Start staging `begin` on `exec`; the caller has checked it names this
@@ -530,10 +528,10 @@ pub fn cancel(id: i64) {
 /// Remove `attachment`'s directory on the host. Blocks.
 pub fn discard(exec: &Exec, attachment: &Attachment) -> Result<()> {
     let Some((dir, name)) = attachment.path.rsplit_once('/') else {
-        return Err(crate::Error::BadReply);
+        return Err(crate::Error::InvalidRequest("attachment path"));
     };
     if !staged_in(&attachment.path, dir, name) {
-        return Err(crate::Error::BadReply);
+        return Err(crate::Error::InvalidRequest("attachment path"));
     }
     let output = exec.run(sh(&discard_script(dir)), SHORT, OUTPUT)?;
     match output.exit_status {
@@ -566,8 +564,4 @@ pub fn present(exec: &Exec, attachments: &[Attachment]) -> Result<bool> {
     }
     let output = exec.run(sh(&script), SHORT, OUTPUT)?;
     Ok(output.exit_status == Some(0))
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

@@ -3,6 +3,7 @@
 //! framed mode, the writer every thread shares, and the reader thread that
 //! forwards frames to the pump.
 
+use crate::util::lock;
 use super::wire::{self, Frame, Kind};
 use crate::{Error, Result};
 use crossbeam_channel::Sender;
@@ -13,7 +14,7 @@ use std::{
     net::Shutdown,
     os::unix::net::UnixStream,
     sync::{
-        Mutex, PoisonError,
+        Mutex,
         atomic::{AtomicU64, Ordering},
     },
     thread,
@@ -100,7 +101,7 @@ impl Link {
     }
 
     pub fn frame(&self, channel: u32, kind: Kind, payload: &[u8]) -> Result<()> {
-        let mut stream = self.stream.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut stream = lock(&self.stream);
         wire::write(&mut *stream, channel, kind, payload)
     }
 
@@ -113,7 +114,7 @@ impl Link {
     /// End the link: the reader sees its end and the core detaches every
     /// stream of this connection. Terminals keep running.
     pub fn close(&self) {
-        let stream = self.stream.lock().unwrap_or_else(PoisonError::into_inner);
+        let stream = lock(&self.stream);
         let _ = stream.shutdown(Shutdown::Both);
     }
 }

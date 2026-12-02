@@ -69,6 +69,9 @@
 //! [`attach::OPENCODE_LIMIT`] for OpenCode and its kind's limit for Kilo,
 //! whose pinned v7.8.27 source caps no data: file part.
 
+use crate::reply::{Delivery, NoEndpoint};
+use crate::util::{sh};
+use crate::agent::Agent;
 use crate::{
     Error, Result, attach, composer,
     ingress::{DeliverAs, Op, Request},
@@ -111,7 +114,7 @@ enum Engine {
 
 pub fn run(exec: &Exec, herdr_session: &str, request: Request) -> Result<String> {
     if !valid_request_id(&request.id) {
-        return Err(Error::BadReply);
+        return Err(Error::InvalidRequest("request id"));
     }
     let engine = engine(&request.instance);
     if engine == Engine::Pty {
@@ -129,7 +132,7 @@ pub fn run(exec: &Exec, herdr_session: &str, request: Request) -> Result<String>
         }
         // Its daemon steers or starts a turn; it never queues behind one.
         Engine::Codex if request.deliver_as == Some(DeliverAs::Queue) => {
-            return Ok(json!({"endpoint": "unsupported", "missing": ["queue"]}).to_string());
+            return Ok(NoEndpoint::Unsupported { missing: vec!["queue"] }.json());
         }
         // Kilo's v1 server (`kilo_ctl.py`) starts a turn on an idle session
         // or steers one at work; it has no queue behind the turn and nothing
@@ -140,7 +143,7 @@ pub fn run(exec: &Exec, herdr_session: &str, request: Request) -> Result<String>
             return Ok(unsupported_op(request.op).to_string());
         }
         Engine::Kilo if request.deliver_as == Some(DeliverAs::Queue) => {
-            return Ok(json!({"endpoint": "unsupported", "missing": ["queue"]}).to_string());
+            return Ok(NoEndpoint::Unsupported { missing: vec!["queue"] }.json());
         }
         _ => {}
     }
@@ -548,10 +551,10 @@ fn refusal_name(reason: composer::Refusal) -> &'static str {
 }
 
 fn engine(instance: &Identity) -> Engine {
-    match instance.agent.as_str() {
-        "codex" => Engine::Codex,
-        "opencode" => Engine::OpenCode,
-        "kilo" => Engine::Kilo,
+    match instance.agent {
+        Agent::Codex => Engine::Codex,
+        Agent::OpenCode => Engine::OpenCode,
+        Agent::Kilo => Engine::Kilo,
         _ => Engine::Pty,
     }
 }
@@ -802,7 +805,7 @@ fi"#,
                 .map_or_else(|| "-".to_owned(), |pid| pid.to_string())
         ),
         path = shell_quote(&expect.path),
-        agent = shell_quote(&expect.agent),
+        agent = shell_quote(expect.agent.name()),
         source = shell_quote(&expect.source),
         kind = shell_quote(&expect.kind),
     );
@@ -824,20 +827,16 @@ fi"#,
     Ok(word.to_owned())
 }
 
-fn sh(script: &str) -> String {
-    format!("/bin/sh -c {}", shell_quote(script))
-}
-
 fn refused(reason: composer::Refusal) -> Value {
-    json!({"outcome": "refused", "reason": reason})
+    Delivery::Refused { reason }.value()
 }
 
 fn absent() -> Value {
-    json!({"endpoint": "absent"})
+    NoEndpoint::Absent.value()
 }
 
 fn unavailable(reason: &str) -> Value {
-    json!({"endpoint": "unusable", "reason": reason})
+    NoEndpoint::Unusable { reason }.value()
 }
 
 fn accepted(id: &str) -> Value {
@@ -863,11 +862,11 @@ fn unsupported_op(op: Op) -> Value {
         Op::Abort => "abort",
         Op::Children => "children",
     };
-    json!({"endpoint": "unsupported", "missing": [op]})
+    NoEndpoint::Unsupported { missing: vec![op] }.value()
 }
 
 fn unsupported_type() -> Value {
-    json!({"endpoint": "unsupported", "missing": ["attachments"]})
+    NoEndpoint::Unsupported { missing: vec!["attachments"] }.value()
 }
 
 /// A session ref the engines name with, and one this request may speak to:

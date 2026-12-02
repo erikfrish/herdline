@@ -8,9 +8,10 @@
 //! one link, so a reconnect cannot release them, and Kotlin re-arms them from
 //! the drafts it persisted after the process restarts.
 
+use crate::util::lock;
 use serde::Deserialize;
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+use std::sync::{LazyLock, Mutex, MutexGuard};
 
 /// One composer destination: a pane of one Herdr session on one saved node.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize)]
@@ -69,7 +70,7 @@ static HOLDS: LazyLock<Mutex<Holds>> = LazyLock::new(Mutex::default);
 /// The process-wide holds. Keep the guard across the check and the queueing
 /// of a delivery, so two deliveries can never both pass the check.
 pub fn holds() -> MutexGuard<'static, Holds> {
-    HOLDS.lock().unwrap_or_else(PoisonError::into_inner)
+    lock(&HOLDS)
 }
 
 #[cfg(test)]

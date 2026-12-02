@@ -8,20 +8,24 @@
 //! `herdline-core` thread owns the link's writer, the document and every
 //! libghostty terminal, and publishes frames and views into mailboxes.
 
-pub mod doc;
+pub(crate) mod doc;
+mod docindex;
 mod edits;
 pub mod identity;
-pub mod keys;
-pub mod layout;
-pub mod link;
-pub mod modes;
-pub mod omp_discovery;
+pub(crate) mod keys;
+pub(crate) mod layout;
+pub(crate) mod link;
+pub(crate) mod modes;
+pub(crate) mod omp_discovery;
 mod present;
 mod pump;
-pub mod tsp;
-pub mod view;
-pub mod wire;
+pub(crate) mod tsp;
+pub(crate) mod view;
+pub(crate) mod wire;
 
+use crate::util::lock;
+use crate::chat::{self, ChatHost};
+use crate::reply::{NoEndpoint, Stop};
 use crate::{
     Error, Result, attach,
     composer::{self, Refusal, Registry},
@@ -29,7 +33,7 @@ use crate::{
     delivery, hold, ingress,
     input::{self, Modifiers, Touch},
     render::RenderFrame,
-    session::{Config, UiEvent},
+    session::{Config, UiEvent, outbox::Outbox},
     shown::Shown,
     ssh, steer,
     theme::Theme,
@@ -43,7 +47,7 @@ use std::{
     net::Shutdown,
     os::unix::net::UnixStream,
     sync::{
-        Arc, Mutex, MutexGuard, PoisonError,
+        Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     thread,
@@ -183,30 +187,38 @@ enum Command {
     Disconnect,
 }
 
+/// The maps the pump publishes about panes, swapped in whole.
+#[derive(Debug, Default)]
+struct PaneIndex {
+    /// Confirmed agent instances, by pane: Chat reads and sends only these.
+    instances: HashMap<String, transcript::Core>,
+    /// omp-native blocks, by pane: the live terminal that hosts each one's OMP.
+    /// Herdr may also place that terminal as a pane of its own, whose id then
+    /// keys its instance; the block reads and sends through that instance.
+    hosts: HashMap<String, String>,
+    /// Panes whose live terminal runs an OMP without hook labels, by pane:
+    /// their terminal address. Chat only reads these, through the probe.
+    hookless: HashMap<String, String>,
+    /// Panes whose terminal this phone holds interactively.
+    interactive: HashSet<String>,
+}
+
+/// Lock order, outermost first, wherever two are held at once: the process
+/// statics `HOLDS` then `STEERS` (see `hold` and `steer`), then `registry`,
+/// then `out`'s `shown`, then `index`, then `waiters`, `tsp` and `exec`. No
+/// code takes them in another order; a thread that waits on the host holds
+/// none of them.
 struct Shared {
-    events: Sender<UiEvent>,
-    shown: Mutex<Shown>,
-    frame_fresh: AtomicBool,
-    view: Mutex<Option<String>>,
-    view_fresh: AtomicBool,
-    boot: Mutex<Option<String>>,
+    out: Outbox,
     registry: Mutex<Registry>,
     /// Answers a blocking UI call waits for, by request id.
     waiters: Mutex<HashMap<String, Sender<Value>>>,
     exec: Mutex<Option<ssh::Exec>>,
-    /// Confirmed agent instances, by pane: Chat reads and sends only these.
-    instances: Mutex<HashMap<String, transcript::Core>>,
-    /// omp-native blocks, by pane: the live terminal that hosts each one's OMP.
-    /// Herdr may also place that terminal as a pane of its own, whose id then
-    /// keys its instance; the block reads and sends through that instance.
-    hosts: Mutex<HashMap<String, String>>,
+    /// What the pump knows of each pane that Chat and the composer ask the
+    /// UI threads about, behind one lock.
+    index: Mutex<PaneIndex>,
     /// Live links to omp-native hosts, by pane.
     tsp: Mutex<HashMap<String, Arc<tsp::Link>>>,
-    /// Panes whose live terminal runs an OMP without hook labels, by pane:
-    /// their terminal address. Chat only reads these, through the probe.
-    hookless: Mutex<HashMap<String, String>>,
-    /// Panes whose terminal this phone holds interactively.
-    interactive: Mutex<HashSet<String>>,
     /// A second handle on the link's socket, so a disconnect from the UI
     /// ends it without waiting for the writer.
     closer: Mutex<Option<UnixStream>>,
@@ -218,13 +230,7 @@ struct Shared {
 
 impl Shared {
     fn emit(&self, event: UiEvent) {
-        if self
-            .events
-            .send_timeout(event, Duration::from_secs(1))
-            .is_err()
-        {
-            tracing::warn!("ui event dropped");
-        }
+        self.out.emit(event);
     }
 
     /// The answer to request `id`: to the UI call waiting on it, else to the
@@ -245,19 +251,11 @@ impl Shared {
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 fn queue_full() -> Error {
     Error::CoreError {
         kind: "busy".to_owned(),
         message: "queue_full".to_owned(),
     }
-}
-
-fn refused(reason: &str) -> String {
-    json!({"outcome": "refused", "reason": reason}).to_string()
 }
 
 pub struct Core {
@@ -269,6 +267,38 @@ pub struct Core {
 impl std::fmt::Debug for Core {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Core").finish_non_exhaustive()
+    }
+}
+
+impl ChatHost for Core {
+    fn session(&self) -> &str {
+        &self.shared.session
+    }
+
+    fn boot(&self) -> Option<String> {
+        lock(&self.shared.registry).boot.clone()
+    }
+
+    fn exec(&self) -> Option<ssh::Exec> {
+        lock(&self.shared.exec).clone()
+    }
+
+    fn with_omp<R>(
+        &self,
+        pane: &str,
+        call: impl FnOnce(transcript::BackendSource<'_>) -> R,
+    ) -> Option<R> {
+        let core = self.instance(pane)?;
+        Some(call(transcript::BackendSource::Core(&core)))
+    }
+
+    /// Only OMP has an endpoint of its own; Pi has none, as on Herdr.
+    fn other_agent(&self, _exec: &ssh::Exec, _request: ingress::Request) -> Result<String> {
+        Ok(NoEndpoint::Absent.json())
+    }
+
+    fn stop(&self, _exec: &ssh::Exec, request: &ingress::Request) -> String {
+        Core::stop(self, request)
     }
 }
 
@@ -286,23 +316,15 @@ impl Core {
         } = config;
         let session = route.session.trim().to_owned();
         let shared = Arc::new(Shared {
-            events: events_tx,
-            shown: Mutex::new(Shown::opened(
-                options.surface_size.cols,
-                options.surface_size.rows,
-            )),
-            frame_fresh: AtomicBool::default(),
-            view: Mutex::default(),
-            view_fresh: AtomicBool::default(),
-            boot: Mutex::default(),
+            out: Outbox::new(
+                events_tx,
+                Shown::opened(options.surface_size.cols, options.surface_size.rows),
+            ),
             registry: Mutex::default(),
             waiters: Mutex::default(),
             exec: Mutex::default(),
-            instances: Mutex::default(),
-            hosts: Mutex::default(),
+            index: Mutex::default(),
             tsp: Mutex::default(),
-            hookless: Mutex::default(),
-            interactive: Mutex::default(),
             closer: Mutex::default(),
             stop: AtomicBool::default(),
             session,
@@ -343,21 +365,15 @@ impl Core {
     }
 
     pub fn take_frame(&self) -> Option<Arc<RenderFrame>> {
-        self.shared.frame_fresh.store(false, Ordering::Release);
-        lock(&self.shared.shown).frame().cloned()
+        self.shared.out.take_frame()
     }
 
     pub fn take_view(&self) -> Option<String> {
-        self.shared.view_fresh.store(false, Ordering::Release);
-        lock(&self.shared.view).clone()
+        self.shared.out.take_view()
     }
 
     pub fn text(&self, start: (u16, u16), end: (u16, u16)) -> String {
-        lock(&self.shared.shown)
-            .frame()
-            .as_ref()
-            .map(|frame| frame.text(start, end))
-            .unwrap_or_default()
+        self.shared.out.text(start, end)
     }
 
     fn exec(&self) -> Result<ssh::Exec> {
@@ -369,12 +385,12 @@ impl Core {
         use base64::{Engine, engine::general_purpose::STANDARD};
         use herdr_client::shell_quote;
         let script = crate::host_assets::HERDR_INSTALL_OMP_RUNTIME;
-        let identity = STANDARD.encode(crate::host_assets::OMP_CORE);
-        let ingress = STANDARD.encode(crate::host_assets::OMP_INGRESS);
-        let subagents = STANDARD.encode(crate::host_assets::OMP_SUBAGENTS);
-        let dialogs = STANDARD.encode(crate::host_assets::OMP_DIALOGS);
+        let payloads: String = crate::host_assets::OMP_RUNTIME
+            .iter()
+            .map(|(_, bytes)| format!(" '{}'", STANDARD.encode(bytes)))
+            .collect();
         let output = self.exec()?.run(
-            format!("python3 -c {} '{identity}' '{ingress}' '{subagents}' '{dialogs}'", shell_quote(script)),
+            format!("python3 -c {}{payloads}", shell_quote(script)),
             READ_WAIT,
             8192,
         )?;
@@ -400,12 +416,16 @@ impl Core {
     /// The confirmed instance in `pane`, if the host confirmed one; for an
     /// omp-native block, its host terminal's, as this block's.
     fn instance(&self, pane: &str) -> Option<transcript::Core> {
-        let instances = lock(&self.shared.instances);
-        if let Some(core) = instances.get(pane) {
+        let index = lock(&self.shared.index);
+        if let Some(core) = index.instances.get(pane) {
             return Some(core.clone());
         }
-        let host = lock(&self.shared.hosts).get(pane).cloned()?;
-        let mut core = instances.values().find(|core| core.identity.terminal_id == host)?.clone();
+        let host = index.hosts.get(pane)?;
+        let mut core = index
+            .instances
+            .values()
+            .find(|core| &core.identity.terminal_id == host)?
+            .clone();
         core.identity.pane_id = pane.to_owned();
         Some(core)
     }
@@ -455,7 +475,7 @@ impl Core {
             }
             None => {
                 let terminal = match &request.expect {
-                    None => lock(&self.shared.hookless).get(&request.pane).cloned(),
+                    None => lock(&self.shared.index).hookless.get(&request.pane).cloned(),
                     Some(expect) if expect.source == transcript::omp_probe::SOURCE => {
                         Some(expect.terminal_id.clone())
                     }
@@ -536,50 +556,7 @@ impl Core {
     /// confirmed claim exactly as through Herdr's report, and the guarded
     /// stop through the core's own interrupt. Blocks on the host.
     pub fn ingress(&self, request: &str) -> Result<String> {
-        let request: ingress::Request = serde_json::from_str(request)?;
-        let boot = lock(&self.shared.registry).boot.clone();
-        if request.session != self.shared.session || boot.as_deref() != Some(request.boot.as_str())
-        {
-            return Ok(delivery::refused(Refusal::BootChanged));
-        }
-        let send = request.op == ingress::Op::Send;
-        if send && hold::holds().is_held(&request.target()) {
-            return Ok(delivery::refused(Refusal::Unsettled));
-        }
-        let Ok(exec) = self.exec() else {
-            return if send {
-                Ok(refused("not_connected"))
-            } else {
-                Err(Error::NotReady)
-            };
-        };
-        if request.op == ingress::Op::Abort
-            && !matches!(request.instance.agent.as_str(), "opencode" | "kilo")
-        {
-            // OMP's own abort first, where its endpoint offers one; the pane's
-            // key only when nothing went there.
-            if request.instance.agent == "omp"
-                && let Some(core) = self.instance(&request.pane)
-            {
-                let reply = ingress::run(&exec, transcript::BackendSource::Core(&core), request.clone())?;
-                if ingress::reached(&reply) {
-                    return Ok(reply);
-                }
-            }
-            return Ok(self.stop(&request));
-        }
-        // Only OMP has an endpoint of its own; Pi has none, as on Herdr.
-        if request.instance.agent != "omp" {
-            return Ok(json!({"endpoint": "absent"}).to_string());
-        }
-        let Some(core) = self.instance(&request.pane) else {
-            return Ok(if send {
-                delivery::refused(Refusal::InstanceUnknown)
-            } else {
-                json!({"endpoint": "unusable", "reason": "instance_unknown"}).to_string()
-            });
-        };
-        ingress::run(&exec, transcript::BackendSource::Core(&core), request)
+        chat::ingress(self, serde_json::from_str(request)?)
     }
 
     /// Chat's controls for an OMP in a terminal: commands, models, thinking
@@ -587,19 +564,7 @@ impl Core {
     /// claim as for [`Self::ingress`]; an omp-native block answers `tsp`.
     /// Blocks on the host.
     pub fn omp_control(&self, request: &str) -> Result<String> {
-        let request: ingress::Control = serde_json::from_str(request)?;
-        let boot = lock(&self.shared.registry).boot.clone();
-        if request.session != self.shared.session || boot.as_deref() != Some(request.boot.as_str())
-        {
-            return Ok(ingress::control_failed("boot_changed"));
-        }
-        let Ok(exec) = self.exec() else {
-            return Ok(ingress::control_failed("not_connected"));
-        };
-        let Some(core) = self.instance(&request.pane) else {
-            return Ok(ingress::control_failed("instance_unknown"));
-        };
-        ingress::control(&exec, transcript::BackendSource::Core(&core), request)
+        chat::omp_control(self, serde_json::from_str(request)?)
     }
 
     fn id(&self, kind: &str) -> String {
@@ -645,11 +610,12 @@ impl Core {
     fn stop(&self, request: &ingress::Request) -> String {
         let refused = |reason: pty::Refusal| {
             tracing::info!(?reason, "stop refused");
-            json!({"route": "pty", "outcome": "refused", "reason": reason}).to_string()
+            Stop::Refused { reason }.json()
         };
-        let uncertain =
-            json!({"route": "pty", "outcome": "uncertain", "reason": Refusal::Unconfirmed})
-                .to_string();
+        let uncertain = Stop::Uncertain {
+            reason: Refusal::Unconfirmed,
+        }
+        .json();
         let pane = request.pane.as_str();
         if self.check_instance(pane, &request.instance).is_err() {
             return refused(pty::Refusal::AgentChanged);
@@ -689,7 +655,7 @@ impl Core {
                 surface,
                 &request.boot,
                 pane,
-                &request.instance.agent,
+                request.instance.agent,
                 screen.as_deref(),
             )
         });
@@ -726,7 +692,7 @@ impl Core {
             None => {}
         }
         if reply["result"]["outcome"].as_str() == Some("stopped") {
-            json!({"route": "pty", "outcome": "stopped", "key": key}).to_string()
+            Stop::Stopped { key }.json()
         } else {
             uncertain
         }
@@ -779,7 +745,7 @@ impl Core {
 
     fn with_surface<T>(&self, decide: impl FnOnce(&Registry, &composer::Surface<'_>) -> T) -> T {
         let registry = lock(&self.shared.registry);
-        let shown = lock(&self.shared.shown);
+        let shown = self.shared.out.shown();
         decide(&registry, &shown.surface(false))
     }
 
@@ -825,17 +791,17 @@ impl Core {
         if request.session != self.shared.session {
             return Ok(delivery::refused(Refusal::BootChanged));
         }
-        let interactive = lock(&self.shared.interactive).contains(&request.pane);
+        let interactive = lock(&self.shared.index).interactive.contains(&request.pane);
         // Insert alone is a bracketed paste on this phone's own stream.
         if !request.submit && !interactive {
-            return Ok(refused("takes_size"));
+            return Ok(delivery::refused(Refusal::TakesSize));
         }
         // terminal.send has one text paste; it cannot send the separate
         // image pastes OMP needs. Do not submit an incomplete draft. An
         // omp-native host pastes them itself (below).
         let hosted = self.instance(&request.pane).is_some_and(|core| core.host_state.is_some());
         if request.submit && !hosted && request.attachments.iter().any(|file| file.kind == attach::Kind::Image) {
-            return Ok(refused("core_image_needs_ingress"));
+            return Ok(delivery::refused(Refusal::CoreImageNeedsIngress));
         }
         if !request.attachments.is_empty() {
             let Ok(exec) = self.exec() else {
@@ -865,7 +831,7 @@ impl Core {
             // Files, already checked on the host, ride in the text as the pane route sends them;
             // images go through the host's paste.
             let Ok(exec) = self.exec() else {
-                return Ok(refused("not_connected"));
+                return Ok(delivery::refused(Refusal::NotConnected));
             };
             let receipt = format!("core-{}-{}", self.shared.link, self.shared.next());
             let text = attach::with_files(&request.text, &request.attachments);
@@ -917,7 +883,7 @@ impl Core {
                 Ok(json!({"outcome": "queued", "receipt": receipt}).to_string())
             }
             // Nothing was queued, so nothing left.
-            Err(_) => Ok(refused("queue_full")),
+            Err(_) => Ok(delivery::refused(Refusal::QueueFull)),
         }
     }
 
@@ -959,8 +925,8 @@ impl Core {
         if let Err(reason) = self.check_instance(&request.pane, &expected) {
             return Ok(refused_as(reason));
         }
-        if !lock(&self.shared.interactive).contains(&request.pane) {
-            return Ok(refused("takes_size"));
+        if !lock(&self.shared.index).interactive.contains(&request.pane) {
+            return Ok(delivery::refused(Refusal::TakesSize));
         }
         let mut holds = hold::holds();
         let mut steers = steer::steers();
@@ -980,7 +946,7 @@ impl Core {
             events: vec![ClientPaneInputEvent::Paste(request.text.clone())],
         };
         if self.commands.try_send(command).is_err() {
-            return Ok(refused("queue_full"));
+            return Ok(delivery::refused(Refusal::QueueFull));
         }
         holds.hold_until(target.clone(), self.shared.link, receipt.clone());
         steers.stage(
@@ -1057,9 +1023,9 @@ impl Core {
                 Ok(delivery::refused(reason))
             }
             steer::Next::Enter => {
-                if !lock(&self.shared.interactive).contains(&target.pane) {
+                if !lock(&self.shared.index).interactive.contains(&target.pane) {
                     steers.end(&target);
-                    return Ok(refused("takes_size"));
+                    return Ok(delivery::refused(Refusal::TakesSize));
                 }
                 if steers.end(&target).is_none() {
                     return Ok(delivery::refused(Refusal::SteerExpired));
@@ -1073,7 +1039,7 @@ impl Core {
                 };
                 // The steer has ended: a refused queue never presses Enter later.
                 if self.commands.try_send(command).is_err() {
-                    return Ok(refused("queue_full"));
+                    return Ok(delivery::refused(Refusal::QueueFull));
                 }
                 holds.hold_until(target, self.shared.link, enter.clone());
                 Ok(json!({"outcome": "queued", "receipt": enter}).to_string())
@@ -1093,7 +1059,7 @@ impl Core {
 
     pub fn resize(&self, options: ConnectOptions) -> Result<()> {
         let size = options.surface_size;
-        let mut shown = lock(&self.shared.shown);
+        let mut shown = self.shared.out.shown();
         let before = shown.request(size.cols, size.rows);
         let sent = self.send(Command::Resize(options));
         if sent.is_err() {

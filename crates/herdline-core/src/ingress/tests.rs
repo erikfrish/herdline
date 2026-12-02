@@ -1,3 +1,4 @@
+use crate::agent::Agent;
 use super::*;
 use control::ControlOp;
 use std::{
@@ -426,9 +427,9 @@ fn a_stop_goes_to_the_endpoint_only_where_its_sidecar_offers_abort() {
     );
     assert_eq!(answer_reply(Op::Abort, ID, None, &json!({"id": ID})), None);
     // Only a live answer may have stopped anything; the rest let the pane's key try.
-    assert!(reached(r#"{"endpoint":"live","aborted":false}"#));
-    assert!(!reached(r#"{"endpoint":"unsupported","missing":["abort"]}"#));
-    assert!(!reached(r#"{"endpoint":"absent"}"#));
+    assert!(Reply::of(r#"{"endpoint":"live","aborted":false}"#.into()).reached());
+    assert!(!Reply::of(r#"{"endpoint":"unsupported","missing":["abort"]}"#.into()).reached());
+    assert!(!Reply::of(r#"{"endpoint":"absent"}"#.into()).reached());
 }
 
 fn sidecar_at(name: &str, value: &Value) -> Discovery {
@@ -1058,7 +1059,7 @@ fn a_control_request_reaches_the_socket_and_its_answer_comes_back() {
 fn only_an_omp_with_the_extension_and_the_capability_is_controlled() {
     // The request names no pane's instance as anything but an OMP's.
     let mut other = control_request("models", json!({}));
-    other.instance.agent = "claude".into();
+    other.instance.agent = Agent::Claude;
     let exec = Exec::local(Vec::new());
     let reply = |request: Control| -> Value {
         serde_json::from_str(&control(&exec, transcript::BackendSource::Herdr("lab"), request).unwrap_or_default())
@@ -1267,6 +1268,6 @@ fn an_omp_native_send_is_checked_for_its_attachments_like_every_route() {
     let mut stray = attachment(Kind::Image, "a.png");
     stray.node = "other".into();
     let exec = Exec::local(Vec::new());
-    let reply = run(&exec, transcript::BackendSource::Core(&core), request("hi", vec![stray], None)).unwrap_or_default();
+    let reply = run(&exec, transcript::BackendSource::Core(&core), request("hi", vec![stray], None)).map(Reply::into_json).unwrap_or_default();
     assert_eq!(reply, refused(Refusal::AttachmentTarget));
 }

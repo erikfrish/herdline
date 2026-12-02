@@ -4,11 +4,13 @@
 //! remote bridge and protocol (through herdr-client), and the libghostty-vt
 //! terminal that turns daemon surfaces into frames the app draws.
 
+pub(crate) mod agent;
 mod agent_chat;
 pub mod attach;
 mod clipboard;
-pub mod composer;
+pub(crate) mod composer;
 pub mod config;
+pub mod contracts;
 mod control;
 mod delivery;
 mod error;
@@ -17,23 +19,26 @@ pub mod herdr_core;
 pub mod herdr_setup;
 mod hold;
 mod host_assets;
+mod chat;
 mod ingress;
 pub mod input;
 pub mod keys;
 mod launchers;
-pub mod render;
+pub(crate) mod render;
+mod reply;
 mod screen;
-pub mod scroll;
+pub(crate) mod scroll;
 pub mod session;
 mod shown;
 pub mod ssh;
 pub mod ssh_config;
-pub mod steer;
+pub(crate) mod steer;
 pub mod theme;
-pub mod transcript;
-pub mod view;
-pub mod visible;
-pub mod vt;
+pub(crate) mod transcript;
+pub(crate) mod view;
+pub(crate) mod visible;
+mod util;
+pub(crate) mod vt;
 
 pub use error::{Error, Result};
 pub use screen::Screen;

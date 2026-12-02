@@ -169,6 +169,7 @@ pub fn drawn_rows(
 /// frame's bottom on the view's bottom when it is taller than the view.
 /// Retained wire inputs can hide bottom rows above a clip; current Android
 /// reports zero for both.
+#[cfg(test)]
 pub fn view_offset(
     view_height_px: f32,
     clip_bottom_px: f32,

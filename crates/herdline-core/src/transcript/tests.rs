@@ -1,3 +1,4 @@
+use crate::agent::Agent;
 use super::*;
 use serde_json::json;
 use std::{fs, os::unix::fs::PermissionsExt, process::Command};
@@ -183,7 +184,7 @@ fn a_gemini_pane_is_named_only_by_its_binding_never_by_a_reported_ref() {
     pane["result"]["pane"]["agent"] = "gemini".into();
     assert!(matches!(
         identity(&pane, &Value::Null),
-        Err(Error::UnsupportedFormat("gemini_session_unbound"))
+        Err(Error::Transcript(Stop::UnsupportedFormat("gemini_session_unbound")))
     ));
     let id = "0b9c6f1e-1a2b-4c3d-8e9f-0123456789ab";
     pane["result"]["pane"]["tokens"] = serde_json::json!({
@@ -195,7 +196,7 @@ fn a_gemini_pane_is_named_only_by_its_binding_never_by_a_reported_ref() {
     let (identity, status) = identity(&pane, &launcher).unwrap();
     assert_eq!(
         (
-            identity.agent.as_str(),
+            identity.agent.name(),
             identity.path.as_str(),
             identity.pid,
             status.as_str()
@@ -219,7 +220,7 @@ fn a_letta_pane_is_named_only_by_herdrs_letta_ref_beside_its_one_foreground_lett
     let (identity, status) = identity(&pane, &letta(&[42])).unwrap();
     assert_eq!(
         (
-            identity.agent.as_str(),
+            identity.agent.name(),
             identity.path.as_str(),
             identity.pid,
             identity.source.as_str(),
@@ -244,7 +245,7 @@ fn a_letta_pane_is_named_only_by_herdrs_letta_ref_beside_its_one_foreground_lett
     pane["result"]["pane"]["agent_session"]["source"] = "hook".into();
     assert!(matches!(
         identity_of(&pane, &letta(&[42])),
-        Err(Error::UnsupportedFormat("letta_local_format"))
+        Err(Error::Transcript(Stop::UnsupportedFormat("letta_local_format")))
     ));
 }
 
@@ -295,7 +296,7 @@ fn pages_cover_every_line_once_and_never_a_partial_one() {
     else {
         panic!("tail found no line");
     };
-    seen.extend(entries("omp", newest, start));
+    seen.extend(entries(Agent::Omp, newest, start));
     while start > 0 {
         match read(&content, Read::Before { offset: start }, window) {
             Plan::Lines {
@@ -303,7 +304,7 @@ fn pages_cover_every_line_once_and_never_a_partial_one() {
                 lines,
                 ..
             } => {
-                seen.extend(entries("omp", lines, older));
+                seen.extend(entries(Agent::Omp, lines, older));
                 start = older;
             }
             other => panic!("before {start}: {other:?}"),
@@ -319,7 +320,7 @@ fn pages_cover_every_line_once_and_never_a_partial_one() {
     let Plan::Lines { lines, .. } = read(&content, Read::After { offset: end }, window) else {
         panic!("after found nothing");
     };
-    assert_eq!(entries("omp", lines, end)[0].id.as_deref(), Some("half"));
+    assert_eq!(entries(Agent::Omp, lines, end)[0].id.as_deref(), Some("half"));
 }
 
 #[test]
@@ -369,7 +370,7 @@ fn entries_keep_the_branch_links_and_cap_untrusted_text() {
         .iter()
         .map(|line| format!("{line}\n"))
         .collect::<String>();
-    let entries = entries("omp", text.as_bytes(), 100);
+    let entries = entries(Agent::Omp, text.as_bytes(), 100);
 
     assert_eq!(entries.len(), 5);
     assert_eq!(entries[0].kind, Kind::Other);
@@ -430,7 +431,7 @@ fn messages_keep_their_time_usage_stop_reason_and_exit_code() {
         r#"{"type":"message","id":"h","message":{"role":"custom","display":false,"timestamp":5,"content":"x"}}"#,
     ];
     let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
-    let entries = entries("omp", text.as_bytes(), 0);
+    let entries = entries(Agent::Omp, text.as_bytes(), 0);
 
     assert_eq!(entries[0].timestamp, Some(1_794_230_633_466));
     assert_eq!(
@@ -577,7 +578,7 @@ fn a_blob_is_served_only_as_its_entry_names_it_and_only_whole() {
         .map(|(index, hash)| image_line(&format!("e{index}"), &format!("blob:sha256:{hash}")))
         .collect();
     let (host, identity) = Host::with_session(&text, &[], &[]);
-    let parsed = entries("omp", text.as_bytes(), 0);
+    let parsed = entries(Agent::Omp, text.as_bytes(), 0);
     assert_eq!(
         parsed[0].blocks[1],
         Block::Image(Image {
@@ -630,7 +631,7 @@ fn a_blob_is_served_only_as_its_entry_names_it_and_only_whole() {
 fn the_blob_store_is_the_one_the_omp_process_uses() {
     let hash = sha(PNG);
     let text = image_line("u", &format!("blob:sha256:{hash}"));
-    let parsed = entries("omp", text.as_bytes(), 0);
+    let parsed = entries(Agent::Omp, text.as_bytes(), 0);
     let media = at(&parsed, 0, 1, Some(&hash));
 
     // A profile in its arguments: that profile's store, not the default one.
@@ -658,7 +659,7 @@ fn the_blob_store_is_the_one_the_omp_process_uses() {
 fn an_image_of_another_instance_is_refused() {
     let hash = sha(PNG);
     let text = image_line("u", &format!("blob:sha256:{hash}"));
-    let parsed = entries("omp", text.as_bytes(), 0);
+    let parsed = entries(Agent::Omp, text.as_bytes(), 0);
     let (host, identity) = Host::with_session(&text, &[], &[]);
     fs::write(host.store(".omp/agent/blobs").join(&hash), PNG).unwrap();
     let replaced = Identity {
@@ -691,7 +692,7 @@ fn only_canonical_blob_names_are_kept() {
         let line = format!(
             r#"{{"type":"message","id":"u","message":{{"role":"user","content":[{{"type":"image","data":"blob:sha256:{bad}"}}]}}}}"#
         );
-        let entries = entries("omp", format!("{line}\n").as_bytes(), 0);
+        let entries = entries(Agent::Omp, format!("{line}\n").as_bytes(), 0);
         assert_eq!(
             entries[0].blocks,
             vec![Block::Image(Image {
@@ -710,7 +711,7 @@ fn inline_images_are_read_from_their_own_line_only() {
         + &image_line("bad", "!!!!")
         + &image_line("txt", &STANDARD.encode("plain text"));
     let (host, identity) = Host::with_session(&text, &[], &[]);
-    let parsed = entries("omp", text.as_bytes(), 0);
+    let parsed = entries(Agent::Omp, text.as_bytes(), 0);
     let at = |index: usize, part: usize| at(&parsed, index, part, None);
 
     assert_eq!(
@@ -760,7 +761,7 @@ fn entries_record_their_end_and_how_a_user_message_was_steered() {
         r#"{"type":"message","id":"a","message":{"role":"assistant","content":[],"liveSteered":true}}"#,
     ];
     let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
-    let entries = entries("omp", text.as_bytes(), 10);
+    let entries = entries(Agent::Omp, text.as_bytes(), 10);
     assert_eq!(
         (entries[0].offset, entries[0].end),
         (10, 10 + lines[0].len() as u64 + 1)
@@ -776,7 +777,7 @@ fn entries_record_their_end_and_how_a_user_message_was_steered() {
 #[test]
 fn recorded_form_answers_keep_variants_and_timeout_without_guessing() {
     let line = r#"{"type":"message","id":"r","message":{"role":"toolResult","toolCallId":"ask-1","toolName":"ask","content":[],"details":{"timedOut":true,"answers":[{"name":"db","question":"Database?","answer":"Redis","options":[{"label":"SQLite","selected":false},{"label":"Redis","selected":true}]},{"name":"bad","answer":"missing question"}]}}}"#;
-    let parsed = entries("omp", format!("{line}\n").as_bytes(), 0);
+    let parsed = entries(Agent::Omp, format!("{line}\n").as_bytes(), 0);
     let Block::ToolResult {
         answers, timed_out, ..
     } = &parsed[0].blocks[0]
@@ -800,7 +801,7 @@ fn recorded_form_answers_keep_variants_and_timeout_without_guessing() {
         ]
     );
     let other = entries(
-        "omp",
+        Agent::Omp,
         format!(
             "{}\n",
             line.replace("\"toolName\":\"ask\"", "\"toolName\":\"bash\"")
@@ -860,7 +861,7 @@ fn each_engine_reads_only_its_reported_session_and_reopens_its_inline_image() {
         let identity = identity(&reply.pane, &reply.process).unwrap().0;
         let file = reply.file.unwrap();
         assert_eq!(file.data, line.as_bytes(), "{agent}");
-        let parsed = entries(agent, file.data, 0);
+        let parsed = entries(identity.agent, file.data, 0);
         let media = Media {
             v: MEDIA_VERSION,
             entry: parsed[0].id.clone(),
@@ -1290,7 +1291,7 @@ fn a_file_outside_home_is_refused_as_outside_home() {
     let (status, out) = host.run(tail(link));
     assert!(matches!(
         parse_reply(status, &out),
-        Err(Error::SessionRootOutsideHome)
+        Err(Error::Transcript(Stop::OutsideHome))
     ));
 }
 
@@ -1298,7 +1299,7 @@ fn a_file_outside_home_is_refused_as_outside_home() {
 fn page_and_blob_store_follow_the_same_profile() {
     let hash = sha(PNG);
     let text = image_line("u", &format!("blob:sha256:{hash}"));
-    let parsed = entries("omp", text.as_bytes(), 0);
+    let parsed = entries(Agent::Omp, text.as_bytes(), 0);
     // `--profile` is the system prompt here: omp runs the default profile,
     // so its page and its blobs are both the default ones.
     let (host, identity) = Host::with_session(&text, &["--system-prompt", "--profile", "x"], &[]);
@@ -1365,7 +1366,7 @@ fn only_a_verified_foreground_omp_without_a_reference_is_pending() {
     let mut pane: Value = serde_json::from_str(&pane_json("unused")).unwrap();
     pane["result"]["pane"]["agent_session"] = Value::Null;
     let process: Value = serde_json::from_str(PROCESS).unwrap();
-    assert!(matches!(identity(&pane, &process), Err(Error::TranscriptPending)));
+    assert!(matches!(identity(&pane, &process), Err(Error::Transcript(Stop::Pending))));
     assert!(matches!(identity(&pane, &Value::Null), Err(Error::NoTranscript)));
     pane["result"]["pane"]["agent"] = "zsh".into();
     assert!(matches!(identity(&pane, &process), Err(Error::NoTranscript)));
@@ -1379,7 +1380,7 @@ fn core_claim() -> Core {
             terminal_id: "t7".into(),
             pid: Some(42),
             path: "/home/u/.omp/agent/sessions/-work/s.jsonl".into(),
-            agent: "omp".into(),
+            agent: Agent::Omp,
             source: "herdline-core:omp".into(),
             kind: "path".into(),
             start: None,

@@ -26,6 +26,7 @@ mod xxh64;
 #[allow(clippy::unwrap_used)]
 mod tests;
 
+use crate::agent::Agent;
 use super::Identity;
 use serde::Serialize;
 use serde_json::Value;
@@ -186,7 +187,7 @@ pub fn bind(facts: &Value, pane: &str, address: &str) -> Result<(Identity, Strin
     if flags.contains(&"fresh")
         || !file.starts_with(&format!("{home}/.omp/agent/sessions/"))
         || process["file_real"].as_str() != Some(file)
-        || !super::confined("omp", file)
+        || !super::confined(Agent::Omp, file)
     {
         return Err(FreshOrBadBreadcrumb);
     }
@@ -214,7 +215,7 @@ pub fn bind(facts: &Value, pane: &str, address: &str) -> Result<(Identity, Strin
             terminal_id: address.to_owned(),
             pid: Some(pid),
             path: (*file).to_owned(),
-            agent: "omp".to_owned(),
+            agent: Agent::Omp,
             source: SOURCE.to_owned(),
             kind: "path".to_owned(),
             start: Some(start),

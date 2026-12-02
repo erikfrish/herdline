@@ -15,6 +15,9 @@ pub enum Error {
     Client(#[from] herdr_client::Error),
     #[error("the command on the host did not finish in time")]
     CommandTimeout,
+    /// The caller's own input was refused before anything ran.
+    #[error("invalid request: {0}")]
+    InvalidRequest(&'static str),
     #[error("{0} is not an ARGB colour")]
     Colour(String),
     #[error("herdr-core answered: {kind}: {message}")]
@@ -27,9 +30,6 @@ pub enum Error {
     CoreMissing,
     #[error("herdr-core broke its protocol: {0}")]
     CoreProtocol(&'static str),
-    /// A read-only binding the caller showed no longer holds.
-    #[error("chat's read-only binding no longer holds: {0:?}")]
-    Detached(crate::transcript::Detached),
     #[error("the route has no hosts")]
     EmptyRoute,
     #[error("a transcript entry is larger than chat can load")]
@@ -64,8 +64,6 @@ pub enum Error {
     PaneGone,
     #[error("system random source failed: {0}")]
     Random(getrandom::Error),
-    #[error("the agent keeps this session outside the home folder")]
-    SessionRootOutsideHome,
     #[error(transparent)]
     Ssh(#[from] russh::Error),
     #[error("SSH closed before the bridge started")]
@@ -74,22 +72,13 @@ pub enum Error {
     SshKey(#[from] russh::keys::Error),
     #[error("timed out connecting")]
     Timeout,
-    #[error("OMP has not reported its session yet")]
-    TranscriptPending,
+    /// A read that ended in an answer Chat says in words, not in a failure.
+    #[error(transparent)]
+    Transcript(#[from] crate::transcript::Stop),
     #[error("the session file is outside OMP's session folder")]
     TranscriptUnconfined,
-    /// A hookless OMP not bound to a session Chat may read.
-    #[error("this OMP is not bound to a session chat can read: {0:?}")]
-    Unbound(crate::transcript::omp_probe::Unbound),
     #[error("unknown endpoint method `{0}`")]
     UnknownMethod(String),
-    #[error("chat cannot read this session's format: {0}")]
-    UnsupportedFormat(&'static str),
-    /// A Hermes `state.db` in a schema format the reader was not written for;
-    /// `found` is None when the store names no single format. Chat shows its
-    /// own text per case, never this one.
-    #[error("unsupported Hermes history format (this reader reads {supported})")]
-    UnsupportedHermes { found: Option<u32>, supported: u32 },
     #[error("host key {fingerprint} of {host} is not trusted")]
     UntrustedHostKey {
         hop: usize,

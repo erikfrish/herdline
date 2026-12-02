@@ -29,6 +29,7 @@ mod codex;
 mod copilot;
 mod gemini;
 mod grok;
+mod host_page;
 mod hermes;
 mod kilo;
 mod kimi;
@@ -44,8 +45,12 @@ mod todos;
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests;
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod contract_tests;
 
-use crate::{Error, Result, herdr_setup::plain_text, ssh::Exec};
+use crate::util::{sh};
+use crate::{Error, Result, agent::Agent, herdr_setup::plain_text, ssh::Exec};
 use base64::{
     Engine,
     engine::{
@@ -181,11 +186,9 @@ pub struct Identity {
     /// `path` refs (OMP, Pi), the session ID for `id` refs (the rest). Never
     /// rewritten to a resolved path, so identity cannot drift between reads.
     pub path: String,
-    /// The canonical agent name: `omp`, `pi`, `claude`, `codex`, `opencode`,
-    /// `qwen`, `hermes`, `kilo`, `copilot`, `mastracode`, `kimi`, `gemini`,
-    /// `letta`.
-    #[serde(default = "omp")]
-    pub agent: String,
+    /// The agent, on the wire its canonical lowercase name.
+    #[serde(default)]
+    pub agent: Agent,
     /// Where Herdr got the ref, such as `herdr:omp` or `herdr:claude`, or
     /// [`omp_probe::SOURCE`] for a hookless OMP Chat only reads.
     #[serde(default = "herdr_omp")]
@@ -199,9 +202,6 @@ pub struct Identity {
     pub start: Option<u64>,
 }
 
-fn omp() -> String {
-    "omp".to_owned()
-}
 fn herdr_omp() -> String {
     "herdr:omp".to_owned()
 }
@@ -217,7 +217,7 @@ impl Default for Identity {
             terminal_id: String::new(),
             pid: None,
             path: String::new(),
-            agent: omp(),
+            agent: Agent::Omp,
             source: herdr_omp(),
             kind: path_kind(),
             start: None,
@@ -262,7 +262,7 @@ pub enum Refused {
     /// The agent's store is in a schema format the reader was not written
     /// for; `found` is null when the store names no single format.
     UnsupportedVersion {
-        agent: &'static str,
+        agent: Agent,
         found: Option<u32>,
         supported: u32,
     },
@@ -274,7 +274,7 @@ pub enum Refused {
 /// No identity or path is invented; Chat keeps polling until one is reported.
 #[derive(Debug, Serialize)]
 pub struct Pending {
-    pub agent: &'static str,
+    pub agent: Agent,
 }
 
 #[derive(Debug, Serialize)]
@@ -528,25 +528,61 @@ pub fn fetch(exec: &Exec, source: BackendSource<'_>, request: &Request) -> Resul
     }
     match page(exec, source, request) {
         Ok(page) => Ok(Answer::Page(Box::new(page))),
-        Err(Error::TranscriptPending) => Ok(Answer::Pending { pending: Pending { agent: "omp" } }),
-        Err(Error::UnsupportedFormat(format)) => Ok(Answer::Refused {
-            refused: Refused::UnsupportedFormat { format },
-        }),
-        Err(Error::SessionRootOutsideHome) => Ok(Answer::Refused {
-            refused: Refused::OutsideHome,
-        }),
-        Err(Error::UnsupportedHermes { found, supported }) => Ok(Answer::Refused {
-            refused: Refused::UnsupportedVersion {
-                agent: "hermes",
-                found,
-                supported,
-            },
-        }),
-        Err(Error::Unbound(reason)) => Ok(Answer::Refused {
-            refused: Refused::Unbound { reason },
-        }),
-        Err(Error::Detached(detached)) => Ok(Answer::Detached { detached }),
+        Err(Error::Transcript(stop)) => Ok(stop.into()),
         Err(error) => Err(error),
+    }
+}
+
+/// How a read ends without a page, as an answer Chat says in words and not
+/// as a failure that may clear. A reader returns one inside
+/// [`Error::Transcript`]; [`fetch`] turns it into the [`Answer`].
+#[derive(Debug, thiserror::Error)]
+pub enum Stop {
+    /// A recognized foreground OMP has not reported its session yet.
+    #[error("OMP has not reported its session yet")]
+    Pending,
+    /// The session is stored in a format Chat does not read.
+    #[error("chat cannot read this session's format: {0}")]
+    UnsupportedFormat(&'static str),
+    /// The agent keeps its sessions outside the SSH user's home folder.
+    #[error("the agent keeps this session outside the home folder")]
+    OutsideHome,
+    /// A Hermes `state.db` in a schema format the reader was not written
+    /// for; `found` is None when the store names no single format.
+    #[error("unsupported Hermes history format (this reader reads {supported})")]
+    UnsupportedHermes { found: Option<u32>, supported: u32 },
+    /// A hookless OMP not bound to a session Chat may read.
+    #[error("this OMP is not bound to a session chat can read: {0:?}")]
+    Unbound(omp_probe::Unbound),
+    /// A read-only binding the caller showed no longer holds.
+    #[error("chat's read-only binding no longer holds: {0:?}")]
+    Detached(Detached),
+}
+
+impl From<Stop> for Answer {
+    fn from(stop: Stop) -> Self {
+        match stop {
+            Stop::Pending => Self::Pending {
+                pending: Pending { agent: Agent::Omp },
+            },
+            Stop::UnsupportedFormat(format) => Self::Refused {
+                refused: Refused::UnsupportedFormat { format },
+            },
+            Stop::OutsideHome => Self::Refused {
+                refused: Refused::OutsideHome,
+            },
+            Stop::UnsupportedHermes { found, supported } => Self::Refused {
+                refused: Refused::UnsupportedVersion {
+                    agent: Agent::Hermes,
+                    found,
+                    supported,
+                },
+            },
+            Stop::Unbound(reason) => Self::Refused {
+                refused: Refused::Unbound { reason },
+            },
+            Stop::Detached(detached) => Self::Detached { detached },
+        }
     }
 }
 
@@ -571,42 +607,13 @@ fn page(exec: &Exec, source: BackendSource<'_>, request: &Request) -> Result<Res
             // whole active wire chain, Gemini its whole folded chat and Letta
             // its local conversation's in-context order, read only, each via
             // its module.
-            Some(identity)
-                if matches!(
-                    identity.agent.as_str(),
-                    "opencode"
-                        | "qwen"
-                        | "hermes"
-                        | "kilo"
-                        | "grok"
-                        | "copilot"
-                        | "mastracode"
-                        | "kimi"
-                        | "gemini"
-                        | "letta"
-                ) =>
-            {
+            Some(identity) if let Reader::Store(store_page) = identity.agent.reader() => {
                 // Core identities are OMP or Pi alone: these engines are
                 // read through Herdr's own reports only.
                 let BackendSource::Herdr(session) = source else {
                     return Err(Error::NoTranscript);
                 };
-                let page = match identity.agent.as_str() {
-                    "qwen" => qwen::page(exec, session, &request.pane, identity, read, reset),
-                    "hermes" => hermes::page(exec, session, &request.pane, identity, read, reset),
-                    "kilo" => kilo::page(exec, session, &request.pane, identity, read, reset),
-                    "grok" => grok::page(exec, session, &request.pane, identity, read, reset),
-                    "copilot" => copilot::page(exec, session, &request.pane, identity, read, reset),
-                    "mastracode" => {
-                        mastracode::page(exec, session, &request.pane, identity, read, reset)
-                    }
-                    "kimi" => kimi::page(exec, session, &request.pane, identity, read, reset),
-                    "gemini" => {
-                        gemini::binding::page(exec, session, &request.pane, identity, read, reset)
-                    }
-                    "letta" => letta::page(exec, session, &request.pane, identity, read, reset),
-                    _ => opencode::page(exec, session, &request.pane, identity, read, reset),
-                };
+                let page = store_page(exec, session, &request.pane, identity, read, reset);
                 match page {
                     Ok(page) => return Ok(page),
                     Err(error @ Error::NoTranscript) => {
@@ -640,7 +647,7 @@ fn page(exec: &Exec, source: BackendSource<'_>, request: &Request) -> Result<Res
             None => (script(source, &request.pane, None), HEADER_ROOM),
         };
         let output = exec.run(
-            format!("/bin/sh -c {}", shell_quote(&script)),
+            sh(&script),
             read_timeout(window),
             limit,
         )?;
@@ -652,11 +659,11 @@ fn page(exec: &Exec, source: BackendSource<'_>, request: &Request) -> Result<Res
                     // binding that no longer holds from one that failed to read.
                     if let Ok(reply) = parse_reply(Some(0), &output.tail) {
                         match reported(source, &request.pane, &reply.pane, &reply.process) {
-                            Err(Error::Unbound(reason)) => {
-                                return Err(Error::Detached(Detached::Refused { reason }));
+                            Err(Error::Transcript(Stop::Unbound(reason))) => {
+                                return Err(Error::Transcript(Stop::Detached(Detached::Refused { reason })));
                             }
                             Ok((current, _)) if expect.as_ref() != Some(&current) => {
-                                return Err(Error::Detached(Detached::Rebound));
+                                return Err(Error::Transcript(Stop::Detached(Detached::Rebound)));
                             }
                             _ => {}
                         }
@@ -687,14 +694,14 @@ fn page(exec: &Exec, source: BackendSource<'_>, request: &Request) -> Result<Res
         let (identity, status) = match reported(source, &request.pane, &reply.pane, &reply.process)
         {
             Ok(reported) => reported,
-            Err(Error::Unbound(reason)) if bound => {
-                return Err(Error::Detached(Detached::Refused { reason }));
+            Err(Error::Transcript(Stop::Unbound(reason))) if bound => {
+                return Err(Error::Transcript(Stop::Detached(Detached::Refused { reason })));
             }
             Err(error) => return Err(error),
         };
         if expect.as_ref() != Some(&identity) {
             if bound {
-                return Err(Error::Detached(Detached::Rebound));
+                return Err(Error::Transcript(Stop::Detached(Detached::Rebound)));
             }
             expect = Some(identity);
             read = Read::Tail;
@@ -706,8 +713,8 @@ fn page(exec: &Exec, source: BackendSource<'_>, request: &Request) -> Result<Res
         match plan(read, &file, window) {
             Plan::Lines { start, end, lines } => {
                 // Computed before `identity` is moved into the response.
-                let entries = entries(&identity.agent, lines, start);
-                let todos = if identity.agent == "omp" { todos::latest(lines) } else { None };
+                let entries = entries(identity.agent, lines, start);
+                let todos = if identity.agent == Agent::Omp { todos::latest(lines) } else { None };
                 return Ok(Response {
                     identity,
                     status,
@@ -749,27 +756,16 @@ fn image(
     }
     // OpenCode's rows are a keyed sequence, not byte ranges: its own module
     // fetches by `seq` and rechecks the instance before and after.
-    if expect.agent == "opencode" {
+    if expect.agent == Agent::OpenCode {
         let BackendSource::Herdr(session) = source else {
             return refused(Refusal::Unsupported);
         };
         return opencode::image(exec, session, pane, expect, media);
     }
-    // Qwen's images are shown as references only, and Hermes, Kilo, Grok,
-    // Copilot, Mastra Code, Kimi, Gemini and Letta history is read without
-    // its media: chat never fetches any, so every image is Unreadable.
-    if matches!(
-        expect.agent.as_str(),
-        "qwen"
-            | "hermes"
-            | "kilo"
-            | "grok"
-            | "copilot"
-            | "mastracode"
-            | "kimi"
-            | "gemini"
-            | "letta"
-    ) {
+    // Qwen's images are shown as references only, and every other store
+    // reader's history is read without its media: chat never fetches any,
+    // so every image is Unreadable.
+    if matches!(expect.agent.reader(), Reader::Store(_)) {
         return refused(Refusal::Unsupported);
     }
     let len = match media.end.checked_sub(media.offset) {
@@ -781,7 +777,7 @@ fn image(
     let blob = match media.blob.as_deref() {
         None => None,
         Some(hash) if !blob_hash(hash) => return refused(Refusal::Missing),
-        Some(_) if expect.agent != "omp" => return refused(Refusal::Unsupported),
+        Some(_) if expect.agent != Agent::Omp => return refused(Refusal::Unsupported),
         Some(hash) => match expect.pid {
             Some(pid) => Some((hash, pid)),
             // Without the process its store cannot be told.
@@ -882,7 +878,7 @@ fn media_outcome(
     if !same_instance(source, pane, &report, &process, expect)? {
         return refused(Refusal::InstanceChanged);
     }
-    let decoded = match image_part_bytes(&expect.agent, &file, line, blob, media) {
+    let decoded = match image_part_bytes(expect.agent, &file, line, blob, media) {
         Ok(decoded) => decoded,
         Err(error) => return refused(error),
     };
@@ -905,7 +901,7 @@ fn same_instance(
 ) -> Result<bool> {
     match reported(source, pane_id, pane, process) {
         Ok((identity, _)) => Ok(identity == *expect),
-        Err(Error::NoTranscript | Error::TranscriptUnconfined | Error::Unbound(_)) => Ok(false),
+        Err(Error::NoTranscript | Error::TranscriptUnconfined | Error::Transcript(Stop::Unbound(_))) => Ok(false),
         Err(error) => Err(error),
     }
 }
@@ -922,7 +918,7 @@ fn reported(
 ) -> Result<(Identity, String)> {
     match source {
         BackendSource::Probe(probe) => {
-            omp_probe::bind(pane, pane_id, &probe.terminal).map_err(Error::Unbound)
+            omp_probe::bind(pane, pane_id, &probe.terminal).map_err(|reason| Error::Transcript(Stop::Unbound(reason)))
         }
         BackendSource::Herdr(_) | BackendSource::Core(_) => identity(pane, process),
     }
@@ -932,7 +928,7 @@ fn reported(
 /// still that whole entry and its part is still that image: inline base64,
 /// or a reference to exactly the blob read, whose bytes hash to its name.
 fn image_part_bytes(
-    agent: &str,
+    agent: Agent,
     file: &File,
     line: &[u8],
     blob: Option<&[u8]>,
@@ -947,21 +943,21 @@ fn image_part_bytes(
     }
     let value: Value = serde_json::from_slice(line).map_err(|_| Refusal::Moved)?;
     let id = match agent {
-        "claude" => value["uuid"].as_str().map(str::to_owned),
-        "codex" => codex::message_id(&value),
+        Agent::Claude => value["uuid"].as_str().map(str::to_owned),
+        Agent::Codex => codex::message_id(&value),
         _ => value["id"].as_str().map(str::to_owned),
     };
     if id.as_deref() != media.entry.as_deref() {
         return Err(Refusal::Moved);
     }
-    if agent != "omp" {
+    if agent != Agent::Omp {
         if media.blob.is_some() || blob.is_some() {
             return Err(Refusal::Unsupported);
         }
         let data = match agent {
-            "pi" => pi::image_data(&value, media.part),
-            "claude" => claude::image_data(&value, media.part),
-            "codex" => codex::image_data(&value, media.part),
+            Agent::Pi => pi::image_data(&value, media.part),
+            Agent::Claude => claude::image_data(&value, media.part),
+            Agent::Codex => codex::image_data(&value, media.part),
             _ => None,
         }
         .ok_or(Refusal::Moved)?;
@@ -1079,7 +1075,7 @@ pub(crate) fn parse_instance(exit_status: Option<u32>, bytes: &[u8]) -> Result<O
     let reply = parse_reply(exit_status, bytes)?;
     match identity(&reply.pane, &reply.process) {
         Ok((identity, _)) => Ok(Some(identity)),
-        Err(Error::NoTranscript | Error::TranscriptPending) => Ok(None),
+        Err(Error::NoTranscript | Error::Transcript(Stop::Pending)) => Ok(None),
         Err(error) => Err(error),
     }
 }
@@ -1162,7 +1158,7 @@ printf '%s' "$record" | python3 -c {checker} {pane} {address} {agent} {path} {id
                 get = shell_quote(CORE_GET),
                 session = shell_quote(&core.session),
                 run = core.run.as_ref().map_or_else(String::new, |run| format!(" {}", shell_quote(run))),
-                agent = shell_quote(&identity.agent),
+                agent = shell_quote(identity.agent.name()),
                 path = shell_quote(&identity.path),
                 id = shell_quote(&core.session_id),
                 pid = shell_quote(&identity.pid.map(|pid| pid.to_string()).unwrap_or_default()),
@@ -1243,7 +1239,7 @@ printf '@@pane\n'
         ),
         BackendSource::Core(core) => format!(
             r#"python3 - --core-verify {agent} {path} {id} {argv} "$home""#,
-            agent = shell_quote(&core.identity.agent),
+            agent = shell_quote(core.identity.agent.name()),
             path = shell_quote(path),
             id = shell_quote(&core.session_id),
             argv = shell_quote(&Value::from(core.argv.clone()).to_string()),
@@ -1389,7 +1385,7 @@ fn parse_reply(exit_status: Option<u32>, bytes: &[u8]) -> Result<Reply<'_>> {
         // are judged, and nothing of either file was read.
         Some(0 | omp_probe::EXIT_OTHER_FILE) => {}
         Some(EXIT_UNCONFINED) => return Err(Error::TranscriptUnconfined),
-        Some(EXIT_OUTSIDE_HOME) => return Err(Error::SessionRootOutsideHome),
+        Some(EXIT_OUTSIDE_HOME) => return Err(Error::Transcript(Stop::OutsideHome)),
         Some(EXIT_NO_HERDR) => return Err(Error::HerdrNotFound),
         Some(EXIT_NO_PANE) => return Err(Error::PaneGone),
         Some(EXIT_NO_FILE) => return Err(Error::NoTranscript),
@@ -1449,43 +1445,20 @@ fn identity(pane: &Value, process: &Value) -> Result<(Identity, String)> {
         if processes.as_array().is_some_and(|items| {
             items.len() == 1 && items[0]["name"] == "omp" && items[0]["pid"].as_u64().is_some_and(|pid| pid > 0)
         }) {
-            return Err(Error::TranscriptPending);
+            return Err(Error::Transcript(Stop::Pending));
         }
     }
     let agent = session["agent"]
         .as_str()
-        .filter(|agent| {
-            matches!(
-                *agent,
-                "omp"
-                    | "pi"
-                    | "claude"
-                    | "codex"
-                    | "opencode"
-                    | "qwen"
-                    | "hermes"
-                    | "kilo"
-                    | "grok"
-                    | "copilot"
-                    | "mastracode"
-                    | "kimi"
-            )
-        })
+        .and_then(Agent::parse)
+        .filter(|agent| agent.reports_session())
         .ok_or(Error::NoTranscript)?;
     // The agent's own reported reference, held exactly as Herdr gives it:
     // the session file for `path` (OMP, Pi), the session id for `id` (the
     // rest). Resolution stays in the host script, so identity cannot drift.
     let (kind, value) = match (session["kind"].as_str(), session["value"].as_str()) {
-        (Some("path"), Some(value)) if agent == "omp" || agent == "pi" => ("path", value),
-        (Some("id"), Some(value))
-            if session_id(value)
-                && (agent != "qwen" || qwen::session_id(value))
-                && (agent != "kilo" || kilo::session_id(value))
-                && (agent != "copilot" || copilot::session_id(value))
-                && (agent != "kimi" || kimi::session_id(value)) =>
-        {
-            ("id", value)
-        }
+        (Some("path"), Some(value)) if agent.path_ref() => ("path", value),
+        (Some("id"), Some(value)) if agent.valid_id(value) => ("id", value),
         _ => return Err(Error::NoTranscript),
     };
     if kind == "path" && !confined(agent, value) {
@@ -1498,20 +1471,10 @@ fn identity(pane: &Value, process: &Value) -> Result<(Identity, String)> {
         // The pane's foreground process must be that agent's own name; Hermes
         // and Kilo each run as either of two, Mastra Code usually as node,
         // Kimi Code as either of two or as node running its npm entry.
-        pid: match agent {
-            "hermes" => hermes::PROCESS_NAMES
-                .iter()
-                .find_map(|name| foreground_pid(process, name)),
-            "kilo" => kilo::PROCESS_NAMES
-                .iter()
-                .find_map(|name| foreground_pid(process, name)),
-            "mastracode" => mastracode::pid(process),
-            "kimi" => kimi::foreground_pid(process),
-            _ => foreground_pid(process, agent),
-        },
+        pid: agent.foreground_pid(process),
         path: value.to_owned(),
-        agent: agent.to_owned(),
-        source: text(&session["source"]).unwrap_or_else(|_| format!("herdr:{agent}")),
+        agent,
+        source: text(&session["source"]).unwrap_or_else(|_| format!("herdr:{}", agent.name())),
         kind: kind.to_owned(),
         start: if session["source"].as_str().is_some_and(|source| source.starts_with("herdline-core:")) {
             process["result"]["process_info"]["foreground_processes"][0]["start"].as_u64()
@@ -1547,6 +1510,63 @@ pub(crate) fn session_id(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
 }
 
+/// How an agent's history is read: byte ranges of a JSONL file, or a host
+/// script of its own that pages its store.
+#[derive(Clone, Copy)]
+enum Reader {
+    Lines,
+    Store(StorePage),
+}
+
+type StorePage = fn(&Exec, &str, &str, &Identity, Read, bool) -> Result<Response>;
+
+impl Agent {
+    fn reader(self) -> Reader {
+        match self {
+            Self::Omp | Self::Pi | Self::Claude | Self::Codex => Reader::Lines,
+            Self::OpenCode => Reader::Store(host_page::page::<opencode::OpenCode>),
+            Self::Qwen => Reader::Store(qwen::page),
+            Self::Hermes => Reader::Store(host_page::page::<hermes::Hermes>),
+            Self::Kilo => Reader::Store(host_page::page::<kilo::Kilo>),
+            Self::Grok => Reader::Store(host_page::page::<grok::Grok>),
+            Self::Copilot => Reader::Store(host_page::page::<copilot::Copilot>),
+            Self::MastraCode => Reader::Store(host_page::page::<mastracode::MastraCode>),
+            Self::Kimi => Reader::Store(kimi::page),
+            Self::Gemini => Reader::Store(gemini::binding::page),
+            Self::Letta => Reader::Store(letta::page),
+        }
+    }
+
+    /// Whether `value` is a session id this agent can have written: the
+    /// generic id syntax, and for some agents their own id format.
+    fn valid_id(self, value: &str) -> bool {
+        session_id(value)
+            && match self {
+                Self::Qwen => qwen::session_id(value),
+                Self::Kilo => kilo::session_id(value),
+                Self::Copilot => copilot::session_id(value),
+                Self::Kimi => kimi::session_id(value),
+                _ => true,
+            }
+    }
+
+    /// The pane's foreground process that is this agent: its own name, or
+    /// for some agents the other names they run as.
+    fn foreground_pid(self, process: &Value) -> Option<u32> {
+        match self {
+            Self::Hermes => hermes::PROCESS_NAMES
+                .iter()
+                .find_map(|name| foreground_pid(process, name)),
+            Self::Kilo => kilo::PROCESS_NAMES
+                .iter()
+                .find_map(|name| foreground_pid(process, name)),
+            Self::MastraCode => mastracode::pid(process),
+            Self::Kimi => kimi::foreground_pid(process),
+            _ => foreground_pid(process, self.name()),
+        }
+    }
+}
+
 /// The pane's foreground process that answers to `name`; OMP stays the only
 /// agent whose blob store a media read may ever touch.
 fn foreground_pid(process: &Value, name: &str) -> Option<u32> {
@@ -1560,8 +1580,8 @@ fn foreground_pid(process: &Value, name: &str) -> Option<u32> {
 
 /// Syntax admission only: the host resolves the actual process-configured
 /// session root and checks canonical containment before reading any bytes.
-pub(crate) fn confined(agent: &str, path: &str) -> bool {
-    if !matches!(agent, "omp" | "pi") {
+pub(crate) fn confined(agent: Agent, path: &str) -> bool {
+    if !agent.path_ref() {
         return false;
     }
     path.len() <= PATH_LIMIT
@@ -1662,7 +1682,7 @@ fn complete(data: &[u8], start: u64, skip_partial: bool) -> Option<(u64, u64, &[
 /// The entries the complete lines `lines` hold, parsed by `agent`'s own
 /// record format. Claude splits one message across lines with a shared
 /// message id: every part shows, its `usage` is counted once per id.
-fn entries(agent: &str, lines: &[u8], start: u64) -> Vec<Entry> {
+fn entries(agent: Agent, lines: &[u8], start: u64) -> Vec<Entry> {
     let mut offset = start;
     let mut entries = Vec::new();
     let mut used = std::collections::HashSet::new();
@@ -1677,9 +1697,9 @@ fn entries(agent: &str, lines: &[u8], start: u64) -> Vec<Entry> {
             }
         };
         let mut entry = match agent {
-            "pi" => pi::normalize(&value, at, offset),
-            "claude" => claude::normalize(&value, at, offset),
-            "codex" => match codex::entry(&value, at, offset, &mut used) {
+            Agent::Pi => pi::normalize(&value, at, offset),
+            Agent::Claude => claude::normalize(&value, at, offset),
+            Agent::Codex => match codex::entry(&value, at, offset, &mut used) {
                 Some(entry) => entry,
                 None => continue,
             },
@@ -1696,10 +1716,10 @@ fn entries(agent: &str, lines: &[u8], start: u64) -> Vec<Entry> {
     entries
 }
 
-fn message_key(agent: &str, value: &Value) -> Option<String> {
+fn message_key(agent: Agent, value: &Value) -> Option<String> {
     match agent {
-        "pi" => pi::message_key(value),
-        "claude" => claude::message_key(value),
+        Agent::Pi => pi::message_key(value),
+        Agent::Claude => claude::message_key(value),
         _ => None,
     }
 }

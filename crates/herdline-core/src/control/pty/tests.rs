@@ -1,3 +1,4 @@
+use crate::agent::Agent;
 use super::*;
 use crate::composer::tests::rows;
 use crate::transcript::Kind;
@@ -94,63 +95,63 @@ fn only_a_working_agent_is_stopped() {
         Some(AgentStatus::Unknown),
     ] {
         assert_eq!(
-            decide("omp", status, &rows(OMP_WORKING)),
+            decide(Agent::Omp, status, &rows(OMP_WORKING)),
             Err(Refusal::NotWorking)
         );
     }
-    assert_eq!(decide("omp", W, &rows(OMP_WORKING)), Ok(Key::Esc));
+    assert_eq!(decide(Agent::Omp, W, &rows(OMP_WORKING)), Ok(Key::Esc));
 }
 
 #[test]
 fn pinned_esc_needs_the_runtime_own_empty_box() {
-    assert_eq!(decide("pi", W, &rows(PI_WORKING)), Ok(Key::Esc));
+    assert_eq!(decide(Agent::Pi, W, &rows(PI_WORKING)), Ok(Key::Esc));
     // Typed text or another view would take Esc first.
     assert_eq!(
-        decide("omp", W, &rows(OMP_DRAFT)),
+        decide(Agent::Omp, W, &rows(OMP_DRAFT)),
         Err(Refusal::ScreenNotStoppable)
     );
     assert_eq!(
-        decide("omp", W, &rows("Select a model\n> one\n")),
+        decide(Agent::Omp, W, &rows("Select a model\n> one\n")),
         Err(Refusal::ScreenNotStoppable)
     );
 }
 
 #[test]
 fn a_hint_presses_esc_only_as_the_runtime_draws_it_while_working() {
-    assert_eq!(decide("claude", W, &rows(CLAUDE_WORKING)), Ok(Key::Esc));
+    assert_eq!(decide(Agent::Claude, W, &rows(CLAUDE_WORKING)), Ok(Key::Esc));
     assert_eq!(
-        decide("claude", W, &rows(CLAUDE_DIALOG)),
+        decide(Agent::Claude, W, &rows(CLAUDE_DIALOG)),
         Err(Refusal::NoStopKey)
     );
-    assert_eq!(decide("codex", W, &rows(CODEX_WORKING)), Ok(Key::Esc));
+    assert_eq!(decide(Agent::Codex, W, &rows(CODEX_WORKING)), Ok(Key::Esc));
     // A remapped key is not Esc; this core never presses another one.
     assert_eq!(
-        decide("codex", W, &rows(CODEX_REMAPPED)),
+        decide(Agent::Codex, W, &rows(CODEX_REMAPPED)),
         Err(Refusal::NoStopKey)
     );
     // The words in a transcript row are not the live timer.
     assert_eq!(
-        decide("codex", W, &rows("press esc to interrupt)\n")),
+        decide(Agent::Codex, W, &rows("press esc to interrupt)\n")),
         Err(Refusal::NoStopKey)
     );
 }
 
 #[test]
 fn runtimes_without_a_read_screen_or_ref_get_no_key() {
-    for agent in ["kimi", "hermes", "amp", "opencode", ""] {
+    for agent in [Agent::Kimi, Agent::Hermes, Agent::OpenCode] {
         assert_eq!(
             decide(agent, W, &rows(CLAUDE_WORKING)),
             Err(Refusal::NoStopKey),
-            "{agent}"
+            "{agent:?}"
         );
     }
 }
 
 #[test]
 fn gemini_is_stopped_only_with_its_timer_over_its_own_empty_box() {
-    assert_eq!(decide("gemini", W, &rows(GEMINI_WORKING)), Ok(Key::Esc));
+    assert_eq!(decide(Agent::Gemini, W, &rows(GEMINI_WORKING)), Ok(Key::Esc));
     let long = GEMINI_WORKING.replace("cancel, 4s)", "cancel, 1h 2m 3s)");
-    assert_eq!(decide("gemini", W, &rows(&long)), Ok(Key::Esc));
+    assert_eq!(decide(Agent::Gemini, W, &rows(&long)), Ok(Key::Esc));
     // Only the default empty box is read as its own: shell mode and vim own
     // Esc, and a draft is not read as the box Esc passes through.
     for box_row in [
@@ -160,28 +161,28 @@ fn gemini_is_stopped_only_with_its_timer_over_its_own_empty_box() {
     ] {
         let screen = GEMINI_WORKING.replace(" >   Type your message or @path/to/file", box_row);
         assert_eq!(
-            decide("gemini", W, &rows(&screen)),
+            decide(Agent::Gemini, W, &rows(&screen)),
             Err(Refusal::NoStopKey),
             "{box_row}"
         );
     }
     // No timer: idle, or a confirmation dialog.
     let idle = GEMINI_WORKING.replace("⠙ Thinking... (esc to cancel, 4s)", "");
-    assert_eq!(decide("gemini", W, &rows(&idle)), Err(Refusal::NoStopKey));
+    assert_eq!(decide(Agent::Gemini, W, &rows(&idle)), Err(Refusal::NoStopKey));
     let words = GEMINI_WORKING.replace("cancel, 4s)", "cancel, soon)");
-    assert_eq!(decide("gemini", W, &rows(&words)), Err(Refusal::NoStopKey));
+    assert_eq!(decide(Agent::Gemini, W, &rows(&words)), Err(Refusal::NoStopKey));
     // A focusable embedded shell may hold Esc; a waiting queue would be sent.
     let shell = GEMINI_WORKING.replace(
         "✦ tick 0 tick 1 tick 2 tick 3",
         "│ ⊷  Shell sleep 9 (Tab to focus)",
     );
-    assert_eq!(decide("gemini", W, &rows(&shell)), Err(Refusal::NoStopKey));
+    assert_eq!(decide(Agent::Gemini, W, &rows(&shell)), Err(Refusal::NoStopKey));
     let queued = GEMINI_WORKING.replace(
         "✦ tick 0 tick 1 tick 2 tick 3",
         "  Queued (press ↑ to edit):\n    queued two",
     );
-    assert_eq!(decide("gemini", W, &rows(&queued)), Err(Refusal::NoStopKey));
-    assert!(!confirms("gemini"));
+    assert_eq!(decide(Agent::Gemini, W, &rows(&queued)), Err(Refusal::NoStopKey));
+    assert!(!confirms(Agent::Gemini));
 }
 
 #[test]
@@ -196,8 +197,8 @@ fn only_an_aborted_assistant_turn_records_the_stop() {
     ]));
     assert!(!shows_stop(&[entry("user", Some("aborted"))]));
     assert!(!shows_stop(&[]));
-    assert!(confirms("omp") && confirms("pi"));
-    assert!(!confirms("claude") && !confirms("codex"));
+    assert!(confirms(Agent::Omp) && confirms(Agent::Pi));
+    assert!(!confirms(Agent::Claude) && !confirms(Agent::Codex));
 }
 
 // QA X1: Chat reads OMP in w1:p1 while Herdr's shared surface (the desktop's
@@ -219,20 +220,20 @@ fn a_chat_stop_off_the_shared_surface_decides_on_the_panes_own_read_screen() {
     let read = screen_rows(OMP_WORKING.as_bytes()).unwrap();
     assert_eq!(read, rows(OMP_WORKING));
     assert_eq!(
-        admit(&working, &off_tab(), "boot-1", "w1:p1", "omp", Some(&read)),
+        admit(&working, &off_tab(), "boot-1", "w1:p1", Agent::Omp, Some(&read)),
         Ok(Key::Esc)
     );
     // Every fence still holds over the read screen.
     assert_eq!(
-        admit(&working, &off_tab(), "boot-1", "w1:p1", "omp", None),
+        admit(&working, &off_tab(), "boot-1", "w1:p1", Agent::Omp, None),
         Err(Refusal::NotVisible)
     );
     assert_eq!(
-        admit(&working, &off_tab(), "boot-2", "w1:p1", "omp", Some(&read)),
+        admit(&working, &off_tab(), "boot-2", "w1:p1", Agent::Omp, Some(&read)),
         Err(Refusal::BootChanged)
     );
     assert_eq!(
-        admit(&working, &off_tab(), "boot-1", "w1:p1", "pi", Some(&read)),
+        admit(&working, &off_tab(), "boot-1", "w1:p1", Agent::Pi, Some(&read)),
         Err(Refusal::AgentChanged)
     );
     assert_eq!(
@@ -244,7 +245,7 @@ fn a_chat_stop_off_the_shared_surface_decides_on_the_panes_own_read_screen() {
             },
             "boot-1",
             "w1:p1",
-            "omp",
+            Agent::Omp,
             Some(&read)
         ),
         Err(Refusal::PopupOpen)
@@ -259,14 +260,14 @@ fn a_chat_stop_off_the_shared_surface_decides_on_the_panes_own_read_screen() {
             },
             "boot-1",
             "w1:p1",
-            "omp",
+            Agent::Omp,
             Some(&read)
         ),
         Err(Refusal::Scrolled)
     );
     let idle = registry(Some("omp"), Some(AgentStatus::Idle));
     assert_eq!(
-        admit(&idle, &off_tab(), "boot-1", "w1:p1", "omp", Some(&read)),
+        admit(&idle, &off_tab(), "boot-1", "w1:p1", Agent::Omp, Some(&read)),
         Err(Refusal::NotWorking)
     );
     let output = rows(&"output one\noutput two\n".repeat(6));
@@ -276,7 +277,7 @@ fn a_chat_stop_off_the_shared_surface_decides_on_the_panes_own_read_screen() {
             &off_tab(),
             "boot-1",
             "w1:p1",
-            "omp",
+            Agent::Omp,
             Some(&output)
         ),
         Err(Refusal::ScreenNotStoppable)
@@ -293,7 +294,7 @@ fn a_chat_stop_off_the_shared_surface_decides_on_the_panes_own_read_screen() {
     };
     assert!(on_surface(&here, "w1:p1"));
     assert_eq!(
-        admit(&working, &here, "boot-1", "w1:p1", "omp", None),
+        admit(&working, &here, "boot-1", "w1:p1", Agent::Omp, None),
         Ok(Key::Esc)
     );
 }

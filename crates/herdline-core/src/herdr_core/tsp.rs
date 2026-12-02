@@ -8,6 +8,7 @@
 
 mod doc;
 
+use crate::util::{lock};
 use crate::{ssh::Exec, transcript};
 use doc::Doc;
 use herdr_client::shell_quote;
@@ -16,7 +17,7 @@ use std::{
     collections::BTreeMap,
     io::{BufRead, BufReader, Read, Write},
     os::unix::net::UnixStream,
-    sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Condvar, Mutex},
     thread,
     time::{Duration, Instant},
 };
@@ -263,10 +264,6 @@ struct Shared {
     changed: Condvar,
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 impl Shared {
     /// Bumps the revision and wakes every poll.
     fn publish(&self, state: &mut State) {
@@ -350,7 +347,7 @@ impl Link {
                 .shared
                 .changed
                 .wait_timeout(state, left)
-                .unwrap_or_else(PoisonError::into_inner)
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .0;
         }
         state.view().to_string()
@@ -386,15 +383,6 @@ impl Link {
             self.close();
         }
         written.is_ok()
-    }
-
-    /// The path the host stored blob `id` at, once it announced it.
-    pub fn blob(&self, id: &str) -> Option<String> {
-        lock(&self.shared.state)
-            .blobs
-            .get(id)
-            .and_then(Value::as_str)
-            .map(str::to_owned)
     }
 
     /// Ends the connection; a waiting poll returns.

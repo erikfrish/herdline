@@ -4,6 +4,7 @@
 //! none gets Herdr's own installer, which puts it in `~/.local/bin`, where the
 //! bridge looks.
 
+use crate::util::{sh};
 use crate::{
     Result,
     ssh::{self, Route},
@@ -96,7 +97,7 @@ pub(crate) fn plain_text(bytes: &[u8]) -> String {
 /// Blocks until the host finishes, at most ten minutes: call it from a
 /// background thread.
 pub fn run(route: Route) -> Result<Outcome> {
-    let command = format!("/bin/sh -c {}", shell_quote(&script()));
+    let command = sh(&script());
     ssh::run(route, &command, TIMEOUT, OUTPUT_LIMIT).map(Outcome::from_output)
 }
 

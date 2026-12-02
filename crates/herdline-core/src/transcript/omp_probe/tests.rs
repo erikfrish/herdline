@@ -1,3 +1,5 @@
+use crate::transcript::Stop;
+use crate::agent::Agent;
 use super::*;
 use crate::transcript::{BackendSource, Fetch, Probe, Read, Target, parse_reply, reported, script};
 use serde_json::json;
@@ -80,7 +82,7 @@ fn either_lease_form_binds_the_breadcrumb_session_with_its_start_time() {
             terminal_id: "t9".into(),
             pid: Some(42),
             path: file(),
-            agent: "omp".into(),
+            agent: Agent::Omp,
             source: SOURCE.into(),
             kind: "path".into(),
             start: Some(123_456),
@@ -509,7 +511,7 @@ fn a_probe_read_after_the_session_moved_returns_no_entries_of_either_file() {
             &reply.pane,
             &reply.process
         ),
-        Err(crate::Error::Unbound(Unbound::TtyMismatch))
+        Err(crate::Error::Transcript(Stop::Unbound(Unbound::TtyMismatch)))
     ));
     let pane = with(reply.pane.clone(), "/proc/tty", json!("/dev/pts/7"));
     let pane = with(pane, "/proc/shell_tty", json!("/dev/pts/7"));

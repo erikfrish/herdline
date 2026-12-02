@@ -12,6 +12,7 @@
 //! version, or an OMP lacking the public call; `uncertain` a change that may
 //! have reached OMP without an answer.
 
+use crate::agent::Agent;
 use super::{
     Discovery, Endpoint, Exchange, discover, exchange, token, valid_id,
 };
@@ -193,7 +194,7 @@ pub fn control(exec: &Exec, source: transcript::BackendSource<'_>, request: Cont
     {
         return Ok(failed("tsp"));
     }
-    let Some(pid) = request.instance.pid.filter(|_| request.instance.agent == "omp") else {
+    let Some(pid) = request.instance.pid.filter(|_| request.instance.agent == Agent::Omp) else {
         return Ok(failed("unsupported"));
     };
     let endpoint = match discover(exec, source, &request.pane, pid, &request.instance) {

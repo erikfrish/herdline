@@ -5,12 +5,13 @@
 //! A managed journal is refused by type, never shown as an empty chat. Never
 //! sends, resumes, queues or talks to `qwen serve`.
 
+use crate::transcript::Stop;
 use super::{
     ARGS_LIMIT, Block, Entry, HEADER_ROOM, Identity, Image, Kind, MAX_WINDOW, RESULT_LIMIT, Read,
     Response, Source, Usage, cap, inline_bytes, iso_timestamp, text_block,
 };
+use super::host_page;
 use crate::{Error, Result, ssh::Exec};
-use herdr_client::shell_quote;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
@@ -33,26 +34,23 @@ pub(super) fn page(
         Read::After { offset } => offset,
         Read::Tail | Read::Before { .. } => 0,
     };
-    let output = exec.run(
-        format!(
-            "/bin/sh -c {}",
-            shell_quote(&script(session, pane, expect, stamp))
-        ),
+    let output = host_page::run(
+        exec,
+        &script(session, pane, expect, stamp),
         super::read_timeout(MAX_WINDOW),
         usize::try_from(MAX_WINDOW).unwrap_or(usize::MAX) + HEADER_ROOM,
     )?;
-    if output.exit_status != Some(0) {
-        return Err(Error::NoTranscript);
-    }
-    answer(&output.tail, expect, reset)
+    answer(&output, expect, reset)
 }
 
 fn script(session: &str, pane: &str, expect: &Identity, stamp: u64) -> String {
-    format!(
-        "python3 - {} {} {} <<'HERDLINE_QWEN_PY'\n{PYTHON}\nHERDLINE_QWEN_PY",
-        shell_quote(&serde_json::to_string(expect).unwrap_or_default()),
-        shell_quote(&json!({ "stamp": stamp }).to_string()),
-        shell_quote(&super::instance_script(session, pane)),
+    host_page::script(
+        "HERDLINE_QWEN_PY",
+        PYTHON,
+        session,
+        pane,
+        expect,
+        &json!({ "stamp": stamp }),
     )
 }
 
@@ -70,12 +68,12 @@ fn answer(bytes: &[u8], expect: &Identity, reset: bool) -> Result<Response> {
     match head["error"].as_str() {
         None => {}
         Some("unconfined" | "foreign") => return Err(Error::TranscriptUnconfined),
-        Some("outside_home") => return Err(Error::SessionRootOutsideHome),
+        Some("outside_home") => return Err(Error::Transcript(Stop::OutsideHome)),
         Some("too_large") => return Err(Error::EntryTooLarge),
         Some(_) => return Err(Error::NoTranscript),
     }
     if head["managed"] == true {
-        return Err(Error::UnsupportedFormat(MANAGED));
+        return Err(Error::Transcript(Stop::UnsupportedFormat(MANAGED)));
     }
     let stamp = head["stamp"].as_u64().ok_or(Error::BadReply)?;
     let not_modified = head["not_modified"] == true;
@@ -138,7 +136,7 @@ fn conversation(record: &Value) -> bool {
 /// or a cycle ends it, nothing is stitched across a gap.
 fn chain(records: &[Value]) -> Result<Vec<Entry>> {
     if records.iter().any(managed) {
-        return Err(Error::UnsupportedFormat(MANAGED));
+        return Err(Error::Transcript(Stop::UnsupportedFormat(MANAGED)));
     }
     let mut merged: HashMap<&str, Value> = HashMap::new();
     let mut leaf = None;
@@ -411,81 +409,7 @@ pub(super) fn session_id(value: &str) -> bool {
 /// outside it is refused as outside home, and never followed. The
 /// stamp hashes the open file's device, inode, size and mtime: equal, the
 /// reply says so and carries no records.
-const PYTHON: &str = r#"import hashlib, json, os, re, stat, subprocess, sys
-expect, opts, report = json.loads(sys.argv[1]), json.loads(sys.argv[2]), sys.argv[3]
-MAX_FILE=33554432
-SESSION_ID=re.compile(r'[0-9a-fA-F-]{32,36}')
-
-def reply(head, data=b''):
-    sys.stdout.buffer.write(json.dumps(head).encode()+b'\n'+data)
-
-def identity():
-    result=subprocess.run(['/bin/sh','-c',report],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=20)
-    raw=result.stdout
-    if result.returncode or len(raw)>65536 or not raw.startswith(b'@@pane\n'): raise ValueError('report')
-    first,proc=raw[len(b'@@pane\n'):].split(b'\n@@proc\n',1)
-    pane=json.loads(first)['result']['pane']
-    process=json.loads(proc).get('result',{}).get('process_info',{})
-    ref=pane['agent_session']
-    pid=next((p.get('pid') for p in process.get('foreground_processes',[]) if p.get('name')=='qwen'),None)
-    got={'pane_id':pane['pane_id'],'terminal_id':pane['terminal_id'],'pid':pid,'path':ref['value'],'agent':ref['agent'],'source':ref.get('source','herdr:qwen'),'kind':ref['kind']}
-    return got,pane.get('agent_status','unknown'),pane.get('foreground_cwd') or pane.get('cwd')
-
-class OutsideHome(Exception): pass
-
-def base_dir(home):
-    value=os.environ.get('QWEN_RUNTIME_DIR') or os.environ.get('QWEN_HOME')
-    if not value: return os.path.join(home,'.qwen')
-    if value=='~': value=home
-    elif value.startswith('~/'): value=os.path.join(home,value[2:])
-    if not value.startswith('/') or any(ord(c)<32 for c in value): return None
-    base=os.path.realpath(value)
-    if base==home or os.path.commonpath([home,base])!=home: raise OutsideHome()
-    return base
-
-def main():
-    got,status,cwd=identity()
-    if got!=expect or got['agent']!='qwen' or got['kind']!='id' or not got['pid']: return reply({'changed':True})
-    sid=got['path']
-    if not SESSION_ID.fullmatch(sid): return reply({'error':'bad_id'})
-    if not isinstance(cwd,str) or not cwd.startswith('/'): return reply({'error':'no_cwd'})
-    home=os.path.realpath(os.environ['HOME'])
-    try: base=base_dir(home)
-    except OutsideHome: return reply({'error':'outside_home'})
-    except (OSError,UnicodeDecodeError): base=None
-    if base is None: return reply({'error':'unconfined'})
-    chats=os.path.join(base,'projects',re.sub(r'[^a-zA-Z0-9]','-',cwd),'chats')
-    for path in (os.path.join(chats,sid+'.jsonl'),os.path.join(chats,'archive',sid+'.jsonl')):
-        try: fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
-        except FileNotFoundError: continue
-        except OSError: return reply({'error':'unconfined'})
-        break
-    else: return reply({'error':'missing'})
-    with os.fdopen(fd,'rb') as handle:
-        st=os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode) or st.st_ino==0: return reply({'error':'unconfined'})
-        # No link anywhere below the base: the open file is that very path.
-        if os.path.realpath('/proc/self/fd/%d'%fd)!=path: return reply({'error':'unconfined'})
-        if st.st_size>MAX_FILE: return reply({'error':'too_large'})
-        stamp=int(hashlib.sha256(('%d:%d:%d:%d:%s'%(st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,path)).encode()).hexdigest()[:13],16) or 1
-        head={'stamp':stamp,'size':st.st_size,'status':status}
-        if opts.get('stamp')==stamp: return reply(dict(head,not_modified=True))
-        data=handle.read(st.st_size)
-    if not data: return reply(head)
-    try: first=json.JSONDecoder().raw_decode(data.split(b'\n',1)[0].decode('utf-8'))[0]
-    except ValueError: return reply({'error':'foreign'})
-    if not isinstance(first,dict): return reply({'error':'foreign'})
-    subtype=str(first.get('subtype') or '')
-    if subtype.startswith('managed_session_') or (subtype=='session_execution_engine' and (first.get('systemPayload') or {}).get('engine')=='managed'): return reply({'managed':True})
-    # getProjectHash: sha256 of the record's cwd against the pane's.
-    owner=hashlib.sha256(str(first.get('cwd')).encode()).digest()==hashlib.sha256(cwd.encode()).digest()
-    if str(first.get('sessionId','')).lower()!=sid.lower() or not owner: return reply({'error':'foreign'})
-    reply(head,data)
-
-try: main()
-except Exception:
-    sys.exit(1)
-"#;
+const PYTHON: &str = concat!(include_str!("host_prelude.py"), include_str!("qwen/host.py"));
 
 /// FIXTURE-ONLY: hand-written records after the facts sheet (§8 A–C), not
 /// files a real Qwen Code wrote.
@@ -493,6 +417,8 @@ except Exception:
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    use crate::agent::Agent;
+    use herdr_client::shell_quote;
     use std::path::Path;
     use std::process::{Command, Stdio};
 
@@ -504,7 +430,7 @@ mod tests {
             terminal_id: "t1".into(),
             pid: Some(pid),
             path: SID.into(),
-            agent: "qwen".into(),
+            agent: Agent::Qwen,
             source: "herdr:qwen".into(),
             kind: "id".into(),
             start: None,
@@ -627,7 +553,7 @@ mod tests {
             let user = json!({"uuid":"u","parentUuid":null,"type":"user","message":{"parts":[{"text":"hi"}]}});
             assert!(matches!(
                 chain(&[user, record]),
-                Err(Error::UnsupportedFormat(MANAGED))
+                Err(Error::Transcript(Stop::UnsupportedFormat(MANAGED)))
             ));
         }
         let legacy = json!({"uuid":"e","type":"system","subtype":"session_execution_engine","systemPayload":{"engine":"legacy"}});
@@ -796,13 +722,13 @@ mod tests {
             line(json!({"uuid":"h","type":"system","subtype":"managed_session_header_v1","sessionId":SID}))).unwrap();
         assert!(matches!(
             host(&home, none, managed, SID, 0),
-            Err(Error::UnsupportedFormat(MANAGED))
+            Err(Error::Transcript(Stop::UnsupportedFormat(MANAGED)))
         ));
 
         // A runtime dir outside HOME is its own refusal, so Chat can say where the session is.
         assert!(matches!(
             host(&home, &[("QWEN_RUNTIME_DIR", outside.path())], cwd, SID, 0),
-            Err(Error::SessionRootOutsideHome)
+            Err(Error::Transcript(Stop::OutsideHome))
         ));
 
         // A relative one names no place at all: unconfined, not "outside".

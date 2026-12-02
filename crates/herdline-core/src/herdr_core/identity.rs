@@ -20,6 +20,8 @@
 //! be the wrapper itself; a flock may instead name the labelled session file
 //! ([`wraps`]).
 
+use crate::util::{sh};
+use crate::agent::Agent;
 use crate::transcript::{self, Identity};
 use herdr_client::shell_quote;
 use serde_json::Value;
@@ -72,9 +74,9 @@ pub fn of(record: &Value, pane: &str) -> Result<Identity, Unknown> {
     let (Some(agent), Some(file), Some(id), Some(labelled)) = (agent, file, id, labelled) else {
         return Err(Unknown::NoLabels);
     };
-    if !matches!(agent, "omp" | "pi") {
-        return Err(Unknown::NoLabels);
-    }
+    let agent = Agent::parse(agent)
+        .filter(|agent| agent.path_ref())
+        .ok_or(Unknown::NoLabels)?;
     if !transcript::confined(agent, file) || !transcript::session_id(id) {
         return Err(Unknown::Malformed);
     }
@@ -89,7 +91,7 @@ pub fn of(record: &Value, pane: &str) -> Result<Identity, Unknown> {
             .map(|argv| argv.iter().filter_map(Value::as_str).collect())
             .unwrap_or_default();
         // The agent a wrapper runs, named by its own parent: it may have switched session since.
-        (parent == Some(foreground) && after_wrapper(&argv, agent).is_some()) || wraps(record, agent, file)
+        (parent == Some(foreground) && after_wrapper(&argv, agent.name()).is_some()) || wraps(record, agent.name(), file)
     };
     if foreground != labelled && !wrapped() {
         return Err(Unknown::OtherProcess);
@@ -99,8 +101,8 @@ pub fn of(record: &Value, pane: &str) -> Result<Identity, Unknown> {
         terminal_id: address.to_owned(),
         pid: Some(labelled),
         path: file.to_owned(),
-        agent: agent.to_owned(),
-        source: format!("herdline-core:{agent}"),
+        agent,
+        source: format!("herdline-core:{}", agent.name()),
         kind: "path".to_owned(),
         start: None,
     })
@@ -197,8 +199,8 @@ pub fn claim(record: &Value, pane: &str) -> Result<Claim, Unknown> {
         .unwrap_or_default();
     // Behind a wrapper (Herdr's flock restore, the omp-native host), the agent's own arguments
     // pick its profile and roots.
-    let host_state = native_host(&argv, &identity.agent).and_then(|(_, state)| state);
-    let argv = match after_wrapper(&argv, &identity.agent) {
+    let host_state = native_host(&argv, identity.agent.name()).and_then(|(_, state)| state);
+    let argv = match after_wrapper(&argv, identity.agent.name()) {
         Some(at) => argv[at..].to_vec(),
         None => argv,
     };
@@ -237,13 +239,13 @@ pub fn verify_command(claim: &Claim) -> String {
     let argv = serde_json::to_string(&claim.argv).unwrap_or_else(|_| "[]".to_owned());
     let script = format!(
         "exec 2>/dev/null\nhome=$(realpath -- \"$HOME\") || exit 3\npython3 - --core-verify {agent} {path} {id} {argv} \"$home\" <<'HERDLINE_RESOLVE'\n{resolver}\nHERDLINE_RESOLVE\n",
-        agent = shell_quote(&claim.identity.agent),
+        agent = shell_quote(claim.identity.agent.name()),
         path = shell_quote(&claim.identity.path),
         id = shell_quote(&claim.session_id),
         argv = shell_quote(&argv),
         resolver = transcript::RESOLVER,
     );
-    format!("/bin/sh -c {}", shell_quote(&script))
+    sh(&script)
 }
 
 /// The verdict a [`verify_command`] run reports.

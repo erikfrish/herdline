@@ -15,13 +15,11 @@ use crate::{
     composer::{PaneFacts, PaneScroll},
     render::{Rect, RenderFrame},
     screen, transcript,
-    session::UiEvent,
 };
 use herdr_client::protocol::AgentStatus;
 use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet},
-    sync::atomic::Ordering,
     thread,
 };
 
@@ -155,10 +153,8 @@ impl Pump {
             screen::argb(self.theme.cursor),
         );
         let frame = layout::compose(self.size.0, self.size.1, colors, &parts);
-        lock(&self.shared.shown).publish(frame, scroll);
-        if !self.shared.frame_fresh.swap(true, Ordering::AcqRel) {
-            self.shared.emit(UiEvent::Frame);
-        }
+        self.shared.out.shown().publish(frame, scroll);
+        self.shared.out.announce_frame();
         Ok(())
     }
 
@@ -206,9 +202,9 @@ impl Pump {
                     let (kind, terminal) = match doc::content(block) {
                         // Herdr may also place the host terminal as a pane of its own: the
                         // block already shows that OMP, so the phone shows it once.
-                        doc::Content::Terminal(terminal) if self.host_of.values().any(|host| host == terminal) => continue,
+                        doc::Content::Terminal(terminal) if self.docs.host_of.values().any(|host| host == terminal) => continue,
                         doc::Content::Terminal(terminal) => ("terminal", Some(terminal)),
-                        doc::Content::Unsupported => ("mod", self.host_of.get(pane_id).map(String::as_str)),
+                        doc::Content::Unsupported => ("mod", self.docs.host_of.get(pane_id).map(String::as_str)),
                     };
                     let host = kind == "mod" && terminal.is_some();
                     let record = terminal.and_then(|terminal| self.records.get(terminal));
@@ -253,7 +249,7 @@ impl Pump {
                         unsupported,
                         interactive: interactive.contains(pane_id),
                     });
-                    let agent_name = claim.map(|claim| claim.identity.agent.as_str()).or_else(|| {
+                    let agent_name = claim.map(|claim| claim.identity.agent.name()).or_else(|| {
                         record
                             .and_then(|record| record["status"]["app"].as_str())
                             .filter(|app| !app.is_empty())
@@ -274,7 +270,7 @@ impl Pump {
                     registry.insert(
                         pane_id.to_owned(),
                         PaneFacts {
-                            agent: claim.map(|claim| claim.identity.agent.clone()),
+                            agent: claim.map(|claim| claim.identity.agent.name().to_owned()),
                             status: word.map(|word| match word {
                                 "idle" => AgentStatus::Idle,
                                 "working" => AgentStatus::Working,
@@ -336,13 +332,10 @@ impl Pump {
         let encoded = serde_json::to_string(&shell);
         drop(shell);
         lock(&self.shared.registry).panes = registry;
-        *lock(&self.shared.hookless) = hookless;
+        lock(&self.shared.index).hookless = hookless;
         match encoded {
             Ok(json) => {
-                *lock(&self.shared.view) = Some(json);
-                if !self.shared.view_fresh.swap(true, Ordering::AcqRel) {
-                    self.shared.emit(UiEvent::Snapshot);
-                }
+                self.shared.out.publish_view(json);
             }
             Err(error) => tracing::warn!(%error, "shell view not encoded"),
         }
@@ -354,7 +347,7 @@ impl Pump {
             .claims
             .current
             .keys()
-            .chain(self.pane_of.keys())
+            .chain(self.docs.pane_of.keys())
             .cloned()
             .collect();
         for terminal in terminals {
@@ -366,7 +359,7 @@ impl Pump {
     /// new claim is checked on the host; with `reverify`, a pending one is
     /// checked again.
     pub(super) fn reclaim(&mut self, terminal: &str, reverify: bool) {
-        let now = match (self.pane_of.get(terminal), self.records.get(terminal)) {
+        let now = match (self.docs.pane_of.get(terminal), self.records.get(terminal)) {
             (Some(pane), Some(record)) => identity::claim(record, pane)
                 .ok()
                 .map(|claim| (pane.clone(), claim)),
@@ -396,7 +389,7 @@ impl Pump {
     }
 
     fn unpublish(&self, terminal: &str) {
-        lock(&self.shared.instances).retain(|_, core| core.identity.terminal_id != terminal);
+        lock(&self.shared.index).instances.retain(|_, core| core.identity.terminal_id != terminal);
     }
 
     /// Check `terminal`'s current claim on the host, off this thread.
@@ -457,7 +450,7 @@ impl Pump {
             self.unpublish(&terminal);
             if matches!(verdict, Some(Verdict::Confirmed | Verdict::Pending)) {
                 let status = view::status(self.records.get(&terminal).and_then(state)).to_owned();
-                lock(&self.shared.instances).insert(
+                lock(&self.shared.index).instances.insert(
                     pane,
                     transcript::Core {
                         identity: claim.identity,

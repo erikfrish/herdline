@@ -11,11 +11,12 @@
 //! Verified once, on the lab's OMP: paste and Enter while it works became a
 //! steer of the running turn ("Steering · 1"). Nothing here assumes more.
 
+use crate::util::lock;
 use crate::composer::Refusal;
 use crate::hold::Target;
 use crate::transcript::Identity;
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+use std::sync::{LazyLock, Mutex, MutexGuard};
 
 /// A steer whose paste is queued and whose Enter is not yet pressed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,7 +116,7 @@ static STEERS: LazyLock<Mutex<Steers>> = LazyLock::new(Mutex::default);
 /// The process-wide staged steers. Take this after [`crate::hold::holds`],
 /// never before, and keep both across a check and its queueing.
 pub fn steers() -> MutexGuard<'static, Steers> {
-    STEERS.lock().unwrap_or_else(PoisonError::into_inner)
+    lock(&STEERS)
 }
 
 #[cfg(test)]

@@ -1,3 +1,4 @@
+use crate::agent::Agent;
 use super::*;
 use crate::render::{Cursor, Pane, Rect, Run, flags};
 use crate::theme::Theme;
@@ -991,7 +992,7 @@ fn a_draft_goes_only_to_the_agent_instance_it_was_written_for() {
         terminal_id: "term_1".into(),
         pid: Some(42),
         path: "/home/u/.omp/agent/sessions/x/a.jsonl".into(),
-        agent: "omp".into(),
+        agent: Agent::Omp,
         source: "herdr:omp".into(),
         kind: "path".into(),
         start: None,
@@ -1227,7 +1228,7 @@ fn instance() -> Identity {
         terminal_id: "term_1".into(),
         pid: Some(42),
         path: "/home/u/.omp/agent/sessions/x/a.jsonl".into(),
-        agent: "omp".into(),
+        agent: Agent::Omp,
         source: "herdr:omp".into(),
         kind: "path".into(),
         start: None,

@@ -13,6 +13,8 @@
 //! while looking) refuses; once a request may have reached the socket, any
 //! doubt is uncertain and nothing is ever sent twice.
 
+use crate::reply::NoEndpoint;
+use crate::util::{sh};
 use crate::{
     Error, Result,
     attach::{self, Attachment, Bound, Kind},
@@ -175,9 +177,45 @@ enum Exchange {
 /// what may have reached the socket is reported uncertain in the reply.
 /// `source` reports the pane's instance: Herdr's CLI, or a confirmed
 /// herdr-core claim. Blocks on the host: call it from a background thread.
-pub fn run(exec: &Exec, source: transcript::BackendSource<'_>, mut request: Request) -> Result<String> {
+pub fn run(exec: &Exec, source: transcript::BackendSource<'_>, request: Request) -> Result<Reply> {
+    run_json(exec, source, request).map(Reply::of)
+}
+
+/// An ingress reply as the app reads it, and whether the live endpoint
+/// answered it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reply {
+    json: String,
+    live: bool,
+}
+
+impl Reply {
+    fn of(json: String) -> Self {
+        #[derive(Deserialize)]
+        struct Probe<'a> {
+            #[serde(borrow)]
+            endpoint: Option<&'a str>,
+        }
+        let live = serde_json::from_str::<Probe>(&json)
+            .is_ok_and(|probe| probe.endpoint == Some("live"));
+        Self { json, live }
+    }
+
+    /// Whether the request came from the live endpoint, so it may have
+    /// reached it; anything else (absent, unsupported, unusable) left nothing
+    /// behind, and a stop may then take the pane's own key instead.
+    pub fn reached(&self) -> bool {
+        self.live
+    }
+
+    pub fn into_json(self) -> String {
+        self.json
+    }
+}
+
+fn run_json(exec: &Exec, source: transcript::BackendSource<'_>, mut request: Request) -> Result<String> {
     if !valid_id(&request.id) {
-        return Err(Error::BadReply);
+        return Err(Error::InvalidRequest("request id"));
     }
     let send = request.op == Op::Send;
     if send {
@@ -204,11 +242,11 @@ pub fn run(exec: &Exec, source: transcript::BackendSource<'_>, mut request: Requ
             Op::Children => "children",
             _ => "dialog_cancel",
         };
-        return Ok(json!({"endpoint": "unsupported", "missing": [missing]}).to_string());
+        return Ok(unsupported(vec![missing]));
     }
     if request.deliver_as == Some(DeliverAs::Queue) {
         // Its wire knows auto and steer only: never send a queue as either.
-        return Ok(json!({"endpoint": "unsupported", "missing": ["queue"]}).to_string());
+        return Ok(unsupported(vec!["queue"]));
     }
     // Without the agent's PID no sidecar can be named: this instance has
     // no endpoint the app could use.
@@ -227,7 +265,7 @@ pub fn run(exec: &Exec, source: transcript::BackendSource<'_>, mut request: Requ
             endpoint
         }
         Discovery::Unsupported(missing) | Discovery::Partial(_, missing) => {
-            return Ok(json!({"endpoint": "unsupported", "missing": missing}).to_string());
+            return Ok(unsupported(missing.iter().map(|word| word.as_ref()).collect()));
         }
         Discovery::Unusable(reason) => return Ok(unusable(reason)),
         Discovery::Refused(reason) if send => return Ok(refused(reason)),
@@ -235,7 +273,7 @@ pub fn run(exec: &Exec, source: transcript::BackendSource<'_>, mut request: Requ
     };
     // An older extension answers no stop: say so before anything is sent.
     if request.op == Op::Abort && !endpoint.ops.iter().any(|op| op == "abort") {
-        return Ok(json!({"endpoint": "unsupported", "missing": ["abort"]}).to_string());
+        return Ok(unsupported(vec!["abort"]));
     }
     let line = match request.op {
         Op::Send => {
@@ -411,7 +449,7 @@ fn native_host(exec: &Exec, core: &transcript::Core, state: &str, request: Reque
         Op::Send => "prompt",
         Op::Abort => "stop",
         Op::State => "state",
-        _ => return Ok(json!({"endpoint": "unsupported", "missing": ["native_host"]}).to_string()),
+        _ => return Ok(unsupported(vec!["native_host"])),
     };
     let Some(pid) = core.identity.pid else {
         return Ok(absent());
@@ -442,20 +480,20 @@ fn native_host(exec: &Exec, core: &transcript::Core, state: &str, request: Reque
     })
 }
 
-fn sh(script: &str) -> String {
-    format!("/bin/sh -c {}", shell_quote(script))
-}
-
 fn absent() -> String {
-    json!({"endpoint": "absent"}).to_string()
+    NoEndpoint::Absent.json()
 }
 
 fn unusable(reason: &str) -> String {
-    json!({"endpoint": "unusable", "reason": reason}).to_string()
+    NoEndpoint::Unusable { reason }.json()
+}
+
+fn unsupported(missing: Vec<&str>) -> String {
+    NoEndpoint::Unsupported { missing }.json()
 }
 
 fn refused(reason: Refusal) -> String {
-    json!({"outcome": "refused", "reason": reason}).to_string()
+    crate::reply::refused(reason)
 }
 
 fn uncertain(id: &str) -> String {
@@ -845,13 +883,6 @@ fn answer_reply(op: Op, id: &str, dialog_id: Option<&str>, answer: &Value) -> Op
     Some(Value::Object(reply).to_string())
 }
 
-/// Whether an ingress reply came from the live endpoint, so the request may
-/// have reached it; anything else (absent, unsupported, unusable) left nothing
-/// behind, and a stop may then take the pane's own key instead.
-pub fn reached(reply: &str) -> bool {
-    serde_json::from_str::<Value>(reply).is_ok_and(|reply| reply["endpoint"] == "live")
-}
-
 /// The queue as the extension reports it, kept to the documented shape,
 /// and its live subagents: at most 64 objects naming a string `id` and
 /// `parentCallId` of at most 256 chars, each as the extension sent it.
@@ -909,3 +940,6 @@ pub(crate) use control::failed as control_failed;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod contract_tests;

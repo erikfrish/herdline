@@ -5,6 +5,7 @@
 //! `wrapper.js`, `hook.js` and `sidecar.js` under node with a stand-in bundle and a stand-in
 //! `herdr`; no Gemini runs.
 
+use crate::transcript::Stop;
 use super::*;
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
@@ -234,7 +235,7 @@ fn shown(response: &Response) -> Vec<String> {
 
 fn refused(result: Result<Response>) -> &'static str {
     match result {
-        Err(Error::UnsupportedFormat(name)) => name,
+        Err(Error::Transcript(Stop::UnsupportedFormat(name))) => name,
         Err(error) => panic!("not a typed refusal: {error:?}"),
         Ok(response) => panic!("read: {:?}", shown(&response)),
     }
@@ -242,7 +243,7 @@ fn refused(result: Result<Response>) -> &'static str {
 
 fn unbound(result: Result<Option<Identity>>) -> &'static str {
     match result {
-        Err(Error::UnsupportedFormat(name)) => name,
+        Err(Error::Transcript(Stop::UnsupportedFormat(name))) => name,
         other => panic!("not a typed refusal: {other:?}"),
     }
 }
@@ -536,7 +537,7 @@ fn the_store_stays_inside_home_without_links() {
     host.env = vec![("GEMINI_CLI_HOME".into(), "/tmp".into())];
     assert!(matches!(
         host.read("w1:p1", &expect, 0),
-        Err(Error::SessionRootOutsideHome)
+        Err(Error::Transcript(Stop::OutsideHome))
     ));
 
     host.env.clear();

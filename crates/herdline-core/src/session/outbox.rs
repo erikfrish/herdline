@@ -1,0 +1,87 @@
+//! What a connection publishes to the UI, the same for both backends: rare
+//! events through a small bounded queue, and the newest frame and shell view
+//! through mailboxes the UI takes from, so a slow UI coalesces them instead
+//! of queueing them.
+
+use super::UiEvent;
+use crate::{render::RenderFrame, shown::Shown, util::lock};
+use crossbeam_channel::Sender;
+use std::{
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+
+#[derive(Debug)]
+pub(crate) struct Outbox {
+    events: Sender<UiEvent>,
+    /// The frame, its surface's scroll and the client grid, as one.
+    shown: Mutex<Shown>,
+    frame_fresh: AtomicBool,
+    view: Mutex<Option<String>>,
+    view_fresh: AtomicBool,
+}
+
+impl Outbox {
+    pub(crate) fn new(events: Sender<UiEvent>, shown: Shown) -> Self {
+        Self {
+            events,
+            shown: Mutex::new(shown),
+            frame_fresh: AtomicBool::default(),
+            view: Mutex::default(),
+            view_fresh: AtomicBool::default(),
+        }
+    }
+
+    /// Queue a rare event; one the UI cannot take within a second is dropped.
+    pub(crate) fn emit(&self, event: UiEvent) {
+        if self
+            .events
+            .send_timeout(event, Duration::from_secs(1))
+            .is_err()
+        {
+            tracing::warn!("ui event dropped");
+        }
+    }
+
+    /// The frame, its scroll and the grid, locked as one.
+    pub(crate) fn shown(&self) -> MutexGuard<'_, Shown> {
+        lock(&self.shown)
+    }
+
+    /// Tell the UI a new frame waits, unless it was told and has not taken it.
+    pub(crate) fn announce_frame(&self) {
+        if !self.frame_fresh.swap(true, Ordering::AcqRel) {
+            self.emit(UiEvent::Frame);
+        }
+    }
+
+    /// Replace the shell view and tell the UI, as for a frame.
+    pub(crate) fn publish_view(&self, view: String) {
+        *lock(&self.view) = Some(view);
+        if !self.view_fresh.swap(true, Ordering::AcqRel) {
+            self.emit(UiEvent::Snapshot);
+        }
+    }
+
+    pub(crate) fn take_frame(&self) -> Option<Arc<RenderFrame>> {
+        self.frame_fresh.store(false, Ordering::Release);
+        self.shown().frame().cloned()
+    }
+
+    pub(crate) fn take_view(&self) -> Option<String> {
+        self.view_fresh.store(false, Ordering::Release);
+        lock(&self.view).clone()
+    }
+
+    /// Text of the last frame between two cells, for copying a selection.
+    pub(crate) fn text(&self, start: (u16, u16), end: (u16, u16)) -> String {
+        self.shown()
+            .frame()
+            .as_ref()
+            .map(|frame| frame.text(start, end))
+            .unwrap_or_default()
+    }
+}

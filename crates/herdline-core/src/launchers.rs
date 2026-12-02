@@ -6,6 +6,7 @@
 //! PATH, and no more: nothing here starts, installs or reconfigures an
 //! agent, and no credential, environment file or foreign process is read.
 
+use crate::util::{sh};
 use crate::{Result, ssh};
 use serde_json::Value;
 use serde_json::json;
@@ -57,7 +58,7 @@ pub fn probe_command() -> String {
 /// The launchers one probe found, as JSON `{"launchers": [{kind, label}]}`;
 /// an unreadable probe is an error, never an empty listing.
 pub fn catalogue(exec: &ssh::Exec) -> Result<String> {
-    let command = format!("/bin/sh -c {}", herdr_client::shell_quote(&probe_command()));
+    let command = sh(&probe_command());
     let output = exec.run(command, PROBE_TIMEOUT, OUTPUT_LIMIT)?;
     Ok(parse(&output)?.to_string())
 }
@@ -127,7 +128,7 @@ HERDLINE_START
         tab = herdr_client::shell_quote(tab), terminal = herdr_client::shell_quote(terminal),
         kind = herdr_client::shell_quote(kind), name = herdr_client::shell_quote(name),
     );
-    let output = exec.run(format!("/bin/sh -c {}", herdr_client::shell_quote(&script)), Duration::from_secs(65), 32 * 1024)?;
+    let output = exec.run(sh(&script), Duration::from_secs(65), 32 * 1024)?;
     let envelope: Value = serde_json::from_slice(&output.tail)?;
     if output.exit_status == Some(0) && envelope["result"]["type"] == "agent_started" {
         Ok(json!({"started": true}).to_string())

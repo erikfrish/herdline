@@ -28,3 +28,26 @@ pub(crate) const OMP_CORE: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_D
 pub(crate) const OMP_INGRESS: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../host/omp/herdline-ingress.ts"));
 pub(crate) const OMP_SUBAGENTS: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../host/omp/live-subagents.ts"));
 pub(crate) const OMP_DIALOGS: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../host/omp/herdline-dialogs.ts"));
+pub(crate) const OMP_HERDLINE_CONSTANTS: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../host/omp/herdline-constants.json"));
+pub(crate) const OMP_INGRESS_WIRE: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../host/omp/ingress-wire.ts"));
+pub(crate) const OMP_INGRESS_ROLES: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../host/omp/ingress-roles.ts"));
+pub(crate) const OMP_INGRESS_RECORDS: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../host/omp/ingress-records.ts"));
+pub(crate) const OMP_INGRESS_SEND: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../host/omp/ingress-send.ts"));
+pub(crate) const OMP_INGRESS_CONTROL: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../host/omp/ingress-control.ts"));
+pub(crate) const OMP_INGRESS_INTERCEPT: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../host/omp/ingress-intercept.ts"));
+pub(crate) const OMP_INGRESS_SERVER: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../host/omp/ingress-server.ts"));
+/// Every file the OMP runtime is staged from, in the order of `hook_files` in contracts/constants.json.
+pub(crate) const OMP_RUNTIME: &[(&str, &[u8])] = &[
+    ("herdline-core.ts", OMP_CORE),
+    ("herdline-ingress.ts", OMP_INGRESS),
+    ("live-subagents.ts", OMP_SUBAGENTS),
+    ("herdline-dialogs.ts", OMP_DIALOGS),
+    ("herdline-constants.json", OMP_HERDLINE_CONSTANTS),
+    ("ingress-wire.ts", OMP_INGRESS_WIRE),
+    ("ingress-roles.ts", OMP_INGRESS_ROLES),
+    ("ingress-records.ts", OMP_INGRESS_RECORDS),
+    ("ingress-send.ts", OMP_INGRESS_SEND),
+    ("ingress-control.ts", OMP_INGRESS_CONTROL),
+    ("ingress-intercept.ts", OMP_INGRESS_INTERCEPT),
+    ("ingress-server.ts", OMP_INGRESS_SERVER),
+];

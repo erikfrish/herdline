@@ -3,57 +3,30 @@
 //! resumes or starts an agent. Sequence cursors also reread a streaming row.
 
 use super::{
-    Block, Entry, Identity, Image, Kind, Media, MediaOutcome, Read, Refusal, Response, Source,
+    Block, Entry, Identity, Image, Kind, Media, MediaOutcome, Refusal, Source,
     Usage, cap, text_block,
 };
+use super::host_page::{self, HostReader};
 use crate::{Error, Result, ssh::Exec};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use herdr_client::shell_quote;
 use serde_json::{Value, json};
-use std::time::Duration;
 
-const PAGE_ROOM: usize = 2 * 1024 * 1024;
+pub(super) struct OpenCode;
 
-pub(super) fn page(
-    exec: &Exec,
-    session: &str,
-    pane: &str,
-    expect: &Identity,
-    read: Read,
-    reset: bool,
-) -> Result<Response> {
-    let (mode, cursor) = match read {
-        Read::Tail => ("tail", 0),
-        Read::After { offset } => ("after", offset),
-        Read::Before { offset } => ("before", offset),
-    };
-    let reply = query(
-        exec,
-        session,
-        pane,
-        expect,
-        json!({"mode":mode,"cursor":cursor}),
-        PAGE_ROOM,
-    )?;
-    if reply["changed"] == true {
-        return Err(Error::NoTranscript);
+impl HostReader for OpenCode {
+    const TAG: &'static str = "HERDLINE_OPENCODE_PY";
+    const PYTHON: &'static str = PYTHON;
+
+    fn refuse(reply: &Value) -> Result<()> {
+        if reply["too_large"] == true {
+            return Err(Error::EntryTooLarge);
+        }
+        Ok(())
     }
-    if reply["too_large"] == true {
-        return Err(Error::EntryTooLarge);
+
+    fn entry(row: &Value) -> Option<Entry> {
+        entry(row)
     }
-    let rows = reply["rows"].as_array().ok_or(Error::BadReply)?;
-    let entries = rows.iter().filter_map(entry).collect();
-    Ok(Response {
-        identity: expect.clone(),
-        status: reply["status"].as_str().unwrap_or("unknown").to_owned(),
-        reset: reset || reply["reset"] == true,
-        size: reply["size"].as_u64().ok_or(Error::BadReply)?,
-        start: reply["start"].as_u64().ok_or(Error::BadReply)?,
-        end: reply["end"].as_u64().ok_or(Error::BadReply)?,
-        has_older: reply["has_older"].as_bool().ok_or(Error::BadReply)?,
-        entries,
-        todos: None,
-    })
 }
 
 pub(super) fn image(
@@ -77,13 +50,13 @@ pub(super) fn image(
     {
         return refused(Refusal::Missing);
     }
-    let reply = query(
+    let reply = host_page::query::<OpenCode>(
         exec,
         session,
         pane,
         expect,
-        json!({"mode":"media", "seq":media.offset,"entry":media.entry,"part":media.part,"blob":media.blob}),
-        (super::MAX_IMAGE as usize * 4 / 3) + PAGE_ROOM,
+        &json!({"mode":"media", "seq":media.offset,"entry":media.entry,"part":media.part,"blob":media.blob}),
+        (super::MAX_IMAGE as usize * 4 / 3) + host_page::PAGE_ROOM,
     )?;
     if reply["changed"] == true {
         return refused(Refusal::InstanceChanged);
@@ -112,38 +85,6 @@ pub(super) fn image(
         }),
         None => refused(Refusal::Unsupported),
     }
-}
-
-fn query(
-    exec: &Exec,
-    session: &str,
-    pane: &str,
-    expect: &Identity,
-    options: Value,
-    room: usize,
-) -> Result<Value> {
-    let output = exec.run(
-        format!(
-            "/bin/sh -c {}",
-            shell_quote(&query_script(session, pane, expect, &options))
-        ),
-        Duration::from_secs(60),
-        room,
-    )?;
-    if output.exit_status != Some(0) {
-        return Err(Error::NoTranscript);
-    }
-    serde_json::from_slice(&output.tail).map_err(Error::from)
-}
-
-fn query_script(session: &str, pane: &str, expect: &Identity, options: &Value) -> String {
-    format!(
-        "python3 - {} {} {} <<'HERDLINE_OPENCODE_PY'\n{}\nHERDLINE_OPENCODE_PY",
-        shell_quote(&serde_json::to_string(expect).unwrap_or_default()),
-        shell_quote(&options.to_string()),
-        shell_quote(&super::instance_script(session, pane)),
-        PYTHON
-    )
 }
 
 fn part_data(part: &Value) -> &Value {
@@ -353,126 +294,14 @@ pub(super) fn entry(row: &Value) -> Option<Entry> {
     subagent_ends: Vec::new(), model: None, provider: None })
 }
 
-const PYTHON: &str = r#"import base64, hashlib, json, os, sqlite3, subprocess, sys, urllib.parse
-expect, opts, report = json.loads(sys.argv[1]), json.loads(sys.argv[2]), sys.argv[3]
-LIMIT=200
-MAX_LINE=1048576
-MAX_IMAGE=20971520
-
-def identity():
-    result=subprocess.run(['/bin/sh','-c',report],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=20)
-    raw=result.stdout
-    if result.returncode or len(raw)>65536 or not raw.startswith(b'@@pane\n'): raise ValueError('report')
-    first,proc=raw[len(b'@@pane\n'):].split(b'\n@@proc\n',1)
-    pane=json.loads(first)['result']['pane']
-    process=json.loads(proc).get('result',{}).get('process_info',{})
-    ref=pane['agent_session']
-    pid=next((p.get('pid') for p in process.get('foreground_processes',[]) if p.get('name')=='opencode'),None)
-    got={'pane_id':pane['pane_id'],'terminal_id':pane['terminal_id'],'pid':pid,'path':ref['value'],'agent':ref['agent'],'source':ref.get('source','herdr:opencode'),'kind':ref['kind']}
-    return got,pane.get('agent_status','unknown')
-
-def file_parts(row):
-    refs=list(row['data'].get('files') or [])
-    for part in row['parts']:
-        data=part.get('data') or part
-        if part.get('type')=='tool' or data.get('type')=='tool':
-            refs.extend(x for x in data.get('state',{}).get('content',[]) if x.get('type')=='file')
-    return refs
-
-def main():
-    got,status=identity()
-    if got!=expect or got['agent']!='opencode' or got['kind']!='id' or not got['pid']: return {'changed':True}
-    # The store from this shell's own HOME, XDG_DATA_HOME and OPENCODE_DB; no
-    # other process's environment is read. An agent started with values this
-    # shell lacks is not found here, never guessed.
-    env=os.environ
-    home=os.path.realpath(env['HOME'])
-    data=os.path.realpath(os.path.join(env.get('XDG_DATA_HOME') or os.path.join(home,'.local','share'),'opencode'))
-    name=env.get('OPENCODE_DB') or 'opencode.db'
-    if name==':memory:': raise ValueError('memory')
-    db=os.path.realpath(os.path.join(data,name))
-    if os.path.commonpath([home,data,db])!=home or os.path.commonpath([data,db])!=data: raise ValueError('root')
-    if not os.path.isfile(db): raise ValueError('db')
-    conn=sqlite3.connect('file:'+urllib.parse.quote(db,safe='/')+'?mode=ro',uri=True,timeout=5)
-    conn.execute('PRAGMA query_only=ON')
-    conn.execute('BEGIN')
-    sid=expect['path']
-    if conn.execute('SELECT 1 FROM session_v2 WHERE id=?',(sid,)).fetchone() is None: return {'changed':True}
-    def row(value):
-        mid,kind,seq,created,raw=value
-        if len(raw)>MAX_LINE: raise OverflowError()
-        content=json.loads(raw)
-        parts=[]
-        for tag,cid,body in conn.execute('SELECT type,call_id,data FROM session_part WHERE session_id=? AND message_id=? ORDER BY ordinal',(sid,mid)):
-            if len(body)>MAX_LINE: raise OverflowError()
-            parts.append({'type':tag,'call_id':cid,'data':json.loads(body)})
-        if not parts:
-            parts=content.get('content') or []
-        return {'id':mid,'type':kind,'seq':seq,'time_created':created,'data':content,'parts':parts}
-    mode=opts['mode']
-    if mode=='media':
-        value=conn.execute('SELECT id,type,seq,time_created,data FROM session_message WHERE session_id=? AND seq=?',(sid,int(opts['seq']))).fetchone()
-        if value is None or value[0]!=opts.get('entry'): answer={'error':'moved'}
-        else:
-            refs=file_parts(row(value)); part=int(opts['part'])
-            if part<0 or part>=len(refs): answer={'error':'moved'}
-            else:
-                ref=refs[part]; uri=ref.get('uri',''); claimed=opts.get('blob')
-                if uri.startswith('media:'):
-                    hash=uri[6:]
-                    if hash!=claimed or len(hash)!=64 or any(c not in '0123456789abcdef' for c in hash): answer={'error':'moved'}
-                    else:
-                        value=conn.execute('SELECT data FROM blob WHERE hash=? AND bytes<=?',(hash,MAX_IMAGE)).fetchone()
-                        if value is None: answer={'error':'missing'}
-                        elif hashlib.sha256(value[0]).hexdigest()!=hash: answer={'error':'corrupt'}
-                        else: answer={'data':base64.b64encode(value[0]).decode()}
-                elif claimed: answer={'error':'moved'}
-                else:
-                    encoded=ref.get('data')
-                    if not isinstance(encoded,str): answer={'error':'unsupported'}
-                    elif len(encoded)>MAX_IMAGE*4//3+4: answer={'error':'too_large'}
-                    else: answer={'data':encoded}
-    else:
-        cursor=int(opts.get('cursor',0))
-        size=conn.execute('SELECT COALESCE(MAX(seq),0)+1 FROM session_message WHERE session_id=?',(sid,)).fetchone()[0]
-        reset=mode=='tail' or (mode=='after' and cursor>size)
-        select='SELECT id,type,seq,time_created,data FROM session_message WHERE session_id=?'
-        if reset:
-            found=conn.execute(select+' ORDER BY seq DESC LIMIT ?',(sid,LIMIT)).fetchall()[::-1]
-        elif mode=='before':
-            found=conn.execute(select+' AND seq<? ORDER BY seq DESC LIMIT ?',(sid,cursor,LIMIT)).fetchall()[::-1]
-        else:
-            # Reread the last loaded message, never jump to a later tail past a backlog.
-            found=conn.execute(select+' AND seq>=? ORDER BY seq LIMIT ?',(sid,max(1,cursor-1),LIMIT)).fetchall()
-        rows=[]; used=0
-        for value in found:
-            normalized=row(value)
-            packed=json.dumps(normalized,separators=(',',':'))
-            if used+len(packed.encode())>1572864:
-                if not rows: raise OverflowError()
-                break
-            used+=len(packed.encode()); rows.append(normalized)
-        start=rows[0]['seq'] if rows else cursor
-        end=rows[-1]['seq']+1 if rows else cursor
-        if reset and not rows: start=end=size
-        older=bool(conn.execute('SELECT 1 FROM session_message WHERE session_id=? AND seq<? LIMIT 1',(sid,start)).fetchone())
-        answer={'status':status,'reset':reset,'size':size,'start':start,'end':end,'has_older':older,'rows':rows}
-    conn.close()
-    after,_=identity()
-    if after!=expect: return {'changed':True}
-    return answer
-try:
-    print(json.dumps(main(),separators=(',',':')))
-except OverflowError:
-    print('{"too_large":true}')
-except Exception:
-    sys.exit(1)
-"#;
+const PYTHON: &str = concat!(include_str!("host_prelude.py"), include_str!("opencode/host.py"));
 
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
+    use crate::agent::Agent;
+    use super::super::{Read, Response};
     #[test]
     fn running_tool_has_no_result_and_two_images_have_distinct_ordinals() {
         let row = json!({"id":"msg_1","type":"assistant","seq":1,"data":{},"parts":[
@@ -592,7 +421,7 @@ conn.commit()
             terminal_id: "term_1".into(),
             pid: Some(42),
             path: sid.into(),
-            agent: "opencode".into(),
+            agent: Agent::OpenCode,
             source: "herdr:opencode".into(),
             kind: "id".into(),
             start: None,

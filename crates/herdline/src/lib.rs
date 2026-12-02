@@ -586,9 +586,9 @@ pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_attachmentW
 ) {
     env.with_env(|env| -> Result<_> {
         let mut chunk = env.convert_byte_array(&bytes)?;
-        let length = usize::try_from(length).map_err(|_| Error::BadReply)?;
+        let length = usize::try_from(length).map_err(|_| Error::InvalidRequest("chunk length"))?;
         if length > chunk.len() {
-            return Err(Error::BadReply);
+            return Err(Error::InvalidRequest("chunk length"));
         }
         chunk.truncate(length);
         attach::write(upload, chunk)

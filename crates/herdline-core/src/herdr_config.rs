@@ -7,6 +7,7 @@
 //! the server reload it, unless the config already sets `pane_scrollbars`.
 //! Ported from Bellterm #39.
 
+use crate::util::{sh};
 use crate::{Result, ssh::Exec};
 use herdr_client::{HERDR_CANDIDATES, shell_quote};
 use std::{thread, time::Duration};
@@ -53,10 +54,6 @@ fn ensure(exec: &Exec, session: &str) -> Result<bool> {
     }
     let written = exec.run(sh(&write_script(&patched, session)), TIMEOUT, LIMIT + 1)?;
     Ok(written.exit_status == Some(0))
-}
-
-fn sh(script: &str) -> String {
-    format!("/bin/sh -c {}", shell_quote(script))
 }
 
 /// Print the config; a missing one prints nothing, like an empty one.

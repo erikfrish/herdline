@@ -3,7 +3,24 @@
 //! events, not captured from a real Copilot CLI. Nothing here claims how a
 //! live Copilot writes; it pins what the reader does with such a log.
 
+use crate::transcript::Stop;
+use crate::agent::Agent;
 use super::*;
+use crate::{Error, Result};
+use serde_json::json;
+use super::super::{Identity, Read, Response, host_page};
+
+fn options(read: Read) -> Value {
+    <Copilot as HostReader>::options(read)
+}
+
+fn query_script(session: &str, pane: &str, expect: &Identity, options: &Value) -> String {
+    host_page::script(Copilot::TAG, Copilot::PYTHON, session, pane, expect, options)
+}
+
+fn response(reply: &Value, expect: &Identity, reset: bool) -> Result<Response> {
+    host_page::response::<Copilot>(reply, expect, reset)
+}
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
@@ -83,7 +100,7 @@ impl Host {
             terminal_id: "term_1".into(),
             pid: Some(42),
             path: sid.into(),
-            agent: "copilot".into(),
+            agent: Agent::Copilot,
             source: "herdr:copilot".into(),
             kind: "id".into(),
             start: None,
@@ -153,7 +170,7 @@ fn texts(page: &Response) -> Vec<String> {
 
 fn refused(result: Result<Response>) -> &'static str {
     match result {
-        Err(Error::UnsupportedFormat(format)) => format,
+        Err(Error::Transcript(Stop::UnsupportedFormat(format))) => format,
         other => panic!("{other:?}"),
     }
 }

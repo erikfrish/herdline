@@ -45,9 +45,17 @@ fn install_is_private_idempotent_and_reported() {
     assert_eq!(
         first["files"],
         serde_json::json!([
+            "herdline-constants.json",
             "herdline-core.ts",
             "herdline-dialogs.ts",
             "herdline-ingress.ts",
+            "ingress-control.ts",
+            "ingress-intercept.ts",
+            "ingress-records.ts",
+            "ingress-roles.ts",
+            "ingress-send.ts",
+            "ingress-server.ts",
+            "ingress-wire.ts",
             "live-subagents.ts",
             "package.json"
         ])

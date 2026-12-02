@@ -5,6 +5,10 @@
 //! into mailboxes the UI takes from, so a slow view coalesces frames instead
 //! of queueing them. Rarer events go through a small bounded queue.
 
+use crate::util::{lock};
+use crate::chat::{self, ChatHost};
+use crate::reply::Stop;
+use outbox::Outbox;
 use crate::{
     Error, Result, attach, clipboard,
     composer::{self, Refusal, Registry},
@@ -33,12 +37,14 @@ use std::{
     io,
     path::PathBuf,
     sync::{
-        Arc, Mutex, PoisonError,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
     },
     thread,
     time::Duration,
 };
+
+pub(crate) mod outbox;
 
 /// Rare events waiting for the UI; frames and snapshots never queue here.
 const EVENT_CAPACITY: usize = 64;
@@ -252,12 +258,7 @@ struct Targets {
 
 #[derive(Debug)]
 struct Shared {
-    events: Sender<UiEvent>,
-    /// The frame, its surface's scroll and the client grid, as one.
-    shown: Mutex<Shown>,
-    frame_fresh: AtomicBool,
-    view: Mutex<Option<String>>,
-    view_fresh: AtomicBool,
+    out: Outbox,
     boot: Mutex<Option<String>>,
     targets: Mutex<Targets>,
     /// Every pane of the latest snapshot, for the composer's checks.
@@ -280,18 +281,8 @@ struct Shared {
 
 impl Shared {
     fn emit(&self, event: UiEvent) {
-        if self
-            .events
-            .send_timeout(event, Duration::from_secs(1))
-            .is_err()
-        {
-            tracing::warn!("ui event dropped");
-        }
+        self.out.emit(event);
     }
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 enum Control {
@@ -319,20 +310,49 @@ impl std::fmt::Debug for Control {
     }
 }
 
+impl ChatHost for Herdr {
+    fn session(&self) -> &str {
+        &self.shared.session
+    }
+
+    fn boot(&self) -> Option<String> {
+        lock(&self.shared.boot).clone()
+    }
+
+    fn exec(&self) -> Option<ssh::Exec> {
+        lock(&self.shared.exec).clone()
+    }
+
+    fn with_omp<R>(
+        &self,
+        _pane: &str,
+        call: impl FnOnce(transcript::BackendSource<'_>) -> R,
+    ) -> Option<R> {
+        Some(call(transcript::BackendSource::Herdr(&self.shared.session)))
+    }
+
+    fn other_agent(&self, exec: &ssh::Exec, request: ingress::Request) -> Result<String> {
+        crate::agent_chat::run(exec, &self.shared.session, request)
+    }
+
+    fn stop(&self, exec: &ssh::Exec, request: &ingress::Request) -> String {
+        self.stop_pty(exec, request)
+    }
+}
+
 impl Herdr {
     /// Start connecting. Returns at once; progress and failure arrive as
     /// [`UiEvent`]s.
     pub fn connect(config: Config) -> Result<Self> {
         let (events_tx, events) = bounded(EVENT_CAPACITY);
         let shared = Arc::new(Shared {
-            events: events_tx,
-            shown: Mutex::new(Shown::opened(
-                config.options.surface_size.cols,
-                config.options.surface_size.rows,
-            )),
-            frame_fresh: AtomicBool::default(),
-            view: Mutex::default(),
-            view_fresh: AtomicBool::default(),
+            out: Outbox::new(
+                events_tx,
+                Shown::opened(
+                    config.options.surface_size.cols,
+                    config.options.surface_size.rows,
+                ),
+            ),
             boot: Mutex::default(),
             targets: Mutex::default(),
             registry: Mutex::default(),
@@ -400,22 +420,16 @@ impl Herdr {
     }
 
     pub fn take_frame(&self) -> Option<Arc<RenderFrame>> {
-        self.shared.frame_fresh.store(false, Ordering::Release);
-        lock(&self.shared.shown).frame().cloned()
+        self.shared.out.take_frame()
     }
 
     pub fn take_view(&self) -> Option<String> {
-        self.shared.view_fresh.store(false, Ordering::Release);
-        lock(&self.shared.view).clone()
+        self.shared.out.take_view()
     }
 
     /// Text of the last frame between two cells, for copying a selection.
     pub fn text(&self, start: (u16, u16), end: (u16, u16)) -> String {
-        lock(&self.shared.shown)
-            .frame()
-            .as_ref()
-            .map(|frame| frame.text(start, end))
-            .unwrap_or_default()
+        self.shared.out.text(start, end)
     }
 
     fn boot(&self) -> Result<String> {
@@ -436,62 +450,16 @@ impl Herdr {
     }
 
     /// One call to the pane's OMP ingress endpoint, as JSON; see
-    /// [`ingress`]. A send is refused while the pane's last PTY delivery
-    /// is unsettled, as a PTY delivery would be. Blocks on the host: call
-    /// it from a background thread.
+    /// [`ingress`]. Blocks on the host: call it from a background thread.
     pub fn ingress(&self, request: &str) -> Result<String> {
-        let request: ingress::Request = serde_json::from_str(request)?;
-        if request.session != self.shared.session
-            || lock(&self.shared.boot).as_deref() != Some(request.boot.as_str())
-        {
-            return Ok(delivery::refused(Refusal::BootChanged));
-        }
-        if request.op == ingress::Op::Send && hold::holds().is_held(&request.target()) {
-            return Ok(delivery::refused(Refusal::Unsettled));
-        }
-        let Some(exec) = lock(&self.shared.exec).clone() else {
-            // Nothing was sent: a send is refused, the rest have no answer.
-            return match request.op {
-                ingress::Op::Send => {
-                    Ok(json!({"outcome": "refused", "reason": "not_connected"}).to_string())
-                }
-                _ => Err(Error::NotReady),
-            };
-        };
-        if request.op == ingress::Op::Abort
-            && !matches!(request.instance.agent.as_str(), "opencode" | "kilo")
-        {
-            // OMP's own abort first, where its endpoint offers one; the pane's
-            // key only when nothing went there.
-            if request.instance.agent == "omp" {
-                let reply = ingress::run(&exec, transcript::BackendSource::Herdr(&self.shared.session), request.clone())?;
-                if ingress::reached(&reply) {
-                    return Ok(reply);
-                }
-            }
-            return Ok(self.stop_pty(&exec, &request));
-        }
-        if request.instance.agent == "omp" {
-            ingress::run(&exec, transcript::BackendSource::Herdr(&self.shared.session), request)
-        } else {
-            crate::agent_chat::run(&exec, &self.shared.session, request)
-        }
+        chat::ingress(self, serde_json::from_str(request)?)
     }
 
     /// One control call to the pane's OMP ingress endpoint (commands,
     /// models, thinking, context), as JSON; see [`ingress::control`]. Blocks
     /// on the host: call it from a background thread.
     pub fn omp_control(&self, request: &str) -> Result<String> {
-        let request: ingress::Control = serde_json::from_str(request)?;
-        if request.session != self.shared.session
-            || lock(&self.shared.boot).as_deref() != Some(request.boot.as_str())
-        {
-            return Ok(ingress::control_failed("boot_changed"));
-        }
-        let Some(exec) = lock(&self.shared.exec).clone() else {
-            return Ok(ingress::control_failed("not_connected"));
-        };
-        ingress::control(&exec, transcript::BackendSource::Herdr(&self.shared.session), request)
+        chat::omp_control(self, serde_json::from_str(request)?)
     }
 
     /// Stop the instance's working turn with the one key its runtime takes
@@ -504,11 +472,12 @@ impl Herdr {
         let refused = |reason: pty::Refusal| {
             // The one record of why no key went: the app shows it in words.
             tracing::info!(?reason, "stop refused");
-            json!({"route": "pty", "outcome": "refused", "reason": reason}).to_string()
+            Stop::Refused { reason }.json()
         };
-        let uncertain =
-            json!({"route": "pty", "outcome": "uncertain", "reason": Refusal::Unconfirmed})
-                .to_string();
+        let uncertain = Stop::Uncertain {
+            reason: Refusal::Unconfirmed,
+        }
+        .json();
         let pane = request.pane.as_str();
         let instance = &request.instance;
         let target = request.target();
@@ -518,7 +487,7 @@ impl Herdr {
             return refused(pty::Refusal::AgentChanged);
         }
         // Where the history stood before the key: only lines after it count.
-        let confirms = pty::confirms(&instance.agent);
+        let confirms = pty::confirms(instance.agent);
         let read = |read| {
             let request = transcript::Request {
                 pane: pane.to_owned(),
@@ -567,7 +536,7 @@ impl Herdr {
                 surface,
                 &request.boot,
                 pane,
-                &instance.agent,
+                instance.agent,
                 screen.as_deref(),
             )
         });
@@ -633,7 +602,7 @@ impl Herdr {
                 && pty::shows_stop(&page.entries)
                 && fenced(self.read_instance(pane).as_ref())
             {
-                return json!({"route": "pty", "outcome": "stopped", "key": key}).to_string();
+                return Stop::Stopped { key }.json();
             }
         }
         uncertain
@@ -735,7 +704,7 @@ impl Herdr {
     /// `decide` with the latest registry and what is shown, all locked.
     fn with_surface<T>(&self, decide: impl FnOnce(&Registry, &composer::Surface<'_>) -> T) -> T {
         let registry = lock(&self.shared.registry);
-        let shown = lock(&self.shared.shown);
+        let shown = self.shared.out.shown();
         let popup_open = lock(&self.shared.targets).popup.is_some();
         decide(&registry, &shown.surface(popup_open))
     }
@@ -1030,7 +999,7 @@ impl Herdr {
     pub fn resize(&self, options: ConnectOptions) -> Result<()> {
         let boot = self.boot()?;
         let size = options.surface_size;
-        let mut shown = lock(&self.shared.shown);
+        let mut shown = self.shared.out.shown();
         let before = shown.request(size.cols, size.rows);
         let sent = self.handle.resize(&boot, options);
         if sent.is_err() {
@@ -1109,12 +1078,64 @@ enum Inner {
     Closed(Receiver<UiEvent>),
 }
 
-/// What a connection refused before it started answers every call with.
-fn not_connected() -> Error {
-    Error::NotReady
+/// Declares [`Connection`] once, from the calls the UI makes that either
+/// backend answers, and forwards each to the backend's own method of the
+/// same name. A backend that lacks one does not compile.
+macro_rules! connection {
+    ($($(#[$doc:meta])* fn $name:ident(&self $(, $arg:ident: $ty:ty)*) -> $ret:ty;)*) => {
+        /// What both backends answer for the UI, one call each.
+        pub(crate) trait Connection {
+            $($(#[$doc])* fn $name(&self $(, $arg: $ty)*) -> $ret;)*
+        }
+
+        impl Connection for Herdr {
+            $(fn $name(&self $(, $arg: $ty)*) -> $ret {
+                Herdr::$name(self $(, $arg)*)
+            })*
+        }
+
+        impl Connection for crate::herdr_core::Core {
+            $(fn $name(&self $(, $arg: $ty)*) -> $ret {
+                crate::herdr_core::Core::$name(self $(, $arg)*)
+            })*
+        }
+    };
+}
+
+connection! {
+    fn transcript(&self, request: &str) -> Result<String>;
+    fn ingress(&self, request: &str) -> Result<String>;
+    fn omp_control(&self, request: &str) -> Result<String>;
+    fn omp_chat_integration(&self, action: &str) -> Result<String>;
+    fn composer_instance(&self, pane: &str) -> Result<String>;
+    fn key(&self, pane: Option<&str>, code: i32, meta: i32, unicode: Option<char>, repeat: bool) -> Result<bool>;
+    fn chord(&self, pane: Option<&str>, ch: char, meta: i32) -> Result<()>;
+    fn text_input(&self, pane: Option<&str>, text: &str) -> Result<()>;
+    fn paste(&self, pane: Option<&str>, text: &str) -> Result<()>;
+    fn composer_check(&self, pane: &str, viewport: Option<&str>) -> Result<String>;
+    fn composer_deliver(&self, request: &str) -> Result<String>;
+    fn attachment_begin(&self, request: &str) -> Result<String>;
+    fn attachment_discard(&self, attachment: &str) -> Result<()>;
+    fn composer_steer(&self, request: &str) -> Result<String>;
+    fn composer_steer_enter(&self, target: &str, receipt: &str, viewport: Option<&str>) -> Result<String>;
+    fn touch(&self, pane: &str, kind: Touch, column: u16, row: u16, lines: u16) -> Result<()>;
+    fn resize(&self, options: ConnectOptions) -> Result<()>;
+    fn request(&self, method: &str, params: Value) -> Result<String>;
+    fn agent_launchers(&self) -> Result<String>;
+    fn start_agent(&self, request: &str) -> Result<String>;
 }
 
 impl Session {
+    /// The backend that answers calls; a connection refused before it
+    /// started answers every one with [`Error::NotReady`].
+    fn conn(&self) -> Result<&dyn Connection> {
+        match &self.0 {
+            Inner::Herdr(herdr) => Ok(herdr),
+            Inner::Core(core) => Ok(core),
+            Inner::Closed(_) => Err(Error::NotReady),
+        }
+    }
+
     /// Start connecting. Returns at once; progress and failure arrive as
     /// [`UiEvent`]s.
     pub fn connect(config: Config) -> Result<Self> {
@@ -1166,11 +1187,27 @@ impl Session {
         }
     }
 
-    pub fn transcript(&self, request: &str) -> Result<String> {
+    pub fn set_theme(&self, theme: Theme) {
         match &self.0 {
-            Inner::Herdr(herdr) => herdr.transcript(request),
-            Inner::Core(core) => core.transcript(request),
-            Inner::Closed(_) => Err(not_connected()),
+            Inner::Herdr(herdr) => herdr.set_theme(theme),
+            Inner::Core(core) => core.set_theme(theme),
+            Inner::Closed(_) => {}
+        }
+    }
+
+    pub fn check_liveness(&self) {
+        match &self.0 {
+            Inner::Herdr(herdr) => herdr.check_liveness(),
+            Inner::Core(core) => core.check_liveness(),
+            Inner::Closed(_) => {}
+        }
+    }
+
+    pub fn disconnect(&self) {
+        match &self.0 {
+            Inner::Herdr(herdr) => herdr.disconnect(),
+            Inner::Core(core) => core.disconnect(),
+            Inner::Closed(_) => {}
         }
     }
 
@@ -1197,109 +1234,6 @@ impl Session {
         }
     }
 
-    pub fn ingress(&self, request: &str) -> Result<String> {
-        match &self.0 {
-            Inner::Herdr(herdr) => herdr.ingress(request),
-            Inner::Core(core) => core.ingress(request),
-            Inner::Closed(_) => Err(not_connected()),
-        }
-    }
-
-    pub fn omp_control(&self, request: &str) -> Result<String> {
-        match &self.0 {
-            Inner::Herdr(herdr) => herdr.omp_control(request),
-            Inner::Core(core) => core.omp_control(request),
-            Inner::Closed(_) => Err(not_connected()),
-        }
-    }
-
-    pub fn omp_chat_integration(&self, action: &str) -> Result<String> {
-        match &self.0 {
-            Inner::Herdr(herdr) => herdr.omp_chat_integration(action),
-            Inner::Core(core) => core.omp_chat_integration(action),
-            Inner::Closed(_) => Err(not_connected()),
-        }
-    }
-
-    pub fn composer_instance(&self, pane: &str) -> Result<String> {
-        match &self.0 {
-            Inner::Herdr(herdr) => herdr.composer_instance(pane),
-            Inner::Core(core) => core.composer_instance(pane),
-            Inner::Closed(_) => Err(not_connected()),
-        }
-    }
-
-    pub fn key(
-        &self,
-        pane: Option<&str>,
-        code: i32,
-        meta: i32,
-        unicode: Option<char>,
-        repeat: bool,
-    ) -> Result<bool> {
-        match &self.0 {
-            Inner::Herdr(herdr) => herdr.key(pane, code, meta, unicode, repeat),
-            Inner::Core(core) => core.key(pane, code, meta, unicode, repeat),
-            Inner::Closed(_) => Err(not_connected()),
-        }
-    }
-
-    pub fn chord(&self, pane: Option<&str>, ch: char, meta: i32) -> Result<()> {
-        match &self.0 {
-            Inner::Herdr(herdr) => herdr.chord(pane, ch, meta),
-            Inner::Core(core) => core.chord(pane, ch, meta),
-            Inner::Closed(_) => Err(not_connected()),
-        }
-    }
-
-    pub fn text_input(&self, pane: Option<&str>, text: &str) -> Result<()> {
-        match &self.0 {
-            Inner::Herdr(herdr) => herdr.text_input(pane, text),
-            Inner::Core(core) => core.text_input(pane, text),
-            Inner::Closed(_) => Err(not_connected()),
-        }
-    }
-
-    pub fn paste(&self, pane: Option<&str>, text: &str) -> Result<()> {
-        match &self.0 {
-            Inner::Herdr(herdr) => herdr.paste(pane, text),
-            Inner::Core(core) => core.paste(pane, text),
-            Inner::Closed(_) => Err(not_connected()),
-        }
-    }
-
-    pub fn composer_check(&self, pane: &str, viewport: Option<&str>) -> Result<String> {
-        match &self.0 {
-            Inner::Herdr(herdr) => herdr.composer_check(pane, viewport),
-            Inner::Core(core) => core.composer_check(pane, viewport),
-            Inner::Closed(_) => Err(not_connected()),
-        }
-    }
-
-    pub fn composer_deliver(&self, request: &str) -> Result<String> {
-        match &self.0 {
-            Inner::Herdr(herdr) => herdr.composer_deliver(request),
-            Inner::Core(core) => core.composer_deliver(request),
-            Inner::Closed(_) => Err(not_connected()),
-        }
-    }
-
-    pub fn attachment_begin(&self, request: &str) -> Result<String> {
-        match &self.0 {
-            Inner::Herdr(herdr) => herdr.attachment_begin(request),
-            Inner::Core(core) => core.attachment_begin(request),
-            Inner::Closed(_) => Err(not_connected()),
-        }
-    }
-
-    pub fn attachment_discard(&self, attachment: &str) -> Result<()> {
-        match &self.0 {
-            Inner::Herdr(herdr) => herdr.attachment_discard(attachment),
-            Inner::Core(core) => core.attachment_discard(attachment),
-            Inner::Closed(_) => Err(not_connected()),
-        }
-    }
-
     /// Hold `target` until the user unlocks it; process-wide, any backend.
     pub fn composer_hold(target: &str) -> Result<()> {
         Herdr::composer_hold(target)
@@ -1309,93 +1243,88 @@ impl Session {
         Herdr::composer_unlock(target)
     }
 
-    pub fn composer_steer(&self, request: &str) -> Result<String> {
-        match &self.0 {
-            Inner::Herdr(herdr) => herdr.composer_steer(request),
-            Inner::Core(core) => core.composer_steer(request),
-            Inner::Closed(_) => Err(not_connected()),
-        }
-    }
-
-    pub fn composer_steer_enter(
-        &self,
-        target: &str,
-        receipt: &str,
-        viewport: Option<&str>,
-    ) -> Result<String> {
-        match &self.0 {
-            Inner::Herdr(herdr) => herdr.composer_steer_enter(target, receipt, viewport),
-            Inner::Core(core) => core.composer_steer_enter(target, receipt, viewport),
-            Inner::Closed(_) => Err(not_connected()),
-        }
-    }
-
     pub fn composer_steer_cancel(target: &str) -> Result<()> {
         Herdr::composer_steer_cancel(target)
     }
 
+    pub fn transcript(&self, request: &str) -> Result<String> {
+        self.conn()?.transcript(request)
+    }
+
+    pub fn ingress(&self, request: &str) -> Result<String> {
+        self.conn()?.ingress(request)
+    }
+
+    pub fn omp_control(&self, request: &str) -> Result<String> {
+        self.conn()?.omp_control(request)
+    }
+
+    pub fn omp_chat_integration(&self, action: &str) -> Result<String> {
+        self.conn()?.omp_chat_integration(action)
+    }
+
+    pub fn composer_instance(&self, pane: &str) -> Result<String> {
+        self.conn()?.composer_instance(pane)
+    }
+
+    pub fn key(&self, pane: Option<&str>, code: i32, meta: i32, unicode: Option<char>, repeat: bool) -> Result<bool> {
+        self.conn()?.key(pane, code, meta, unicode, repeat)
+    }
+
+    pub fn chord(&self, pane: Option<&str>, ch: char, meta: i32) -> Result<()> {
+        self.conn()?.chord(pane, ch, meta)
+    }
+
+    pub fn text_input(&self, pane: Option<&str>, text: &str) -> Result<()> {
+        self.conn()?.text_input(pane, text)
+    }
+
+    pub fn paste(&self, pane: Option<&str>, text: &str) -> Result<()> {
+        self.conn()?.paste(pane, text)
+    }
+
+    pub fn composer_check(&self, pane: &str, viewport: Option<&str>) -> Result<String> {
+        self.conn()?.composer_check(pane, viewport)
+    }
+
+    pub fn composer_deliver(&self, request: &str) -> Result<String> {
+        self.conn()?.composer_deliver(request)
+    }
+
+    pub fn attachment_begin(&self, request: &str) -> Result<String> {
+        self.conn()?.attachment_begin(request)
+    }
+
+    pub fn attachment_discard(&self, attachment: &str) -> Result<()> {
+        self.conn()?.attachment_discard(attachment)
+    }
+
+    pub fn composer_steer(&self, request: &str) -> Result<String> {
+        self.conn()?.composer_steer(request)
+    }
+
+    pub fn composer_steer_enter(&self, target: &str, receipt: &str, viewport: Option<&str>) -> Result<String> {
+        self.conn()?.composer_steer_enter(target, receipt, viewport)
+    }
+
     pub fn touch(&self, pane: &str, kind: Touch, column: u16, row: u16, lines: u16) -> Result<()> {
-        match &self.0 {
-            Inner::Herdr(herdr) => herdr.touch(pane, kind, column, row, lines),
-            Inner::Core(core) => core.touch(pane, kind, column, row, lines),
-            Inner::Closed(_) => Err(not_connected()),
-        }
+        self.conn()?.touch(pane, kind, column, row, lines)
     }
 
     pub fn resize(&self, options: ConnectOptions) -> Result<()> {
-        match &self.0 {
-            Inner::Herdr(herdr) => herdr.resize(options),
-            Inner::Core(core) => core.resize(options),
-            Inner::Closed(_) => Err(not_connected()),
-        }
-    }
-
-    pub fn set_theme(&self, theme: Theme) {
-        match &self.0 {
-            Inner::Herdr(herdr) => herdr.set_theme(theme),
-            Inner::Core(core) => core.set_theme(theme),
-            Inner::Closed(_) => {}
-        }
+        self.conn()?.resize(options)
     }
 
     pub fn request(&self, method: &str, params: Value) -> Result<String> {
-        match &self.0 {
-            Inner::Herdr(herdr) => herdr.request(method, params),
-            Inner::Core(core) => core.request(method, params),
-            Inner::Closed(_) => Err(not_connected()),
-        }
+        self.conn()?.request(method, params)
     }
 
     pub fn agent_launchers(&self) -> Result<String> {
-        match &self.0 {
-            Inner::Herdr(herdr) => herdr.agent_launchers(),
-            Inner::Core(core) => core.agent_launchers(),
-            Inner::Closed(_) => Err(not_connected()),
-        }
+        self.conn()?.agent_launchers()
     }
 
     pub fn start_agent(&self, request: &str) -> Result<String> {
-        match &self.0 {
-            Inner::Herdr(herdr) => herdr.start_agent(request),
-            Inner::Core(core) => core.start_agent(request),
-            Inner::Closed(_) => Err(not_connected()),
-        }
-    }
-
-    pub fn check_liveness(&self) {
-        match &self.0 {
-            Inner::Herdr(herdr) => herdr.check_liveness(),
-            Inner::Core(core) => core.check_liveness(),
-            Inner::Closed(_) => {}
-        }
-    }
-
-    pub fn disconnect(&self) {
-        match &self.0 {
-            Inner::Herdr(herdr) => herdr.disconnect(),
-            Inner::Core(core) => core.disconnect(),
-            Inner::Closed(_) => {}
-        }
+        self.conn()?.start_agent(request)
     }
 }
 
@@ -1543,7 +1472,7 @@ impl Pump {
                     .collect();
                 // The frame and its popup are published under one hold of
                 // `shown`, so a composer check sees them as one surface.
-                let mut shown = lock(&self.shared.shown);
+                let mut shown = self.shared.out.shown();
                 {
                     let mut targets = lock(&self.shared.targets);
                     targets.popup = surface.popup.as_ref().map(|p| p.terminal_id.clone());
@@ -1566,9 +1495,7 @@ impl Pump {
                 }
                 shown.publish(frame, scroll);
                 drop(shown);
-                if !self.shared.frame_fresh.swap(true, Ordering::AcqRel) {
-                    self.shared.emit(UiEvent::Frame);
-                }
+                self.shared.out.announce_frame();
             }
             Err(error) => tracing::warn!(%error, "surface not shown"),
         }
@@ -1599,10 +1526,7 @@ impl Pump {
                 self.send_theme();
                 match serde_json::to_string(&ShellView::from(&*snapshot)) {
                     Ok(view) => {
-                        *lock(&self.shared.view) = Some(view);
-                        if !self.shared.view_fresh.swap(true, Ordering::AcqRel) {
-                            self.shared.emit(UiEvent::Snapshot);
-                        }
+                        self.shared.out.publish_view(view);
                     }
                     Err(error) => tracing::warn!(%error, "shell view not encoded"),
                 }

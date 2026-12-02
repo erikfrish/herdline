@@ -10,6 +10,7 @@
 //! steps (see [`crate::steer`]). Everything else fails closed and leaves
 //! the text with the user.
 
+use crate::agent::Agent;
 use crate::render::{RenderFrame, flags};
 use crate::transcript::Identity;
 use crate::visible::{self, Bind, Grid, Viewport};
@@ -28,6 +29,13 @@ pub const MAX_TEXT_BYTES: usize = 64 * 1024;
 #[serde(rename_all = "snake_case")]
 pub enum Refusal {
     NotConnected,
+    /// This phone does not hold the pane's size, so a core terminal takes no
+    /// input from it.
+    TakesSize,
+    /// The core's command queue is full.
+    QueueFull,
+    /// A core terminal takes no image pastes; they go through the ingress.
+    CoreImageNeedsIngress,
     BootChanged,
     PaneMissing,
     AgentChanged,
@@ -281,10 +289,12 @@ impl Program {
     fn of(agent: Option<&str>) -> Self {
         match agent {
             None => Self::Terminal,
-            Some(name) if name.eq_ignore_ascii_case("omp") => Self::Omp,
-            Some(name) if name.eq_ignore_ascii_case("pi") => Self::Pi,
-            Some(name) if name.eq_ignore_ascii_case("claude") => Self::Claude,
-            Some(_) => Self::OtherAgent,
+            Some(name) => match Agent::parse_ignore_case(name) {
+                Some(Agent::Omp) => Self::Omp,
+                Some(Agent::Pi) => Self::Pi,
+                Some(Agent::Claude) => Self::Claude,
+                _ => Self::OtherAgent,
+            },
         }
     }
 

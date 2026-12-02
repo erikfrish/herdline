@@ -1,6 +1,7 @@
 //! The `herdline-core` thread: connects, then owns the link's writer, the
 //! document, the terminal records and every libghostty terminal.
 
+use super::docindex::DocIndex;
 use super::{
     Command, Shared,
     doc::{self, Edit},
@@ -159,15 +160,7 @@ pub(super) struct Pump {
     pub visible_terminal: Option<String>,
     /// One attempt per visible terminal and process. Losing a stream never steals it back in a loop.
     pub attempted_terminal: Option<(String, u64)>,
-    /// The pane each terminal shows, from the document; an omp-native host
-    /// terminal maps to the mod block that shows its OMP.
-    pub pane_of: HashMap<String, String>,
-    pub terminal_of: HashMap<String, String>,
-    /// omp-native blocks by session id, from the document.
-    pub native_of: HashMap<String, String>,
-    /// The host terminal of each omp-native block: read for Chat, never
-    /// attached, drawn or typed into (it is not in `terminal_of`).
-    pub host_of: HashMap<String, String>,
+    pub docs: DocIndex,
     pub claims: Claims,
     pub verified: Sender<Verified>,
     pub size: (u16, u16),
@@ -267,10 +260,7 @@ pub(super) fn run(
         interactive: HashMap::new(),
         visible_terminal: None,
         attempted_terminal: None,
-        pane_of: HashMap::new(),
-        terminal_of: HashMap::new(),
-        native_of: HashMap::new(),
-        host_of: HashMap::new(),
+        docs: DocIndex::default(),
         claims: Claims::default(),
         verified,
         size: (
@@ -410,9 +400,12 @@ impl Pump {
         *lock(&self.shared.exec) = None;
         *lock(&self.shared.closer) = None;
         *lock(&self.shared.registry) = Registry::default();
-        lock(&self.shared.instances).clear();
-        lock(&self.shared.hookless).clear();
-        lock(&self.shared.interactive).clear();
+        {
+            let mut index = lock(&self.shared.index);
+            index.instances.clear();
+            index.hookless.clear();
+            index.interactive.clear();
+        }
         self.shared.emit(UiEvent::Disconnected { reason });
     }
 
@@ -457,7 +450,7 @@ impl Pump {
                 pane,
                 text,
             } => {
-                let Some(terminal) = self.terminal_of.get(&pane).cloned() else {
+                let Some(terminal) = self.docs.terminal_of.get(&pane).cloned() else {
                     // Nothing went: the answer releases the hold.
                     crate::hold::holds().answered(self.shared.link, &receipt);
                     self.refuse(&receipt, "missing", "pane_missing");
@@ -486,7 +479,7 @@ impl Pump {
                 fence,
             } => {
                 if let Some((pane, terminal)) = fence
-                    && self.terminal_of.get(&pane) != Some(&terminal)
+                    && self.docs.terminal_of.get(&pane) != Some(&terminal)
                 {
                     self.refuse(&id, "pane_changed", "pane_changed");
                     return Ok(());
@@ -625,10 +618,10 @@ impl Pump {
         if panes.is_empty() {
             return;
         }
-        let mut shared = lock(&self.shared.interactive);
+        let mut shared = lock(&self.shared.index);
         for pane in panes {
             self.interactive.remove(&pane);
-            shared.remove(&pane);
+            shared.interactive.remove(&pane);
         }
         self.dirty_view = true;
     }
@@ -705,7 +698,7 @@ impl Pump {
         self.dirty_sync = true;
         let current = target.as_ref().is_none_or(|(pane, pid)| {
             self.visible_terminal.as_ref() == Some(pane)
-                && self.terminal_of.get(pane) == Some(&terminal)
+                && self.docs.terminal_of.get(pane) == Some(&terminal)
                 && self.records.get(&terminal).and_then(|record| record["pid"].as_u64()) == Some(*pid)
                 && self.placed().iter().any(|part| part.pane == *pane)
         });
@@ -792,7 +785,7 @@ impl Pump {
         self.channels.insert(channel, terminal.clone());
         if let Some((pane, _)) = target {
             self.interactive.insert(pane.clone(), terminal.clone());
-            lock(&self.shared.interactive).insert(pane);
+            lock(&self.shared.index).interactive.insert(pane);
             self.dirty_view = true;
         }
         // A program asking its terminal for colours (OSC 10/11) is answered by the core from the
@@ -927,7 +920,6 @@ impl Pump {
                 Some(run) => format!("core-{id}-{pid}+{run}-{epoch}"),
                 None => format!("core-{id}-{pid}-{epoch}"),
             };
-            *lock(&self.shared.boot) = Some(self.boot.clone());
             lock(&self.shared.registry).boot = Some(self.boot.clone());
             self.emit(UiEvent::Connected {
                 server_version: self.server_version.clone(),
@@ -994,34 +986,13 @@ impl Pump {
     /// The document changed: indexes, claims, attachments and the view
     /// follow.
     pub(super) fn document_changed(&mut self) {
-        self.pane_of.clear();
-        self.terminal_of.clear();
-        self.native_of.clear();
-        for space in doc::space_list(&self.doc) {
-            for tab in doc::tabs(space) {
-                let Some(root) = tab.get("root") else {
-                    continue;
-                };
-                for block in doc::blocks(root) {
-                    if let doc::Content::Terminal(terminal) = doc::content(block) {
-                        let pane = doc::id(block).to_owned();
-                        self.pane_of
-                            .entry(terminal.to_owned())
-                            .or_insert_with(|| pane.clone());
-                        self.terminal_of.insert(pane, terminal.to_owned());
-                    } else if let Some(session) = doc::native_session(block) {
-                        self.native_of.insert(session.to_owned(), doc::id(block).to_owned());
-                    }
-                }
-            }
-        }
-        self.host_of.clear();
+        self.docs.rebuild(&self.doc);
         self.index_hosts();
         // A pane that left the document is no longer held.
         let gone: Vec<String> = self
             .interactive
             .iter()
-            .filter(|(pane, terminal)| self.terminal_of.get(*pane) != Some(*terminal))
+            .filter(|(pane, terminal)| self.docs.terminal_of.get(*pane) != Some(*terminal))
             .map(|(_, terminal)| terminal.clone())
             .collect();
         for terminal in gone {
@@ -1038,25 +1009,8 @@ impl Pump {
     /// Pair each omp-native block with the live terminal labelled with its
     /// session, as records and the document change.
     pub(super) fn index_hosts(&mut self) {
-        let hosts: HashMap<String, String> = self
-            .records
-            .iter()
-            .filter(|(_, record)| record["state"] == "live")
-            .filter_map(|(address, record)| {
-                let pane = self.native_of.get(record["labels"]["omp-native"].as_str()?)?;
-                Some((pane.clone(), address.clone()))
-            })
-            .collect();
-        for terminal in self.host_of.values() {
-            if !hosts.values().any(|now| now == terminal) {
-                self.pane_of.remove(terminal);
-            }
-        }
-        for (pane, terminal) in &hosts {
-            self.pane_of.entry(terminal.clone()).or_insert_with(|| pane.clone());
-        }
-        lock(&self.shared.hosts).clone_from(&hosts);
-        self.host_of = hosts;
+        self.docs.pair_hosts(&self.records);
+        lock(&self.shared.index).hosts.clone_from(&self.docs.host_of);
     }
 
     fn replace_records(&mut self, terminals: &Value) {
@@ -1210,8 +1164,8 @@ impl Pump {
 
     /// A pane's status moved: notify for a finish, a block or an error.
     fn status_changed(&mut self, terminal: &str, now: Option<&str>) {
-        if let Some(pane) = self.pane_of.get(terminal)
-            && let Some(core) = lock(&self.shared.instances).get_mut(pane)
+        if let Some(pane) = self.docs.pane_of.get(terminal)
+            && let Some(core) = lock(&self.shared.index).instances.get_mut(pane)
         {
             core.status = super::view::status(now).to_owned();
         }
@@ -1229,7 +1183,7 @@ impl Pump {
             title,
             body: Some(now.to_owned()),
             attention: matches!(now, "blocked" | "error"),
-            pane: self.pane_of.get(terminal).cloned(),
+            pane: self.docs.pane_of.get(terminal).cloned(),
         });
     }
 

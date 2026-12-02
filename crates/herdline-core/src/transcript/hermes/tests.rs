@@ -3,7 +3,24 @@
 //! reader touches), not captured from a real Hermes. Nothing here claims how
 //! a live Hermes writes; it pins what the reader does with such rows.
 
+use crate::transcript::Stop;
+use crate::agent::Agent;
 use super::*;
+use crate::{Error, Result};
+use serde_json::json;
+use super::super::{Identity, Read, Response, host_page};
+
+fn options(read: Read) -> Value {
+    <Hermes as HostReader>::options(read)
+}
+
+fn query_script(session: &str, pane: &str, expect: &Identity, options: &Value) -> String {
+    host_page::script(Hermes::TAG, Hermes::PYTHON, session, pane, expect, options)
+}
+
+fn response(reply: &Value, expect: &Identity, reset: bool) -> Result<Response> {
+    host_page::response::<Hermes>(reply, expect, reset)
+}
 use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command};
 
 const SID: &str = "20261112_010203_aaaa";
@@ -101,7 +118,7 @@ impl Host {
             terminal_id: "term_1".into(),
             pid: Some(42),
             path: sid.into(),
-            agent: "hermes".into(),
+            agent: Agent::Hermes,
             source: "herdr:hermes".into(),
             kind: "id".into(),
             start: None,
@@ -250,10 +267,10 @@ fn another_schema_format_is_refused_with_both_formats() {
             json!({"version": [found], "sessions": [session(SID)], "messages": [message(SID, "user", "hidden")]}),
         );
         match host.page(SID, Read::Tail) {
-            Err(Error::UnsupportedHermes {
+            Err(Error::Transcript(Stop::UnsupportedHermes{
                 found: got,
                 supported,
-            }) => {
+            })) => {
                 assert_eq!(got, Some(found));
                 assert_eq!(supported, SCHEMA_VERSION);
             }
@@ -271,7 +288,7 @@ fn a_store_naming_no_single_format_is_refused_without_one() {
             json!({"version": version, "sessions": [session(SID)], "messages": [message(SID, "user", "hidden")]}),
         );
         match host.page(SID, Read::Tail) {
-            Err(Error::UnsupportedHermes { found, supported }) => {
+            Err(Error::Transcript(Stop::UnsupportedHermes{ found, supported })) => {
                 assert_eq!(found, None);
                 assert_eq!(supported, SCHEMA_VERSION);
             }

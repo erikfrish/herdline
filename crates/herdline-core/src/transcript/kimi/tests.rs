@@ -4,6 +4,8 @@
 //! claims how a live Kimi writes; it pins what the reader does with such a
 //! journal.
 
+use crate::transcript::Stop;
+use crate::agent::Agent;
 use super::*;
 use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command};
 
@@ -375,7 +377,7 @@ impl Host {
             terminal_id: "term_1".into(),
             pid: foreground_pid(&self.process),
             path: sid.into(),
-            agent: "kimi".into(),
+            agent: Agent::Kimi,
             source: "herdr:kimi".into(),
             kind: "id".into(),
             start: None,
@@ -406,7 +408,7 @@ impl Host {
 
 fn refused(result: Result<Response>) -> &'static str {
     match result {
-        Err(Error::UnsupportedFormat(format)) => format,
+        Err(Error::Transcript(Stop::UnsupportedFormat(format))) => format,
         other => panic!("{other:?}"),
     }
 }

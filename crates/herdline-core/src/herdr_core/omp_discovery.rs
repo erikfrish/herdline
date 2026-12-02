@@ -46,12 +46,7 @@ impl Action {
 pub(crate) fn command(action: Action) -> String {
     let mut command = format!("python3 -c {} {}", shell_quote(SCRIPT), action.word());
     if action != Action::Uninstall {
-        for payload in [
-            crate::host_assets::OMP_CORE,
-            crate::host_assets::OMP_INGRESS,
-            crate::host_assets::OMP_SUBAGENTS,
-            crate::host_assets::OMP_DIALOGS,
-        ] {
+        for (_, payload) in crate::host_assets::OMP_RUNTIME {
             command.push_str(&format!(" '{}'", STANDARD.encode(payload)));
         }
     }
