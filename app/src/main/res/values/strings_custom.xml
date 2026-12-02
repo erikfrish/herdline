@@ -93,14 +93,11 @@
     <string name="live_summary_chip_working">%1$d work</string>
     <string name="live_summary_chip_waiting">%1$d wait</string>
     <string name="live_summary_chip_idle">%1$d idle</string>
-    <string name="live_lock_detail">Live update lock detail</string>
-    <string name="live_lock_detail_help">Chosen when you pin a live update. Alert and done notifications keep the setting above.</string>
-    <string name="lock_state_only">State only</string>
     <string name="live_promotion">Live Update status</string>
     <string name="live_promotion_settings">Open Android settings</string>
     <string name="live_promotion_settings_missing">This Android has no settings page for Herdline\'s notifications. Open Settings › Apps › Herdline › Notifications.</string>
     <string name="promotion_off">Live updates are off.</string>
-    <string name="promotion_no_card">No live update now: no pinned agent is working.</string>
+    <string name="promotion_no_card">No live update is showing now.</string>
     <string name="promotion_stale">Not connected: not shown as live</string>
     <string name="promotion_finished">Finished: the brief Done card is an ordinary notification, not a live update</string>
     <string name="promotion_unsupported">Android 16 or newer is required; this version shows an ordinary notification instead.</string>
@@ -156,7 +153,7 @@
     <string name="restore_composer_confirm">Keyboard suggestions in the terminal go back to off. Nodes, keys and drafts stay.</string>
     <string name="restore_layout_confirm">Session layout, the open or folded sidebar, tab order, the header swipes toggle, Tabs view, the start filter, both hide toggles and every control on the Controls page go back to their defaults. Pins stay. Nodes, keys and drafts stay.</string>
     <string name="restore_controls_confirm">Every + menu entry and Tabs list section comes back, in the original order. Nodes, keys and drafts stay.</string>
-    <string name="restore_notifications_confirm">Every notification and the live card go back on, notification content fields return to their default selection and order, and agent and connection notifications go back to Hidden on the lock screen. The live update keeps the lock level you chose when pinning. Android\'s own notification settings stay. Nodes, keys and drafts stay.</string>
+    <string name="restore_notifications_confirm">Every notification and the live card go back on, notification content fields return to their default selection and order, and agent and connection notifications go back to Hidden on the lock screen. Android\'s own notification settings stay. Nodes, keys and drafts stay.</string>
 
     <string name="reset_settings">Reset to defaults</string>
     <string name="reset_settings_detail">Appearance, terminal and extra keys, composer, layout with the Tabs list, header gestures and controls, notifications and lock screen. Language, the live update lock level, nodes, keys and drafts stay.</string>

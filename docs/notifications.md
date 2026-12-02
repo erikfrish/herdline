@@ -1,7 +1,7 @@
 # Notifications and the live update
 
 How Herdline turns Herdr's own agent notifications into Android ones, and
-what the live update of pinned agents does and does not claim. Code: the
+what the live update does and does not claim. Code: the
 `service/` package of the app's Kotlin sources under `app/src/main/java/`.
 
 ## Delivery path and its limit
@@ -20,7 +20,7 @@ showing.
 | `agent_attention` | Agent needs input | high | Herdr `NeedsAttention` notification |
 | `agent_done` | Agent finished and other Herdr messages | default | every other Herdr notification (see gaps) |
 | `connection_status` | Connection status | low | an attached link dropped while Herdline was in the background |
-| `live_card` | Attached sessions and live card | low | the foreground notification: attachment, or the live update |
+| `live_card` | Attached sessions and live card | low | the foreground notification: the agent-counts live update, or the plain attachment |
 
 Older channel IDs `agents` and `connection` are deleted on start, so the
 user's per-channel choices start fresh on the channels above.
@@ -41,7 +41,7 @@ tag as `Intent.setIdentifier`. As a result:
 - A newer notification never rewrites the pane an older one opens.
 
 Herdr messages that name no pane share one slot per host. The lost-link
-notice (`lost\n<node id>`) and the live update (`live`) have their own
+notice (`lost\n<node id>`) and the foreground notification have their own
 identities. Agent notifications are grouped per host under a silent summary.
 
 A pane's text is its Herdr path, "workspace › tab", plus the pane's title
@@ -94,50 +94,13 @@ open the right pane on tap. They do not claim to be current. When the link
 comes back, the marking is removed, and the next view withdraws whatever was
 resolved meanwhile.
 
-A pinned agent whose link is lost is shown as Not connected, with no time,
-and is not offered for promotion.
-
 ## Live update
 
 The live update *is* the foreground notification of `ConnectionService`:
-one item, never a second status card (`service/LiveFields.kt` maps state to
-fields; `ConnectionService.build` posts them).
-
-- **Pinned only.** The user pins an agent pane with "Pin live update", from
-  its ⋮ in the switcher or the session menu. Each pin opens a sheet with the
-  four lock levels, a preview of the locked card and a disclosure; nothing is
-  saved until Pin. The sheet preselects the live level chosen before, else
-  the notification lock detail the user ever saved (Hidden included), else
-  State only, marked "Suggested".
-  Agents also exposes the same pin as a separate 48 dp action on each row,
-  with a visible Live mark. Pin opens the same privacy sheet; Cancel saves
-  nothing. Unpin is immediate. Neither action opens a session or moves its
-  desktop focus, and pins survive navigation and app restarts.
-- **States.** Shown only while a pinned agent is Working (promoted) or just
-  finished. Done is shown once with the run's length as an ordinary,
-  unpromoted card (a past activity is not a Live Update), then hidden after 10 s
-  without deleting the pin; the next Working episode is live again. Blocked hands off: one
-  attention notification is posted per Blocked episode, on the same slot
-  and alert policy as Herdr's own, so the two never alert twice. Idle or
-  Unknown shows nothing but keeps the pin. A lost link demotes at once.
-- **Glyphs.** The small icon is a mask, so only its shape carries the state:
-  `ic_live` (Hidden), `ic_working`, `ic_needs_input`, `ic_done`,
-  `ic_disconnected`.
-- **Times.** Herdr reports no status start time; Herdline records it when it
-  sees the status change. A status first seen on attach, or after the link
-  dropped, has no time and none is shown, never "0 min". While Working with
-  a known start, `when` is a chronometer; a Done run shows "N min total"
-  only when Herdline saw it start and end.
-- **Style.** Standard `BigTextStyle`, with at most five projected pinned rows
-  and a remaining count. No custom RemoteViews, duplicate large logo, fake
-  progress or percentage; the pinned card requests promotion explicitly.
-- **Actions.** Tap opens the top row's pane. Unpin unpins every row shown,
-  including Done. The Attached content keeps Disconnect.
-- **Unpin, swipe and the service.** Swipe-dismiss (Android 14+) unpins the
-  shown rows like Unpin. The notification is never cancelled while a host is
-  attached: it is updated in place to the unpromoted Attached content, and
-  promotion returns only after a new pin. A swiped notification is not
-  raised again; Android may keep it out of the shade until its next update.
+one item, never a second status card (`ConnectionService.build` posts it).
+It is the all-agent counts dashboard below; there is nothing to pin, and no
+per-agent card. Agent attention and done notifications are separate and
+cover every agent on every attached host.
 
 ### All-agent status dashboard
 
@@ -148,9 +111,8 @@ live update the whole time it is current, idle included, so the Now Bar
 always holds it. It never contains names, paths, tasks or messages, so the
 lock screen and the Now Bar show the same counts. There is no separate
 switch or Hide action: a swipe takes it down until the next change raises
-it again. Pins no longer change this notification; a pinned agent turning
-Blocked still hands off to one attention notification. With the setting
-off the notification is the quiet Attached content.
+it again. With the setting off the notification is the quiet Attached
+content.
 
 Working, Need input (Blocked), and Idle are counted from live views of all
 connected sessions, once per daemon boot and pane. Done and Unknown are
@@ -168,7 +130,7 @@ indefinitely. This finite quiet window is event-driven, not periodic polling
 or a retry loop. Mode, lock/privacy and connection-loss transitions post
 immediately and also schedule one trailing CURRENT-state post after quiet.
 This includes leaving the dashboard: the trailing post uses the current
-pinned/Attached privacy projection, never a queued copy of the old counts.
+Attached privacy projection, never a queued copy of the old counts.
 
 Android 17 uses three native MetricStyle values with Info, Caution and Safe
 semantics. Earlier versions show the same counts as standard notification
@@ -187,8 +149,8 @@ not exposed by this template, and AOD may render monochrome.
 
 ## Promotion reporting
 
-Herdline asks for promotion (`setRequestPromotedOngoing`) only while a pinned
-agent is Working; a just-finished Done card stays ordinary. The OS, the OEM and the user decide
+Herdline asks for promotion (`setRequestPromotedOngoing`) only while the
+counts dashboard has a connected session to count. The OS, the OEM and the user decide
 whether it is shown as a Live Update or on the Now Bar. Settings ›
 Notifications › "Live Update status" reports, re-read whenever Settings
 resumes:
@@ -196,9 +158,8 @@ resumes:
 | State | Meaning |
 |---|---|
 | off | live updates setting off |
-| no card | no pinned agent is working or just finished |
-| stale | link down; promotion not requested |
-| finished | the brief Done card; promotion not requested |
+| no card | no live update is posted |
+| stale | no session is connected; promotion not requested |
 | ordinary, unsupported | Android before 16 (API 36) |
 | ordinary, not allowed | `NotificationManager.canPostPromotedNotifications()` is false |
 | ordinary, not qualifying | the posted card fails `Notification.hasPromotableCharacteristics()` |
@@ -229,20 +190,16 @@ and AOSP `Settings.java` define only
 ## Lock-screen privacy
 
 Default: Hidden. Agent, done, connection and Attached notifications use the
-notification lock detail (Hidden, Names, Full). The live update uses its
-own level, chosen in the pin sheet and stored apart (`live_lock_detail`);
-until a first Pin it follows the notification lock detail unchanged. No
-default, reset or migration writes it, and pinning never changes the
-notification lock detail.
+notification lock detail (Hidden, Names, Full). The counts dashboard names
+nothing, so it shows the same on every level.
 
-| Mode | Agent notification on a locked screen | Live update on a locked screen |
-|---|---|---|
-| Hidden | "An agent needs you" / "An agent finished"; summary "Agent notifications" | `ic_live`, the app name, "Unlock for details": no state, time, count or name |
-| State only | live update only | state plus an observed header chronometer; no names or counts |
-| Names | agent name and state, host | agent names/states and original multiple-live-agent title count; no times |
-| Full | everything, including Herdr's title and message | selected real fields; never task titles, prompts or commands |
+| Mode | Agent notification on a locked screen |
+|---|---|
+| Hidden | "An agent needs you" / "An agent finished"; summary "Agent notifications" |
+| Names | agent name and state, host |
+| Full | everything, including Herdr's title and message |
 
-The live/attached selection is capped in both main and public content, even
+The Attached selection is capped in both main and public content, even
 while unlocked; previews use that same projection. Agent alerts retain their
 existing independent redaction and may show task titles only at Full detail.
 
@@ -264,35 +221,32 @@ a fixed neutral Mono (`<application android:icon/roundIcon>` =
 and phone makers draw it from the installed package, in place of or beside
 the small icon (AOSP SystemUI app-icon rows, Samsung "Show app icon in
 notifications"), and no launcher alias changes it. Herdline adds no large icon
-or custom artwork to attached, lost, agent, summary or pinned live
+or custom artwork to attached, lost, agent, summary or live
 notifications or their public versions. The required small state icons stay
-monochrome masks: `ic_notification`, `ic_needs_input` and the live glyphs.
+monochrome masks: `ic_notification`, `ic_needs_input` and the live glyphs
+(`ic_working`, `ic_done`, `ic_disconnected`).
 A variant change therefore re-posts no notification. The selected variant
 reaches the launcher, Recents and the in-app logo only, and the icon picker
 says so.
 
-## Configurable live notification content
+## Configurable Attached content
 
-Settings › Notifications › Live notification content selects and orders six
-real fields: state, agent, tab, host, elapsed and agent counts. All except
-host are selected by default. Unavailable values are absent; no prompt or
-task title is included. The connection card drops its old boilerplate body.
+Settings › Notifications › Attached card content has two switches: host
+(the title names the host when exactly one is attached) and agent counts
+(the text counts agents and those needing input). Counts are on by default.
+Fields saved by older versions that no longer exist are ignored. Unavailable
+values are absent; no prompt or task title is included.
 
-The privacy cap applies to the main card and public version alike, even
-unlocked: Hidden keeps app + unlock only; State only permits state and an
-observed elapsed clock; Names permits agent and state, plus the original
-title count of more than one Working/Blocked agent; Full permits all fields.
-Names deliberately omits clocks. Capped Settings controls stay visible but
-disabled. Selection and reset never change saved privacy or live-pin level.
+Both fields are shown only at Full lock detail, in the main card and the
+public version alike, even unlocked; Hidden and Names keep the plain
+connection state. Capped switches stay visible but disabled. Reset restores
+the default and never changes saved privacy.
 
 The Settings preview uses the exact service snapshot and the same projection;
-only with no current card does it show a labelled generic sample. Clock time
-uses a real chronometer, not per-second notification reposts. Stale cards stop
-it: Hidden says nothing, Names says Not live / last known, State only and Full
-show a static last-seen time. Promotion details report requested, allowed,
-eligible and actually promoted separately; none proves Samsung Now Bar
-placement. Stock Samsung proof remains open until the actual capsule is seen.
-
+only with no current card does it show a labelled generic sample. Promotion
+details report requested, allowed, eligible and actually promoted separately;
+none proves Samsung Now Bar placement. Stock Samsung proof remains open until
+the actual capsule is seen.
 
 ## Language changes
 
@@ -309,12 +263,6 @@ summaries, including when no service is running. The service refreshes its live,
 Attached and lost-link cards. Reposts stay silent and preserve privacy caps,
 notification identities, tap targets and promotion rules.
 
-State text and chip text remain optional selected fields. With State deselected
-at State only privacy, a Working card can correctly show the app name and an
-empty chip while its elapsed clock and promotion request remain active. A
-Working → Done → Working check must record the selected fields as well as the
-agent status; that appearance alone does not prove a stale state.
-
 ## Known gaps
 
 - The native layer maps every Herdr notification kind other than
@@ -322,7 +270,7 @@ agent status; that appearance alone does not prove a stale state.
   to "not attention". All of them reach `agent_done`, labelled to say so.
   Splitting them needs the kind in the native event (`native/src/session.rs`).
 - Stock Samsung verification on SM-S928U1 / One UI 8.5 / Android 36.1:
-  a pinned Working card carried `FLAG_PROMOTED_ONGOING` with
+  a Working live-update card carried `FLAG_PROMOTED_ONGOING` with
   `enable_notification_nowbar_test=0`, but the lock screen showed no Herdline
   Now Bar capsule and Samsung's ongoing-activity lists were empty. Android
   promotion is not a Samsung placement claim. Check Samsung's normal
@@ -333,7 +281,7 @@ agent status; that appearance alone does not prove a stale state.
   During an explicitly approved temporary diagnostic, setting
   `enable_notification_nowbar_test=1` admitted the same card: Samsung's
   controller reported `promoted=true`, and the actual locked/AOD surface
-  showed Working without agent names or chat content at State only privacy.
+  showed Working without agent names or chat content.
   The flag was restored to its original `0` and verified. This is conditional
   device evidence, not stock-setting support or an app-side workaround;
   Herdline does not change that global setting.

@@ -15,7 +15,7 @@ class AgentSummaryTest {
         agents = agents.map { (pane, status) -> Agent(pane, "w1", "w1:t1", null, "omp", null, status, false) },
     )
 
-    private fun node(id: String, connected: Boolean, view: ShellView?) = NodeSnapshot(id, id, connected, view, 0)
+    private fun node(id: String, connected: Boolean, view: ShellView?) = NodeSnapshot(connected, view)
 
     @Test
     fun oneDaemonAttachedTwiceCountsItsAgentsOnce() {

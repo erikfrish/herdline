@@ -82,33 +82,11 @@ class AgentAlertsTest {
     @Test
     fun elapsedTimeIsKnownOnlyFromAChangeHerdlineSawItself() {
         val clock = StatusClock()
-        val key = MonitorKey("lab", "w1:p1")
+        val key = "w1:p1"
         assertNull(clock.observe(key, AgentStatus.Working, 100))
         assertNull(clock.observe(key, AgentStatus.Working, 200))
         assertEquals(300L, clock.observe(key, AgentStatus.Blocked, 300))
         assertEquals(300L, clock.observe(key, AgentStatus.Blocked, 400))
-        clock.forget("lab")
-        // Whatever happened while the link was down has no known start.
-        assertNull(clock.observe(key, AgentStatus.Done, 500))
-        assertEquals(600L, clock.observe(key, AgentStatus.Working, 600))
-    }
-
-    @Test
-    fun aWorkingRunHasALengthOnlyWhenHerdlineSawItStartAndEnd() {
-        val clock = StatusClock()
-        val key = MonitorKey("lab", "w1:p1")
-        clock.observe(key, AgentStatus.Working, 100)
-        clock.observe(key, AgentStatus.Done, 200)
-        // The run's start was not seen.
-        assertNull(clock.worked(key))
-        clock.observe(key, AgentStatus.Working, 300)
-        assertNull(clock.worked(key))
-        clock.observe(key, AgentStatus.Done, 1_300)
-        assertEquals(1_000L, clock.worked(key))
-        // Kept while Done repeats, dropped once the status moves on.
-        clock.observe(key, AgentStatus.Done, 2_000)
-        assertEquals(1_000L, clock.worked(key))
-        clock.observe(key, AgentStatus.Idle, 3_000)
-        assertNull(clock.worked(key))
+        assertEquals(500L, clock.observe(key, AgentStatus.Done, 500))
     }
 }

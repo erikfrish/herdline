@@ -32,7 +32,7 @@ enum class Promotion {
     /** The live card setting is off. */
     Off,
 
-    /** No pinned agent is working or just finished, so the card shows the plain Attached content. */
+    /** No live update is posted: the card is not showing, or shows the plain Attached content. */
     NoCard,
 
     /** The card is stale and is not offered for promotion. */
@@ -220,24 +220,6 @@ object AgentNotifications {
         val note = Note(key, kind, node, agent, title, body, now)
         notes[key.tag] = note
         publish(context, manager, note, lock, silent = alert == Alert.Silent, force = true)
-    }
-
-    /**
-     * A pinned agent of [pane] turned Blocked: its live update is demoted and
-     * this is the one attention notification for that Blocked episode
-     *. It shares the slot and the alert policy of
-     * Herdr's own Needs input notification, so whichever comes first alerts
-     * and the other never alerts a second time; this one never updates a note
-     * already posted.
-     */
-    fun handoff(context: Context, nodeId: String, node: String, pane: String, agent: String?, title: String, body: String?, lock: LockDetail) {
-        if (!canNotify(context)) return
-        val key = AlertKey(nodeId, pane)
-        val manager = context.getSystemService(NotificationManager::class.java)
-        if (alerts.onEvent(key, AlertKind.NeedsInput, showing(manager, key.tag)) != Alert.Loud) return
-        val note = Note(key, AlertKind.NeedsInput, node, agent, title, body, System.currentTimeMillis())
-        notes[key.tag] = note
-        publish(context, manager, note, lock, silent = false, force = true)
     }
 
     /**

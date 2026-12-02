@@ -16,8 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PROFILES = {
     "header": (["HeaderFitTest", "NewTabTargetTest"], ["ui.session.TabsHeaderTest"]),
     "gestures": (["SettingsResetTest", "SettingsStoreTest"], ["ui.session.HeaderGesturesTest"]),
-    "pin": (["DoneCardsTest", "LiveCardTest"], ["service.AgentMonitorPersistenceTest", "e2e.PinSheetTest"]),
-    "notifications": (["LiveFieldsTest", "DoneCardsTest"], []),
+    "notifications": (["AgentSummaryTest", "AttachedFieldsTest"], []),
     "receipts": (["HandedReceiptTest", "SteerFlowTest", "ChatModelTest"], []),
     "forms": (["ChatFormsTest", "WaitingQuestionTest"], []),
     "terminal": (["LineEditTest", "DrawnRowsTest", "KeptRowsTest", "TapHintTest"], ["ui.terminal.TerminalViewImeTest"]),

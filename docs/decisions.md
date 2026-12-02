@@ -382,22 +382,11 @@ Switcher:
     locked or not.
   - A setting change re-posts all of them. Every notification also carries a
     publicVersion with its locked words.
-- **Live update of pinned agents** (`service/LiveFields.kt`; see
-  [notifications.md](notifications.md)). The foreground notification is the
-  one live item; nothing posts a second status card.
-  - It shows only agents the user pinned, through a pin sheet with four lock
-    levels: Hidden (a neutral glyph; no state, time or count), State only
-    (the state glyph and a time Herdline saw begin; no names), Names and
-    Full. The same words reach the icon, chip, title, text, style,
-    publicVersion and ticker.
-  - The live level is stored apart from `Settings` (`live_lock_detail`) and
-    written only by Pin, so no default, reset or migration changes it. Until
-    the first Pin it follows the notification lock detail.
-  - Blocked hands off to one deduplicated attention note per episode. Done
-    hides after 10 s but keeps the pin for the agent's next task; a lost link
-    demotes at once.
-  - Swipe-dismiss is Unpin: the notification is updated in place to the
-    unpromoted Attached content, and promotion returns only after a new pin.
+- **Live update** (see [notifications.md](notifications.md)). The foreground
+  notification is the one live item; nothing posts a second status card. It
+  is the counts-only agent dashboard (working, need input, idle); there is no
+  per-agent pinned card, and so no pin sheet, no separate live lock level and
+  no Unpin action. Agent attention and done notifications cover every agent.
 - **Screen off counts as locked.** With a lock delay, the keyguard engages on
   an alarm that sends no broadcast. So the words are redacted when the screen
   goes off, and the full words return on screen-on without a keyguard, or on

@@ -43,8 +43,8 @@ import kotlinx.coroutines.launch
  * turns the daemon's own agent notifications (an agent needs input or
  * finished) into Android notifications. The daemon keeps running regardless.
  *
- * The foreground notification doubles as the live update of pinned agents
- *. It lives exactly as long as the service, so a killed
+ * The foreground notification is the counts dashboard of every connected
+ * agent. It lives exactly as long as the service, so a killed
  * process never leaves a card behind that claims a status nobody is
  * watching anymore.
  */
@@ -58,14 +58,11 @@ class ConnectionService : Service() {
     /** What the foreground notification shows now, rebuilt only when it changes. */
     private var shown: Shown? = null
 
-    /** [lock] words the Attached content and [live] the live update. */
+    /** [lock] words the Attached content. */
     private data class Shown(
         val count: Int,
         val title: String?,
-        val card: LiveCard?,
         val lock: LockDetail,
-        val live: LockDetail,
-        val promote: Boolean,
         val fields: List<String> = io.github.erikfrish.herdline.data.NotificationFields.DEFAULT,
         val agents: Int = 0,
         val needYou: Int = 0,
@@ -130,23 +127,12 @@ class ConnectionService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        // The dashboard is the card itself: a swipe takes it down until the next change raises it again.
-        if (intent?.action == ACTION_CARD_DISMISSED && shown?.summary != null) return START_STICKY
-        if (intent?.action == ACTION_CARD_DISMISSED || intent?.action == ACTION_UNPIN) {
-            // Swipe and Unpin both unpin what the live update showed, never
-            // pins the plain Attached content left unnamed (NB-C2). The
-            // pin change updates the foreground notification in place to the
-            // unpromoted Attached content; a swiped one is not raised again.
-            app.monitor.unpin(dismissedPins(shown?.card))
-            return START_STICKY
-        }
         val settings = app.settings.settings.value
         if (LockGate.held) {
             LockGate.held = false
             AgentNotifications.republish(this, settings.lockDetail)
         }
-        val live = liveLevel(app.settings.liveLockDetail.value, settings.lockDetail)
-        val state = (shown ?: Shown(count, null, null, settings.lockDetail, live, settings.liveActivity))
+        val state = (shown ?: Shown(count, null, settings.lockDetail))
             .copy(count = count, title = app.connections.value.values.firstOrNull()?.node?.title, fields = settings.notificationFields, connection = attachedState(app.connections.value.values.map { it.state.value }))
         shown = state
         NotificationPostTime.mark()
@@ -205,15 +191,11 @@ class ConnectionService : Service() {
         }
     }
 
-    /** Follows every attached node's state and view, the pinned agents and the settings. */
+    /** Follows every attached node's state and view, and the settings. */
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun watchCard(app: HerdlineApp): Job = app.scope.launch {
         val lastSeen = HashMap<String, Long>()
         val connected = HashMap<String, Boolean>()
-        val clock = StatusClock()
-        val done = DoneCards()
-        val expiryTick = MutableStateFlow(0L)
-        var expiry: Job? = null
         // Android may discard an update above its per-package enqueue rate.
         // Keep one trailing dashboard update, rather than posting every agent event.
         launch {
@@ -226,14 +208,6 @@ class ConnectionService : Service() {
                     NotificationPostTime.mark()
                     NotificationManagerCompat.from(this@ConnectionService).notify(NOTIFICATION_ID, build(latest))
                 }
-            }
-        }
-        /** Pinned agents whose current Blocked episode was handed to an attention notification. */
-        val handedOff = HashSet<MonitorKey>()
-        val minutes = flow {
-            while (true) {
-                emit(System.currentTimeMillis() / 60_000)
-                delay(60_000 - System.currentTimeMillis() % 60_000)
             }
         }
         val nodes = app.connections.flatMapLatest { connections ->
@@ -258,12 +232,8 @@ class ConnectionService : Service() {
         }
         // Below Android 13 an in-app language change reaches no configuration callback.
         launch { AppLanguages.changes.drop(1).collect { relocalize() } }
-        val choices = combine(app.monitor.monitored, app.settings.settings, app.settings.liveLockDetail) { monitored, settings, live ->
-            Triple(monitored, settings, liveLevel(live, settings.lockDetail))
-        }
-        val ticks = combine(minutes, expiryTick) { minute, _ -> minute }
-        combine(nodes, choices, ticks) { list, (monitored, settings, level), minute -> Choice(list, monitored, settings, level, minute) }
-            .collect { (list, monitored, settings, level, _) ->
+        combine(nodes, app.settings.settings) { list, settings -> list to settings }
+            .collect { (list, settings) ->
                 val now = System.currentTimeMillis()
                 val context = this@ConnectionService
                 // A privacy-setting change re-posts the lost note: it is not re-posted
@@ -277,7 +247,6 @@ class ConnectionService : Service() {
                 val present = list.map { it.first.node.id }.toSet()
                 (connected.keys - present).forEach { gone ->
                     AgentNotifications.linkChanged(context, gone, up = false, at = lastSeen[gone] ?: now, lock = settings.lockDetail)
-                    clock.forget(gone)
                     lost[gone]?.let(::cancelLost)
                     connected.remove(gone)
                     lastSeen.remove(gone)
@@ -290,44 +259,27 @@ class ConnectionService : Service() {
                     if (was != up) {
                         if (was == true && !connection.isClosed) noticeLost(connection, settings) else if (up) cancelLost(connection)
                         if (was != null) AgentNotifications.linkChanged(context, id, up, lastSeen[id] ?: now, settings.lockDetail)
-                        if (!up) clock.forget(id)
                         connected[id] = up
                     }
                     if (up && view != null) {
                         AgentNotifications.resolve(context, id, view)
-                        view.agents.forEach { clock.observe(MonitorKey(id, it.pane), it.status, now) }
                     }
-                    NodeSnapshot(id, connection.node.title, up, view, lastSeen[id] ?: now)
-                }
-                val raw = if (settings.liveActivity) liveCard(snapshots, monitored, clock::since, clock::worked) else null
-                val live = done.visible(raw, monitored, now)
-                expiry?.cancel()
-                expiry = done.nextExpiry(now)?.let { deadline ->
-                    launch {
-                        delay(deadline - now)
-                        expiryTick.value++
-                    }
-                }
-                if (raw?.staleSince == null) {
-                    handOff(app, raw?.rows.orEmpty(), list, settings, handedOff)
+                    NodeSnapshot(up, view)
                 }
                 val next = Shown(
                     count = list.size,
                     title = list.firstOrNull()?.first?.node?.title,
-                    card = live,
                     lock = settings.lockDetail,
-                    live = level,
-                    promote = settings.liveActivity,
                     fields = settings.notificationFields,
                     agents = snapshots.sumOf { it.view?.agents?.size ?: 0 },
                     needYou = snapshots.sumOf { snapshot -> snapshot.view?.agents?.count { it.status == AgentStatus.Blocked } ?: 0 },
                     connection = attachedState(list.map { it.second }),
                     // Every connected agent's counts, all the time: the live update carries what is going on
-                    // without a pin or a switch. Live updates off leaves the plain Attached content.
+                    // without a switch. Live updates off leaves the plain Attached content.
                     summary = if (settings.liveActivity) agentSummary(snapshots) else null,
                 )
                 AgentNotifications.card = next.summary?.let { if (it.available) Promotion.Requested else Promotion.Stale }
-                    ?: cardPromotion(live?.let(::liveState))
+                    ?: Promotion.NoCard
                 if (next != shown && next.count > 0) {
                     val previous = shown
                     shown = next
@@ -342,47 +294,6 @@ class ConnectionService : Service() {
                     }
                 }
             }
-    }
-
-    private data class Choice(
-        val list: List<Triple<Connection, Connection.State, ShellView?>>,
-        val monitored: Set<MonitorKey>,
-        val settings: Settings,
-        val level: LockDetail,
-        val minute: Long,
-    )
-
-    /**
-     * A pinned agent turned Blocked: the live update drops it, and one
-     * attention notification takes over, deduplicated with Herdr's own
-     *. An episode counts as handed off only once a note could
-     * be posted: one that begins in the foreground is handed off when the app
-     * goes to the background (NB-C1), on the card's next update, at the
-     * latest the minute tick.
-     */
-    private fun handOff(
-        app: HerdlineApp,
-        rows: List<LiveRow>,
-        list: List<Triple<Connection, Connection.State, ShellView?>>,
-        settings: Settings,
-        handedOff: HashSet<MonitorKey>,
-    ) {
-        val blocked = rows.filter { it.status == AgentStatus.Blocked }
-        handedOff.retainAll(blocked.map { it.key }.toSet())
-        blocked.forEach { row ->
-            if (app.foreground || !handedOff.add(row.key) || !settings.notifyAttention) return@forEach
-            val view = list.firstOrNull { it.first.node.id == row.nodeId }?.third
-            AgentNotifications.handoff(
-                this,
-                nodeId = row.nodeId,
-                node = row.node,
-                pane = row.pane,
-                agent = row.name,
-                title = row.title ?: row.node,
-                body = view?.let { notificationBody(it, row.pane) },
-                lock = settings.lockDetail,
-            )
-        }
     }
 
     /** A quiet note that the SSH link dropped while the app was away; the daemon is unaffected. */

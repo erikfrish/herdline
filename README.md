@@ -364,8 +364,8 @@ dependencies, prefetch each URL it reports with `zig fetch <url>`.
 The manually dispatched Release workflow first calls the repository's CI
 workflow at the same source commit. Publication depends on that invocation
 succeeding; it never reuses a green check from an older commit. CI checks the
-Rust workspace, builds the APKs and runs the existing rendered Tabs header,
-pin-sheet and Terminal IME tests on a fresh hosted emulator. These bounded
+Rust workspace, builds the APKs and runs the existing rendered Tabs header
+and Terminal IME tests on a fresh hosted emulator. These bounded
 checks are not a full device regression or proof of Samsung Now Bar placement.
 Release verification and ordinary push CI have separate concurrency groups.
 The feed update no longer carries a skip-CI marker; GitHub's own rule that
@@ -373,19 +373,18 @@ The feed update no longer carries a skip-CI marker; GitHub's own rule that
 
 ### Fast changed-feature checks
 
-Use `just check header` (or `gestures`, `pin`, `notifications`, `receipts`, `forms`, `terminal`)
+Use `just check header` (or `gestures`, `notifications`, `receipts`, `forms`, `terminal`)
 for the changed area only. The runner executes selected test owners, fails
 on failures or skipped owners, and writes timing plus logs under
 `app/build/reports/fast-check/`. Its check deadline is 120 seconds; a timeout
 is a failure, not a reduced test set. `just test` remains an explicit full
 check, not the default after every change.
 
-For rendered header, gesture, pin or terminal tests on an assigned emulator:
+For rendered header, gesture or terminal tests on an assigned emulator:
 
 ```sh
 just check-ui header emulator-5558
 just check-ui gestures emulator-5558
-just check-ui pin emulator-5558
 just check-ui terminal emulator-5558
 # QA2's isolated server uses its own exact transport and wrapper:
 just check-ui header localfilesystem:/bridge/guest.sock /home/erikfrish/.cache/herdline-qa2/sandbox/bin/adbq
@@ -401,11 +400,9 @@ variant uses `-Pherdline.testBuildType=qa`; default debug tests stay unchanged.
 
 Measured on the warm QA2 API 37 emulator: `header --ui` passed in 19.0 s
 (8 unit tests plus one real Compose test covering eight width/locale/count
-combinations); `pin --ui` passed in 10.7 s (6 unit tests plus 3 Android
-storage/privacy tests). Both times include incremental APK checks, installation
-and instrumentation. First dependency preparation took 28.5 s separately.
-Pin storage recreation is in-process; this does not claim a cold process or
-live SSH end-to-end check. `terminal --ui` passed on the warm API 36 emulator
+combinations).
+The time includes incremental APK checks, installation and instrumentation. First dependency preparation took 28.5 s separately.
+`terminal --ui` passed on the warm API 36 emulator
 in 25.8 s (13 unit tests plus 8 real IME gesture tests). Its emulator-only
 hardware-keyboard setting is enabled temporarily and restored in `finally`.
 `gestures --ui` passed in 16.9 s on the warm QA1 API 36 emulator (11 settings

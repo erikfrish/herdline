@@ -84,17 +84,20 @@ class SettingsStoreTest {
     }
 
     @Test
-    fun notificationContentKeepsItsOrderAndPrivacyAcrossRestartAndReset() {
+    fun notificationContentKeepsItsOrderAcrossRestartAndReset() {
         val prefs = MemoryPrefs()
         val store = SettingsStore(prefs)
-        store.chooseLiveLockDetail(LockDetail.NamesOnly)
-        store.update { it.copy(notificationFields = listOf("host", "state", "host", "unknown"), lockDetail = LockDetail.Full) }
+        store.update { it.copy(notificationFields = listOf("host", "state", "host", "unknown", "counts"), lockDetail = LockDetail.Full) }
         val reloaded = SettingsStore(prefs)
-        assertEquals(listOf("host", "state"), reloaded.settings.value.notificationFields)
-        assertEquals(LockDetail.NamesOnly, reloaded.liveLockDetail.value)
+        assertEquals(listOf("host", "counts"), reloaded.settings.value.notificationFields)
         reloaded.update { it.copy(notificationFields = NotificationFields.DEFAULT) }
         assertEquals(LockDetail.Full, reloaded.settings.value.lockDetail)
-        assertEquals(LockDetail.NamesOnly, reloaded.liveLockDetail.value)
+    }
+
+    @Test
+    fun fieldsSavedBeforeTheirRemovalAreTolerated() {
+        val prefs = MemoryPrefs().apply { values["notification_fields"] = "state,agent,tab,elapsed,counts" }
+        assertEquals(listOf("counts"), SettingsStore(prefs).settings.value.notificationFields)
     }
 
     @Test

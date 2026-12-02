@@ -96,7 +96,7 @@ jobs:
           adb -s emulator-5554 shell settings put secure show_ime_with_hard_keyboard 1
           export ANDROID_SERIAL=emulator-5554
           ./gradlew --console=plain :app:connectedDebugAndroidTest \
-            -Pandroid.testInstrumentationRunnerArguments.class=io.github.erikfrish.herdline.ui.session.TabsHeaderTest,io.github.erikfrish.herdline.e2e.PinSheetTest,io.github.erikfrish.herdline.ui.terminal.TerminalViewImeTest
+            -Pandroid.testInstrumentationRunnerArguments.class=io.github.erikfrish.herdline.ui.session.TabsHeaderTest,io.github.erikfrish.herdline.ui.terminal.TerminalViewImeTest
 
       - name: Upload UI failure evidence
         if: failure()

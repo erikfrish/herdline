@@ -27,15 +27,11 @@ import io.github.erikfrish.herdline.data.NotificationFields
 import io.github.erikfrish.herdline.data.Settings
 import io.github.erikfrish.herdline.data.SettingsStore
 import io.github.erikfrish.herdline.service.AgentNotifications
+import io.github.erikfrish.herdline.service.AttachedState
 import io.github.erikfrish.herdline.service.ConnectionService
-import io.github.erikfrish.herdline.service.LiveCard
-import io.github.erikfrish.herdline.service.LiveRow
 import io.github.erikfrish.herdline.service.NotificationCardPreview
-import io.github.erikfrish.herdline.service.ResourceLiveTexts
 import io.github.erikfrish.herdline.service.ResourceTexts
 import io.github.erikfrish.herdline.service.attachedContent
-import io.github.erikfrish.herdline.service.liveFields
-import io.github.erikfrish.herdline.service.liveLevel
 import io.github.erikfrish.herdline.service.attachedTitle
 import io.github.erikfrish.herdline.ui.components.Group
 import io.github.erikfrish.herdline.ui.components.ItemRow
@@ -47,41 +43,23 @@ internal fun LazyListScope.notificationContentSettings(store: SettingsStore, set
     item { SectionHeader(stringResource(R.string.notification_content)) }
     item {
         val active by ConnectionService.preview.collectAsState()
-        val savedLevel by store.liveLockDetail.collectAsState()
-        val level = active?.level ?: liveLevel(savedLevel, settings.lockDetail)
+        val level = active?.level ?: settings.lockDetail
         Group {
             Text(stringResource(R.string.notification_content_help), Modifier.padding(18.dp), style = MaterialTheme.typography.bodySmall)
             val selected = settings.notificationFields
-            val ordered = selected + NotificationFields.ALL.filterNot { it in selected }
-            ordered.forEach { id ->
+            val allowed = NotificationFields.allowed(level)
+            NotificationFields.ALL.forEach { id ->
                 val label = stringResource(fieldLabel(id))
-                val allowed = NotificationFields.allowed(id, level)
-                val toggle = { store.update { it.copy(notificationFields = NotificationFields.toggle(it.notificationFields, id)) }; Unit }
-                val help = when (id) {
-                    "agent" -> R.string.notification_requires_names
-                    "elapsed" -> R.string.notification_requires_elapsed
-                    "state" -> R.string.notification_requires_state
-                    else -> R.string.notification_requires_full
-                }
                 // One node per field: the row is the switch, named by its label, disabled while the lock detail
-                // forbids it; the help says why and is never cut. The move-up button stays its own node.
+                // forbids it; the help says why and is never cut.
                 ItemRow(
                     title = label,
-                    detail = if (allowed) null else stringResource(help),
+                    detail = if (allowed) null else stringResource(R.string.notification_requires_full),
                     detailMaxLines = Int.MAX_VALUE,
                     modifier = Modifier
-                        .toggleable(value = id in selected, enabled = allowed, role = Role.Switch, onValueChange = { toggle() })
+                        .toggleable(value = id in selected, enabled = allowed, role = Role.Switch, onValueChange = { store.update { it.copy(notificationFields = NotificationFields.toggle(it.notificationFields, id)) } })
                         .testTag("settings:notification:field:$id"),
-                    trailing = {
-                        Row {
-                            if (selected.indexOf(id) > 0) {
-                                IconButton(enabled = allowed, onClick = { store.update { it.copy(notificationFields = NotificationFields.moveUp(it.notificationFields, id)) } }, modifier = Modifier.testTag("settings:notification:up:$id")) {
-                                    Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.notification_field_up, label))
-                                }
-                            }
-                            Switch(id in selected, onCheckedChange = null, enabled = allowed)
-                        }
-                    },
+                    trailing = { Switch(id in selected, onCheckedChange = null, enabled = allowed) },
                 )
             }
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -100,24 +78,13 @@ private fun NotificationPreview(settings: Settings, active: NotificationCardPrev
         Text(stringResource(R.string.live_activity_help), style = MaterialTheme.typography.bodySmall)
         return
     }
-    val now = System.currentTimeMillis()
-    val sample = remember {
-        // Labelled generic sample only; never personal data or a pretend live agent.
-        LiveCard(listOf(LiveRow("preview", "host", "preview:p1", "agent", null, AgentStatus.Working, now - 240_000L, tab = "tab")), null)
-    }
-    val time = DateFormat.getTimeFormat(context)
-    val projected = liveFields(ResourceLiveTexts(context), if (active == null) sample else active.card, level, locked = true, now, settings.notificationFields) { time.format(it) }?.main
-    val attached = if (projected == null && active != null) attachedContent(ResourceTexts(context), active.nodes, active.host, level, locked = true, settings.notificationFields, active.agents, active.needYou, active.connection, attachedTitle(context, active.connection)).main else null
+    // Labelled generic sample only; never personal data or a pretend live agent.
+    val shown = active ?: NotificationCardPreview(1, "host", 2, 1, level, AttachedState.Connected)
+    val attached = attachedContent(ResourceTexts(context), shown.nodes, shown.host, level, locked = true, settings.notificationFields, shown.agents, shown.needYou, shown.connection, attachedTitle(context, shown.connection)).main
     Column(Modifier.fillMaxWidth().testTag("settings:notification:preview")) {
         Text(stringResource(if (active == null) R.string.notification_preview_sample else R.string.notification_preview_actual), style = MaterialTheme.typography.labelMedium)
-        Text(projected?.title ?: attached?.title.orEmpty(), style = MaterialTheme.typography.titleSmall)
-        (projected?.text ?: attached?.text)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-        projected?.since?.let { since ->
-            AndroidView(factory = { Chronometer(it) }, update = {
-                it.base = SystemClock.elapsedRealtime() - (System.currentTimeMillis() - since)
-                it.start()
-            }, onRelease = { it.stop() })
-        }
+        Text(attached.title, style = MaterialTheme.typography.titleSmall)
+        attached.text?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     }
 }
 
@@ -143,10 +110,6 @@ private fun PromotionDetails() {
 }
 
 private fun fieldLabel(id: String): Int = when (id) {
-    "agent" -> R.string.notification_field_agent
-    "tab" -> R.string.notification_field_tab
     "host" -> R.string.notification_field_host
-    "state" -> R.string.notification_field_state
-    "elapsed" -> R.string.notification_field_elapsed
     else -> R.string.notification_field_counts
 }

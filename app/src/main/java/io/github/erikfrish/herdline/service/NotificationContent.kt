@@ -22,9 +22,7 @@ import io.github.erikfrish.herdline.data.LockDetail
  *   quote the task.
  * - **Full:** everything.
  *
- * [LockDetail.StateOnly] belongs to the live update ([liveFields]); here it
- * names nothing, like Hidden. Pure, so each branch × setting × lock state is
- * unit-tested.
+ * Pure, so each branch × setting × lock state is unit-tested.
  */
 internal data class NoteContent(
     val title: String,
@@ -73,7 +71,7 @@ internal fun attachedTitle(context: Context, state: AttachedState): String = con
     AttachedState.Disconnected -> R.string.disconnected
 })
 
-/** The foreground notification while no live update shows: connecting, attached, reconnecting or offline, or a pin that is not live. */
+/** The foreground notification while no live update shows: connecting, attached, reconnecting or offline. */
 internal fun attachedContent(t: NoteTexts, count: Int, host: String?, lock: LockDetail, locked: Boolean, fields: List<String> = io.github.erikfrish.herdline.data.NotificationFields.DEFAULT, agents: Int? = null, needYou: Int = 0, connection: AttachedState = AttachedState.Connected, connectionTitle: String = t.connected()): Redacted {
     val title = if ("host" in fields && lock == LockDetail.Full && count == 1 && !host.isNullOrBlank()) connectionTitle + " · " + host else connectionTitle
     val text = agents?.takeIf { connection == AttachedState.Connected && "counts" in fields && lock == LockDetail.Full && (it > 1 || needYou > 0) }?.let { t.agentCounts(it, needYou) }
@@ -110,7 +108,7 @@ internal fun agentContent(
     val permitted = when (lock) {
         LockDetail.Full -> full
         LockDetail.NamesOnly -> NoteContent(t.row(agent ?: node, t.status(if (attention) AgentStatus.Blocked else AgentStatus.Done)), stale, node)
-        LockDetail.Hidden, LockDetail.StateOnly -> NoteContent(if (attention) t.agentAttention() else t.agentDone())
+        LockDetail.Hidden -> NoteContent(if (attention) t.agentAttention() else t.agentDone())
     }
     return Redacted(if (locked) permitted else full, permitted)
 }
@@ -136,5 +134,6 @@ internal class ResourceTexts(private val context: Context) : NoteTexts {
     override fun agentDone() = context.getString(R.string.lock_agent_done)
     override fun agentsSummary() = context.getString(R.string.lock_agents_summary)
     override fun connected() = context.getString(R.string.notification_connected)
-    override fun agentCounts(count: Int, needYou: Int) = ResourceLiveTexts(context).agents(count, needYou)
+    override fun agentCounts(count: Int, needYou: Int) =
+        res.getQuantityString(R.plurals.notification_agents_count, count, count) + (if (needYou > 0) " · " + res.getQuantityString(R.plurals.notification_needs_count, needYou, needYou) else "")
 }

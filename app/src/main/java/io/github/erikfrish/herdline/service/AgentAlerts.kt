@@ -129,40 +129,24 @@ class HerdrEcho {
 }
 
 /**
- * When each agent entered its current status, as Herdline itself observed
- * it. Herdr reports no such time, so a status first seen on attach, or seen
- * again after the link dropped, has no known start.
+ * When each pane's agent entered its current status, as Herdline itself
+ * observed it. Herdr reports no such time, so a status first seen on first
+ * observation has no known start.
  */
 class StatusClock {
-    private data class Seen(val status: AgentStatus, val since: Long?, val worked: Long?)
+    private class Seen(val status: AgentStatus, val since: Long?)
 
-    private val seen = HashMap<MonitorKey, Seen>()
+    private val seen = HashMap<String, Seen>()
 
-    /** Records [status] at [now] and returns when this status began, or null if unknown. */
-    fun observe(key: MonitorKey, status: AgentStatus, now: Long): Long? {
-        val previous = seen[key]
+    /** Records [status] of [pane] at [now] and returns when this status began, or null if unknown. */
+    fun observe(pane: String, status: AgentStatus, now: Long): Long? {
+        val previous = seen[pane]
         val since = when {
             previous == null -> null
             previous.status != status -> now
             else -> previous.since
         }
-        val worked = when {
-            previous == null -> null
-            previous.status == status -> previous.worked
-            previous.status == AgentStatus.Working -> previous.since?.let { now - it }
-            else -> null
-        }
-        seen[key] = Seen(status, since, worked)
+        seen[pane] = Seen(status, since)
         return since
-    }
-
-    fun since(key: MonitorKey): Long? = seen[key]?.since
-
-    /** How long the Working run that ended in the current status lasted, if Herdline saw it start and end. */
-    fun worked(key: MonitorKey): Long? = seen[key]?.worked
-
-    /** The link to [nodeId] dropped: whatever changed meanwhile has no known time. */
-    fun forget(nodeId: String) {
-        seen.keys.removeAll { it.nodeId == nodeId }
     }
 }

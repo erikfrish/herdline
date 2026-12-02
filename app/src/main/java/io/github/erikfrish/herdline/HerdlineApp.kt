@@ -55,7 +55,6 @@ class HerdlineApp : Application() {
         private set
     lateinit var updates: UpdateChecker
         private set
-        private set
     lateinit var targets: TargetStore
         private set
 
