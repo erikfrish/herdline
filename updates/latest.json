@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10210,
-    "versionName": "0.6.156",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.156/herdline-0.6.156.apk",
-    "sha256": "28faa0bb0ce910efc45579214b6418eeb093b3f0ff26e142a39a5e892b7d281e",
-    "size": 27442422,
+    "versionCode": 10211,
+    "versionName": "0.6.157",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.157/herdline-0.6.157.apk",
+    "sha256": "7c2ad66455adebe2e5ca129fbc0b3c5d200f9be60f458846ef10fbb98feb77fb",
+    "size": 27467278,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Checked on the owner's phone against the live host and omp 19.4.1: ordinary omp tab sent through the hook, switched model and effort, answered a live ask; omp-native as in 0.6.155"
+      "reason": "Emulator-checked against a sandboxed herdr-core, an omp-native host and a mock agent (send through stdin on both routes); unit suites green; not yet on the live host"
     },
     "accepted": false,
     "notes": {
-      "en": "- Ordinary omp chats send without typing into the terminal, so the tab no longer has to be visible on the desktop, and steer a working agent.\n- Ordinary omp chats answer omp's questions from Chat: options, multiple choice, Other and text fields, as in omp-native panels.\n- The model picker lists the current model first, finds models by name reliably and shows full ids.\n- After a model error, Chat can send again; the composer keeps its size while the keyboard is open.\n- Reinstall the Chat integration (Settings) and restart omp in a tab to get the new controls there.",
-      "zh": "- 普通 omp 聊天发送消息时不再向终端键入，因此标签页无需在桌面上可见；也可以引导正在工作的智能体。\n- 普通 omp 聊天可在 Chat 中回答 omp 的提问：选项、多选、\"其他\"和文本字段，与 omp-native 面板一致。\n- 模型选择器先列出当前模型，按名称搜索更准确，并显示完整 ID。\n- 模型出错后 Chat 可以再次发送；键盘打开时输入框保持原有尺寸。\n- 重新安装 Chat 集成（设置）并在标签页中重启 omp，即可在其中使用新控件。"
+      "en": "- Fixed a disconnect during connecting leaving the connection open in the background, and duplicate notifications with more than one host.\n- A malformed update from the host no longer closes the app.\n- Stop no longer freezes other connections while it waits for the host.\n- Large messages (over about 128 KB) are sent instead of being reported as not confirmed; live subagents of ordinary omp chats show in Chat.\n- Answering an omp question that was not confirmed can't be sent twice; question and picker text is translated and reads correctly with TalkBack.",
+      "zh": "- 修复：连接过程中断开会让连接在后台保持打开；有多个主机时通知重复。\n- 主机发来的格式错误的更新不会再导致应用关闭。\n- 停止操作在等待主机时不会再冻结其他连接。\n- 较大的消息（约 128 KB 以上）会正常发送，不再显示为未确认；普通 omp 聊天的实时子智能体会显示在 Chat 中。\n- 未确认的 omp 提问回答不能再重复发送；提问和选择器文本已翻译，并可被 TalkBack 正确朗读。"
     }
   }
 }
