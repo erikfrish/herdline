@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10199,
-    "versionName": "0.6.145",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.145/herdline-0.6.145.apk",
-    "sha256": "6628dd368c8664f3f09ccc2b312a653dfec32e14dc7904e992b4b6b3eeee5386",
-    "size": 26897151,
+    "versionCode": 10200,
+    "versionName": "0.6.146",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.146/herdline-0.6.146.apk",
+    "sha256": "0f4add10b224ef20b1e06eba75e7766fd034ccb74474ec4515be3d32356f197e",
+    "size": 26903951,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked: dashboard promoted idle and working, no actions, no attention notes for unpinned agents; Samsung Now Bar not checked"
+      "reason": "Emulator-checked against a sandboxed herdr-core and a mock agent; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- Notifications: Herdline's card is now always the agent counts (working · need input · idle) as a live update, in the Now Bar too, with no pin, switch or extra button. The setting is \"Agent counts in the Now Bar\".\n- Fixed repeated alert sounds from 0.6.142: an agent waiting for input no longer posts a sounding notification every time it starts waiting unless you pinned it.",
-      "zh": "- 通知：Herdline 的卡片现在始终以实时更新显示代理数量（工作 · 等待输入 · 空闲），也会显示在 Now Bar，无需固定、开关或额外按钮。设置项为\"在 Now Bar 显示代理数量\"。\n- 修复 0.6.142 起反复响起的提示音：除非你固定了该代理，等待输入的代理不再每次进入等待时发出带声音的通知。"
+      "en": "- Chat now opens OMP sessions shown in Herdr's omp-native panel (OMP drawn natively on the desktop): read the conversation and send messages from the phone. These tabs open straight in Chat, without a Terminal toggle, since they have no terminal.",
+      "zh": "- Chat 现在可以打开 Herdr omp-native 面板中的 OMP 会话（桌面上原生绘制的 OMP）：在手机上阅读对话并发送消息。这类标签页直接以 Chat 打开，没有终端切换，因为它们没有终端。"
     }
   }
 }
