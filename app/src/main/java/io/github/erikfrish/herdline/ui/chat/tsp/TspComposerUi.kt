@@ -14,7 +14,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.ui.layout.Layout
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,8 +62,8 @@ fun MeterLine(meter: TspMeter, c: TspColors, modifier: Modifier = Modifier, onCl
 }
 
 /**
- * The composer's bottom-row parts from omp's bar, left of Send: the model chip (effort glyph,
- * name, chevron), the token rate when there is one, and the cost on the right.
+ * The composer's bottom-row parts from omp's bar: the model chip (effort glyph, name, chevron) at the
+ * start, the token rate and cost as one group after it. Send follows in the caller's row.
  */
 @Composable
 fun RowScope.TspBarParts(composer: TspComposer, live: TspLive, c: TspColors) {
@@ -77,6 +80,12 @@ fun RowScope.TspBarParts(composer: TspComposer, live: TspLive, c: TspColors) {
     )
 }
 
+/**
+ * The bottom row's parts, whoever feeds them: model chip, then rate and cost. Three children (chip or an
+ * empty stand-in, the rate/cost group, then Send) for a row that spreads them. The rate/cost group keeps at
+ * most [FACTS_MAX] and drops the rate first, then the cost; the chip takes the rest, its provider prefix
+ * ellipsized before the model's own id.
+ */
 @Composable
 fun RowScope.BarParts(
     modelName: List<TspSpan>?,
@@ -103,17 +112,54 @@ fun RowScope.BarParts(
                     color = c.accent, fontSize = 14.sp,
                 )
             }
-            TspText(
-                TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium), c.accent, maxLines = 1,
-            )
+            val (prefix, tail) = chipSplit(modelName)
+            Row(Modifier.weight(1f, fill = false).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Read as one id, "provider/model": the provider gives way, ellipsized, before the model does.
+                if (prefix != null) TspText(prefix, c, Modifier.weight(1f, fill = false), TextStyle(fontSize = 13.sp), c.muted, maxLines = 1)
+                TspText(tail, c, Modifier.wrapContentWidth(), TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium), c.accent, maxLines = 1)
+            }
             Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp), tint = c.muted)
         }
+    } else {
+        Spacer(Modifier.weight(1f))
     }
-    Spacer(Modifier.weight(1f))
-        Text(
-                .padding(horizontal = 6.dp, vertical = 6.dp).testTag("tsp:cost"),
-            color = c.muted, style = monoStyle(12.sp), maxLines = 1,
-        )
+    TrailingFacts(rate, cost, c, onCost, Modifier.widthIn(max = FACTS_MAX))
+}
+
+/** The widest the rate/cost group gets beside the model chip. */
+private val FACTS_MAX = 120.dp
+
+/** Rate then cost, the rate dropped first and the cost next when [modifier]'s width is short. */
+@Composable
+private fun TrailingFacts(rate: String?, cost: String?, c: TspColors, onCost: (() -> Unit)?, modifier: Modifier) {
+    Layout(
+        content = {
+            Text(rate.orEmpty(), color = c.muted, style = monoStyle(11.5.sp), maxLines = 1, softWrap = false)
+            Text(
+                cost.orEmpty(),
+                Modifier.let { m -> if (onCost != null) m.clip(RoundedCornerShape(6.dp)).clickable(onClick = onCost) else m }
+                    .padding(horizontal = 6.dp, vertical = 6.dp).testTag("tsp:cost"),
+                color = c.muted, style = monoStyle(12.sp), maxLines = 1, softWrap = false,
+            )
+        },
+        modifier = modifier,
+    ) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0)
+        val gap = 8.dp.roundToPx()
+        val r = if (rate != null) measurables[0].measure(loose.copy(maxWidth = Int.MAX_VALUE)) else null
+        val k = if (cost != null) measurables[1].measure(loose.copy(maxWidth = Int.MAX_VALUE)) else null
+        val room = constraints.maxWidth
+        val showCost = k != null && k.width <= room
+        val showRate = r != null && showCost.let { it || k == null } && r.width + (if (showCost) k!!.width + gap else 0) <= room
+        val shownCost = k.takeIf { showCost }
+        val shownRate = r.takeIf { showRate }
+        val width = (shownRate?.width ?: 0) + (shownCost?.width ?: 0) + if (shownRate != null && shownCost != null) gap else 0
+        val height = maxOf(shownRate?.height ?: 0, shownCost?.height ?: 0)
+        layout(width, height) {
+            var x = 0
+            shownRate?.let { it.placeRelative(x, (height - it.height) / 2); x += it.width + gap }
+            shownCost?.let { it.placeRelative(x, (height - it.height) / 2) }
+        }
     }
 }
 
@@ -136,7 +182,7 @@ fun CompletionCard(completion: TspCompletion, c: TspColors, modifier: Modifier =
                     .clickable { onPick(item.id) }.heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) { Text(tspGlyph(item.icon), color = c.muted, fontSize = 14.sp) }
+                TspIconView(item.icon, c.muted, 20.dp)
                 TspText(item.label, c, Modifier.widthIn(max = 180.dp), monoStyle(14.sp), c.text, mono = item.mono, maxLines = 1)
                 if (item.detail.isNotEmpty()) TspText(item.detail, c, Modifier.weight(1f), TextStyle(fontSize = 13.sp), c.muted, maxLines = 1)
                 else Spacer(Modifier.weight(1f))
