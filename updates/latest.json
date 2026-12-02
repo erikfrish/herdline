@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10196,
-    "versionName": "0.6.142",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.142/herdline-0.6.142.apk",
-    "sha256": "6b231a7c1390566beb0920d0c124be2a69addaf04b53df02c24ca127b46a07e9",
+    "versionCode": 10197,
+    "versionName": "0.6.143",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.143/herdline-0.6.143.apk",
+    "sha256": "6eef1667da7e844999aff374e5fed0587636d9ef8dbbfba6d6e2f38f2dc6086b",
     "size": 26897147,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against a sandboxed herdr-core and a mock agent (header theme, unpinned live card, Hide); Samsung Now Bar not checked"
+      "reason": "Emulator-checked against a sandboxed herdr-core and a mock agent (integration auto-update from an outdated copy, Steer icon, steer delivery); no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- The session header uses the theme's own surface colour instead of a green-tinted wash.\n- With nothing pinned, the live card shows the agents that are working, with their state and time, so the Now Bar has something to show; Hide on the card hides them until their run ends. With lock-screen detail set to Hidden the card stays quiet. The \"Status in Now Bar\" button is gone.",
-      "zh": "- 会话标题栏使用主题自身的表面颜色，不再带绿色色调。\n- 未固定任何代理时，实时卡片会显示正在工作的代理及其状态和时间，让 Now Bar 有内容可显示；卡片上的\"隐藏\"会隐藏它们直到本轮结束。锁屏详情设为\"隐藏\"时卡片保持安静。\"在 Now Bar 显示状态\"按钮已移除。"
+      "en": "- Chat: Herdline now keeps the OMP Chat integration on your host up to date on its own once you installed it, so hook fixes reach every OMP you start afterwards. OMP sessions already running keep the old copy until they restart.\n- Steer is a round icon button like Send, so the message field no longer shrinks while the agent works.",
+      "zh": "- 聊天：安装过 OMP 聊天集成后，Herdline 会自动保持主机上的集成为最新版本，之后启动的每个 OMP 都会获得修复。已在运行的 OMP 会话需重启后才会加载新版本。\n- \"引导\"按钮改为与发送相同的圆形图标按钮，代理工作时输入框不再变窄。"
     }
   }
 }
