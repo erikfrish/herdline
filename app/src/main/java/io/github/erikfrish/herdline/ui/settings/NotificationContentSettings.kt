@@ -106,8 +106,8 @@ internal fun LazyListScope.notificationContentSettings(store: SettingsStore, set
 @Composable
 private fun NotificationPreview(settings: Settings, active: NotificationCardPreview?, level: io.github.erikfrish.herdline.data.LockDetail) {
     val context = LocalContext.current
-    if (settings.liveSummary) {
-        Text(stringResource(R.string.live_summary_help), style = MaterialTheme.typography.bodySmall)
+    if (settings.liveActivity) {
+        Text(stringResource(R.string.live_activity_help), style = MaterialTheme.typography.bodySmall)
         return
     }
     val now = System.currentTimeMillis()

@@ -46,32 +46,6 @@ data class LiveCard(val rows: List<LiveRow>, val staleSince: Long?) {
 internal data class NotificationCardPreview(val card: LiveCard?, val nodes: Int, val host: String?, val agents: Int, val needYou: Int, val level: io.github.erikfrish.herdline.data.LockDetail, val connection: AttachedState)
 
 /**
- * The agents the live card follows: the user's [pins], or with none, every
- * connected agent that works or waits for the user, kept through its finish
- * while it was [followed] before, so the Now Bar shows what is going on
- * without a pin. Agents the user swiped off the card ([muted]) stay off.
- */
-internal fun followedAgents(nodes: List<NodeSnapshot>, pins: Set<MonitorKey>, followed: Set<MonitorKey>, muted: Set<MonitorKey>): Set<MonitorKey> {
-    if (pins.isNotEmpty()) return pins
-    return nodes.filter { it.connected }.flatMapTo(HashSet()) { node ->
-        node.view?.agents.orEmpty().mapNotNull { agent ->
-            MonitorKey(node.nodeId, agent.pane).takeIf { key ->
-                key !in muted && (agent.status == AgentStatus.Working || agent.status == AgentStatus.Blocked ||
-                    (agent.status == AgentStatus.Done && key in followed))
-            }
-        }
-    }
-}
-
-/** The [muted] agents still running an episode the user swiped away: an idle or gone one may come back next time. */
-internal fun stillMuted(nodes: List<NodeSnapshot>, muted: Set<MonitorKey>): Set<MonitorKey> =
-    nodes.flatMapTo(HashSet()) { node ->
-        node.view?.agents.orEmpty().mapNotNull { agent ->
-            MonitorKey(node.nodeId, agent.pane).takeIf { it in muted && agent.status != AgentStatus.Idle && agent.status != AgentStatus.Unknown }
-        }
-    }
-
-/**
  * The card for [monitored] agents found in [nodes], most urgent first, or
  * null when none of them is in any view. A pane that left the view is
  * dropped rather than shown with an old status. [since] gives the observed

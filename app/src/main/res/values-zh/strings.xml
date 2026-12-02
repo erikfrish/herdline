@@ -3,7 +3,6 @@
 <resources>
     <string name="channel_live">已附着的会话</string>
     <string name="channel_quiet">已连接，无可显示内容</string>
-    <string name="live_hide">隐藏</string>
     <string name="channel_connection">连接状态</string>
     <string name="attached_to">已附着到 %1$s</string>
     <string name="attached_detail">断开后 Herdr 仍在主机上继续运行</string>

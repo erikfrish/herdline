@@ -44,6 +44,16 @@ its installer at `https://herdr.dev/install.sh` (`native/src/herdr_setup.rs`).
   or on background threads.
 - Keep `local.properties`, keystores, and signing passwords out of git.
 
+## Product principle: fewest steps
+
+If something can do its job with fewer taps, ideally none, make it so. A
+feature works by default, all the time, where it can: no opt-in switch, no
+"show/hide" button, no extra step that only unlocks what the screen could
+already show. Prefer removing a step, a setting, a confirmation or a toggle to
+adding one; when a change makes a step pointless, remove the step in the same
+change. Ask before adding a new switch or a multi-step flow, and justify it by
+a real risk (data loss, privacy, money), not by caution.
+
 ## Verification
 
 ```sh

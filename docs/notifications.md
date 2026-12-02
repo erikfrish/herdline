@@ -141,21 +141,24 @@ fields; `ConnectionService.build` posts them).
 
 ### All-agent status dashboard
 
-Settings › Notifications › All-agent status dashboard is a separate,
-explicit opt-in to state counts on every surface, including the lock screen.
-It replaces the pinned card in the same foreground notification; it never
-contains names, paths, tasks or messages. Turning it off or Hide dashboard
-keeps existing pins and restores their original privacy rules. It defaults
-off, and resetting Notifications revokes this counts-only opt-in.
+With Settings › Notifications › Agent counts in the Now Bar on (the
+default), the foreground notification is always the dashboard: working,
+need input and idle counts across every connected session, promoted as a
+live update the whole time it is current, idle included, so the Now Bar
+always holds it. It never contains names, paths, tasks or messages, so the
+lock screen and the Now Bar show the same counts. There is no separate
+switch or Hide action: a swipe takes it down until the next change raises
+it again. Pins no longer change this notification; a pinned agent turning
+Blocked still hands off to one attention notification. With the setting
+off the notification is the quiet Attached content.
 
 Working, Need input (Blocked), and Idle are counted from live views of all
 connected sessions, once per daemon boot and pane. Done and Unknown are
 reported separately, never counted as Idle. Disconnected or not-yet-read
 sessions contribute no agents; a mandatory Partial agent status title and
 Partial chip identify an incomplete total, with the unavailable session count
-first in the subtext. With no available session the card
-states that status is unavailable. Only active Working/Blocked monitoring
-requests promotion; an idle-only dashboard is an ordinary notification.
+first in the subtext. With no available session the card states that status
+is unavailable and is not promoted.
 
 Dashboard status bursts are coalesced into at most one update per second,
 with the latest snapshot posted after one second of package-wide notification

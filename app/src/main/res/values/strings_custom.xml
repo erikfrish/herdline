@@ -71,10 +71,8 @@
     <string name="notify_done">When an agent finishes</string>
     <string name="notify_connection">When a connection drops</string>
     <string name="notify_connection_help">Quiet, and only while Herdline is in the background.</string>
-    <string name="live_activity">Live updates for pinned agents</string>
-    <string name="live_activity_help">Pin an agent from its ⋮ menu. The pin stays between tasks until you Unpin or swipe its live notification. Samsung controls Now Bar placement separately from Android Live Update promotion.</string>
-    <string name="live_summary">All-agent status dashboard</string>
-    <string name="live_summary_help">Show working, awaiting input and idle counts across all connected sessions, including on the lock screen. No names or messages. Replaces the pinned card while enabled; hiding it keeps your pins. Android 17 uses three colored metrics; Samsung controls the compact layout and animations.</string>
+    <string name="live_activity">Agent counts in the Now Bar</string>
+    <string name="live_activity_help">Herdline\'s notification shows how many agents work, need input or are idle across all connected sessions, as a live update in the Now Bar and on the lock screen. No names or messages. Samsung shows third-party live updates in the Now Bar only with Developer options → Live notifications for all apps.</string>
     <string name="live_summary_title">Agent status</string>
     <string name="live_summary_scope">All connected sessions</string>
     <string name="live_summary_working">Working</string>
@@ -87,7 +85,6 @@
         <item quantity="other">%1$d sessions unavailable</item>
     </plurals>
     <string name="live_summary_counts">Working %1$d · Need input %2$d · Idle %3$d</string>
-    <string name="live_summary_stop">Hide dashboard</string>
     <string name="live_summary_offline">Status unavailable</string>
     <string name="live_summary_partial">Partial agent status</string>
     <string name="live_summary_chip_partial">Partial</string>

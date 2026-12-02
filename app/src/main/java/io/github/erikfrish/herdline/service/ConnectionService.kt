@@ -61,13 +61,7 @@ class ConnectionService : Service() {
     /** What the foreground notification shows now, rebuilt only when it changes. */
     private var shown: Shown? = null
 
-    /** Agents swiped off a card that followed them unpinned. */
-    private val muted = java.util.Collections.synchronizedSet(HashSet<MonitorKey>())
-
-    /**
-     * [lock] words the Attached content and [live] the live update; [minute]
-     * changes once a minute while a shown row has a time, so "N min" refreshes.
-     */
+    /** [lock] words the Attached content and [live] the live update. */
     private data class Shown(
         val count: Int,
         val title: String?,
@@ -79,7 +73,6 @@ class ConnectionService : Service() {
         val agents: Int = 0,
         val needYou: Int = 0,
         val connection: AttachedState = AttachedState.Connecting,
-        val minute: Long = 0,
         val summary: AgentSummary? = null,
     )
 
@@ -140,18 +133,14 @@ class ConnectionService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (intent?.action == ACTION_HIDE_SUMMARY || (intent?.action == ACTION_CARD_DISMISSED && shown?.summary != null)) {
-            app.settings.update { it.copy(liveSummary = false) }
-            return START_STICKY
-        }
+        // The dashboard is the card itself: a swipe takes it down until the next change raises it again.
+        if (intent?.action == ACTION_CARD_DISMISSED && shown?.summary != null) return START_STICKY
         if (intent?.action == ACTION_CARD_DISMISSED || intent?.action == ACTION_UNPIN) {
             // Swipe and Unpin both unpin what the live update showed, never
             // pins the plain Attached content left unnamed (NB-C2). The
             // pin change updates the foreground notification in place to the
             // unpromoted Attached content; a swiped one is not raised again.
-            // Agents the card followed on its own are muted until their episode ends.
-            val dismissed = dismissedPins(shown?.card)
-            if (app.monitor.monitored.value.isEmpty()) muted += dismissed else app.monitor.unpin(dismissed)
+            app.monitor.unpin(dismissedPins(shown?.card))
             return START_STICKY
         }
         val settings = app.settings.settings.value
@@ -226,7 +215,6 @@ class ConnectionService : Service() {
         val connected = HashMap<String, Boolean>()
         val clock = StatusClock()
         val done = DoneCards()
-        var followed = emptySet<MonitorKey>()
         val expiryTick = MutableStateFlow(0L)
         var expiry: Job? = null
         // Android may discard an update above its per-package enqueue rate.
@@ -278,7 +266,7 @@ class ConnectionService : Service() {
         }
         val ticks = combine(minutes, expiryTick) { minute, _ -> minute }
         combine(nodes, choices, ticks) { list, (monitored, settings, level), minute -> Choice(list, monitored, settings, level, minute) }
-            .collect { (list, monitored, settings, level, minute) ->
+            .collect { (list, monitored, settings, level, _) ->
                 val now = System.currentTimeMillis()
                 val context = this@ConnectionService
                 // A privacy-setting change re-posts the lost note: it is not re-posted
@@ -314,12 +302,8 @@ class ConnectionService : Service() {
                     }
                     NodeSnapshot(id, connection.node.title, up, view, lastSeen[id] ?: now)
                 }
-                muted.retainAll(stillMuted(snapshots, muted))
-                // Unpinned, the card follows what is going on, but only where the user's lock level lets it say
-                // something: at Hidden it would read "Unlock for details" and nothing else.
-                followed = if (monitored.isEmpty() && level == LockDetail.Hidden) emptySet() else followedAgents(snapshots, monitored, followed, muted)
-                val raw = if (settings.liveActivity) liveCard(snapshots, followed, clock::since, clock::worked) else null
-                val live = done.visible(raw, followed, now)
+                val raw = if (settings.liveActivity) liveCard(snapshots, monitored, clock::since, clock::worked) else null
+                val live = done.visible(raw, monitored, now)
                 expiry?.cancel()
                 expiry = done.nextExpiry(now)?.let { deadline ->
                     launch {
@@ -341,16 +325,12 @@ class ConnectionService : Service() {
                     agents = snapshots.sumOf { it.view?.agents?.size ?: 0 },
                     needYou = snapshots.sumOf { snapshot -> snapshot.view?.agents?.count { it.status == AgentStatus.Blocked } ?: 0 },
                     connection = attachedState(list.map { it.second }),
-                    minute = if (!settings.liveSummary && live?.rows?.any { it.since != null || it.worked != null } == true) minute else 0,
-                    summary = if (settings.liveSummary) agentSummary(snapshots) else null,
+                    // Every connected agent's counts, all the time: the live update carries what is going on
+                    // without a pin or a switch. Live updates off leaves the plain Attached content.
+                    summary = if (settings.liveActivity) agentSummary(snapshots) else null,
                 )
-                AgentNotifications.card = next.summary?.let {
-                    when {
-                        !it.available -> Promotion.Stale
-                        it.active -> Promotion.Requested
-                        else -> Promotion.NoCard
-                    }
-                } ?: cardPromotion(live?.let(::liveState))
+                AgentNotifications.card = next.summary?.let { if (it.available) Promotion.Requested else Promotion.Stale }
+                    ?: cardPromotion(live?.let(::liveState))
                 if (next != shown && next.count > 0) {
                     val previous = shown
                     shown = next
@@ -512,9 +492,7 @@ class ConnectionService : Service() {
             val unpin = PendingIntent.getService(
                 this, 3, Intent(this, ConnectionService::class.java).setAction(ACTION_UNPIN), PendingIntent.FLAG_IMMUTABLE,
             )
-            // A card that follows agents on its own has no pin to remove: it hides them until their episode ends.
-            val pinned = (application as HerdlineApp).monitor.monitored.value.isNotEmpty()
-            builder.addAction(0, local.getString(if (pinned) R.string.live_unpin else R.string.live_hide), unpin)
+            builder.addAction(0, local.getString(R.string.live_unpin), unpin)
         }
         val public = fields.public
         val publicBuilder = AgentNotifications.publicOf(this, AgentNotifications.CHANNEL_LIVE, NoteContent(public.title, public.text), glyphIcon(public.glyph))
@@ -528,7 +506,7 @@ class ConnectionService : Service() {
         return builder.build()
     }
 
-    /** Explicit dashboard opt-in permits counts, never names, on both notification faces. */
+    /** Counts, never names, on both faces: the lock screen and the Now Bar show the same. */
     private fun buildSummary(summary: AgentSummary, local: Context): Notification {
         val working = local.getString(R.string.live_summary_working)
         val waiting = local.getString(R.string.live_summary_waiting)
@@ -565,8 +543,8 @@ class ConnectionService : Service() {
             else -> LiveGlyph.Done
         }
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val hide = PendingIntent.getService(this, 4, Intent(this, ConnectionService::class.java).setAction(ACTION_HIDE_SUMMARY), PendingIntent.FLAG_IMMUTABLE)
-        val promote = summary.available && summary.active
+        // Promoted the whole time it is current, idle included, so the Now Bar always holds it.
+        val promote = summary.available
         AgentNotifications.promotionRequested = promote
         // The pinned-agent preview must not pretend this aggregate is its pinned face.
         preview.value = null
@@ -583,8 +561,7 @@ class ConnectionService : Service() {
             this, builder, summary, title, scope, working, waiting, idle, detail, chip, spoken,
         )
         val public = render(face())
-        return render(face().setPublicVersion(public).setDeleteIntent(hide)
-            .addAction(0, local.getString(R.string.live_summary_stop), hide))
+        return render(face().setPublicVersion(public))
     }
 
     /**
@@ -624,7 +601,6 @@ class ConnectionService : Service() {
         private const val ACTION_DISCONNECT_ALL = "io.github.erikfrish.herdline.DISCONNECT_ALL"
         private const val ACTION_CARD_DISMISSED = "io.github.erikfrish.herdline.CARD_DISMISSED"
         private const val ACTION_UNPIN = "io.github.erikfrish.herdline.UNPIN"
-        private const val ACTION_HIDE_SUMMARY = "io.github.erikfrish.herdline.HIDE_SUMMARY"
 
 
         internal val preview = MutableStateFlow<NotificationCardPreview?>(null)
