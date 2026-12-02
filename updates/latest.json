@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10205,
-    "versionName": "0.6.151",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.151/herdline-0.6.151.apk",
-    "sha256": "995b4dff2e1e0d025b1adbeb9e3e58c871a0b0bc47cd7046877ea6d2aa8ba7ef",
-    "size": 26875743,
+    "versionCode": 10206,
+    "versionName": "0.6.152",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.152/herdline-0.6.152.apk",
+    "sha256": "6a8122e1c0c0501c2b65bf0972ab1f48342412e6671334fb498ab50e901e4de3",
+    "size": 26895071,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked (release build opens a session and Chat; image sent to omp-native) against a sandboxed herdr-core and a mock agent; no live-host QA"
+      "reason": "Checked on the owner's phone against the live host: the omp-native panel's Chat shows its session; sending not exercised"
     },
     "accepted": false,
     "notes": {
-      "en": "- Images attached in Chat now reach OMP in omp-native panels too.\n- Pinning an agent as a live update is gone: the notification is always the agent counts. The Attached card's content choice keeps Host and Counts.",
-      "zh": "- 在 Chat 中附加的图片现在也能发送给 omp-native 面板中的 OMP。\n- 移除了将智能体固定为实时通知的功能：通知始终显示智能体计数。已连接卡片的内容选项只保留主机和计数。"
+      "en": "- omp-native panels open Chat again when Herdr also keeps the panel's host terminal in the tab; before, Chat said it could not read the session.",
+      "zh": "- 当 Herdr 在标签页中同时保留 omp-native 面板的宿主终端时，Chat 现在可以正常打开；此前会提示无法读取会话。"
     }
   }
 }
