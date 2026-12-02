@@ -1,15 +1,15 @@
 # Part of Bellterm, Copyright (c) 2026 Terry Wang, Apache-2.0. Modified for Herdline, 2026: Herdline identity and app changes.
 [package]
-description            = "Herdline's Android core: SSH bridge, libghostty-vt screen, and JNI surface"
+description            = "Herdline's core: SSH bridge, libghostty-vt screen, and the session facade"
 edition.workspace      = true
 license.workspace      = true
-name                   = "herdline"
+name                   = "herdline-core"
 publish.workspace      = true
 rust-version.workspace = true
 version.workspace      = true
 
 [lib]
-crate-type = ["cdylib", "rlib"]
+crate-type = ["rlib"]
 
 [lints]
 workspace = true
@@ -37,8 +37,3 @@ zeroize           = { features = ["serde"], version = "=1.9.1" }
 
 [dev-dependencies]
 tempfile = { workspace = true }
-
-[target.'cfg(target_os = "android")'.dependencies]
-# Routes `tracing` events, including herdr-client's, to logcat.
-paranoid-android   = "0.2"
-tracing-subscriber = { default-features = false, features = ["registry", "std"], version = "0.3" }

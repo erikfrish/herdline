@@ -1,10 +1,8 @@
-package io.github.erikfrish.herdline.ui.session
+package io.github.erikfrish.herdline.core
 
 import io.github.erikfrish.herdline.core.Agent
 import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.core.Pane
-import io.github.erikfrish.herdline.core.ShellView
-import io.github.erikfrish.herdline.core.Tab
 import io.github.erikfrish.herdline.core.Workspace
 import org.junit.Assert.assertEquals
 import org.junit.Test

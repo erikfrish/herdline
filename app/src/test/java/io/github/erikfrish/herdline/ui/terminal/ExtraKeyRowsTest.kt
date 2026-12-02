@@ -1,5 +1,7 @@
 package io.github.erikfrish.herdline.ui.terminal
 
+import io.github.erikfrish.herdline.data.DEFAULT_EXTRA_KEY_IDS
+import io.github.erikfrish.herdline.data.PREVIOUS_DEFAULT_EXTRA_KEY_IDS
 import io.github.erikfrish.herdline.data.MemoryPrefs
 import io.github.erikfrish.herdline.data.SettingsStore
 import io.github.erikfrish.herdline.ui.session.extraKeyRowCount

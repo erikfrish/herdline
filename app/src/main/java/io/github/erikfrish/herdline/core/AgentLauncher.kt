@@ -47,16 +47,16 @@ private const val PANE_APPEAR_MS = 15_000L
  */
 suspend fun Connection.createTab(workspace: String, label: String = ""): Result<Connection.CreatedTab> {
     val boot = view.value?.boot.orEmpty()
-    if (boot.isEmpty()) return Result.failure(IOException("not_ready"))
+    if (boot.isEmpty()) return Result.failure(refused("not_ready"))
     val params = JSONObject().put("workspace_id", workspace).put("focus", true)
     label.trim().takeIf { it.isNotEmpty() }?.let { params.put("label", it) }
     return when (val reply = awaitRequest("tab.create", params, CREATE_TIMEOUT_MS)) {
         is RequestReply.Answered -> daemonRefusal(reply.envelope)?.let {
             // The daemon answered, and its answer says no tab was made.
-            Result.failure(IOException(it))
+            Result.failure(refused(it))
         } ?: parseCreated(reply.envelope, boot)
-        is RequestReply.Refused -> Result.failure(IOException(reply.reason))
-        is RequestReply.Uncertain -> Result.failure(IOException("outcome_unknown"))
+        is RequestReply.Refused -> Result.failure(refused(reply.reason))
+        is RequestReply.Uncertain -> Result.failure(refused("outcome_unknown"))
     }
 }
 
@@ -68,11 +68,11 @@ private fun daemonRefusal(envelope: JSONObject): String? {
 
 /** The exact created IDs inside `tab.create`'s answered envelope. */
 internal fun parseCreated(envelope: JSONObject, boot: String): Result<Connection.CreatedTab> {
-    val result = envelope.optJSONObject("result") ?: return Result.failure(IOException("bad_reply"))
+    val result = envelope.optJSONObject("result") ?: return Result.failure(refused(BAD_REPLY))
     val tab = result.optJSONObject("tab")?.optString("tab_id").orEmpty()
     val pane = result.optJSONObject("root_pane")?.optString("pane_id").orEmpty()
     val terminal = result.optJSONObject("root_pane")?.optString("terminal_id").orEmpty()
-    if (tab.isEmpty() || pane.isEmpty() || terminal.isEmpty()) return Result.failure(IOException("bad_reply"))
+    if (tab.isEmpty() || pane.isEmpty() || terminal.isEmpty()) return Result.failure(refused(BAD_REPLY))
     return Result.success(Connection.CreatedTab(boot, tab, pane, terminal))
 }
 
@@ -102,39 +102,32 @@ suspend fun Connection.startAgent(created: Connection.CreatedTab, kind: String):
         included == null -> startRefused("pane_gone")
         else -> {
             val session = link()
-            if (session == 0L) return startRefused("not_connected")
+            if (session == 0L) return startRefused(NOT_CONNECTED)
             try {
                 val request = created.toJson().put("kind", kind).put("name", name)
-                val reply = withContext(Dispatchers.IO) { JSONObject(Native.startAgent(session, request.toString())) }
+                val reply = withContext(io) { JSONObject(link.startAgent(session, request.toString())) }
                 if (reply.optBoolean("started")) Result.success(Unit)
                 else startRefused(reply.optString("reason", "outcome_unknown"))
             } catch (error: IOException) {
                 Result.failure(error)
             } catch (error: org.json.JSONException) {
-                Result.failure(IOException("outcome_unknown", error))
+                Result.failure(refused("outcome_unknown"))
             }
         }
     }
 }
 
-private fun startRefused(reason: String): Result<Unit> = Result.failure(IOException(reason))
+private fun startRefused(reason: String): Result<Unit> = Result.failure(refused(reason))
 
 /**
  * The agent launchers the host's exec shell finds, read-only (`command -v`
- * per fixed kind). Blocks on the host: call it off the main thread, as with
- * the other host reads. A failure is explicit and is never taken for "none
- * installed".
+ * per fixed kind). Waits on the host off the caller's thread. A failure is
+ * explicit and is never taken for "none installed".
  */
-fun Connection.agentLaunchers(): Result<List<AgentLauncher>> {
+suspend fun Connection.agentLaunchers(): Result<List<AgentLauncher>> = withContext(io) {
     val session = link()
-    if (session == 0L) return Result.failure(IOException("not_connected"))
-    return try {
-        Result.success(AgentLauncher.parse(Native.agentLaunchers(session)))
-    } catch (e: IOException) {
-        Result.failure(e)
-    } catch (e: org.json.JSONException) {
-        Result.failure(IOException(e.message, e))
-    }
+    if (session == 0L) return@withContext Result.failure(notConnected())
+    hostCall { AgentLauncher.parse(link.agentLaunchers(session)) }
 }
 
 /**

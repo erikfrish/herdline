@@ -1,6 +1,7 @@
 /* Part of Bellterm, Copyright (c) 2026 Terry Wang, Apache-2.0. Modified for Herdline, 2026: renamed to the Herdline package and identity. */
 package io.github.erikfrish.herdline.data
 
+import io.github.erikfrish.herdline.core.json.nonEmptyOrNull
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -41,7 +42,7 @@ data class Identity(
             algorithm = o.optString("algorithm"),
             fingerprint = o.optString("fingerprint"),
             publicKey = o.optString("public"),
-            certificate = o.optString("certificate").takeUnless { o.isNull("certificate") || it.isEmpty() },
+            certificate = o.nonEmptyOrNull("certificate"),
             created = o.optLong("created"),
         )
     }

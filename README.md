@@ -318,7 +318,8 @@ flowchart LR
 
 | Path | Responsibility |
 | --- | --- |
-| `native/` | Rust core: SSH, keys, Herdr session, VT rendering, composer checks, JNI |
+| `crates/herdline-core/` | Rust core: SSH, keys, Herdr session, VT rendering, composer checks |
+| `crates/herdline/` | Rust JNI library (`libherdline.so`) |
 | `app/` | Android app: Compose screens, terminal view, storage, notifications |
 | `crates/herdr-client`, `crates/herdr-protocol` | Herdr's wire protocol and client (third-party, Apache-2.0, see `NOTICE`) |
 

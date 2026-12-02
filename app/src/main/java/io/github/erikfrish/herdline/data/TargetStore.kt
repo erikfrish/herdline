@@ -42,7 +42,7 @@ class TargetStore(context: Context) {
     }
 
     fun visited(nodeId: String, key: String) =
-        put(_recent, RECENT, nodeId, io.github.erikfrish.herdline.ui.session.recentAfter(_recent.value[nodeId].orEmpty(), key))
+        put(_recent, RECENT, nodeId, recentAfter(_recent.value[nodeId].orEmpty(), key))
 
     /** Drops everything kept for [nodeId], as when the node is deleted. */
     fun forget(nodeId: String) {
@@ -67,6 +67,13 @@ class TargetStore(context: Context) {
         const val SEPARATOR = "\n"
     }
 }
+
+/** How many recent targets the switcher remembers per node. */
+const val RECENT_LIMIT = 5
+
+/** [recent] after visiting [key]: it moves to the front, once. */
+fun recentAfter(recent: List<String>, key: String): List<String> =
+    (listOf(key) + recent.filter { it != key }).take(RECENT_LIMIT)
 
 /** Presentation/navigation only: never a draft binding or native delivery epoch. */
 data class SessionPlace(val boot: String, val tab: String, val pane: String)

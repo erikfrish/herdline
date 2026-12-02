@@ -1,5 +1,16 @@
 package io.github.erikfrish.herdline.ui.chat.tsp
 
+import io.github.erikfrish.herdline.core.tsp.TspCompletion
+import io.github.erikfrish.herdline.core.tsp.TspComposer
+import io.github.erikfrish.herdline.core.tsp.TspLive
+import io.github.erikfrish.herdline.core.tsp.TspMeter
+import io.github.erikfrish.herdline.core.tsp.TspSpan
+import io.github.erikfrish.herdline.core.tsp.TspView
+import io.github.erikfrish.herdline.core.tsp.chipSplit
+import io.github.erikfrish.herdline.core.tsp.effortGlyph
+import io.github.erikfrish.herdline.core.tsp.tspCompletion
+import io.github.erikfrish.herdline.core.tsp.tspComposer
+import io.github.erikfrish.herdline.core.tsp.tspLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable

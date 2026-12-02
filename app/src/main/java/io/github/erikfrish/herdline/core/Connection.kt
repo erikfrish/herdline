@@ -477,7 +477,7 @@ class Connection internal constructor(val node: Node, private val link: NativeLi
 
     fun resize(cols: Int, rows: Int, cellWidth: Int, cellHeight: Int) {
         grid = intArrayOf(cols, rows, cellWidth, cellHeight)
-        live().takeIf { it != 0L }?.let { Native.resize(it, cols, rows, cellWidth, cellHeight) }
+        live().takeIf { it != 0L }?.let { link.resize(it, cols, rows, cellWidth, cellHeight) }
     }
 
     fun setTheme(themeJson: String) {

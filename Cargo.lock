@@ -733,6 +733,19 @@ checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 name = "herdline"
 version = "0.1.0"
 dependencies = [
+ "herdline-core",
+ "jni",
+ "paranoid-android",
+ "serde_json",
+ "tracing",
+ "tracing-subscriber",
+ "zeroize",
+]
+
+[[package]]
+name = "herdline-core"
+version = "0.1.0"
+dependencies = [
  "base64",
  "chrono",
  "crossbeam-channel",
@@ -740,7 +753,6 @@ dependencies = [
  "herdr-client",
  "jni",
  "libghostty-vt",
- "paranoid-android",
  "russh",
  "serde",
  "serde_json",
@@ -750,7 +762,6 @@ dependencies = [
  "tokio",
  "toml_edit",
  "tracing",
- "tracing-subscriber",
  "unicode-width",
  "zeroize",
 ]

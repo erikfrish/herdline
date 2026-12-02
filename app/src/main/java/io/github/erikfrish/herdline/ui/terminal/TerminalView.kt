@@ -30,7 +30,7 @@ import android.widget.OverScroller
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.RenderFrame
 import io.github.erikfrish.herdline.core.Viewport
-import io.github.erikfrish.herdline.ui.theme.TerminalScheme
+import io.github.erikfrish.herdline.data.TerminalScheme
 import io.github.erikfrish.herdline.ui.theme.TerminalSchemes
 import kotlin.math.abs
 import kotlin.math.floor

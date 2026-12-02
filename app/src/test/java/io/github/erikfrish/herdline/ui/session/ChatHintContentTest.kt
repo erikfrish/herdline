@@ -35,14 +35,14 @@ class ChatHintContentTest {
     }
 
     @Test
-    fun showingTheHintOnlyAsksForStatusNeverInstalls() {
+    fun showingTheHintOnlyAsksForStatusNeverInstalls() = kotlinx.coroutines.runBlocking {
         val host = FakeHost(listOf(reply(State.Absent)))
         assertEquals(ChatSetup.Absent, askChatSetup(install = false, host::call))
         assertEquals(listOf(Action.Status), host.asked)
     }
 
     @Test
-    fun anInstallThatLostTheLinkShowsWhatTheHostNowHolds() {
+    fun anInstallThatLostTheLinkShowsWhatTheHostNowHolds() = kotlinx.coroutines.runBlocking {
         // Installed, then the reply was lost: the next status tells the truth.
         val landed = FakeHost(listOf(unreachable, reply(State.Installed)))
         assertEquals(ChatSetup.Installed, askChatSetup(install = true, landed::call))

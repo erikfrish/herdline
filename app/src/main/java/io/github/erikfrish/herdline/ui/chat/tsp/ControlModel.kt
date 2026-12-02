@@ -1,12 +1,46 @@
 package io.github.erikfrish.herdline.ui.chat.tsp
 
+import io.github.erikfrish.herdline.core.tsp.TspBadge
+import io.github.erikfrish.herdline.core.tsp.TspChip
+import io.github.erikfrish.herdline.core.tsp.TspColumn
+import io.github.erikfrish.herdline.core.tsp.TspCompletion
+import io.github.erikfrish.herdline.core.tsp.TspCompletionItem
+import io.github.erikfrish.herdline.core.tsp.TspFact
+import io.github.erikfrish.herdline.core.tsp.TspMark
+import io.github.erikfrish.herdline.core.tsp.TspMeter
+import io.github.erikfrish.herdline.core.tsp.TspPicker
+import io.github.erikfrish.herdline.core.tsp.TspPickerItem
+import io.github.erikfrish.herdline.core.tsp.TspPickerRow
+import io.github.erikfrish.herdline.core.tsp.TspScope
+import io.github.erikfrish.herdline.core.tsp.TspSpan
+import io.github.erikfrish.herdline.core.tsp.TspTone
+import io.github.erikfrish.herdline.core.tsp.factNumber
+import io.github.erikfrish.herdline.core.tsp.highlighted
 import io.github.erikfrish.herdline.core.OmpCommand
 import io.github.erikfrish.herdline.core.OmpContext
 import io.github.erikfrish.herdline.core.OmpModel
 import io.github.erikfrish.herdline.core.OmpModels
+import io.github.erikfrish.herdline.core.OmpControl
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
+import java.util.WeakHashMap
 
 // An ordinary OMP's controls as the same plain data the omp-native UI draws, so one set of composables serves both.
+
+/** The message field's side of an [OmpControl]: UI state the control itself knows nothing of. */
+class ControlField {
+    /** What the field holds now, for the slash list over it. */
+    val typed = MutableStateFlow("")
+
+    /** Text a tap on the slash list puts into the field. */
+    val inserts = MutableSharedFlow<String>(extraBufferCapacity = 1)
+}
+
+private val fields = WeakHashMap<OmpControl, ControlField>()
+
+/** The field state of this pane's control: one per control, gone with it. */
+fun OmpControl.field(): ControlField = synchronized(fields) { fields.getOrPut(this) { ControlField() } }
 
 /** One of OMP's own slash commands, bundled (src/main/resources/omp/builtins.json). */
 data class SlashBuiltin(val name: String, val description: String, val icon: String?)

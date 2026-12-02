@@ -117,12 +117,12 @@ import io.github.erikfrish.herdline.ui.glass.GroupShape
 import io.github.erikfrish.herdline.ui.theme.NodeColors
 import io.github.erikfrish.herdline.ui.theme.color
 import io.github.erikfrish.herdline.ui.session.coreReasonRes
-import io.github.erikfrish.herdline.ui.session.paneTitle
+import io.github.erikfrish.herdline.core.paneTitle
 import io.github.erikfrish.herdline.ui.session.sessionEntry
 import io.github.erikfrish.herdline.ui.session.spokenTab
 import io.github.erikfrish.herdline.data.SessionKey
 import io.github.erikfrish.herdline.data.SessionPlace
-import io.github.erikfrish.herdline.ui.session.paneWhere
+import io.github.erikfrish.herdline.core.paneWhere
 import kotlinx.coroutines.launch
 
 /** The search field's index in the hosts list, after the update banner. */

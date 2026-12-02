@@ -25,7 +25,7 @@ import io.github.erikfrish.herdline.data.AppLanguages
 import io.github.erikfrish.herdline.data.LockDetail
 import io.github.erikfrish.herdline.data.Settings
 import io.github.erikfrish.herdline.ui.MainActivity
-import io.github.erikfrish.herdline.ui.session.notificationBody
+import io.github.erikfrish.herdline.core.notificationBody
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -106,7 +106,7 @@ class ConnectionService : Service() {
      * promotion request and tap targets; nothing reconnects.
      */
     private fun relocalize() {
-        if (!AgentNotifications.canNotify(this)) return
+        if (!notes.canNotify()) return
         shown?.let {
             NotificationPostTime.mark()
             NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, build(it))
@@ -114,6 +114,9 @@ class ConnectionService : Service() {
         }
         repostLost((application as HerdlineApp).settings.settings.value.lockDetail)
     }
+
+    /** The process's agent notifications, owned by [HerdlineApp]. */
+    private val notes: AgentNotifications get() = (application as HerdlineApp).notifications
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -132,7 +135,7 @@ class ConnectionService : Service() {
         val settings = app.settings.settings.value
         if (LockGate.held) {
             LockGate.held = false
-            AgentNotifications.republish(this, settings.lockDetail)
+            notes.republish(settings.lockDetail)
         }
         val state = (shown ?: Shown(count, null, settings.lockDetail))
             .copy(count = count, title = app.connections.value.values.firstOrNull()?.node?.title, fields = settings.notificationFields, connection = attachedState(app.connections.value.values.map { it.state.value }))
@@ -163,7 +166,7 @@ class ConnectionService : Service() {
             if (event is Connection.Event.Notification) {
                 val settings = app.settings.settings.value
                 // Before any switch: a pane notification nothing shows still makes its pane-less copy an echo.
-                AgentNotifications.received(this, connection.node.id, event.pane)
+                notes.received(connection.node.id, event.pane)
                 // Unless this host's session screen is resumed and unlocked, whose banner shows it
                 // instead: also on Hosts, Settings or another host, where nothing showed it (BN-1 §2).
                 val route = routeNote(
@@ -173,8 +176,7 @@ class ConnectionService : Service() {
                 )
                 if (route == NoteSurface.System) {
                     val view = connection.view.value
-                    AgentNotifications.post(
-                        this,
+                    notes.post(
                         nodeId = connection.node.id,
                         node = connection.node.title,
                         pane = event.pane,
@@ -204,7 +206,7 @@ class ConnectionService : Service() {
                 NotificationPostTime.awaitQuiet()
                 while (summaryUpdates.tryReceive().isSuccess) { /* Keep only the latest snapshot. */ }
                 val latest = shown ?: continue
-                if (AgentNotifications.canNotify(this@ConnectionService)) {
+                if (notes.canNotify()) {
                     NotificationPostTime.mark()
                     NotificationManagerCompat.from(this@ConnectionService).notify(NOTIFICATION_ID, build(latest))
                 }
@@ -223,7 +225,7 @@ class ConnectionService : Service() {
         val service = this@ConnectionService
         LockGate.onLockChange = {
             shown?.let { latest ->
-                if (AgentNotifications.canNotify(service)) {
+                if (notes.canNotify()) {
                     NotificationPostTime.mark()
                     NotificationManagerCompat.from(service).notify(NOTIFICATION_ID, build(latest))
                     if (latest.summary != null) summaryUpdates.trySend(Unit)
@@ -246,7 +248,7 @@ class ConnectionService : Service() {
                 // A node detached by the user: its notifications are no longer current either.
                 val present = list.map { it.first.node.id }.toSet()
                 (connected.keys - present).forEach { gone ->
-                    AgentNotifications.linkChanged(context, gone, up = false, at = lastSeen[gone] ?: now, lock = settings.lockDetail)
+                    notes.linkChanged(gone, up = false, at = lastSeen[gone] ?: now, lock = settings.lockDetail)
                     lost[gone]?.let(::cancelLost)
                     connected.remove(gone)
                     lastSeen.remove(gone)
@@ -258,11 +260,11 @@ class ConnectionService : Service() {
                     val was = connected[id]
                     if (was != up) {
                         if (was == true && !connection.isClosed) noticeLost(connection, settings) else if (up) cancelLost(connection)
-                        if (was != null) AgentNotifications.linkChanged(context, id, up, lastSeen[id] ?: now, settings.lockDetail)
+                        if (was != null) notes.linkChanged(id, up, lastSeen[id] ?: now, settings.lockDetail)
                         connected[id] = up
                     }
                     if (up && view != null) {
-                        AgentNotifications.resolve(context, id, view)
+                        notes.resolve(id, view)
                     }
                     NodeSnapshot(up, view)
                 }
@@ -278,7 +280,7 @@ class ConnectionService : Service() {
                     // without a switch. Live updates off leaves the plain Attached content.
                     summary = if (settings.liveActivity) agentSummary(snapshots) else null,
                 )
-                AgentNotifications.card = next.summary?.let { if (it.available) Promotion.Requested else Promotion.Stale }
+                notes.card = next.summary?.let { if (it.available) Promotion.Requested else Promotion.Stale }
                     ?: Promotion.NoCard
                 if (next != shown && next.count > 0) {
                     val previous = shown
@@ -287,7 +289,7 @@ class ConnectionService : Service() {
                     if (next.summary != null && previous?.summary != null &&
                         next.summary.unavailable == previous.summary.unavailable && next.summary.available == previous.summary.available) {
                         summaryUpdates.trySend(Unit)
-                    } else if (AgentNotifications.canNotify(context)) {
+                    } else if (notes.canNotify()) {
                         NotificationPostTime.mark()
                         NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, build(next))
                         if (next.summary != null || previous?.summary != null) summaryUpdates.trySend(Unit)
@@ -299,7 +301,7 @@ class ConnectionService : Service() {
     /** A quiet note that the SSH link dropped while the app was away; the daemon is unaffected. */
     private fun noticeLost(connection: Connection, settings: Settings) {
         val app = application as HerdlineApp
-        if (app.foreground || !settings.notifyConnection || !AgentNotifications.canNotify(this)) return
+        if (app.foreground || !settings.notifyConnection || !notes.canNotify()) return
         lost[connection.node.id] = connection
         postLost(connection, settings.lockDetail)
     }
@@ -327,9 +329,9 @@ class ConnectionService : Service() {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)
-            .setContentIntent(AgentNotifications.open(this, connection.node.id, null, tag))
+            .setContentIntent(notes.open(connection.node.id, null, tag))
             .setVisibility(AgentNotifications.visibility(lock))
-            .setPublicVersion(AgentNotifications.publicOf(this, AgentNotifications.CHANNEL_CONNECTION, words.public).build())
+            .setPublicVersion(notes.publicOf(AgentNotifications.CHANNEL_CONNECTION, words.public).build())
         NotificationPostTime.mark()
         NotificationManagerCompat.from(this).notify(tag, LOST_ID, notification.build())
     }
@@ -348,7 +350,7 @@ class ConnectionService : Service() {
         val locked = LockGate.isDeviceLocked(this)
         val local = AppLanguages.localized(this)
         shown.summary?.let { return buildSummary(it, local) }
-        AgentNotifications.promotionRequested = false
+        notes.promotionRequested = false
         preview.value = NotificationCardPreview(shown.count, shown.title, shown.agents, shown.needYou, shown.lock, shown.connection)
         val content = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val disconnect = PendingIntent.getService(
@@ -365,7 +367,7 @@ class ConnectionService : Service() {
             .setShowWhen(false)
             .addAction(0, local.getString(R.string.disconnect), disconnect)
             .setVisibility(AgentNotifications.visibility(shown.lock))
-            .setPublicVersion(AgentNotifications.publicOf(this, AgentNotifications.CHANNEL_QUIET, words.public).setOngoing(true).setShowWhen(false).build())
+            .setPublicVersion(notes.publicOf(AgentNotifications.CHANNEL_QUIET, words.public).setOngoing(true).setShowWhen(false).build())
             .build()
     }
 
@@ -408,7 +410,7 @@ class ConnectionService : Service() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         // Promoted the whole time it is current, idle included, so the Now Bar always holds it.
         val promote = summary.available
-        AgentNotifications.promotionRequested = promote
+        notes.promotionRequested = promote
         // The Settings preview shows the Attached content, never this dashboard.
         preview.value = null
         fun face() = NotificationCompat.Builder(this, if (promote) AgentNotifications.CHANNEL_LIVE else AgentNotifications.CHANNEL_QUIET)
@@ -436,13 +438,13 @@ class ConnectionService : Service() {
         shown = null
         preview.value = null
         LockGate.onLockChange = null
-        AgentNotifications.card = Promotion.NoCard
-        AgentNotifications.promotionRequested = false
+        notes.card = Promotion.NoCard
+        notes.promotionRequested = false
         // The lost notes belong to connections that are gone.
         lost.values.toList().forEach(::cancelLost)
         // Nothing keeps the process alive now: the notes left in the shade
         // take their locked words for good, until a connection starts again.
-        AgentNotifications.hold(this, (application as HerdlineApp).settings.settings.value.lockDetail)
+        notes.hold((application as HerdlineApp).settings.settings.value.lockDetail)
         super.onDestroy()
     }
 

@@ -1,5 +1,18 @@
 package io.github.erikfrish.herdline.ui.chat.tsp
 
+import io.github.erikfrish.herdline.core.tsp.tspFallbackText
+import io.github.erikfrish.herdline.core.tsp.TspEvents
+import io.github.erikfrish.herdline.core.tsp.TspLive
+import io.github.erikfrish.herdline.core.tsp.TspNode
+import io.github.erikfrish.herdline.core.tsp.TspTone
+import io.github.erikfrish.herdline.core.tsp.effortGlyph
+import io.github.erikfrish.herdline.core.tsp.highlighted
+import io.github.erikfrish.herdline.core.tsp.parseTspText
+import io.github.erikfrish.herdline.core.tsp.plainText
+import io.github.erikfrish.herdline.core.tsp.rateText
+import io.github.erikfrish.herdline.core.tsp.spanStyle
+import io.github.erikfrish.herdline.core.tsp.toneOf
+import io.github.erikfrish.herdline.core.tsp.tspOptions
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -70,15 +83,6 @@ private fun gap(name: String?): Dp = when (name) {
 }
 
 private val ANSI = Regex("\u001b\\[[0-9;?]*[ -/]*[@-~]")
-
-/** Text for a node nothing here draws: its own words, then those of its children. */
-fun tspFallbackText(n: TspNode): String {
-    if (n.hidden) return ""
-    val own = listOf("head", "title", "label", "text", "spans", "target")
-        .firstNotNullOfOrNull { k -> plainText(n.text(k)).takeIf { it.isNotBlank() } }
-    val inner = n.children.map(::tspFallbackText).filter { it.isNotBlank() }
-    return (listOfNotNull(own) + inner).joinToString("\n")
-}
 
 /** Draws a TSP node and what it holds; kinds not known here fall back to their plain text. */
 @OptIn(ExperimentalLayoutApi::class)

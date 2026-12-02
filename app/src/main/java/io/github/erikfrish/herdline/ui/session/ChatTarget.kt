@@ -1,5 +1,6 @@
 package io.github.erikfrish.herdline.ui.session
 
+import io.github.erikfrish.herdline.core.tabTitle
 import io.github.erikfrish.herdline.core.ShellView
 import io.github.erikfrish.herdline.core.isChatAgent
 import io.github.erikfrish.herdline.core.readableTitle

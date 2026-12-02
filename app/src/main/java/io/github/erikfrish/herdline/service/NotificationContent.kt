@@ -129,7 +129,7 @@ internal class ResourceTexts(private val context: Context) : NoteTexts {
     override fun lostGeneric() = context.getString(R.string.lock_connection_lost)
     override fun lostText() = context.getString(R.string.connection_lost_text)
     override fun row(name: String, status: String) = context.getString(R.string.live_row, name, status)
-    override fun status(status: AgentStatus) = AgentNotifications.statusText(context, status)
+    override fun status(status: AgentStatus) = statusText(context, status)
     override fun agentAttention() = context.getString(R.string.lock_agent_attention)
     override fun agentDone() = context.getString(R.string.lock_agent_done)
     override fun agentsSummary() = context.getString(R.string.lock_agents_summary)
@@ -137,3 +137,13 @@ internal class ResourceTexts(private val context: Context) : NoteTexts {
     override fun agentCounts(count: Int, needYou: Int) =
         res.getQuantityString(R.plurals.notification_agents_count, count, count) + (if (needYou > 0) " · " + res.getQuantityString(R.plurals.notification_needs_count, needYou, needYou) else "")
 }
+
+internal fun statusText(context: Context, status: AgentStatus): String = context.getString(
+    when (status) {
+        AgentStatus.Working -> R.string.status_working
+        AgentStatus.Blocked -> R.string.status_blocked
+        AgentStatus.Done -> R.string.status_done
+        AgentStatus.Idle -> R.string.status_idle
+        AgentStatus.Unknown -> R.string.status_unknown
+    },
+)

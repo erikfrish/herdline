@@ -49,7 +49,9 @@ import io.github.erikfrish.herdline.core.CreatedWorkspace
 import io.github.erikfrish.herdline.core.WorkspaceCreate
 import io.github.erikfrish.herdline.core.WorkspaceCreateError
 import io.github.erikfrish.herdline.core.WorkspaceCreateException
+import io.github.erikfrish.herdline.core.HostError
 import io.github.erikfrish.herdline.core.createTab
+import io.github.erikfrish.herdline.core.hostError
 import io.github.erikfrish.herdline.core.createWorkspace
 import io.github.erikfrish.herdline.core.agentLaunchers
 import io.github.erikfrish.herdline.ui.components.ConfirmDialog
@@ -117,18 +119,18 @@ private fun NewTabDialog(
     var selected by remember { mutableStateOf<String?>(null) }
     var choosing by remember { mutableStateOf(false) }
     var discovering by remember { mutableStateOf(true) }
-    var discoveryError by remember { mutableStateOf<String?>(null) }
+    var discoveryError by remember { mutableStateOf<HostError?>(null) }
     var creating by remember { mutableStateOf(false) }
     var attempted by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<HostError?>(null) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(connection) {
-        withContext(Dispatchers.IO) { connection.agentLaunchers() }
+        connection.agentLaunchers()
             .onSuccess { found ->
                 launchers = found
                 if (selected == null && !attempted && found.any { it.kind == kind }) selected = kind
             }
-            .onFailure { discoveryError = it.message }
+            .onFailure { discoveryError = it.hostError }
         discovering = false
     }
     @Composable
@@ -143,7 +145,7 @@ private fun NewTabDialog(
                 connection.createTab(workspace, label).onSuccess { created ->
                     onCreated(created, selected)
                     onDone()
-                }.onFailure { failure -> error = failure.message }
+                }.onFailure { failure -> error = failure.hostError }
                 creating = false
             }
         }
@@ -188,9 +190,9 @@ private fun NewTabDialog(
                     style = MaterialTheme.typography.bodySmall,
                 )
                 if (discovering) Text(stringResource(R.string.new_tab_discovering), style = MaterialTheme.typography.bodySmall)
-                discoveryError?.let { Text(stringResource(R.string.new_tab_discovery_failed, it), color = MaterialTheme.colorScheme.error) }
+                discoveryError?.let { Text(stringResource(R.string.new_tab_discovery_failed, stringResource(hostErrorRes(it))), color = MaterialTheme.colorScheme.error) }
                 if (creating) Text(stringResource(R.string.new_tab_creating), modifier = Modifier.testTag("new_tab:creating"))
-                error?.let { Text(stringResource(R.string.new_tab_create_failed, it), color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("new_tab:error")) }
+                error?.let { Text(stringResource(R.string.new_tab_create_failed, stringResource(hostErrorRes(it))), color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("new_tab:error")) }
             }
         },
         confirmButton = {

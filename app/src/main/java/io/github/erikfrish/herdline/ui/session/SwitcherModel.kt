@@ -1,5 +1,7 @@
 package io.github.erikfrish.herdline.ui.session
 
+import io.github.erikfrish.herdline.core.paneTitle
+import io.github.erikfrish.herdline.core.tabTitle
 import io.github.erikfrish.herdline.core.Agent
 import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.core.Pane
@@ -242,13 +244,6 @@ fun List<WorkspaceGroup>.nextNeedingInput(current: String?): SwitchTarget.PaneRo
     if (at < 0) return asking.first()
     return all.drop(at + 1).firstOrNull { it in asking } ?: asking.first()
 }
-
-/** How many recent targets the switcher remembers per node. */
-const val RECENT_LIMIT = 5
-
-/** [recent] after visiting [key]: it moves to the front, once. */
-fun recentAfter(recent: List<String>, key: String): List<String> =
-    (listOf(key) + recent.filter { it != key }).take(RECENT_LIMIT)
 
 /**
  * A workspace group's label as the node's name and what follows it

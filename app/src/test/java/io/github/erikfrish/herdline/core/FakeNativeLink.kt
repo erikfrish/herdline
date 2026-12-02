@@ -1,0 +1,37 @@
+package io.github.erikfrish.herdline.core
+
+/** A [NativeLink] whose calls do nothing and answer nothing, for a test to override what it scripts. */
+internal open class FakeNativeLink : NativeLink {
+    override fun connect(configJson: String): Long = 7
+    override fun nextEvent(session: Long, timeoutMs: Int): String? = null
+    override fun takeFrame(session: Long): ByteArray? = null
+    override fun takeView(session: Long): String? = null
+    override fun disconnect(session: Long) {}
+    override fun checkLiveness(session: Long) {}
+    override fun key(session: Long, pane: String?, keyCode: Int, metaState: Int, unicode: Int, repeat: Boolean) = false
+    override fun chord(session: Long, pane: String?, codepoint: Int, metaState: Int) {}
+    override fun text(session: Long, pane: String?, text: String) {}
+    override fun paste(session: Long, pane: String?, text: String) {}
+    override fun touch(session: Long, pane: String, kind: Int, column: Int, row: Int, lines: Int) {}
+    override fun resize(session: Long, cols: Int, rows: Int, cellWidth: Int, cellHeight: Int) {}
+    override fun setTheme(session: Long, themeJson: String) {}
+    override fun selectionText(session: Long, startColumn: Int, startRow: Int, endColumn: Int, endRow: Int) = ""
+    override fun request(session: Long, method: String, paramsJson: String) = "r1"
+    override fun composerCheck(session: Long, pane: String, viewportJson: String?) = "{}"
+    override fun composerDeliver(session: Long, requestJson: String) = "{}"
+    override fun composerInstance(session: Long, pane: String) = "{}"
+    override fun composerHold(targetJson: String) {}
+    override fun composerUnlock(targetJson: String) {}
+    override fun composerSteer(session: Long, requestJson: String) = "{}"
+    override fun composerSteerEnter(session: Long, targetJson: String, receipt: String, viewportJson: String?) = "{}"
+    override fun composerSteerCancel(targetJson: String) {}
+    override fun transcript(session: Long, requestJson: String) = "{}"
+    override fun tspPoll(session: Long, pane: String, since: Long, waitMs: Long) = "{}"
+    override fun tspSend(session: Long, pane: String, messageJson: String) = false
+    override fun tspClose(session: Long, pane: String) {}
+    override fun ompControl(session: Long, request: String) = "{}"
+    override fun ingress(session: Long, requestJson: String) = "{}"
+    override fun agentLaunchers(session: Long) = "{}"
+    override fun startAgent(session: Long, requestJson: String) = "{}"
+    override fun ompChatIntegration(session: Long, action: String) = "{}"
+}

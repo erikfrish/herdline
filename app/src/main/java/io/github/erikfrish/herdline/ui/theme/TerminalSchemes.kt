@@ -3,36 +3,10 @@ package io.github.erikfrish.herdline.ui.theme
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import org.json.JSONArray
-import org.json.JSONObject
+import io.github.erikfrish.herdline.data.TerminalScheme
 
-/**
- * A terminal colour scheme: default colours and the 16 ANSI colours Herdr's
- * named colours index. [selection] is ARGB and app-side only: Herdr never sees it.
- */
-data class TerminalScheme(
-    val id: String,
-    val name: String,
-    val dark: Boolean,
-    val foreground: Long,
-    val background: Long,
-    val cursor: Long,
-    val selection: Long,
-    val ansi: List<Long>,
-) {
-    /** The document `theme.rs` reads. */
-    fun toJson(): JSONObject = JSONObject()
-        .put("dark", dark)
-        .put("foreground", hex(foreground))
-        .put("background", hex(background))
-        .put("cursor", hex(cursor))
-        .put("ansi", JSONArray(ansi.map(::hex)))
-
-    /** This scheme with its cursor in [color], the session's node colour. */
-    fun withCursor(color: Color) = copy(cursor = color.toArgb().toLong() and 0xffffff)
-
-    private fun hex(color: Long) = "%06x".format(color and 0xffffff)
-}
+/** This scheme with its cursor in [color], the session's node colour. */
+fun TerminalScheme.withCursor(color: Color) = copy(cursor = color.toArgb().toLong() and 0xffffff)
 
 /** Today's selection wash; the schemes without a published selection colour keep it. */
 private const val SELECTION = 0x664a90e2L

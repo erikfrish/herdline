@@ -1,5 +1,8 @@
 package io.github.erikfrish.herdline.core
 
+import io.github.erikfrish.herdline.core.json.longOrNull
+import io.github.erikfrish.herdline.core.json.nonEmptyOrNull
+import io.github.erikfrish.herdline.core.json.objects
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -76,7 +79,7 @@ sealed interface ImageSource {
         private val HASH = Regex("[0-9a-f]{64}")
 
         fun parse(json: JSONObject?): ImageSource = when (json?.optString("kind")) {
-            "inline" -> json.optLongOrNull("bytes")?.let(::Inline) ?: Unreadable
+            "inline" -> json.longOrNull("bytes")?.let(::Inline) ?: Unreadable
             "blob" -> json.optString("hash").takeIf(HASH::matches)?.let(::Blob) ?: Unreadable
             else -> Unreadable
         }
@@ -114,7 +117,7 @@ sealed interface TranscriptBlock {
                 callId = json.optString("call_id"),
                 name = json.optString("name"),
                 args = json.optString("args"),
-                intent = json.optString("intent").takeUnless { json.isNull("intent") || it.isEmpty() },
+                intent = json.nonEmptyOrNull("intent"),
                 truncated = json.optBoolean("truncated"),
             )
             "tool_result" -> ToolResult(
@@ -124,7 +127,7 @@ sealed interface TranscriptBlock {
                 isError = json.optBoolean("is_error"),
                 images = json.optJSONArray("images").objects().map(::image),
                 truncated = json.optBoolean("truncated"),
-                exitCode = json.optLongOrNull("exit_code"),
+                exitCode = json.longOrNull("exit_code"),
                 answers = json.optJSONArray("answers").objects().map(ChatFormAnswer::parse),
                 timedOut = json.optBoolean("timed_out"),
                 subagents = json.optJSONArray("subagents").objects().mapNotNull(TranscriptSubagent.Companion::parse).take(MAX_SUBAGENTS),
@@ -197,9 +200,9 @@ data class TranscriptSubagent(
                 stage = json.optString("stage").takeIf { it.isNotBlank() },
                 output = json.optString("output").takeIf { it.isNotBlank() }?.take(MAX_SUBAGENT_OUTPUT_CHARS),
                 error = json.optString("error").takeIf { it.isNotBlank() },
-                durationMs = json.optLongOrNull("durationMs"),
-                requests = json.optLongOrNull("requests")?.toInt(),
-                exitCode = json.optLongOrNull("exitCode")?.toInt(),
+                durationMs = json.longOrNull("durationMs"),
+                requests = json.longOrNull("requests")?.toInt(),
+                exitCode = json.longOrNull("exitCode")?.toInt(),
             )
         }
     }
@@ -221,7 +224,7 @@ data class TranscriptSubagentEnd(
             // Terminal only: an end never carries a running child, and a
             // status outside the terminal set is not read at all.
             val status = json.optString("status").takeIf { it in END_STATUSES } ?: return null
-            return TranscriptSubagentEnd(id, status, json.optLongOrNull("durationMs"))
+            return TranscriptSubagentEnd(id, status, json.longOrNull("durationMs"))
         }
     }
 }
@@ -256,7 +259,7 @@ data class TranscriptUsage(
 ) {
     companion object {
         fun parse(json: JSONObject?): TranscriptUsage? = json?.let {
-            fun long(key: String) = if (it.has(key) && !it.isNull(key)) it.optLong(key) else null
+            fun long(key: String) = it.longOrNull(key)
             TranscriptUsage(
                 input = it.optLong("input"),
                 output = it.optLong("output"),
@@ -301,8 +304,8 @@ data class TranscriptEntry(
 ) {
     companion object {
         fun parse(json: JSONObject) = TranscriptEntry(
-            id = json.optString("id").takeUnless { json.isNull("id") || it.isEmpty() },
-            parentId = json.optString("parent_id").takeUnless { json.isNull("parent_id") || it.isEmpty() },
+            id = json.nonEmptyOrNull("id"),
+            parentId = json.nonEmptyOrNull("parent_id"),
             offset = json.getLong("offset"),
             end = json.getLong("end"),
             kind = when (json.optString("kind")) {
@@ -311,11 +314,11 @@ data class TranscriptEntry(
                 "boundary" -> TranscriptKind.Boundary
                 else -> TranscriptKind.Other
             },
-            role = json.optString("role").takeUnless { json.isNull("role") || it.isEmpty() },
+            role = json.nonEmptyOrNull("role"),
             blocks = json.optJSONArray("blocks").objects().mapNotNull(TranscriptBlock::parse),
-            timestamp = json.optLongOrNull("timestamp"),
+            timestamp = json.longOrNull("timestamp"),
             usage = TranscriptUsage.parse(json.optJSONObject("usage")),
-            stopReason = json.optString("stop_reason").takeUnless { json.isNull("stop_reason") || it.isEmpty() },
+            stopReason = json.nonEmptyOrNull("stop_reason"),
             steer = when (json.optString("steer")) {
                 "steering" -> TranscriptSteer.Steering
                 "live" -> TranscriptSteer.Live
@@ -396,7 +399,7 @@ sealed interface TranscriptRefusal {
 }
 
 /** A read the core refused by type; Chat says [refusal] in its own words, not the message. */
-class TranscriptRefused(val refusal: TranscriptRefusal) : java.io.IOException("chat cannot read this session: $refusal")
+class TranscriptRefused(val refusal: TranscriptRefusal) : HostException(HostError.Refused("chat_refused"))
 
 /** Why native will not bind a hookless OMP to a session (native `omp_probe::Unbound`). */
 enum class UnboundReason(val wire: String) {
@@ -439,10 +442,10 @@ sealed interface TranscriptDetachment {
 }
 
 /** A read-only Chat whose binding no longer holds: keep what is shown, stop reading. */
-class TranscriptDetached(val detachment: TranscriptDetachment) : java.io.IOException("chat's read-only binding ended: $detachment")
+class TranscriptDetached(val detachment: TranscriptDetachment) : HostException(HostError.Refused("chat_detached"))
 
 /** A verified foreground OMP has not published a transcript reference yet. */
-class TranscriptPending : java.io.IOException("OMP session is not recorded yet")
+class TranscriptPending : HostException(HostError.Refused("chat_pending"))
 
 /** The most image bytes one media read decodes (native `MAX_IMAGE`). */
 const val MAX_IMAGE_BYTES = 20L * 1024 * 1024
@@ -510,8 +513,3 @@ sealed interface MediaAnswer {
         }
     }
 }
-
-private fun JSONArray?.objects(): List<JSONObject> =
-    if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
-
-private fun JSONObject.optLongOrNull(name: String): Long? = if (has(name) && !isNull(name)) optLong(name) else null

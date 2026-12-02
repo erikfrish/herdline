@@ -1,5 +1,6 @@
 package io.github.erikfrish.herdline.ui.session
 
+import io.github.erikfrish.herdline.data.recentAfter
 import io.github.erikfrish.herdline.core.Agent
 import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.core.Pane

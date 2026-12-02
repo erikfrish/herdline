@@ -1,5 +1,8 @@
 package io.github.erikfrish.herdline.ui.chat.tsp
 
+import io.github.erikfrish.herdline.core.tsp.TspSpan
+import io.github.erikfrish.herdline.core.tsp.TspTone
+import io.github.erikfrish.herdline.core.tsp.spanStyle
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text

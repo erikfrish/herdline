@@ -1,6 +1,8 @@
 /* Part of Bellterm, Copyright (c) 2026 Terry Wang, Apache-2.0. Modified for Herdline, 2026: Herdline identity and app changes. */
 package io.github.erikfrish.herdline.core
 
+import io.github.erikfrish.herdline.core.json.longOrNull
+import io.github.erikfrish.herdline.core.json.stringOrNull
 import org.json.JSONObject
 
 /** Herdr's agent status, as the daemon reports it for every client alike. */
@@ -138,19 +140,19 @@ data class ShellView(
             return ShellView(
                 revision = o.optLong("revision"),
                 boot = o.optString("boot"),
-                focusedWorkspace = o.str("focused_workspace"),
-                focusedTab = o.str("focused_tab"),
-                focusedPane = o.str("focused_pane"),
-                updateAvailable = o.str("update_available"),
+                focusedWorkspace = o.stringOrNull("focused_workspace"),
+                focusedTab = o.stringOrNull("focused_tab"),
+                focusedPane = o.stringOrNull("focused_pane"),
+                updateAvailable = o.stringOrNull("update_available"),
                 workspaces = o.list("workspaces") {
                     Workspace(
                         id = getString("id"),
                         number = optInt("number"),
                         label = getString("label"),
-                        branch = str("branch"),
+                        branch = stringOrNull("branch"),
                         ahead = if (isNull("ahead")) null else optInt("ahead"),
                         behind = if (isNull("behind")) null else optInt("behind"),
-                        worktree = str("worktree"),
+                        worktree = stringOrNull("worktree"),
                         linkedWorktree = optBoolean("linked_worktree"),
                         activeTab = getString("active_tab"),
                         focused = optBoolean("focused"),
@@ -173,12 +175,12 @@ data class ShellView(
                         id = getString("id"),
                         workspace = getString("workspace"),
                         tab = getString("tab"),
-                        label = str("label"),
-                        cwd = str("cwd"),
+                        label = stringOrNull("label"),
+                        cwd = stringOrNull("cwd"),
                         focused = optBoolean("focused"),
-                        kind = PaneKind.parse(str("kind")),
-                        chat = str("chat"),
-                        unsupported = str("unsupported"),
+                        kind = PaneKind.parse(stringOrNull("kind")),
+                        chat = stringOrNull("chat"),
+                        unsupported = stringOrNull("unsupported"),
                         interactive = if (has("interactive") && !isNull("interactive")) optBoolean("interactive") else null,
                         chatPending = optBoolean("chat_pending"),
                     )
@@ -188,18 +190,17 @@ data class ShellView(
                         pane = getString("pane"),
                         workspace = getString("workspace"),
                         tab = getString("tab"),
-                        name = str("name"),
-                        agent = str("agent"),
-                        title = str("title"),
+                        name = stringOrNull("name"),
+                        agent = stringOrNull("agent"),
+                        title = stringOrNull("title"),
                         status = AgentStatus.parse(optString("status")),
-                        stateSeq = if (has("state_seq") && !isNull("state_seq")) optLong("state_seq") else null,
+                        stateSeq = longOrNull("state_seq"),
                         focused = optBoolean("focused"),
                     )
                 },
             )
         }
 
-        private fun JSONObject.str(key: String): String? = if (isNull(key)) null else optString(key)
 
         private fun <T> JSONObject.list(key: String, item: JSONObject.() -> T): List<T> {
             val array = optJSONArray(key) ?: return emptyList()

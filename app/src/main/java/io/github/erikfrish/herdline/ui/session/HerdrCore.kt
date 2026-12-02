@@ -183,10 +183,10 @@ internal fun chatSetupOf(result: Result<OmpChatIntegration>): ChatSetup = result
 )
 
 /**
- * Asks the host through blocking [call]: its status, or with [install], installs. An install that did not reach
+ * Asks the host through [call]: its status, or with [install], installs. An install that did not reach
  * the host or got no readable answer asks for the status again, so the hint shows what the host now holds.
  */
-internal fun askChatSetup(install: Boolean, call: (OmpChatIntegration.Action) -> Result<OmpChatIntegration>): ChatSetup {
+internal suspend fun askChatSetup(install: Boolean, call: suspend (OmpChatIntegration.Action) -> Result<OmpChatIntegration>): ChatSetup {
     if (!install) return chatSetupOf(call(OmpChatIntegration.Action.Status))
     val installed = call(OmpChatIntegration.Action.Install)
     return if (installed.isSuccess) chatSetupOf(installed) else chatSetupOf(call(OmpChatIntegration.Action.Status))

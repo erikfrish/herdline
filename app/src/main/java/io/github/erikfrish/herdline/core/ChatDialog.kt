@@ -1,5 +1,6 @@
 package io.github.erikfrish.herdline.core
 
+import io.github.erikfrish.herdline.core.json.strictObjects
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -34,10 +35,10 @@ data class ChatForm(val sections: List<FormSection>, val fields: List<FormField>
 
     companion object {
         fun parse(json: JSONObject): ChatForm {
-            val fields = json.getJSONArray("fields").objects().map(FormField::parse)
+            val fields = json.getJSONArray("fields").strictObjects().map(FormField::parse)
             require(fields.map { it.name }.distinct().size == fields.size) { "Duplicate form field" }
-            val sections = json.getJSONArray("sections").objects().map { section ->
-                FormSection(spans(section.optJSONArray("title")), section.getJSONArray("blocks").objects().map { block ->
+            val sections = json.getJSONArray("sections").strictObjects().map { section ->
+                FormSection(spans(section.optJSONArray("title")), section.getJSONArray("blocks").strictObjects().map { block ->
                     when (val kind = block.getString("kind")) {
                         "text" -> FormBlock.Text(spans(block.optJSONArray("spans")), block.optBoolean("heading"))
                         "list" -> FormBlock.ListItems(block.getJSONArray("items").arrays().map(::spans), block.optBoolean("ordered"))
@@ -115,7 +116,7 @@ data class ChatFormAnswer(val name: String, val question: String, val answer: St
     companion object {
         fun parse(json: JSONObject) = ChatFormAnswer(
             json.optString("name"), json.getString("question"), json.getString("answer"),
-            json.optJSONArray("options")?.objects().orEmpty().map { ChatAnswerOption(it.getString("label"), it.getBoolean("selected")) },
+            json.optJSONArray("options")?.strictObjects().orEmpty().map { ChatAnswerOption(it.getString("label"), it.getBoolean("selected")) },
         )
     }
 }
@@ -179,10 +180,10 @@ sealed interface FormField {
             val label = spans(json.optJSONArray("label"))
             val required = json.optBoolean("required")
             val help = spans(json.optJSONArray("help"))
-            val conditions = json.optJSONArray("when")?.objects().orEmpty().map(FormCondition::parse)
+            val conditions = json.optJSONArray("when")?.strictObjects().orEmpty().map(FormCondition::parse)
             return when (json.getString("kind")) {
                 "choice" -> Choice(name, label, required, json.optBoolean("multi"), json.optBoolean("select"), json.optBoolean("other"),
-                    json.getJSONArray("options").objects().map { option ->
+                    json.getJSONArray("options").strictObjects().map { option ->
                         FormOption(option.getString("value"), spans(option.optJSONArray("label")), option.optBoolean("checked"), option.optBoolean("disabled"))
                     }, json.integer("minItems"), json.integer("maxItems"), help, conditions)
                 "text" -> Text(name, label, required, json.getString("type"), json.optBoolean("multiline"),
@@ -268,8 +269,7 @@ fun visibleDialogs(dialogs: List<ChatDialog>): List<ChatDialog> {
     return dialogs.filter { it.parentId !in ids }
 }
 
-private fun spans(array: JSONArray?): List<FormSpan> = array?.objects().orEmpty().map { FormSpan(it.getString("text"), it.optString("style").takeIf(String::isNotEmpty)) }
-private fun JSONArray.objects(): List<JSONObject> = (0 until length()).map { getJSONObject(it) }
+private fun spans(array: JSONArray?): List<FormSpan> = array?.strictObjects().orEmpty().map { FormSpan(it.getString("text"), it.optString("style").takeIf(String::isNotEmpty)) }
 private fun JSONArray.arrays(): List<JSONArray> = (0 until length()).map { getJSONArray(it) }
 private fun JSONObject.number(key: String): Double? = if (has(key) && !isNull(key)) getDouble(key).also { require(it.isFinite()) } else null
 private fun JSONObject.integer(key: String): Int? = if (has(key) && !isNull(key)) getInt(key) else null

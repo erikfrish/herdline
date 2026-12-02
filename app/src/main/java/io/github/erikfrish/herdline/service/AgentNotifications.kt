@@ -62,25 +62,34 @@ enum class Promotion {
  * policy, resolution, stale marking and the live card's promotion state.
  * Everything runs on the main thread.
  */
-object AgentNotifications {
-    const val CHANNEL_ATTENTION = "agent_attention"
-    const val CHANNEL_DONE = "agent_done"
-    const val CHANNEL_CONNECTION = "connection_status"
-    const val CHANNEL_LIVE = "live_card"
+class AgentNotifications(private val context: Context) {
+    companion object {
+        const val CHANNEL_ATTENTION = "agent_attention"
+        const val CHANNEL_DONE = "agent_done"
+        const val CHANNEL_CONNECTION = "connection_status"
+        const val CHANNEL_LIVE = "live_card"
 
-    /**
-     * The foreground card while it has nothing to promote: plain Attached
-     * content, or a dashboard with every agent idle. Minimum importance, so
-     * it folds into the shade's silent group instead of holding its top.
-     */
-    const val CHANNEL_QUIET = "attached_quiet"
+        /**
+         * The foreground card while it has nothing to promote: plain Attached
+         * content, or a dashboard with every agent idle. Minimum importance, so
+         * it folds into the shade's silent group instead of holding its top.
+         */
+        const val CHANNEL_QUIET = "attached_quiet"
 
-    /** Channel IDs of earlier versions, removed on upgrade. */
-    private val OBSOLETE_CHANNELS = listOf("agents", "connection")
+        /** Channel IDs of earlier versions, removed on upgrade. */
+        private val OBSOLETE_CHANNELS = listOf("agents", "connection")
 
-    /** ID shared by every per-(node, pane) agent notification; the tag tells them apart. */
-    private const val AGENT_ID = 2
-    private const val SUMMARY_ID = 3
+        /** ID shared by every per-(node, pane) agent notification; the tag tells them apart. */
+        private const val AGENT_ID = 2
+        private const val SUMMARY_ID = 3
+
+        /** How long after a burst of re-posts [reassert] checks what the shade shows. */
+        private const val REASSERT_MS = 1_500L
+
+        /** PUBLIC for Full; PRIVATE otherwise, with a publicVersion for the system's own redaction. */
+        internal fun visibility(lock: LockDetail): Int =
+            if (lock == LockDetail.Full) NotificationCompat.VISIBILITY_PUBLIC else NotificationCompat.VISIBILITY_PRIVATE
+    }
 
     /** One posted agent notification, kept to re-post it as stale or current. */
     private data class Note(
@@ -107,14 +116,12 @@ object AgentNotifications {
     private val children = Posted<ChildPost>()
     private val summaries = Posted<SummaryPost>()
 
-    /** How long after a burst of re-posts [reassert] checks what the shade shows. */
-    private const val REASSERT_MS = 1_500L
     private val main = Handler(Looper.getMainLooper())
     private var reassertLock: LockDetail? = null
     private val reassertNow = Runnable {
         val lock = reassertLock ?: return@Runnable
         reassertLock = null
-        reassert(io.github.erikfrish.herdline.HerdlineApp.instance, lock)
+        reassert(lock)
     }
 
     /** What the service last did with the live card, for [promotion]. */
@@ -125,7 +132,7 @@ object AgentNotifications {
 
     internal data class PromotionDetails(val requested: Boolean, val allowed: Boolean?, val eligible: Boolean?, val shown: Boolean?)
 
-    internal fun promotionDetails(context: Context): PromotionDetails {
+    internal fun promotionDetails(): PromotionDetails {
         val requested = promotionRequested
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) return PromotionDetails(requested, null, null, null)
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -134,7 +141,7 @@ object AgentNotifications {
     }
 
     /** Creates the channels, or renames them to the language in effect now. */
-    fun createChannels(context: Context) {
+    fun createChannels() {
         val manager = context.getSystemService(NotificationManager::class.java)
         val texts = AppLanguages.localized(context)
         OBSOLETE_CHANNELS.forEach(manager::deleteNotificationChannel)
@@ -156,7 +163,7 @@ object AgentNotifications {
      * unlocked would show its full content on the lock screen (lab.7.1 S2).
      * Called once at process start, before anything is posted.
      */
-    fun dropOrphans(context: Context) {
+    fun dropOrphans() {
         context.getSystemService(NotificationManager::class.java).cancelAll()
         children.clear()
         summaries.clear()
@@ -167,7 +174,7 @@ object AgentNotifications {
         AlertKind.Done -> CHANNEL_DONE
     }
 
-    internal fun canNotify(context: Context): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+    internal fun canNotify(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     /**
@@ -175,7 +182,7 @@ object AgentNotifications {
      * the PendingIntent unique to its notification, so extras of one never
      * replace another's.
      */
-    internal fun open(context: Context, nodeId: String, pane: String?, identity: String): PendingIntent = PendingIntent.getActivity(
+    internal fun open(nodeId: String, pane: String?, identity: String): PendingIntent = PendingIntent.getActivity(
         context,
         0,
         MainActivity.intent(context, nodeId, pane).setIdentifier(identity),
@@ -187,7 +194,7 @@ object AgentNotifications {
      * whether anything shows it. A pane notification takes back the pane-less copy
      * posted just before it: Herdr's echo, come first.
      */
-    fun received(context: Context, nodeId: String, pane: String?) {
+    fun received(nodeId: String, pane: String?) {
         val key = AlertKey(nodeId, pane)
         val now = System.currentTimeMillis()
         echoes.received(key, now)
@@ -199,7 +206,6 @@ object AgentNotifications {
 
     /** A daemon notification for [pane] of [nodeId] arrived while Herdline is in the background; [received] saw it first. */
     fun post(
-        context: Context,
         nodeId: String,
         node: String,
         pane: String?,
@@ -209,7 +215,7 @@ object AgentNotifications {
         attention: Boolean,
         lock: LockDetail,
     ) {
-        if (!canNotify(context)) return
+        if (!canNotify()) return
         val key = AlertKey(nodeId, pane)
         val now = System.currentTimeMillis()
         if (echoes.isEcho(key, now)) return
@@ -219,7 +225,7 @@ object AgentNotifications {
         if (alert == Alert.Skip) return
         val note = Note(key, kind, node, agent, title, body, now)
         notes[key.tag] = note
-        publish(context, manager, note, lock, silent = alert == Alert.Silent, force = true)
+        publish(manager, note, lock, silent = alert == Alert.Silent, force = true)
     }
 
     /**
@@ -227,14 +233,14 @@ object AgentNotifications {
      * A repeat of the same state does not bring it back; the next new
      * Needs input or Done does.
      */
-    fun clear(context: Context, nodeId: String, pane: String) {
+    fun clear(nodeId: String, pane: String) {
         val manager = context.getSystemService(NotificationManager::class.java)
         cancel(manager, AlertKey(nodeId, pane))
         tidy(manager, nodeId)
     }
 
     /** The daemon's [view] of [nodeId]: notifications whose state has passed are withdrawn. */
-    fun resolve(context: Context, nodeId: String, view: ShellView) {
+    fun resolve(nodeId: String, view: ShellView) {
         val manager = context.getSystemService(NotificationManager::class.java)
         var changed = false
         for (agent in view.agents) {
@@ -252,15 +258,15 @@ object AgentNotifications {
      * notifications of that node are re-posted silently, marked as not
      * current while the link is down.
      */
-    fun linkChanged(context: Context, nodeId: String, up: Boolean, at: Long, lock: LockDetail) {
-        if (!canNotify(context)) return
+    fun linkChanged(nodeId: String, up: Boolean, at: Long, lock: LockDetail) {
+        if (!canNotify()) return
         val manager = context.getSystemService(NotificationManager::class.java)
         val prefix = AlertKey.prefix(nodeId)
         for (note in notes.values.filter { it.key.nodeId == nodeId }) {
             if (showing(manager, note.key.tag)) {
                 val next = note.copy(staleSince = if (up) null else at)
                 notes[note.key.tag] = next
-                publish(context, manager, next, lock, silent = true, force = false)
+                publish(manager, next, lock, silent = true, force = false)
             } else {
                 forget(note.key.tag)
             }
@@ -278,9 +284,9 @@ object AgentNotifications {
      * those come in (lab.7.3 J1). A connection starting the service again
      * releases [LockGate.held].
      */
-    fun hold(context: Context, lock: LockDetail) {
+    fun hold(lock: LockDetail) {
         LockGate.held = true
-        republish(context, lock)
+        republish(lock)
     }
 
     /**
@@ -291,11 +297,11 @@ object AgentNotifications {
      * full content must return without a second sound. A re-post of
      * unchanged words is skipped.
      */
-    fun republish(context: Context, lock: LockDetail, force: Boolean = false) {
-        if (!canNotify(context)) return
+    fun republish(lock: LockDetail, force: Boolean = false) {
+        if (!canNotify()) return
         val manager = context.getSystemService(NotificationManager::class.java)
         for (note in notes.values.filter { showing(manager, it.key.tag) }.sortedBy { it.at }) {
-            publish(context, manager, note, lock, silent = true, force = force)
+            publish(manager, note, lock, silent = true, force = force)
         }
         scheduleReassert(lock)
     }
@@ -312,8 +318,8 @@ object AgentNotifications {
      * the words last posted for it, or whose summary does: the platform drops
      * updates past its rate limit without telling the app.
      */
-    private fun reassert(context: Context, lock: LockDetail) {
-        if (!canNotify(context)) return
+    private fun reassert(lock: LockDetail) {
+        if (!canNotify()) return
         val manager = context.getSystemService(NotificationManager::class.java)
         val active = manager.activeNotifications
         fun differs(id: Int, tag: String, want: NoteContent?): Boolean {
@@ -327,13 +333,13 @@ object AgentNotifications {
             val tag = note.key.tag
             val nodeId = note.key.nodeId
             if (differs(AGENT_ID, tag, children[tag]?.words?.main) || differs(SUMMARY_ID, summaryTag(nodeId), summaries[summaryTag(nodeId)]?.words?.main)) {
-                publish(context, manager, note, lock, silent = true, force = true)
+                publish(manager, note, lock, silent = true, force = true)
             }
         }
     }
 
     /** The live card's state: what Herdline did with it, then what the platform says about promotion. */
-    fun promotion(context: Context, liveActivity: Boolean): Promotion {
+    fun promotion(liveActivity: Boolean): Promotion {
         if (!liveActivity) return Promotion.Off
         val state = card
         if (state != Promotion.Requested) return state
@@ -353,7 +359,7 @@ object AgentNotifications {
      * notification settings open instead; where neither opens, a message
      * says so. Never a silent no-op.
      */
-    fun openSettings(context: Context) {
+    fun openSettings() {
         val pages = buildList {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) add(android.provider.Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
             add(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
@@ -366,22 +372,8 @@ object AgentNotifications {
         if (!opened) Toast.makeText(context, R.string.live_promotion_settings_missing, Toast.LENGTH_LONG).show()
     }
 
-    internal fun statusText(context: Context, status: AgentStatus): String = context.getString(
-        when (status) {
-            AgentStatus.Working -> R.string.status_working
-            AgentStatus.Blocked -> R.string.status_blocked
-            AgentStatus.Done -> R.string.status_done
-            AgentStatus.Idle -> R.string.status_idle
-            AgentStatus.Unknown -> R.string.status_unknown
-        },
-    )
-
-    /** PUBLIC for Full; PRIVATE otherwise, with a publicVersion for the system's own redaction. */
-    internal fun visibility(lock: LockDetail): Int =
-        if (lock == LockDetail.Full) NotificationCompat.VISIBILITY_PUBLIC else NotificationCompat.VISIBILITY_PRIVATE
-
     /** The publicVersion carrying [content]. */
-    internal fun publicOf(context: Context, channel: String, content: NoteContent, icon: Int = R.drawable.ic_notification): NotificationCompat.Builder =
+    internal fun publicOf(channel: String, content: NoteContent, icon: Int = R.drawable.ic_notification): NotificationCompat.Builder =
         NotificationCompat.Builder(context, channel)
             .setSmallIcon(icon)
             .setContentTitle(content.title)
@@ -432,7 +424,7 @@ object AgentNotifications {
      * device locks and full again when it unlocks (D10, D11). Unless
      * [force], either is skipped when its content is the one already posted.
      */
-    private fun publish(context: Context, manager: NotificationManager, note: Note, lock: LockDetail, silent: Boolean, force: Boolean) {
+    private fun publish(manager: NotificationManager, note: Note, lock: LockDetail, silent: Boolean, force: Boolean) {
         val nodeId = note.key.nodeId
         val attention = note.kind == AlertKind.NeedsInput
         val local = AppLanguages.localized(context)
@@ -450,7 +442,7 @@ object AgentNotifications {
                 .setShowWhen(true)
                 .setCategory(if (attention) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_STATUS)
                 .setPriority(if (attention) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
-                .setContentIntent(open(context, nodeId, note.key.pane, note.key.tag))
+                .setContentIntent(open(nodeId, note.key.pane, note.key.tag))
                 .setAutoCancel(true)
                 .setGroup(group(nodeId))
                 .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
@@ -460,7 +452,7 @@ object AgentNotifications {
                 .setContentText(words.main.text)
                 .setSubText(words.main.subText)
                 .setVisibility(visibility(lock))
-                .setPublicVersion(publicOf(context, channel, words.public, icon).setWhen(note.at).setShowWhen(true).build())
+                .setPublicVersion(publicOf(channel, words.public, icon).setWhen(note.at).setShowWhen(true).build())
             words.main.big?.let { child.setStyle(NotificationCompat.BigTextStyle().bigText(it)) }
             NotificationPostTime.mark()
             manager.notify(note.key.tag, AGENT_ID, child.build())
@@ -477,7 +469,7 @@ object AgentNotifications {
                 .setAutoCancel(true)
                 .setContentTitle(sum.main.title)
                 .setVisibility(visibility(lock))
-                .setPublicVersion(publicOf(context, CHANNEL_DONE, sum.public).build())
+                .setPublicVersion(publicOf(CHANNEL_DONE, sum.public).build())
             NotificationPostTime.mark()
             manager.notify(summaryTag(nodeId), SUMMARY_ID, summary.build())
         }
@@ -559,7 +551,7 @@ internal object LockGate {
                     }
                     val app = receiveContext.applicationContext as? io.github.erikfrish.herdline.HerdlineApp ?: return
                     val lock = app.settings.settings.value.lockDetail
-                    AgentNotifications.republish(app, lock)
+                    app.notifications.republish(lock)
                     onLockChange?.invoke()
                 }
             },

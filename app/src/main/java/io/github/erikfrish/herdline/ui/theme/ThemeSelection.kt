@@ -1,5 +1,6 @@
 package io.github.erikfrish.herdline.ui.theme
 
+import io.github.erikfrish.herdline.data.TerminalScheme
 import android.os.Build
 import io.github.erikfrish.herdline.data.Settings
 import io.github.erikfrish.herdline.data.ThemeMode

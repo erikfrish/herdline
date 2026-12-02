@@ -1,5 +1,7 @@
 package io.github.erikfrish.herdline.ui.session
 
+import io.github.erikfrish.herdline.core.paneTitle
+import io.github.erikfrish.herdline.core.userLabel
 import io.github.erikfrish.herdline.core.ShellView
 import io.github.erikfrish.herdline.core.readableTitle
 

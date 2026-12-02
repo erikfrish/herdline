@@ -1,8 +1,5 @@
-package io.github.erikfrish.herdline.ui.session
+package io.github.erikfrish.herdline.core
 
-import io.github.erikfrish.herdline.core.ShellView
-import io.github.erikfrish.herdline.core.Tab
-import io.github.erikfrish.herdline.core.readableTitle
 
 /*
  * Readable names for Herdr targets. An agent kind such as "omp" says what

@@ -5,7 +5,7 @@ import io.github.erikfrish.herdline.data.AuthMethod
 import io.github.erikfrish.herdline.data.Keychain
 import io.github.erikfrish.herdline.data.Node
 import io.github.erikfrish.herdline.data.NodeStore
-import io.github.erikfrish.herdline.ui.theme.TerminalScheme
+import io.github.erikfrish.herdline.data.TerminalScheme
 import org.json.JSONArray
 import org.json.JSONObject
 

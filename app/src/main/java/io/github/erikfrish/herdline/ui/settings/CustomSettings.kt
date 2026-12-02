@@ -99,7 +99,6 @@ import io.github.erikfrish.herdline.data.hiddenCount
 import io.github.erikfrish.herdline.data.TargetOrder
 import io.github.erikfrish.herdline.data.ThemeMode
 import io.github.erikfrish.herdline.data.TabsView
-import io.github.erikfrish.herdline.service.AgentNotifications
 import io.github.erikfrish.herdline.service.NoteContent
 import io.github.erikfrish.herdline.service.NoteTexts
 import io.github.erikfrish.herdline.service.ResourceTexts
@@ -116,7 +115,7 @@ import io.github.erikfrish.herdline.ui.glass.GlassSegmented
 import io.github.erikfrish.herdline.ui.glass.GlassScreen
 import io.github.erikfrish.herdline.ui.glass.IconBadge
 import io.github.erikfrish.herdline.ui.terminal.AllExtraKeys
-import io.github.erikfrish.herdline.ui.terminal.DEFAULT_EXTRA_KEY_IDS
+import io.github.erikfrish.herdline.data.DEFAULT_EXTRA_KEY_IDS
 import io.github.erikfrish.herdline.ui.terminal.SpokenNames
 import io.github.erikfrish.herdline.ui.terminal.isDefaultBased
 import io.github.erikfrish.herdline.ui.chat.chatPalette
@@ -124,7 +123,7 @@ import io.github.erikfrish.herdline.ui.theme.HerdlineTheme
 import io.github.erikfrish.herdline.ui.theme.LocalCompact
 import io.github.erikfrish.herdline.ui.theme.LocalThemeTokens
 import io.github.erikfrish.herdline.ui.theme.NodeColors
-import io.github.erikfrish.herdline.ui.theme.TerminalScheme
+import io.github.erikfrish.herdline.data.TerminalScheme
 import io.github.erikfrish.herdline.ui.theme.dynamicColor
 import io.github.erikfrish.herdline.ui.theme.isDark
 import io.github.erikfrish.herdline.ui.theme.palette
@@ -897,9 +896,10 @@ private fun Toggle(
 @Composable
 private fun PromotionRows() {
     val context = LocalContext.current
-    var state by remember { mutableStateOf(AgentNotifications.promotion(context, liveActivity = true)) }
+    val notifications = (context.applicationContext as HerdlineApp).notifications
+    var state by remember { mutableStateOf(notifications.promotion(liveActivity = true)) }
     LifecycleResumeEffect(Unit) {
-        state = AgentNotifications.promotion(context, liveActivity = true)
+        state = notifications.promotion(liveActivity = true)
         onPauseOrDispose { }
     }
     ItemRow(title = stringResource(R.string.live_promotion), detail = stringResource(promotionText(state)), detailMaxLines = Int.MAX_VALUE)
@@ -907,7 +907,7 @@ private fun PromotionRows() {
     ItemRow(
         title = stringResource(R.string.live_promotion_settings),
         chevron = true,
-        onClick = { AgentNotifications.openSettings(context) },
+        onClick = { notifications.openSettings() },
     )
 }
 

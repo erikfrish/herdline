@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="host_error_unreadable">The host\'s answer could not be read.</string>
+    <string name="host_error_refused">The host did not accept the request.</string>
+    <string name="host_error_io">The call to the host failed.</string>
+</resources>

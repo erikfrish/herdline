@@ -15,7 +15,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConnectionLifecycleTest {
-    private class FakeLink : NativeLink {
+    private class FakeLink : FakeNativeLink() {
         val events = LinkedBlockingQueue<String>()
         val connects = AtomicInteger()
         val polls = AtomicInteger()
@@ -35,7 +35,6 @@ class ConnectionLifecycleTest {
         override fun takeFrame(session: Long): ByteArray? =
             if (frameFails) throw IllegalStateException("bad frame") else null
         override fun takeView(session: Long): String? = "[]"
-        override fun resize(session: Long, cols: Int, rows: Int, cellWidth: Int, cellHeight: Int) {}
         override fun disconnect(session: Long) { disconnected.add(session) }
     }
 

@@ -176,12 +176,12 @@ internal class ChatMedia {
 
     fun cached(identity: TranscriptIdentity, image: TranscriptImage): Bitmap? = thumbsOf(identity).get(image.key)
 
-    /** [image] of [identity], read with [fetch] (blocking) and decoded as a thumbnail or for the viewer. */
-    suspend fun load(identity: TranscriptIdentity, image: TranscriptImage, thumb: Boolean, fetch: (TranscriptImage) -> Result<MediaAnswer>): ImageLoad {
+    /** [image] of [identity], read with [fetch] and decoded as a thumbnail or for the viewer. */
+    suspend fun load(identity: TranscriptIdentity, image: TranscriptImage, thumb: Boolean, fetch: suspend (TranscriptImage) -> Result<MediaAnswer>): ImageLoad {
         if (thumb) cached(identity, image)?.let { return ImageLoad.Shown(it) }
         refusalBeforeFetch(image.source)?.let { return ImageLoad.Failed(it) }
         val load = reads.withLock {
-            when (val answer = withContext(Dispatchers.IO) { fetch(image) }.getOrNull()) {
+            when (val answer = fetch(image).getOrNull()) {
                 null -> ImageLoad.Failed(null)
                 is MediaAnswer.Refused -> ImageLoad.Failed(answer.refusal)
                 is MediaAnswer.Image -> withContext(Dispatchers.Default) {
@@ -198,7 +198,7 @@ internal class ChatMedia {
 internal class ChatImages(
     private val media: ChatMedia,
     private val identity: TranscriptIdentity,
-    private val fetch: (TranscriptImage) -> Result<MediaAnswer>,
+    private val fetch: suspend (TranscriptImage) -> Result<MediaAnswer>,
 ) {
     fun cached(image: TranscriptImage): Bitmap? = media.cached(identity, image)
     suspend fun load(image: TranscriptImage, thumb: Boolean): ImageLoad = media.load(identity, image, thumb, fetch)

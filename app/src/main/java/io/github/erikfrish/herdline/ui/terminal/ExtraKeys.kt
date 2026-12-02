@@ -1,6 +1,7 @@
 /* Part of Bellterm, Copyright (c) 2026 Terry Wang, Apache-2.0. Modified for Herdline, 2026: Herdline identity and app changes. */
 package io.github.erikfrish.herdline.ui.terminal
 
+import io.github.erikfrish.herdline.data.DEFAULT_EXTRA_KEY_IDS
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.semantics.isTraversalGroup
@@ -114,32 +115,6 @@ val AllExtraKeys: Map<String, ExtraKey> = linkedMapOf(
     "pgup" to ExtraKey.Key("PgUp", KeyEvent.KEYCODE_PAGE_UP, repeats = true),
     "pgdn" to ExtraKey.Key("PgDn", KeyEvent.KEYCODE_PAGE_DOWN, repeats = true),
     "image" to ExtraKey.Attach("Image"),
-)
-
-/**
- * The panel's default: twenty keys, ten a row, laid out as Termrover lays
- * its two rows. Modifiers on the left (Esc, Shift, Alt over Tab, Ctrl), the
- * paging keys around an inverted-T of arrows on the right, Up directly above
- * Down, and Backspace top right over Enter (KEY-LAYOUT).
- */
-val DEFAULT_EXTRA_KEY_IDS: List<String> = listOf(
-    "esc", "shift", "alt", "tilde", "home", "end", "pgup", "up", "pgdn", "backspace",
-    "tab", "ctrl", "slash", "dash", "image", "pipe", "left", "down", "right", "enter",
-)
-
-/**
- * Earlier defaults: the fourteen-key 0.6.x one up to 0.6.22, arrows in one
- * flat run, and the 7 × 2 grid after it. A saved row exactly equal to one of
- * them is that default, not a choice, and migrates to [DEFAULT_EXTRA_KEY_IDS];
- * any other saved row is the user's and is kept.
- */
-val PREVIOUS_DEFAULT_EXTRA_KEY_IDS: List<String> = listOf(
-    "esc", "tab", "ctrl", "left", "down", "up", "right",
-    "alt", "enter", "backspace", "pipe", "slash", "home", "end",
-)
-val GRID_DEFAULT_EXTRA_KEY_IDS: List<String> = listOf(
-    "tab", "esc", "home", "up", "end", "slash", "backspace",
-    "ctrl", "alt", "left", "down", "right", "pipe", "enter",
 )
 
 /** The keys for saved [ids], in their order; unknown IDs from older builds are skipped. */

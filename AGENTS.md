@@ -10,17 +10,18 @@ on the host owns terminals and session state; disconnecting the app must leave
 them running. The app never starts or stops Herdr. It installs or updates Herdr
 only when the user taps Install/Update Herdr after a connection found none or
 an outdated one, and then only through Herdr's own `herdr update --handoff` or
-its installer at `https://herdr.dev/install.sh` (`native/src/herdr_setup.rs`).
+its installer at `https://herdr.dev/install.sh` (`crates/herdline-core/src/herdr_setup.rs`).
 
 | Location | Responsibility |
 | --- | --- |
 | `app/` | Kotlin/Compose UI, JNI wrapper, Android services |
-| `native/` | Rust JNI core: russh transport, libghostty-vt screen, input routing |
+| `crates/herdline-core/` | Rust core: russh transport, libghostty-vt screen, input routing |
+| `crates/herdline/` | Rust JNI library (`libherdline.so`) over herdline-core |
 | `crates/herdr-protocol` | Herdr wire types, framing, validation, atomic surface patches |
 | `crates/herdr-client` | Discovery, socket worker, session transitions, ordered commands |
 | `crates/test-support/sandbox.rs` | Isolated process setup for herdr-client's opt-in live tests |
 
-- Keep dependency direction from `native` to `herdr-client` to `herdr-protocol`.
+- Keep dependency direction from `herdline` to `herdline-core` to `herdr-client` to `herdr-protocol`.
 - Herdline is Apache-2.0 and derives from Bellterm (see `NOTICE`), and
   `crates/` is third-party Apache-2.0 code (see
   `NOTICE`): keep its copyright, licence files, and `license` fields as they

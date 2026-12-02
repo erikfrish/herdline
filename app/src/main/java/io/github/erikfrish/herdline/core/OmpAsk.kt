@@ -1,5 +1,7 @@
 package io.github.erikfrish.herdline.core
 
+import io.github.erikfrish.herdline.core.json.longOrNull
+import io.github.erikfrish.herdline.core.json.nonEmptyOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -33,8 +35,6 @@ enum class AskProblem { Required, TypeAnswer }
 enum class AskRefusal { Gone, BadAnswer, Uncertain, Other }
 
 object OmpAsk {
-    private fun JSONObject.str(key: String) = if (has(key) && !isNull(key)) optString(key).takeIf { it.isNotEmpty() } else null
-
     private fun recommended(q: JSONObject, options: List<AskOption>): Set<String> {
         val out = LinkedHashSet<String>()
         fun add(v: Any?) {
@@ -52,27 +52,27 @@ object OmpAsk {
         val list = j.getJSONArray("dialogs")
         (0 until list.length()).mapNotNull { i ->
             val d = list.optJSONObject(i) ?: return@mapNotNull null
-            val id = d.str("id") ?: return@mapNotNull null
+            val id = d.nonEmptyOrNull("id") ?: return@mapNotNull null
             val qs = d.optJSONArray("questions") ?: JSONArray()
             val questions = (0 until qs.length()).mapNotNull { k ->
                 val q = qs.optJSONObject(k) ?: return@mapNotNull null
-                val qid = q.str("id") ?: return@mapNotNull null
+                val qid = q.nonEmptyOrNull("id") ?: return@mapNotNull null
                 val opts = q.optJSONArray("options")?.let { a ->
-                    (0 until a.length()).mapNotNull { n -> a.optJSONObject(n)?.let { o -> o.str("label")?.let { AskOption(it, o.str("description")) } } }
+                    (0 until a.length()).mapNotNull { n -> a.optJSONObject(n)?.let { o -> o.nonEmptyOrNull("label")?.let { AskOption(it, o.nonEmptyOrNull("description")) } } }
                 }.orEmpty()
                 AskQuestion(
                     id = qid,
                     question = q.optString("question"),
-                    header = q.str("header"),
+                    header = q.nonEmptyOrNull("header"),
                     options = opts,
                     multi = q.optBoolean("multi"),
                     other = q.optBoolean("other"),
-                    text = q.str("text"),
+                    text = q.nonEmptyOrNull("text"),
                     required = q.optBoolean("required"),
                     recommended = recommended(q, opts),
                 )
             }
-            AskDialog(id, if (d.has("at") && !d.isNull("at")) d.optLong("at") else null, questions)
+            AskDialog(id, d.longOrNull("at"), questions)
         }
     }
 

@@ -73,7 +73,7 @@ android {
     }
 }
 
-// The Rust core (native/) is built by the herdline.rust plugin (build-logic).
+// The Rust JNI library (crates/herdline) is built by the herdline.rust plugin (build-logic).
 herdlineRust {
     ndkVersion.set(android.ndkVersion)
 }

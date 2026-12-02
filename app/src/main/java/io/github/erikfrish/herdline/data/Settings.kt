@@ -3,9 +3,9 @@ package io.github.erikfrish.herdline.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import io.github.erikfrish.herdline.ui.terminal.DEFAULT_EXTRA_KEY_IDS
-import io.github.erikfrish.herdline.ui.terminal.GRID_DEFAULT_EXTRA_KEY_IDS
-import io.github.erikfrish.herdline.ui.terminal.PREVIOUS_DEFAULT_EXTRA_KEY_IDS
+import io.github.erikfrish.herdline.data.DEFAULT_EXTRA_KEY_IDS
+import io.github.erikfrish.herdline.data.GRID_DEFAULT_EXTRA_KEY_IDS
+import io.github.erikfrish.herdline.data.PREVIOUS_DEFAULT_EXTRA_KEY_IDS
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 

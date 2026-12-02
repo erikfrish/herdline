@@ -1,6 +1,7 @@
 /* Part of Bellterm, Copyright (c) 2026 Terry Wang, Apache-2.0. Modified for Herdline, 2026: renamed to the Herdline package and identity. */
 package io.github.erikfrish.herdline.data
 
+import io.github.erikfrish.herdline.core.json.nonEmptyOrNull
 import org.json.JSONObject
 import java.util.UUID
 
@@ -83,8 +84,8 @@ data class Node(
             user = o.getString("user"),
             session = o.optString("session", "default").ifBlank { "default" },
             auth = runCatching { AuthMethod.valueOf(o.optString("auth")) }.getOrDefault(AuthMethod.Key),
-            identityId = o.optString("identity").takeUnless { o.isNull("identity") || it.isEmpty() },
-            jumpId = o.optString("jump").takeUnless { o.isNull("jump") || it.isEmpty() },
+            identityId = o.nonEmptyOrNull("identity"),
+            jumpId = o.nonEmptyOrNull("jump"),
             group = o.optString("group"),
             color = o.optInt("color"),
             keepAlive = o.optInt("keepalive", 15),

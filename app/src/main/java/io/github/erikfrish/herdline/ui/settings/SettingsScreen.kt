@@ -114,7 +114,7 @@ import io.github.erikfrish.herdline.ui.terminal.FontChoice
 import io.github.erikfrish.herdline.ui.theme.AppPalette
 import io.github.erikfrish.herdline.ui.theme.AppPalettes
 import io.github.erikfrish.herdline.ui.theme.LocalThemeTokens
-import io.github.erikfrish.herdline.ui.theme.TerminalScheme
+import io.github.erikfrish.herdline.data.TerminalScheme
 import io.github.erikfrish.herdline.ui.theme.TerminalSchemes
 import io.github.erikfrish.herdline.ui.theme.ThemeTokens
 import io.github.erikfrish.herdline.ui.theme.dynamicColor

@@ -1605,11 +1605,15 @@ private fun Editor(
                 save(draft.copy(sent = sent, queued = if (outcome is IngressSend.Refused) draft.queued - id else draft.queued))
             }
             sending = false
+            // An OMP whose hooks lack Send refuses before anything left: typed into the
+            // pane as one with no endpoint is, even when the tap raced the first probe.
+            val typed = outcome == IngressSend.Absent ||
+                outcome is IngressSend.Refused && outcome.reason == REASON_UNSUPPORTED && agentNamed(target.agent, setOf("omp"))
             if (outcome is IngressSend.Refused || outcome == IngressSend.Absent) posted?.let { outbox?.unsend(key.pane, it) }
-            when (outcome) {
-                IngressSend.Absent -> typeIn()
-                is IngressSend.Refused -> ComposerRefusal.endpoint(outcome, via, liveConnection)?.let { refusalNotice = it }
-                is IngressSend.Accepted, is IngressSend.Uncertain -> {}
+            when {
+                typed -> typeIn()
+                outcome is IngressSend.Refused -> ComposerRefusal.endpoint(outcome, via, liveConnection)?.let { refusalNotice = it }
+                else -> {}
             }
         }
     }

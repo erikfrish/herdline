@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="host_error_unreadable">无法读取主机的回复。</string>
+    <string name="host_error_refused">主机未接受该请求。</string>
+    <string name="host_error_io">对主机的调用失败。</string>
+</resources>

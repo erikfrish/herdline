@@ -26,7 +26,7 @@ import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.data.NotificationFields
 import io.github.erikfrish.herdline.data.Settings
 import io.github.erikfrish.herdline.data.SettingsStore
-import io.github.erikfrish.herdline.service.AgentNotifications
+import io.github.erikfrish.herdline.HerdlineApp
 import io.github.erikfrish.herdline.service.AttachedState
 import io.github.erikfrish.herdline.service.ConnectionService
 import io.github.erikfrish.herdline.service.NotificationCardPreview
@@ -91,9 +91,10 @@ private fun NotificationPreview(settings: Settings, active: NotificationCardPrev
 @Composable
 private fun PromotionDetails() {
     val context = LocalContext.current
-    var details by remember { mutableStateOf(AgentNotifications.promotionDetails(context)) }
+    val notifications = (context.applicationContext as HerdlineApp).notifications
+    var details by remember { mutableStateOf(notifications.promotionDetails()) }
     LifecycleResumeEffect(Unit) {
-        details = AgentNotifications.promotionDetails(context)
+        details = notifications.promotionDetails()
         onPauseOrDispose { }
     }
     val yes = stringResource(R.string.notification_yes)

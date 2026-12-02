@@ -1,5 +1,7 @@
 package io.github.erikfrish.herdline.ui.session
 
+import io.github.erikfrish.herdline.data.RECENT_LIMIT
+import io.github.erikfrish.herdline.core.tabTitle
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource

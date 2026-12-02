@@ -1,6 +1,10 @@
 /* Part of Bellterm, Copyright (c) 2026 Terry Wang, Apache-2.0. Modified for Herdline, 2026: Herdline identity and app changes. */
 package io.github.erikfrish.herdline.ui.session
 
+import io.github.erikfrish.herdline.core.notificationBody
+import io.github.erikfrish.herdline.core.paneTabTitle
+import io.github.erikfrish.herdline.core.paneTitle
+import io.github.erikfrish.herdline.core.tabTitle
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -160,6 +164,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import io.github.erikfrish.herdline.HerdlineApp
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.AgentStatus
+import io.github.erikfrish.herdline.core.hostError
 import io.github.erikfrish.herdline.core.startAgent
 import io.github.erikfrish.herdline.core.Connection
 import io.github.erikfrish.herdline.core.OmpChatIntegration
@@ -203,7 +208,6 @@ import io.github.erikfrish.herdline.data.modeRun
 import io.github.erikfrish.herdline.data.showsChat
 import io.github.erikfrish.herdline.data.Backend
 import io.github.erikfrish.herdline.data.Node
-import io.github.erikfrish.herdline.service.AgentNotifications
 import io.github.erikfrish.herdline.service.AlertKey
 import io.github.erikfrish.herdline.service.HerdrEcho
 import io.github.erikfrish.herdline.service.LockGate
@@ -250,6 +254,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import io.github.erikfrish.herdline.ui.theme.LocalCompact
 import io.github.erikfrish.herdline.ui.theme.sessionAccent
 import io.github.erikfrish.herdline.ui.theme.terminalScheme
+import io.github.erikfrish.herdline.ui.theme.withCursor
 import io.github.erikfrish.herdline.ui.theme.color
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -531,7 +536,7 @@ fun SessionScreen(
                     val key = AlertKey(node.id, event.pane)
                     val now = System.currentTimeMillis()
                     // Before any switch: a pane notification nothing shows still makes its pane-less copy an echo.
-                    AgentNotifications.echoes.received(key, now)
+                    app.notifications.echoes.received(key, now)
                     if (event.pane != null) {
                         // Every pane-less banner before now is either this one's echo or past its window.
                         bareBanners.forEach { (id, at) -> if (HerdrEcho.follows(at, now)) banners = banners.dismiss(id) }
@@ -542,7 +547,7 @@ fun SessionScreen(
                         locked = LockGate.isDeviceLocked(context),
                         enabled = if (event.attention) settings.notifyAttention else settings.notifyDone,
                     )
-                    if (route == NoteSurface.Banner && !AgentNotifications.echoes.isEcho(key, now)) {
+                    if (route == NoteSurface.Banner && !app.notifications.echoes.isEcho(key, now)) {
                         val shown = connection.view.value
                         val id = ++noteCount
                         banners = banners.add(
@@ -636,7 +641,7 @@ fun SessionScreen(
                     confirmedSessions.remove(pane)
                     return@LaunchedEffect
                 }
-                val path = withContext(Dispatchers.IO) { connection.composerInstance(pane) }
+                val path = connection.composerInstance(pane)
                     .getOrNull()?.path?.takeIf { it.isNotBlank() }
                 if (path == null) confirmedSessions.remove(pane) else confirmedSessions[pane] = run to path
             }
@@ -776,7 +781,7 @@ fun SessionScreen(
     // arrival, a tab switch and every return to the app (lab.3 D7: resuming onto
     // the pane left its notification posted, since the pane itself never changed).
     LifecycleResumeEffect(viewedPane) {
-        viewedPane?.let { AgentNotifications.clear(context, node.id, it) }
+        viewedPane?.let { app.notifications.clear(node.id, it) }
         onPauseOrDispose { }
     }
     // While this session is resumed its notifications are its banner, not the system's (BN-1 §2).
@@ -823,7 +828,7 @@ fun SessionScreen(
     LaunchedEffect(connection, setupPane, installAsked) {
         setupPane ?: return@LaunchedEffect
         if (installAsked) chatSetup = ChatSetup.Installing
-        chatSetup = withContext(Dispatchers.IO) { askChatSetup(install = installAsked, connection::ompChatIntegration) }
+        chatSetup = askChatSetup(install = installAsked, connection::ompChatIntegration)
     }
     fun installChat() {
         installAsked = true
@@ -833,10 +838,8 @@ fun SessionScreen(
     // Only `outdated`, Herdline's own files: an absent one is never installed without the user's tap.
     LaunchedEffect(connection, live) {
         if (!live || node.backend != Backend.HerdrCore) return@LaunchedEffect
-        withContext(Dispatchers.IO) {
-            val status = connection.ompChatIntegration(OmpChatIntegration.Action.Status).getOrNull()
-            if (status?.state == OmpChatIntegration.State.Outdated) connection.ompChatIntegration(OmpChatIntegration.Action.Install)
-        }
+        val status = connection.ompChatIntegration(OmpChatIntegration.Action.Status).getOrNull()
+        if (status?.state == OmpChatIntegration.State.Outdated) connection.ompChatIntegration(OmpChatIntegration.Action.Install)
     }
     // The pane Terminal shows, as herdr-core reports it: no terminal at all, or watched without control.
     val desktopRecord = desktopPane?.let { p -> view?.panes?.firstOrNull { it.id == p } }
@@ -2163,7 +2166,7 @@ fun SessionScreen(
                 createdAtChoice = choices
                 if (kind != null) scope.launch {
                     connection.startAgent(created, kind).onFailure { error ->
-                        snackbar.showSnackbar(context.getString(R.string.new_tab_start_failed, error.message.orEmpty()), duration = SnackbarDuration.Long)
+                        snackbar.showSnackbar(context.getString(R.string.new_tab_start_failed, context.getString(hostErrorRes(error.hostError))), duration = SnackbarDuration.Long)
                     }
                 }
             },

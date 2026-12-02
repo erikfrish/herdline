@@ -149,7 +149,7 @@ class AttachmentStager(private val connection: Connection, private val resolver:
     /** Removes [attachment] from the host, as when the user removes it from the draft. */
     suspend fun discard(attachment: Attachment): Result<Unit> = withContext(Dispatchers.IO) {
         val session = connection.link()
-        if (session == 0L) return@withContext Result.failure(IOException("not connected"))
+        if (session == 0L) return@withContext Result.failure(notConnected())
         try {
             Native.attachmentDiscard(session, attachment.toJson().toString())
             Result.success(Unit)

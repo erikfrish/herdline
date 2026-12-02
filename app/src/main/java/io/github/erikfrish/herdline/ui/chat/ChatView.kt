@@ -141,7 +141,10 @@ import io.github.erikfrish.herdline.core.HarnessRuntime
 import io.github.erikfrish.herdline.core.ServerProbe
 import io.github.erikfrish.herdline.core.HarnessKey
 import io.github.erikfrish.herdline.core.StopRoute
+import io.github.erikfrish.herdline.core.HostError
 import io.github.erikfrish.herdline.core.StopRefused
+import io.github.erikfrish.herdline.core.hostError
+import io.github.erikfrish.herdline.ui.session.hostErrorRes
 import androidx.annotation.StringRes
 import io.github.erikfrish.herdline.core.ChatDialog
 import io.github.erikfrish.herdline.core.DIALOG_ANSWERED_ELSEWHERE
@@ -322,7 +325,7 @@ fun rememberHarnessRuntime(connection: Connection, memory: ChatMemory, pane: Str
         }
         if (identity.agent !in SERVER_AGENTS) return@produceState
         val target = Connection.ComposerTarget(connection.node.id, connection.node.session, boot, pane, identity.agent, identity)
-        value = withContext(Dispatchers.IO) { connection.ingressNeedsServer(target) }
+        value = connection.ingressNeedsServer(target)
             .fold({ missing -> if (missing) ServerProbe.Missing else ServerProbe.Present }, { ServerProbe.Unknown })
     }
     // The typed Grok refusals where Chat stands behind no one session (ChatRefusal.ambiguousSession): the card says it too.
@@ -350,10 +353,10 @@ internal class ChatKept {
      * ([Connection.transcript]), the poll's and a re-check's alike; it
      * records how it went.
      */
-    suspend fun readNext(transcript: (JSONObject) -> Result<TranscriptPage>, pane: String): Boolean = reading.withLock {
+    suspend fun readNext(transcript: suspend (JSONObject) -> Result<TranscriptPage>, pane: String): Boolean = reading.withLock {
         val known = history
         val at = known?.let { TranscriptRead.After(it.end) } ?: TranscriptRead.Tail
-        val page = withContext(Dispatchers.IO) { transcript(transcriptRequest(pane, known?.identity, at)) }
+        val page = transcript(transcriptRequest(pane, known?.identity, at))
         page.onSuccess { read ->
             // Merged into whatever is current now: a load of older entries may have finished meanwhile.
             history = history?.merge(read, appended = true) ?: ChatHistory.of(read)
@@ -375,10 +378,10 @@ internal class ChatKept {
      * shown, never merged, so no entry of another session joins the frozen
      * one; a failure keeps the frozen page and its Detached.
      */
-    suspend fun identify(transcript: (JSONObject) -> Result<TranscriptPage>, pane: String): Result<TranscriptPage> = reading.withLock {
+    suspend fun identify(transcript: suspend (JSONObject) -> Result<TranscriptPage>, pane: String): Result<TranscriptPage> = reading.withLock {
         read.identifying = true
         try {
-            val page = withContext(Dispatchers.IO) { transcript(transcriptRequest(pane, null, TranscriptRead.Tail)) }
+            val page = transcript(transcriptRequest(pane, null, TranscriptRead.Tail))
             page.onSuccess { got ->
                 if (history?.identity != got.identity) expanded.clear()
                 history = ChatHistory.of(got)
@@ -402,7 +405,7 @@ internal class ChatKept {
      * One read while Chat is not composed to poll (F-OBS1); null when one is
      * already in flight, so repeated asks never stack reads.
      */
-    suspend fun recheck(transcript: (JSONObject) -> Result<TranscriptPage>, pane: String): Boolean? {
+    suspend fun recheck(transcript: suspend (JSONObject) -> Result<TranscriptPage>, pane: String): Boolean? {
         if (!rechecking.tryLock()) return null
         try {
             return readNext(transcript, pane)
@@ -418,7 +421,7 @@ internal class ChatKept {
  * (or its dismissal) until a good read ends it (HH-2).
  */
 internal class ChatReadState {
-    var problem by mutableStateOf<String?>(null)
+    var problem by mutableStateOf<HostError?>(null)
     /** Set with [problem] when the core refused the session by type; it never clears by itself. */
     var refusal by mutableStateOf<TranscriptRefusal?>(null)
     var pending by mutableStateOf(false)
@@ -447,7 +450,7 @@ internal class ChatReadState {
             return
         }
         pending = error is TranscriptPending
-        problem = if (pending) null else error.message ?: error.javaClass.simpleName
+        problem = if (pending) null else error.hostError
         refusal = lastingRefusal(error)
     }
 }
@@ -625,11 +628,11 @@ private fun ChatContent(
         if (!linkLive) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                val probe = withContext(Dispatchers.IO) { connection.ingressState(target) }.getOrNull()
+                val probe = connection.ingressState(target).getOrNull()
                 serverRunning = (probe as? IngressProbe.Live)?.let { instance to !it.state.idle }
                 // Only a program's own server (OpenCode, Kilo) lists a session's children; a failed read shows none, never an old list.
                 if (Harness.of(target.agent.orEmpty()).stop == StopRoute.Server) {
-                    serverChildren = withContext(Dispatchers.IO) { connection.ingressChildren(target) }.getOrNull()?.let { instance to it }
+                    serverChildren = connection.ingressChildren(target).getOrNull()?.let { instance to it }
                 }
                 delay(if (busy) BUSY_POLL_MS else IDLE_POLL_MS)
             }
@@ -647,7 +650,7 @@ private fun ChatContent(
         stopProblem = null
         scope.launch {
             try {
-                val result = stopOutcome(STOP_ANSWER_MS, { withContext(Dispatchers.IO) { connection.ingressAbort(target) } }) { stopProblem = it }
+                val result = stopOutcome(STOP_ANSWER_MS, { connection.ingressAbort(target) }) { stopProblem = it }
                 if (result.getOrNull() == true) wake.trySend(Unit)
             } finally {
                 stopping = false
@@ -672,7 +675,7 @@ private fun ChatContent(
     var liveSubagents by remember(dialogTarget) { mutableStateOf<List<IngressSubagent>>(emptyList()) }
     val items = remember(persistedItems, liveSubagents) { withLiveSubagents(persistedItems, liveSubagents) }
     var dialogs by remember(dialogTarget) { mutableStateOf<List<ChatDialog>>(emptyList()) }
-    var dialogProblem by remember(dialogTarget) { mutableStateOf<String?>(null) }
+    var dialogProblem by remember(dialogTarget) { mutableStateOf<HostError?>(null) }
     // The server holds more open dialogs than the snapshot shows: said, never passed off as all of them.
     var dialogsMore by remember(dialogTarget) { mutableStateOf(false) }
     var submittingDialog by remember(dialogTarget) { mutableStateOf<String?>(null) }
@@ -688,7 +691,7 @@ private fun ChatContent(
         if (!linkLive) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                val result = withContext(Dispatchers.IO) { connection.ingressDialogs(target) }
+                val result = connection.ingressDialogs(target)
                 result.onSuccess { snapshot ->
                     try {
                         val array = snapshot.dialogs
@@ -697,19 +700,19 @@ private fun ChatContent(
                         dialogProblem = null
                     } catch (error: IllegalArgumentException) {
                         dialogs = emptyList()
-                        dialogProblem = error.message
+                        dialogProblem = HostError.Unreadable
                     } catch (error: org.json.JSONException) {
                         dialogs = emptyList()
-                        dialogProblem = error.message
+                        dialogProblem = HostError.Unreadable
                     }
                 }.onFailure { error ->
                     // Keep the user's answers while a read fails; actions remain disabled below.
-                    dialogProblem = error.message
+                    dialogProblem = error.hostError
                 }
                 // The live state names each child under the tool call that spawned it; a read
                 // that fails keeps the last one. Only OMP's endpoint has one.
                 if (target.agent.equals("omp", ignoreCase = true)) {
-                    withContext(Dispatchers.IO) { connection.ingressState(target) }.onSuccess { probe ->
+                    connection.ingressState(target).onSuccess { probe ->
                         ompProbe = probe
                         liveSubagents = (probe as? IngressProbe.Live)?.state?.subagents.orEmpty()
                     }
@@ -731,7 +734,7 @@ private fun ChatContent(
         dialogErrors.remove(dialog.id)
         scope.launch {
             try {
-                val result = withContext(Dispatchers.IO) { connection.ingressSubmitDialog(target, dialog.id, answer) }
+                val result = connection.ingressSubmitDialog(target, dialog.id, answer)
                 if (currentDialogTarget != target) return@launch
                 val code = result.getOrNull()
                 when {
@@ -761,7 +764,7 @@ private fun ChatContent(
         dialogErrors.remove(dialog.id)
         scope.launch {
             try {
-                val result = withContext(Dispatchers.IO) { connection.ingressCancelDialog(target, dialog.id) }
+                val result = connection.ingressCancelDialog(target, dialog.id)
                 if (currentDialogTarget != target) return@launch
                 when (result.getOrNull()) {
                     "cancelled" -> settle(dialog, DialogSettled.Declined).also { wake.trySend(Unit) }
@@ -801,12 +804,11 @@ private fun ChatContent(
             lines.firstOrNull { it.key == info.key }?.let { it.anchorKey to info.offset }
         }
         scope.launch {
-            withContext(Dispatchers.IO) {
-                connection.transcript(transcriptRequest(pane, known.identity, TranscriptRead.Before(known.start)))
-            }.onSuccess { page -> history = history?.merge(page, appended = false) ?: ChatHistory.of(page) }
+            connection.transcript(transcriptRequest(pane, known.identity, TranscriptRead.Before(known.start)))
+                .onSuccess { page -> history = history?.merge(page, appended = false) ?: ChatHistory.of(page) }
                 .onFailure {
                     anchor = null
-                    if (it is TranscriptDetached) kept.read.detached = it.detachment else problem = it.message
+                    if (it is TranscriptDetached) kept.read.detached = it.detachment else problem = it.hostError
                 }
             loadingOlder = false
         }
@@ -1076,7 +1078,7 @@ private fun ChatContent(
                                 noControl -> stringResource(R.string.omp_no_control)
                                 else -> controlReason(identity?.agent, HarnessKey.Questions, R.string.control_answer_unavailable)
                             }
-                            LiveGap { NeedsInputRow(asking, colors, onTerminal, dialogProblem.takeUnless { noControl || readOnlyProbe }, answerReason) }
+                            LiveGap { NeedsInputRow(asking, colors, onTerminal, dialogProblem.takeUnless { noControl || readOnlyProbe }?.let { stringResource(hostErrorRes(it)) }, answerReason) }
                         }
                         status == AgentStatus.Working && !footerByEditor -> item(key = "working") {
                             Box(Modifier.padding(top = ChatSpace.tool)) {

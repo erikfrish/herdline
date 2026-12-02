@@ -4,8 +4,8 @@ import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.core.ShellView
 import io.github.erikfrish.herdline.data.Node
 import io.github.erikfrish.herdline.ui.session.SwitcherFilter
-import io.github.erikfrish.herdline.ui.session.paneTitle
-import io.github.erikfrish.herdline.ui.session.paneWhere
+import io.github.erikfrish.herdline.core.paneTitle
+import io.github.erikfrish.herdline.core.paneWhere
 
 /** One workspace on one attached host: what the Agents workspace filter selects. */
 data class ScopeKey(val nodeId: String, val session: String, val workspaceId: String)

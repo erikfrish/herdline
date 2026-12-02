@@ -1,5 +1,6 @@
 package io.github.erikfrish.herdline.core
 
+import io.github.erikfrish.herdline.core.json.stringOrNull
 import org.json.JSONObject
 
 /**
@@ -30,15 +31,14 @@ data class ComposerCheck(
         fun parse(json: String): ComposerCheck {
             val o = JSONObject(json)
             fun gate(key: String) = o.optJSONObject(key)?.let {
-                Gate(it.optBoolean("ok"), if (it.isNull("reason")) null else it.optString("reason"))
+                Gate(it.optBoolean("ok"), it.stringOrNull("reason"))
             } ?: Gate(false, "not_connected")
-            fun str(key: String) = if (o.isNull(key)) null else o.optString(key)
             return ComposerCheck(
-                boot = str("boot"),
+                boot = o.stringOrNull("boot"),
                 paneExists = o.optBoolean("pane_exists"),
                 visible = o.optBoolean("visible"),
-                agent = str("agent"),
-                status = str("status")?.let { AgentStatus.parse(it) },
+                agent = o.stringOrNull("agent"),
+                status = o.stringOrNull("status")?.let { AgentStatus.parse(it) },
                 program = o.optString("program"),
                 editor = o.optString("editor"),
                 insert = gate("insert"),

@@ -2,9 +2,12 @@
 package io.github.erikfrish.herdline.core
 
 /**
- * The Rust core (native/). Sessions are opaque IDs; every call is cheap
- * and non-blocking except [nextEvent], which waits up to its timeout and must
- * run off the main thread.
+ * The Rust core (native/). Sessions are opaque IDs. Most calls are cheap;
+ * [nextEvent] waits up to its timeout, and every call documented as blocking
+ * (the host reads and writes: transcript, ingress, composer delivery and
+ * steer, launcher discovery, attachments, TSP) waits on the host. None of
+ * them may run on the main thread: [Connection] switches to its IO
+ * dispatcher inside each such call, so its callers need not.
  */
 object Native {
     init {
