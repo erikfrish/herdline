@@ -4,7 +4,7 @@
     <string name="app_name" translatable="false">Herdline</string>
     <string name="channel_live">Attached sessions and live card</string>
     <string name="channel_quiet">Connected, nothing to show</string>
-    <string name="live_summary_show">Status in Now Bar</string>
+    <string name="live_hide">Hide</string>
     <string name="channel_connection">Connection status</string>
     <string name="attached_to">Attached to %1$s</string>
     <string name="attached_detail">Herdr keeps running on the host after you disconnect</string>

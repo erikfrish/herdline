@@ -120,7 +120,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalFocusManager
@@ -1259,10 +1258,9 @@ fun SessionScreen(
                 val sideComposer = sideComposerWidthDp(sessionWidth.value, typingShort)?.dp?.takeIf { !composerHidden }
                 // The terminal hears the column's height under the header as it is measured, before its own layout.
                 SessionColumn(sideComposer, Modifier.fillMaxSize().background(chromeColor).imePadding(), onRoom = { terminal?.chatRoomPx = it }) {
-                    // A flat wash of the theme's primary over its page behind the header, lent to the glass
-                    // controls on it: the palette's own, in Chat and Terminal alike, never the node's hue.
-                    val headerColor = MaterialTheme.colorScheme.primary.copy(alpha = if (dark) 0.14f else 0.1f)
-                        .compositeOver(MaterialTheme.colorScheme.background)
+                    // The palette's own container behind the header, lent to the glass controls on it: no hue
+                    // laid over it, since most palettes' primaries are teal or green (Catppuccin, Gruvbox, Everforest).
+                    val headerColor = MaterialTheme.colorScheme.surfaceContainer
                     // Compose 1.12 needs an important, non-merging header boundary to occlude its gaps too.
                     // isTraversalGroup does not participate in that pass; this adds no label, action or focus stop.
                     @Suppress("DEPRECATION")
