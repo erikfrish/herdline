@@ -1,5 +1,7 @@
 package io.github.erikfrish.herdline.ui.session
 
+import io.github.erikfrish.herdline.core.composerTitle
+import io.github.erikfrish.herdline.core.paneWhere
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.annotation.StringRes
@@ -165,14 +167,15 @@ import io.github.erikfrish.herdline.ui.glass.GlassAlertDialog
 import io.github.erikfrish.herdline.ui.chat.ChatColors
 import io.github.erikfrish.herdline.ui.chat.ChatType
 import io.github.erikfrish.herdline.ui.chat.chatColors
-import io.github.erikfrish.herdline.ui.chat.tsp.NoTspView
+import io.github.erikfrish.herdline.core.tsp.NoTspView
 import io.github.erikfrish.herdline.ui.chat.tsp.OmpControlBar
+import io.github.erikfrish.herdline.ui.chat.tsp.field
 import io.github.erikfrish.herdline.ui.chat.tsp.OmpModelSheet
 import io.github.erikfrish.herdline.ui.chat.replyCost
 import io.github.erikfrish.herdline.ui.chat.sessionCost
 import io.github.erikfrish.herdline.ui.chat.tsp.TspBarParts
 import io.github.erikfrish.herdline.ui.chat.tsp.rememberTspColors
-import io.github.erikfrish.herdline.ui.chat.tsp.tspComposer
+import io.github.erikfrish.herdline.core.tsp.tspComposer
 import io.github.erikfrish.herdline.ui.chat.historyEnd
 import io.github.erikfrish.herdline.ui.chat.ptyTurnLanded
 import kotlinx.coroutines.Dispatchers
@@ -1108,7 +1111,7 @@ private fun Editor(
         }
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                val read = withContext(Dispatchers.IO) { connection.composerInstance(key.pane) }
+                val read = connection.composerInstance(key.pane)
                 instanceNow = read.fold({ InstanceRead.Read(it) }, { InstanceRead.Unread })
                 delay(INSTANCE_POLL_MS)
             }
@@ -1184,9 +1187,9 @@ private fun Editor(
         tspSeen = value.text
         if (before != null && before != value.text) live.mirror(value.text, value.selection.end)
     }
-    LaunchedEffect(control, controlOn, value.text) { control?.typed?.value = if (controlOn) value.text else "" }
+    LaunchedEffect(control, controlOn, value.text) { control?.field()?.typed?.value = if (controlOn) value.text else "" }
     LaunchedEffect(control) {
-        control?.inserts?.collect {
+        control?.field()?.inserts?.collect {
             val next = TextFieldValue(it, TextRange(it.length))
             edit(next)
             // A keyboard still holding the typed word may put it back without the space: say it once more.
@@ -1312,7 +1315,7 @@ private fun Editor(
         } else sent
         val landed = awaitPtyTurn(
             submitted, instance,
-            read = { offset -> withContext(Dispatchers.IO) { via.transcript(transcriptRequest(key.pane, instance, TranscriptRead.After(offset))) }.getOrNull() },
+            read = { offset -> via.transcript(transcriptRequest(key.pane, instance, TranscriptRead.After(offset))).getOrNull() },
             working = { paneWorking },
         )
         if (landed) {
@@ -1356,7 +1359,7 @@ private fun Editor(
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 val epoch = probeEpoch
-                val read = withContext(Dispatchers.IO) { connection.ingressState(target) }
+                val read = connection.ingressState(target)
                 if (epoch == probeEpoch && withdrawing == null) probeRead = read.getOrNull()?.let { ProbeRead(instance, it) }
                 delay(INSTANCE_POLL_MS)
             }
@@ -1506,10 +1509,8 @@ private fun Editor(
                 save(draft.copy(sent = SentRecord(steerText, paste, true, SentState.Queued, System.currentTimeMillis())))
                 val ahead = draft
                 scope.launch {
-                    val outcome = withContext(Dispatchers.IO) {
-                        afterWriteAhead({ store.writeAhead(key, ahead) }, Connection.SteerEnter.Refused(WRITE_AHEAD_FAILED)) {
-                            via.steerEnter(target, paste, seen)
-                        }
+                    val outcome = afterWriteAhead({ withContext(Dispatchers.IO) { store.writeAhead(key, ahead) } }, Connection.SteerEnter.Refused(WRITE_AHEAD_FAILED)) {
+                        via.steerEnter(target, paste, seen)
                     }
                     steerOn(SteerEvent.EnterAnswer(outcome, SystemClock.uptimeMillis()))
                     // Its Enter may have been answered before this call returned.
@@ -1585,10 +1586,8 @@ private fun Editor(
         save(draft.copy(sent = SentRecord(text, ingressReceipt(id), true, SentState.Queued, System.currentTimeMillis())).queuedWith(id, text, draft.attachments))
         val ahead = draft
         scope.launch {
-            val outcome = withContext(Dispatchers.IO) {
-                afterWriteAhead({ store.writeAhead(key, ahead) }, IngressSend.Refused(WRITE_AHEAD_FAILED)) {
-                    via.ingressSend(target, id, text, staged, deliverAs)
-                }
+            val outcome = afterWriteAhead({ withContext(Dispatchers.IO) { store.writeAhead(key, ahead) } }, IngressSend.Refused(WRITE_AHEAD_FAILED)) {
+                via.ingressSend(target, id, text, staged, deliverAs)
             }
             val sent = sentAfterIngress(outcome, before, text, System.currentTimeMillis())
             if (outcome is IngressSend.Accepted) {
@@ -1646,13 +1645,11 @@ private fun Editor(
             // it can be this send.
             val watched = reading && submit && target.instance != null
             val historyFrom = target.instance?.takeIf { watched }?.let { instance ->
-                withContext(Dispatchers.IO) { via.transcript(transcriptRequest(key.pane, instance, TranscriptRead.Tail)) }
+                via.transcript(transcriptRequest(key.pane, instance, TranscriptRead.Tail))
                     .getOrNull().let { historyEnd(it, instance) }
             }
-            val outcome = withContext(Dispatchers.IO) {
-                afterWriteAhead({ store.writeAhead(key, ahead) }, Connection.Delivery.Refused(WRITE_AHEAD_FAILED)) {
-                    via.deliver(target, text, submit, seen, staged, chat = reading)
-                }
+            val outcome = afterWriteAhead({ withContext(Dispatchers.IO) { store.writeAhead(key, ahead) } }, Connection.Delivery.Refused(WRITE_AHEAD_FAILED)) {
+                via.deliver(target, text, submit, seen, staged, chat = reading)
             }
             // Stored before anything re-enables: an uncertain record holds the
             // band, + Insert and the editor until Unlock, also after a restart.
@@ -1731,13 +1728,11 @@ private fun Editor(
             // As for a Chat PTY send (P1): only a user entry after this end of
             // the bound session's history can be this steer.
             steerFrom = target.instance?.let { instance ->
-                withContext(Dispatchers.IO) { via.transcript(transcriptRequest(key.pane, instance, TranscriptRead.Tail)) }
+                via.transcript(transcriptRequest(key.pane, instance, TranscriptRead.Tail))
                     .getOrNull().let { historyEnd(it, instance) }
             }
-            val outcome = withContext(Dispatchers.IO) {
-                afterWriteAhead({ store.writeAhead(key, ahead) }, Connection.SteerStart.Refused(WRITE_AHEAD_FAILED)) {
-                    via.steer(target, text, seen)
-                }
+            val outcome = afterWriteAhead({ withContext(Dispatchers.IO) { store.writeAhead(key, ahead) } }, Connection.SteerStart.Refused(WRITE_AHEAD_FAILED)) {
+                via.steer(target, text, seen)
             }
             steerOn(SteerEvent.Started(outcome, liveEpoch))
             if (outcome is Connection.SteerStart.Staged) {
@@ -1782,7 +1777,7 @@ private fun Editor(
         checking = true
         checkUnknown = false
         scope.launch {
-            val found = ingressChecked(withContext(Dispatchers.IO) { via.ingressStatus(target, id) })
+            val found = ingressChecked(via.ingressStatus(target, id))
             checking = false
             // Unlocked or replaced while the host was asked: that stands.
             if (draft.sent != sent) return@launch
@@ -1820,8 +1815,8 @@ private fun Editor(
         withdrawNote = null
         probeEpoch++
         scope.launch {
-            val done = withContext(Dispatchers.IO) { via.ingressWithdraw(target, requestId) }
-            val fresh = withContext(Dispatchers.IO) { via.ingressState(target) }
+            val done = via.ingressWithdraw(target, requestId)
+            val fresh = via.ingressState(target)
             withdrawing = null
             probeEpoch++
             probeRead = fresh.getOrNull()?.let { ProbeRead(instance, it) }
@@ -1855,8 +1850,8 @@ private fun Editor(
         withdrawNote = null
         probeEpoch++
         scope.launch {
-            val done = withContext(Dispatchers.IO) { via.ingressPromote(target, requestId) }
-            val fresh = withContext(Dispatchers.IO) { via.ingressState(target) }
+            val done = via.ingressPromote(target, requestId)
+            val fresh = via.ingressState(target)
             withdrawing = null
             probeEpoch++
             probeRead = fresh.getOrNull()?.let { ProbeRead(instance, it) }

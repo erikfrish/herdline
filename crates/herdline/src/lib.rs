@@ -12,7 +12,7 @@
 //! value Java receives.
 #![allow(unsafe_code)]
 
-use crate::{
+use herdline_core::{
     Error, Result, attach, config, herdr_setup,
     input::Touch,
     keys,

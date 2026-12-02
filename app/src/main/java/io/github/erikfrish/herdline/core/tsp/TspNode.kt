@@ -1,4 +1,4 @@
-package io.github.erikfrish.herdline.ui.chat.tsp
+package io.github.erikfrish.herdline.core.tsp
 
 import org.json.JSONArray
 import org.json.JSONObject
@@ -123,4 +123,13 @@ class TspView(
             )
         }
     }
+}
+
+/** Text for a node nothing here draws: its own words, then those of its children. */
+fun tspFallbackText(n: TspNode): String {
+    if (n.hidden) return ""
+    val own = listOf("head", "title", "label", "text", "spans", "target")
+        .firstNotNullOfOrNull { k -> plainText(n.text(k)).takeIf { it.isNotBlank() } }
+    val inner = n.children.map(::tspFallbackText).filter { it.isNotBlank() }
+    return (listOfNotNull(own) + inner).joinToString("\n")
 }

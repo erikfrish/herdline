@@ -1,4 +1,4 @@
-package io.github.erikfrish.herdline.ui.chat.tsp
+package io.github.erikfrish.herdline.core.tsp
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -8,6 +8,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -80,6 +81,9 @@ class TspLive(
             }
         }
     }
+
+    /** Ends the link and everything this view still runs: the connection is closed. */
+    fun close() = scope.cancel()
 
     private suspend fun run() {
         try {

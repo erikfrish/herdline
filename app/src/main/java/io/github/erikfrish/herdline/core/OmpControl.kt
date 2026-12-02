@@ -1,12 +1,18 @@
 package io.github.erikfrish.herdline.core
 
+import io.github.erikfrish.herdline.core.json.doubleOrNull
+import io.github.erikfrish.herdline.core.json.objects
+import io.github.erikfrish.herdline.core.json.stringOrNull
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -37,13 +43,11 @@ sealed interface OmpReply<out T> {
 }
 
 object OmpControlJson {
-    private fun JSONObject.str(key: String) = if (has(key) && !isNull(key)) optString(key) else null
-    private fun JSONObject.long(key: String) = if (has(key) && !isNull(key)) optDouble(key).takeIf { !it.isNaN() }?.toLong() else null
-    private fun JSONObject.dbl(key: String) = if (has(key) && !isNull(key)) optDouble(key).takeIf { !it.isNaN() } else null
+    private fun JSONObject.long(key: String) = doubleOrNull(key)?.toLong()
 
     internal fun <T> reply(text: String?, read: (JSONObject) -> T): OmpReply<T> {
         val json = try { JSONObject(text ?: return OmpReply.Refused("no_answer")) } catch (e: org.json.JSONException) { return OmpReply.Refused("bad_answer") }
-        if (json.optBoolean("ok") != true) return OmpReply.Refused(json.str("reason") ?: "refused")
+        if (json.optBoolean("ok") != true) return OmpReply.Refused(json.stringOrNull("reason") ?: "refused")
         return try { OmpReply.Ok(read(json)) } catch (e: org.json.JSONException) { OmpReply.Refused("bad_answer") }
     }
 
@@ -52,27 +56,25 @@ object OmpControlJson {
         return OmpModel(
             provider = o.getString("provider"),
             id = o.getString("id"),
-            name = o.str("name") ?: o.getString("id"),
+            name = o.stringOrNull("name") ?: o.getString("id"),
             contextWindow = o.long("contextWindow"),
             reasoning = o.optBoolean("reasoning"),
-            costIn = cost?.dbl("input"),
-            costOut = cost?.dbl("output"),
+            costIn = cost?.doubleOrNull("input"),
+            costOut = cost?.doubleOrNull("output"),
         )
     }
 
-    private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
-
     fun commands(text: String?): OmpReply<List<OmpCommand>> = reply(text) { j ->
         j.getJSONArray("commands").objects().mapNotNull { o ->
-            val name = o.str("name")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            OmpCommand(name, o.str("description").orEmpty(), o.str("source").orEmpty(), o.str("args"))
+            val name = o.stringOrNull("name")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            OmpCommand(name, o.stringOrNull("description").orEmpty(), o.stringOrNull("source").orEmpty(), o.stringOrNull("args"))
         }
     }
 
     fun models(text: String?): OmpReply<OmpModels> = reply(text) { j ->
         OmpModels(
             current = j.optJSONObject("current")?.let(::model),
-            thinking = j.str("thinking"),
+            thinking = j.stringOrNull("thinking"),
             levels = j.getJSONArray("levels").let { a -> (0 until a.length()).map { a.getString(it) } },
             items = j.getJSONArray("items").objects().map(::model),
             total = j.long("total")?.toInt(),
@@ -80,10 +82,10 @@ object OmpControlJson {
     }
 
     fun context(text: String?): OmpReply<OmpContext?> = reply(text) { j ->
-        j.optJSONObject("context")?.let { OmpContext(it.long("tokens"), it.long("contextWindow"), it.dbl("percent")) }
+        j.optJSONObject("context")?.let { OmpContext(it.long("tokens"), it.long("contextWindow"), it.doubleOrNull("percent")) }
     }
 
-    fun thinking(text: String?): OmpReply<String?> = reply(text) { it.str("thinking") }
+    fun thinking(text: String?): OmpReply<String?> = reply(text) { it.stringOrNull("thinking") }
 
     fun ok(text: String?): OmpReply<Unit> = reply(text) { }
 }
@@ -94,18 +96,20 @@ fun nextLevel(levels: List<String>, current: String?): String? =
 
 /**
  * An ordinary OMP's controls for one pane (model, thinking, context, slash commands) over
- * the ingress control line. [send] makes one blocking call (`op`, extra fields) and answers
- * the raw reply, or null where nothing can be sent. A pane the line says `tsp` or `unsupported`
+ * the ingress control line. [send] makes one call (`op`, extra fields), waiting on the host off the caller's thread,
+ * and answers the raw reply, or null where nothing can be sent. A pane the line says `tsp` or `unsupported`
  * for stays [supported] false until [reset].
  */
-class OmpControl(private val send: (op: String, extra: Map<String, Any>) -> String?) {
+class OmpControl(
+    private val send: suspend (op: String, extra: Map<String, Any>) -> String?,
+    // Follow-ups outlive the sheet that started them.
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+) {
     private val _supported = MutableStateFlow<Boolean?>(null)
     private val _models = MutableStateFlow<OmpModels?>(null)
     private val _context = MutableStateFlow<OmpContext?>(null)
     private val _commands = MutableStateFlow<List<OmpCommand>>(emptyList())
     private val lock = Mutex()
-    // Follow-ups outlive the sheet that started them.
-    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
 
     /** Null until the first answer; false for a pane with no control line. */
     val supported: StateFlow<Boolean?> = _supported
@@ -122,11 +126,8 @@ class OmpControl(private val send: (op: String, extra: Map<String, Any>) -> Stri
     /** Whether the extension answers asks at all: null until asked once. */
     val asksSupported: StateFlow<Boolean?> = _asks
 
-    /** What the field holds now, for the slash list over it. */
-    val typed = MutableStateFlow("")
-
-    /** Text a tap on the slash list puts into the field. */
-    val inserts = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 1)
+    /** Ends the follow-ups still running: the connection is closed. */
+    fun close() = scope.cancel()
 
     fun reset() {
         _supported.value = null
@@ -142,7 +143,7 @@ class OmpControl(private val send: (op: String, extra: Map<String, Any>) -> Stri
     }
 
     /** Reads the waiting dialogs; a control line without the ask ops says so once and stops being asked. */
-    suspend fun refreshDialogs() = withContext(Dispatchers.IO) {
+    suspend fun refreshDialogs() {
         lock.withLock {
             if (_asks.value == false) return@withLock
             when (val r = OmpAsk.dialogs(send("dialogs", emptyMap()))) {
@@ -159,9 +160,9 @@ class OmpControl(private val send: (op: String, extra: Map<String, Any>) -> Stri
     }
 
     /** Answers [dialog]; null when OMP took it, else the refusal's reason (`gone`, `bad_answer`, `uncertain`, …). */
-    suspend fun answer(dialog: String, answers: org.json.JSONArray): String? = withContext(Dispatchers.IO) {
+    suspend fun answer(dialog: String, answers: JSONArray): String? {
         val r = lock.withLock { OmpControlJson.ok(send("answer", mapOf("dialog" to dialog, "answers" to answers))) }
-        if (r is OmpReply.Refused) r.reason else null
+        return if (r is OmpReply.Refused) r.reason else null
     }
 
     private fun <T> take(reply: OmpReply<T>, use: (T) -> Unit) {
@@ -175,7 +176,7 @@ class OmpControl(private val send: (op: String, extra: Map<String, Any>) -> Stri
     }
 
     /** Reads the models and the context (and the commands when [commands]). Skips a pane known to have no line. */
-    suspend fun refresh(commands: Boolean = false) = withContext(Dispatchers.IO) {
+    suspend fun refresh(commands: Boolean = false) {
         lock.withLock {
             if (_supported.value == false) return@withLock
             take(OmpControlJson.models(send("models", emptyMap()))) { _models.value = it }
@@ -200,7 +201,7 @@ class OmpControl(private val send: (op: String, extra: Map<String, Any>) -> Stri
                 return@launch
             }
             refresh()
-            kotlinx.coroutines.delay(600)
+            delay(600)
             refresh()
         }
     }
@@ -209,15 +210,13 @@ class OmpControl(private val send: (op: String, extra: Map<String, Any>) -> Stri
     suspend fun cycleThinking(): Boolean {
         val now = _models.value ?: return false
         val level = nextLevel(now.levels, now.thinking) ?: return false
-        return withContext(Dispatchers.IO) {
-            lock.withLock {
-                when (val r = OmpControlJson.thinking(send("set_thinking", mapOf("level" to level)))) {
-                    is OmpReply.Ok -> {
-                        _models.value = _models.value?.copy(thinking = r.value ?: level)
-                        true
-                    }
-                    is OmpReply.Refused -> false
+        return lock.withLock {
+            when (val r = OmpControlJson.thinking(send("set_thinking", mapOf("level" to level)))) {
+                is OmpReply.Ok -> {
+                    _models.value = _models.value?.copy(thinking = r.value ?: level)
+                    true
                 }
+                is OmpReply.Refused -> false
             }
         }
     }

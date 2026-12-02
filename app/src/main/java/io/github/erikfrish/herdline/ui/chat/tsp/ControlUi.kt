@@ -50,10 +50,11 @@ fun RowScope.OmpControlBar(models: OmpModels?, cost: String?, c: TspColors, onMo
 /** The slash list over the field while a `/word` is typed. */
 @Composable
 fun OmpSlashOver(control: OmpControl, c: TspColors) {
-    val typed by control.typed.collectAsState()
+    val field = control.field()
+    val typed by field.typed.collectAsState()
     val commands by control.commands.collectAsState()
     val slash = remember(typed, commands) { slashCompletion(typed, commands) }
-    if (slash != null) CompletionCard(slash, c) { control.inserts.tryEmit(slashInsert(it)) }
+    if (slash != null) CompletionCard(slash, c) { field.inserts.tryEmit(slashInsert(it)) }
 }
 
 /** The context meter over the field, from OMP's own numbers. */

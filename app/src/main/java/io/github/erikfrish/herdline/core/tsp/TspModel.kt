@@ -1,4 +1,4 @@
-package io.github.erikfrish.herdline.ui.chat.tsp
+package io.github.erikfrish.herdline.core.tsp
 
 import org.json.JSONObject
 import kotlin.math.roundToInt

@@ -1,6 +1,6 @@
 package io.github.erikfrish.herdline.core
 
-import java.io.IOException
+import kotlinx.coroutines.withContext
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -43,18 +43,12 @@ data class OmpChatIntegration(
 /**
  * Runs [action] on the connected host. Status is a read; install and
  * uninstall run only because the user asked. A running OMP is not changed:
- * it loads the integration at its next start. Blocks on the host: call it
- * off the main thread. A failure to reach the host is a [Result.failure],
+ * it loads the integration at its next start. Waits on the host off the
+ * caller's thread. A failure to reach the host is a [Result.failure],
  * never taken for [OmpChatIntegration.State.Absent].
  */
-fun Connection.ompChatIntegration(action: OmpChatIntegration.Action): Result<OmpChatIntegration> {
+suspend fun Connection.ompChatIntegration(action: OmpChatIntegration.Action): Result<OmpChatIntegration> = withContext(io) {
     val session = link()
-    if (session == 0L) return Result.failure(IOException("not_connected"))
-    return try {
-        Result.success(OmpChatIntegration.parse(Native.ompChatIntegration(session, action.wire)))
-    } catch (e: IOException) {
-        Result.failure(e)
-    } catch (e: JSONException) {
-        Result.failure(IOException(e.message, e))
-    }
+    if (session == 0L) return@withContext Result.failure(notConnected())
+    hostCall { OmpChatIntegration.parse(link.ompChatIntegration(session, action.wire)) }
 }

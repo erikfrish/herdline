@@ -19,7 +19,6 @@ mod hold;
 mod host_assets;
 mod ingress;
 pub mod input;
-mod jni_api;
 pub mod keys;
 mod launchers;
 pub mod render;

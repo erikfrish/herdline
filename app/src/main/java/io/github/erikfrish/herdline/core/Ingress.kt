@@ -1,9 +1,10 @@
 package io.github.erikfrish.herdline.core
 
 import org.json.JSONArray
+import io.github.erikfrish.herdline.core.json.jsonReply
+import io.github.erikfrish.herdline.core.json.nonEmptyOrNull
 import org.json.JSONException
 import org.json.JSONObject
-import java.io.IOException
 
 /*
  * Chat's direct line to an OMP instance through the `herdline-ingress`
@@ -90,7 +91,7 @@ internal fun ingressRequest(op: String, target: Connection.ComposerTarget, id: S
  * reached the socket, so it is uncertain.
  */
 internal fun ingressSendOutcome(id: String, call: () -> String): IngressSend {
-    val reply = ingressReply(call) ?: return IngressSend.Uncertain(id)
+    val reply = jsonReply(call) ?: return IngressSend.Uncertain(id)
     val reason = reply.optString("reason")
     return when (reply.optString("endpoint")) {
         // The native core refused before looking for the endpoint.
@@ -113,65 +114,65 @@ internal fun ingressSendOutcome(id: String, call: () -> String): IngressSend {
  * was: a failure, never a refusal.
  */
 internal fun ingressStatusOutcome(id: String, call: () -> String): Result<IngressSend> {
-    val reply = ingressReply(call) ?: return Result.failure(IOException("no answer"))
+    val reply = jsonReply(call) ?: return Result.failure(unreadable())
     return when (val endpoint = reply.optString("endpoint")) {
         "live" -> Result.success(liveOutcome(id, reply))
-        else -> Result.failure(IOException("endpoint ${endpoint.ifEmpty { "unknown" }}"))
+        else -> Result.failure(refused("endpoint_${endpoint.ifEmpty { "unknown" }}"))
     }
 }
 
 internal fun ingressProbe(call: () -> String): Result<IngressProbe> {
-    val reply = ingressReply(call) ?: return Result.failure(IOException("no answer"))
+    val reply = jsonReply(call) ?: return Result.failure(unreadable())
     return when (reply.optString("endpoint")) {
         "absent" -> Result.success(IngressProbe.Absent)
         "unsupported" -> Result.success(IngressProbe.Unsupported(missing(reply)))
         "unusable" -> Result.success(IngressProbe.Unusable(reply.optString("reason").ifEmpty { "unknown" }))
         "live" -> parseIngressState(reply.optJSONObject("state"))
             ?.let { Result.success(IngressProbe.Live(it)) }
-            ?: Result.failure(IOException("no queue"))
-        else -> Result.failure(IOException("no endpoint answer"))
+            ?: Result.failure(unreadable())
+        else -> Result.failure(unreadable())
     }
 }
 
 internal fun ingressWithdrawn(call: () -> String): Result<Boolean> {
-    val reply = ingressReply(call) ?: return Result.failure(IOException("no answer"))
+    val reply = jsonReply(call) ?: return Result.failure(unreadable())
     if (reply.optString("endpoint") != "live" || !reply.has("withdrawn")) {
-        return Result.failure(IOException("not withdrawn"))
+        return Result.failure(refused("not_withdrawn"))
     }
     return Result.success(reply.optBoolean("withdrawn"))
 }
 
 /** Whether queued entry was steered into the running turn; false when it had left the queue. Anything less fails. */
 internal fun ingressPromoted(call: () -> String): Result<Boolean> {
-    val reply = ingressReply(call) ?: return Result.failure(IOException("no answer"))
+    val reply = jsonReply(call) ?: return Result.failure(unreadable())
     val promoted = reply.opt("promoted")
     if (reply.optString("endpoint") != "live" || promoted !is Boolean) {
-        return Result.failure(IOException("not promoted"))
+        return Result.failure(refused("not_promoted"))
     }
     return Result.success(promoted)
 }
 
 internal fun ingressDialogsOutcome(call: () -> String): Result<IngressDialogs> {
-    val reply = ingressReply(call) ?: return Result.failure(IOException("no answer"))
+    val reply = jsonReply(call) ?: return Result.failure(unreadable())
     val dialogs = reply.optJSONArray("dialogs")
     if (reply.optString("endpoint") != "live" || dialogs == null) {
-        return Result.failure(IOException("endpoint ${reply.optString("endpoint").ifEmpty { "unknown" }}"))
+        return Result.failure(refused("endpoint_${reply.optString("endpoint").ifEmpty { "unknown" }}"))
     }
     return Result.success(IngressDialogs(dialogs, reply.optBoolean("more", false)))
 }
 
-/** The sessions [ingressChildren][Connection.ingressChildren] listed; anything but a live list fails. */
+/** The sessions [IngressClient.children] listed; anything but a live list fails. */
 internal fun ingressChildrenOutcome(call: () -> String): Result<IngressChildren> {
-    val reply = ingressReply(call) ?: return Result.failure(IOException("no answer"))
+    val reply = jsonReply(call) ?: return Result.failure(unreadable())
     val children = reply.optJSONArray("children")
     if (reply.optString("endpoint") != "live" || children == null) {
-        return Result.failure(IOException("endpoint ${reply.optString("endpoint").ifEmpty { "unknown" }}"))
+        return Result.failure(refused("endpoint_${reply.optString("endpoint").ifEmpty { "unknown" }}"))
     }
     return try {
         val sessions = (0 until children.length()).map { children.getJSONObject(it).let { c -> IngressChild(c.getString("id"), c.getString("title")) } }
         Result.success(IngressChildren(sessions, reply.optBoolean("more", false)))
     } catch (error: JSONException) {
-        Result.failure(IOException("children unreadable", error))
+        Result.failure(unreadable(error))
     }
 }
 
@@ -181,11 +182,11 @@ internal fun ingressChildrenOutcome(call: () -> String): Result<IngressChildren>
  * fails, so the card keeps its claim rather than guess.
  */
 internal fun ingressNeedsServerOutcome(call: () -> String): Result<Boolean> {
-    val reply = ingressReply(call) ?: return Result.failure(IOException("no answer"))
+    val reply = jsonReply(call) ?: return Result.failure(unreadable())
     return when (val endpoint = reply.optString("endpoint")) {
         "live" -> Result.success(false)
-        "unusable" -> if (reply.optString("reason") == "needs_server") Result.success(true) else Result.failure(IOException("unusable"))
-        else -> Result.failure(IOException("endpoint ${endpoint.ifEmpty { "unknown" }}"))
+        "unusable" -> if (reply.optString("reason") == "needs_server") Result.success(true) else Result.failure(refused("unusable"))
+        else -> Result.failure(refused("endpoint_${endpoint.ifEmpty { "unknown" }}"))
     }
 }
 
@@ -201,17 +202,17 @@ internal fun ingressSubmitOutcome(dialogId: String, call: () -> String): Result<
 internal fun ingressCancelOutcome(dialogId: String, call: () -> String): Result<String> = dialogOutcome(dialogId, setOf("cancelled", "not_open"), call)
 
 private fun dialogOutcome(dialogId: String, results: Set<String>, call: () -> String): Result<String> {
-    val reply = ingressReply(call) ?: return Result.failure(IOException("no answer"))
+    val reply = jsonReply(call) ?: return Result.failure(unreadable())
     val result = reply.optString("result")
     if (reply.optString("endpoint") != "live" || reply.optString("dialogId") != dialogId || result !in results) {
-        return Result.failure(IOException("no dialog result"))
+        return Result.failure(unreadable())
     }
     if (result == "not_open" && reply.optString("settled") == "answered") return Result.success(DIALOG_ANSWERED_ELSEWHERE)
     return Result.success(result)
 }
 
 /** A PTY stop that pressed no key, for [reason] (`control/pty.rs` `Refusal`): nothing reached the pane. */
-class StopRefused(val reason: String) : IOException("refused: $reason")
+class StopRefused(val reason: String) : HostException(HostError.Refused(reason))
 
 /**
  * Stop's answer: whether a running turn was stopped. Anything less fails.
@@ -220,18 +221,18 @@ class StopRefused(val reason: String) : IOException("refused: $reason")
  * `uncertain` key, or any other answer, fails unconfirmed.
  */
 internal fun ingressAbortOutcome(call: () -> String): Result<Boolean> {
-    val reply = ingressReply(call) ?: return Result.failure(IOException("no answer"))
+    val reply = jsonReply(call) ?: return Result.failure(unreadable())
     if (reply.optString("route") == "pty") {
         val reason = reply.optString("reason")
         return when (val outcome = reply.optString("outcome")) {
             "stopped" -> Result.success(true)
             "refused" if reason.isNotEmpty() -> Result.failure(StopRefused(reason))
-            else -> Result.failure(IOException("${outcome.ifEmpty { "unknown" }}: ${reason.ifEmpty { "unknown" }}"))
+            else -> Result.failure(refused("unconfirmed"))
         }
     }
     val aborted = reply.opt("aborted")
     if (reply.optString("endpoint") != "live" || aborted !is Boolean) {
-        return Result.failure(IOException("endpoint ${reply.optString("endpoint").ifEmpty { "unknown" }}"))
+        return Result.failure(refused("endpoint_${reply.optString("endpoint").ifEmpty { "unknown" }}"))
     }
     return Result.success(aborted)
 }
@@ -258,7 +259,7 @@ internal fun parseIngressState(json: JSONObject?): IngressState? {
             val queue = entry.optString("queue").takeIf { it == QUEUE_STEERING || it == QUEUE_FOLLOW_UP }
                 ?: return@mapNotNull null
             IngressQueued(
-                requestId = if (entry.isNull("requestId")) null else entry.optString("requestId").ifEmpty { null },
+                requestId = entry.nonEmptyOrNull("requestId"),
                 text = entry.optString("text"),
                 queue = queue,
             )
@@ -274,12 +275,4 @@ internal fun parseIngressState(json: JSONObject?): IngressState? {
 private fun missing(reply: JSONObject): List<String> {
     val missing = reply.optJSONArray("missing") ?: return emptyList()
     return (0 until missing.length()).mapNotNull { missing.optString(it).ifEmpty { null } }
-}
-
-private fun ingressReply(call: () -> String): JSONObject? = try {
-    JSONObject(call())
-} catch (e: IOException) {
-    null
-} catch (e: JSONException) {
-    null
 }

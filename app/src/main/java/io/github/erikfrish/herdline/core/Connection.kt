@@ -4,23 +4,29 @@ package io.github.erikfrish.herdline.core
 import io.github.erikfrish.herdline.data.Backend
 import io.github.erikfrish.herdline.data.Node
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import org.json.JSONArray
-import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
-import java.util.UUID
 
 /**
  * One attached daemon. A reader thread drains the native event queue and
  * publishes the latest frame and shell view as state; the UI renders whatever
- * is current, so it never falls behind the daemon.
+ * is current, so it never falls behind the daemon. Every call that waits on
+ * the host is `suspend` and switches to [io] itself.
  */
-class Connection internal constructor(val node: Node, private val link: NativeLink) {
+class Connection internal constructor(
+    val node: Node,
+    internal val link: NativeLink,
+    /** Where the calls that wait on the host run, so no caller has to pick a thread. */
+    internal val io: CoroutineDispatcher = Dispatchers.IO,
+) {
     constructor(node: Node) : this(node, NativeLink.Real)
 
     sealed interface State {
@@ -159,11 +165,11 @@ class Connection internal constructor(val node: Node, private val link: NativeLi
     val events: SharedFlow<Event> = _events
     private val _deliveries = MutableSharedFlow<DeliveryUpdate>(extraBufferCapacity = 16)
     val deliveries: SharedFlow<DeliveryUpdate> = _deliveries
-    // Deliveries awaiting their receipt, and receipts answered before the
-    // delivery that queued them got to register; both under [receipts].
-    private val receipts = Any()
-    private val pending = mutableSetOf<String>()
-    private val early = LinkedHashMap<String, Boolean>()
+    // Deliveries awaiting their receipt's answer.
+    internal val receipts = DeliveryReceipts(_deliveries) { _events.tryEmit(Event.Problem(it)) }
+    private val composer = ComposerChannel(this)
+    private val ingress = IngressClient(this)
+    private val panes = PaneServices(this)
 
     // Replies one `awaitRequest` waits for.
     private val replies = PendingReplies()
@@ -284,7 +290,7 @@ class Connection internal constructor(val node: Node, private val link: NativeLi
                 if (!answer(requestId, replied)) {
                     // Nobody awaits it: a refused or failed action must still be seen, never taken for done.
                     val refused = if (envelope != null) refusal(envelope) else BAD_REPLY
-                    settle(requestId, confirmed = refused == null, reason = refused)
+                    receipts.settle(requestId, confirmed = refused == null, reason = refused)
                 }
             }
             "rejected" -> if (event.isNull("request_id")) {
@@ -292,7 +298,7 @@ class Connection internal constructor(val node: Node, private val link: NativeLi
             } else {
                 val requestId = event.optString("request_id")
                 answer(requestId, RequestReply.Refused(event.optString("reason")))
-                settle(requestId, confirmed = false, reason = event.optString("reason"))
+                receipts.settle(requestId, confirmed = false, reason = event.optString("reason"))
             }
             "version_mismatch" -> _state.value = State.Incompatible.parse(event)
             "herdr_missing" -> {
@@ -340,32 +346,10 @@ class Connection internal constructor(val node: Node, private val link: NativeLi
         settleUncertain()
     }
 
-    /** Every delivery still waiting for its receipt can no longer get one. */
+    /** Every delivery still waiting for its receipt, and every awaited request, can no longer get an answer. */
     private fun settleUncertain() {
-        val left = synchronized(receipts) { pending.toList().also { pending.clear(); early.clear() } }
-        left.forEach { _deliveries.tryEmit(DeliveryUpdate.Uncertain(it)) }
+        receipts.settleUncertain()
         replies.failAll(RequestReply.Uncertain)
-    }
-
-    /**
-     * Settles the delivery behind a request's answer: a response confirms it,
-     * a rejection leaves it uncertain. An answer no delivery waits for is kept
-     * briefly, in case its delivery has not registered yet.
-     */
-    private fun settle(requestId: String, confirmed: Boolean, reason: String?) {
-        val waiting = synchronized(receipts) {
-            pending.remove(requestId).also { found ->
-                if (!found) {
-                    early[requestId] = confirmed
-                    if (early.size > EARLY_ANSWERS) early.remove(early.keys.first())
-                }
-            }
-        }
-        when {
-            waiting && confirmed -> _deliveries.tryEmit(DeliveryUpdate.Confirmed(requestId))
-            waiting -> _deliveries.tryEmit(DeliveryUpdate.Uncertain(requestId))
-            reason != null -> _events.tryEmit(Event.Problem(reason))
-        }
     }
 
     /** Hands the reply to its waiter when there is one; false when nobody awaits it. */
@@ -388,7 +372,7 @@ class Connection internal constructor(val node: Node, private val link: NativeLi
         if (session == 0L) return RequestReply.Refused("not_connected")
         off(method)?.let { return RequestReply.Refused(it) }
         val requestId = try {
-            Native.request(session, method, params.toString())
+            link.request(session, method, params.toString())
         } catch (e: IOException) {
             // The call threw at the write: nothing is known to have left.
             return RequestReply.Refused(e.message ?: "${method}_failed")
@@ -398,15 +382,17 @@ class Connection internal constructor(val node: Node, private val link: NativeLi
         if (live() != session) waiter.complete(RequestReply.Uncertain)
         try {
             return raced ?: withTimeoutOrNull(timeoutMs) { waiter.await() } ?: RequestReply.Uncertain
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
         } finally {
             replies.remove(requestId)
         }
     }
 
     /** The ID input and requests go to, or 0 when not connected. */
-    private fun live(): Long = if (closed) 0 else id
+    internal fun live(): Long = if (closed) 0 else id
+
+    /** The live session when [target] names this node and its session, else null. */
+    internal fun liveFor(target: ComposerTarget): Long? =
+        live().takeIf { it != 0L && target.nodeId == node.id && target.session == node.session }
 
     /** The native session to stage attachments on, or 0 when there is none. */
     internal fun link(): Long = live()
@@ -418,7 +404,7 @@ class Connection internal constructor(val node: Node, private val link: NativeLi
      */
     fun checkLiveness() {
         val session = live()
-        if (session != 0L && _state.value is State.Connected) Native.checkLiveness(session)
+        if (session != 0L && _state.value is State.Connected) link.checkLiveness(session)
     }
 
     fun close() {
@@ -428,6 +414,7 @@ class Connection internal constructor(val node: Node, private val link: NativeLi
         }
         if (session != 0L) link.disconnect(session)
         settleUncertain()
+        panes.close()
         if (_state.value is State.Connecting || _state.value is State.Connected) {
             _state.value = State.Disconnected(State.Disconnected.UNNAMED, byUser = true)
         }
@@ -447,23 +434,23 @@ class Connection internal constructor(val node: Node, private val link: NativeLi
     }
 
     fun key(pane: String?, keyCode: Int, metaState: Int, unicode: Int, repeat: Boolean): Boolean =
-        takesInput(pane) && live().let { it != 0L && Native.key(it, pane, keyCode, metaState, unicode, repeat) }
+        takesInput(pane) && live().let { it != 0L && link.key(it, pane, keyCode, metaState, unicode, repeat) }
 
     fun chord(pane: String?, codepoint: Int, metaState: Int) {
         if (!takesInput(pane)) return
-        live().takeIf { it != 0L }?.let { Native.chord(it, pane, codepoint, metaState) }
+        live().takeIf { it != 0L }?.let { link.chord(it, pane, codepoint, metaState) }
     }
 
     fun text(pane: String?, text: String) {
         if (!takesInput(pane)) return
-        live().takeIf { it != 0L }?.let { Native.text(it, pane, text) }
+        live().takeIf { it != 0L }?.let { link.text(it, pane, text) }
     }
 
     /** One bracketed paste of [text], no Enter; only while [pane] takes input. False when it was not sent. */
     fun paste(pane: String?, text: String): Boolean {
         if (!takesInput(pane)) return false
         val session = live().takeIf { it != 0L } ?: return false
-        Native.paste(session, pane, text)
+        link.paste(session, pane, text)
         return true
     }
 
@@ -472,7 +459,7 @@ class Connection internal constructor(val node: Node, private val link: NativeLi
         request("terminal.interact", JSONObject().put("pane", pane ?: JSONObject.NULL))
 
     fun touch(pane: String, kind: Int, column: Int, row: Int, lines: Int = 1) {
-        live().takeIf { it != 0L }?.let { Native.touch(it, pane, kind, column, row, lines) }
+        live().takeIf { it != 0L }?.let { link.touch(it, pane, kind, column, row, lines) }
     }
 
     fun resize(cols: Int, rows: Int, cellWidth: Int, cellHeight: Int) {
@@ -481,11 +468,11 @@ class Connection internal constructor(val node: Node, private val link: NativeLi
     }
 
     fun setTheme(themeJson: String) {
-        live().takeIf { it != 0L }?.let { Native.setTheme(it, themeJson) }
+        live().takeIf { it != 0L }?.let { link.setTheme(it, themeJson) }
     }
 
     fun selectionText(startColumn: Int, startRow: Int, endColumn: Int, endRow: Int): String =
-        live().takeIf { it != 0L }?.let { Native.selectionText(it, startColumn, startRow, endColumn, endRow) } ?: ""
+        live().takeIf { it != 0L }?.let { link.selectionText(it, startColumn, startRow, endColumn, endRow) } ?: ""
 
     /** Invokes a Herdr endpoint method; failures and refusals surface as [Event.Problem]. */
     fun request(method: String, params: JSONObject) {
@@ -496,7 +483,7 @@ class Connection internal constructor(val node: Node, private val link: NativeLi
             return
         }
         try {
-            Native.request(session, method, params.toString())
+            link.request(session, method, params.toString())
         } catch (e: IOException) {
             _events.tryEmit(Event.Problem(e.message ?: "$method failed"))
         }
@@ -512,153 +499,52 @@ class Connection internal constructor(val node: Node, private val link: NativeLi
      * refuses), bound to the draft's [boot] and agent [instance] where it has
      * them; JSON from the native checks.
      */
-    fun composerCheck(pane: String, viewport: Viewport?, boot: String? = null, instance: TranscriptIdentity? = null): ComposerCheck? {
-        val session = live()
-        if (session == 0L) return null
-        val seen = viewportJson(node.id, node.session, boot, pane, instance, viewport).takeIf { it != JSONObject.NULL }
-        return try {
-            ComposerCheck.parse(Native.composerCheck(session, pane, seen?.toString()))
-        } catch (e: IOException) {
-            null
-        }
-    }
+    fun composerCheck(pane: String, viewport: Viewport?, boot: String? = null, instance: TranscriptIdentity? = null): ComposerCheck? =
+        composer.check(pane, viewport, boot, instance)
 
     /**
      * The OMP instance in [pane] now, read on the host: success with null when
      * the pane names no OMP session, failure when it could not be read.
-     * Blocks on the host: call it off the main thread.
      */
-    fun composerInstance(pane: String): Result<TranscriptIdentity?> {
-        val session = live()
-        if (session == 0L) return Result.failure(IOException("not connected"))
-        return try {
-            val o = JSONObject(Native.composerInstance(session, pane))
-            Result.success(o.optJSONObject("instance")?.let(TranscriptIdentity::parse))
-        } catch (e: IOException) {
-            Result.failure(e)
-        } catch (e: org.json.JSONException) {
-            Result.failure(IOException(e.message, e))
-        }
-    }
+    suspend fun composerInstance(pane: String): Result<TranscriptIdentity?> = composer.instance(pane)
 
     /** Holds [pane] natively until [unlock]: its last delivery was never confirmed. */
-    fun hold(nodeId: String, session: String, pane: String) =
-        Native.composerHold(targetJson(nodeId, session, pane))
+    fun hold(nodeId: String, session: String, pane: String) = composer.hold(nodeId, session, pane)
 
     /** The user settled the last delivery to that pane: Send may go there again. */
-    fun unlock(nodeId: String, session: String, pane: String) =
-        Native.composerUnlock(targetJson(nodeId, session, pane))
+    fun unlock(nodeId: String, session: String, pane: String) = composer.unlock(nodeId, session, pane)
 
-    private fun targetJson(nodeId: String, session: String, pane: String) =
-        JSONObject().put("node", nodeId).put("session", session).put("pane", pane).toString()
-
-    /**
-     * The [ComposerTarget]'s JSON for the native core, with its agent
-     * instance, [text] and the [viewport] captured at the tap.
-     */
-    private fun requestJson(target: ComposerTarget, text: String, viewport: Viewport?) = JSONObject()
-        .put("node", target.nodeId)
-        .put("session", target.session)
-        .put("boot", target.boot)
-        .put("pane", target.pane)
-        .put("agent", target.agent ?: JSONObject.NULL)
-        .put("instance", target.instance?.toJson() ?: JSONObject.NULL)
-        .put("text", text)
-        .put("viewport", targetViewport(target, viewport))
-
-    private fun targetViewport(target: ComposerTarget, viewport: Viewport?) =
-        viewportJson(target.nodeId, target.session, target.boot, target.pane, target.instance, viewport)
-
-    /**
-     * Waits for [receipt]'s answer on link [session], or settles it at once
-     * when the answer came first or the link ended meanwhile.
-     */
-    private fun track(receipt: String, session: Long) {
-        val answered = synchronized(receipts) {
-            early.remove(receipt) ?: null.also { pending.add(receipt) }
-        }
-        when (answered) {
-            true -> _deliveries.tryEmit(DeliveryUpdate.Confirmed(receipt))
-            false -> _deliveries.tryEmit(DeliveryUpdate.Uncertain(receipt))
-            // The link may have ended between queueing and now.
-            null -> if (live() != session) settleUncertain()
-        }
-    }
+    /** Ends the steer staged on that pane without Enter; its paste stays in the input box. */
+    fun steerCancel(nodeId: String, session: String, pane: String) = composer.steerCancel(nodeId, session, pane)
 
     /**
      * One read of a pane's agent transcript; [request] and the answer are
-     * JSON (see `transcript.rs`). Blocks on the host: call it off the main thread.
+     * JSON (see `transcript.rs`).
      */
-    fun transcript(request: JSONObject): Result<TranscriptPage> {
+    suspend fun transcript(request: JSONObject): Result<TranscriptPage> = withContext(io) {
         val session = live()
-        if (session == 0L) return Result.failure(IOException("not connected"))
-        return try {
-            Result.success(TranscriptPage.parse(Native.transcript(session, request.toString())))
-        } catch (e: IOException) {
-            Result.failure(e)
-        } catch (e: org.json.JSONException) {
-            Result.failure(IOException(e.message, e))
-        }
-    }
-
-    private val tspLives = HashMap<String, io.github.erikfrish.herdline.ui.chat.tsp.TspLive>()
-
-    /**
-     * The live omp-native view of [pane] (TSP). Always the same object for a pane;
-     * its link is open only while a Chat [hold][io.github.erikfrish.herdline.ui.chat.tsp.TspLive.hold]s it.
-     */
-    fun tsp(pane: String): io.github.erikfrish.herdline.ui.chat.tsp.TspLive = synchronized(tspLives) {
-        tspLives.getOrPut(pane) {
-            io.github.erikfrish.herdline.ui.chat.tsp.TspLive(
-                pane,
-                poll = { p, since, waitMs -> live().takeIf { it != 0L }?.let { Native.tspPoll(it, p, since, waitMs) } },
-                write = { p, message -> live().takeIf { it != 0L }?.let { Native.tspSend(it, p, message) } ?: false },
-                drop = { p -> live().takeIf { it != 0L }?.let { Native.tspClose(it, p) } },
-            )
-        }
-    }
-
-    private val controls = HashMap<String, OmpControl>()
-    private val controlTargets = HashMap<String, ComposerTarget?>()
-
-    /** The controls of an ordinary OMP in [pane] (model, thinking, context, commands); one object per pane. */
-    fun control(pane: String): OmpControl = synchronized(controls) {
-        controls.getOrPut(pane) { OmpControl { op, extra -> controlCall(pane, op, extra) } }
-    }
-
-    /** Points [pane]'s controls at the OMP instance Chat reads there; null where it has no controllable one. */
-    fun bindControl(pane: String, target: ComposerTarget?) {
-        synchronized(controlTargets) { controlTargets[pane] = target }
-    }
-
-    private fun controlCall(pane: String, op: String, extra: Map<String, Any>): String? {
-        val target = synchronized(controlTargets) { controlTargets[pane] } ?: return null
-        val session = ingressSession(target) ?: return null
-        val request = ingressRequest(op, target, UUID.randomUUID().toString())
-        extra.forEach { (k, v) -> request.put(k, v) }
-        return try {
-            Native.ompControl(session, request.toString())
-        } catch (e: IOException) {
-            null
-        }
+        if (session == 0L) return@withContext Result.failure(notConnected())
+        hostCall { TranscriptPage.parse(link.transcript(session, request.toString())) }
     }
 
     /**
      * One image of a pane's transcript ([mediaRequest]). A refusal is a
-     * success; a lost link or a bad reply is a failure. Blocks on the host:
-     * call it off the main thread.
+     * success; a lost link or a bad reply is a failure.
      */
-    fun media(request: JSONObject): Result<MediaAnswer> {
+    suspend fun media(request: JSONObject): Result<MediaAnswer> = withContext(io) {
         val session = live()
-        if (session == 0L) return Result.failure(IOException("not connected"))
-        return try {
-            Result.success(MediaAnswer.parse(Native.transcript(session, request.toString())))
-        } catch (e: IOException) {
-            Result.failure(e)
-        } catch (e: org.json.JSONException) {
-            Result.failure(IOException(e.message, e))
-        }
+        if (session == 0L) return@withContext Result.failure(notConnected())
+        hostCall { MediaAnswer.parse(link.transcript(session, request.toString())) }
     }
+
+    /** The live omp-native view of [pane] (TSP); see [PaneServices.tsp]. */
+    fun tsp(pane: String) = panes.tsp(pane)
+
+    /** The controls of an ordinary OMP in [pane] (model, thinking, context, commands); one object per pane. */
+    fun control(pane: String): OmpControl = panes.control(pane)
+
+    /** Points [pane]'s controls at the OMP instance Chat reads there; null where it has no controllable one. */
+    fun bindControl(pane: String, target: ComposerTarget?) = panes.bindControl(pane, target)
 
     /**
      * Hands [text] to exactly [target]'s pane as one bracketed paste, and with
@@ -668,33 +554,39 @@ class Connection internal constructor(val node: Node, private val link: NativeLi
      * core's own refusal means nothing left; anything else once the call was
      * made is [Delivery.Uncertain] (see [deliveryOutcome]). The native side
      * refuses while the pane's last delivery is unsettled, and compares
-     * [target]'s agent instance on the host: call it off the main thread.
-     * [viewport] is what the view drew at the tap: the core refuses unless
-     * the target's input box or cursor row lies wholly inside it.
-     * [attachments] must all be staged for [target]; each image goes ahead
-     * of the text as its own paste, each file is mentioned after the text
-     * (docs/attachments.md). They are never resent either.
+     * [target]'s agent instance on the host. [viewport] is what the view drew
+     * at the tap: the core refuses unless the target's input box or cursor
+     * row lies wholly inside it. [attachments] must all be staged for
+     * [target]; each image goes ahead of the text as its own paste, each
+     * file is mentioned after the text (docs/attachments.md). They are never
+     * resent either.
      */
-    fun deliver(
+    suspend fun deliver(
         target: ComposerTarget,
         text: String,
         submit: Boolean,
         viewport: Viewport?,
         attachments: List<Attachment> = emptyList(),
         chat: Boolean = false,
-    ): Delivery {
-        val session = live()
-        if (session == 0L || target.nodeId != node.id || target.session != node.session) {
-            return Delivery.Refused("not_connected")
-        }
-        val request = requestJson(target, text, viewport)
-            .put("submit", submit)
-            .put("chat", chat)
-            .put("attachments", org.json.JSONArray(attachments.map { it.toJson() }))
-        val outcome = deliveryOutcome { Native.composerDeliver(session, request.toString()) }
-        if (outcome is Delivery.Queued) track(outcome.receipt, session)
-        return outcome
-    }
+    ): Delivery = composer.deliver(target, text, submit, viewport, attachments, chat)
+
+    /**
+     * A steer's first step: [text] to exactly [target]'s pane and agent
+     * instance as one paste, alone; Enter waits for [steerEnter]. Never
+     * retried. Gated on [viewport] as [deliver] is.
+     */
+    suspend fun steer(target: ComposerTarget, text: String, viewport: Viewport?): SteerStart =
+        composer.steer(target, text, viewport)
+
+    /**
+     * The one Enter of the steer staged on [target] whose paste receipt
+     * [pasteReceipt] was confirmed. With no live link nothing is asked and it
+     * is refused; a call that fails midway is uncertain, since Enter may have
+     * left. [viewport] is what the view drew when Enter was asked, gated as
+     * [deliver] is.
+     */
+    suspend fun steerEnter(target: ComposerTarget, pasteReceipt: String, viewport: Viewport?): SteerEnter =
+        composer.steerEnter(target, pasteReceipt, viewport)
 
     /**
      * Hands [text] and [attachments] to exactly [target]'s instance through
@@ -703,180 +595,65 @@ class Connection internal constructor(val node: Node, private val link: NativeLi
      * `steer`, or `queue` (after the running turn, where the runtime has it). Only
      * [IngressSend.Absent] lets the caller use [deliver] instead: it is
      * answered when the instance publishes no endpoint, before anything is
-     * sent. Never retried. Blocks on the host: call it off the main thread.
+     * sent. Never retried.
      */
-    fun ingressSend(
+    suspend fun ingressSend(
         target: ComposerTarget,
         id: String,
         text: String,
         attachments: List<Attachment>,
         deliverAs: String,
-    ): IngressSend {
-        val session = live()
-        if (session == 0L || target.nodeId != node.id || target.session != node.session) {
-            return IngressSend.Refused("not_connected")
-        }
-        // Without the instance there is no endpoint to name.
-        if (target.instance == null) return IngressSend.Absent
-        val request = ingressRequest("send", target, id)
-            .put("text", text)
-            .put("attachments", org.json.JSONArray(attachments.map { it.toJson() }))
-            .put("deliverAs", deliverAs)
-        return ingressSendOutcome(id) { Native.ingress(session, request.toString()) }
-    }
+    ): IngressSend = ingress.send(target, id, text, attachments, deliverAs)
 
-    /** What OMP recorded for request [id]; asks without sending anything. Blocks on the host. */
-    fun ingressStatus(target: ComposerTarget, id: String): Result<IngressSend> {
-        val session = ingressSession(target) ?: return Result.failure(IOException("not connected"))
-        return ingressStatusOutcome(id) {
-            Native.ingress(session, ingressRequest("status", target, id).toString())
-        }
-    }
+    /** What OMP recorded for request [id]; asks without sending anything. */
+    suspend fun ingressStatus(target: ComposerTarget, id: String): Result<IngressSend> = ingress.status(target, id)
 
-    /** Whether [target]'s instance has an endpoint, and its queue. Blocks on the host. */
-    fun ingressState(target: ComposerTarget): Result<IngressProbe> {
-        if (target.instance == null) return Result.success(IngressProbe.Absent)
-        val session = ingressSession(target) ?: return Result.failure(IOException("not connected"))
-        // A status query for an id never sent records nothing and answers the queue.
-        val request = ingressRequest("state", target, UUID.randomUUID().toString())
-        return ingressProbe { Native.ingress(session, request.toString()) }
-    }
+    /** Whether [target]'s instance has an endpoint, and its queue. */
+    suspend fun ingressState(target: ComposerTarget): Result<IngressProbe> = ingress.state(target)
 
-    /** Takes queued entry [requestId] back out of OMP's queue; false when it had left it. Blocks on the host. */
-    fun ingressWithdraw(target: ComposerTarget, requestId: String): Result<Boolean> {
-        val session = ingressSession(target) ?: return Result.failure(IOException("not connected"))
-        return ingressWithdrawn {
-            Native.ingress(session, ingressRequest("withdraw", target, requestId).toString())
-        }
-    }
+    /** Takes queued entry [requestId] back out of OMP's queue; false when it had left it. */
+    suspend fun ingressWithdraw(target: ComposerTarget, requestId: String): Result<Boolean> = ingress.withdraw(target, requestId)
 
-    /** Steers queued follow-up [requestId] into the running turn; false when it had left the queue. Blocks on the host. */
-    fun ingressPromote(target: ComposerTarget, requestId: String): Result<Boolean> {
-        val session = ingressSession(target) ?: return Result.failure(IOException("not connected"))
-        return ingressPromoted {
-            Native.ingress(session, ingressRequest("promote", target, requestId).toString())
-        }
-    }
+    /** Steers queued follow-up [requestId] into the running turn; false when it had left the queue. */
+    suspend fun ingressPromote(target: ComposerTarget, requestId: String): Result<Boolean> = ingress.promote(target, requestId)
 
     /**
      * The open dialogs on exactly [target]'s instance, its snapshot as given
      * (`{dialogId, kind, source, html?, form?, title?, options?, createdAt}`
-     * each), and whether the server holds more than it shows. Blocks on the host.
+     * each), and whether the server holds more than it shows.
      */
-    fun ingressDialogs(target: ComposerTarget): Result<IngressDialogs> {
-        val session = ingressSession(target) ?: return Result.failure(IOException("not connected"))
-        return ingressDialogsOutcome {
-            Native.ingress(session, ingressRequest("dialogs", target, UUID.randomUUID().toString()).toString())
-        }
-    }
+    suspend fun ingressDialogs(target: ComposerTarget): Result<IngressDialogs> = ingress.dialogs(target)
 
-    /** The sessions exactly [target]'s session started, as its server lists them; it changes nothing. Blocks on the host. */
-    fun ingressChildren(target: ComposerTarget): Result<IngressChildren> {
-        val session = ingressSession(target) ?: return Result.failure(IOException("not connected"))
-        return ingressChildrenOutcome {
-            Native.ingress(session, ingressRequest("children", target, UUID.randomUUID().toString()).toString())
-        }
-    }
+    /** The sessions exactly [target]'s session started, as its server lists them; it changes nothing. */
+    suspend fun ingressChildren(target: ComposerTarget): Result<IngressChildren> = ingress.children(target)
 
-    /**
-     * Whether [target]'s program runs without its server, for the card's
-     * runtime row (card §3.4). Asks the dialogs read, the one op both
-     * OpenCode and Kilo take to their server; it changes nothing. Blocks on the host.
-     */
-    fun ingressNeedsServer(target: ComposerTarget): Result<Boolean> {
-        val session = ingressSession(target) ?: return Result.failure(IOException("not connected"))
-        return ingressNeedsServerOutcome {
-            Native.ingress(session, ingressRequest("dialogs", target, UUID.randomUUID().toString()).toString())
-        }
-    }
+    /** Whether [target]'s program runs without its server, for the card's runtime row (card §3.4). */
+    suspend fun ingressNeedsServer(target: ComposerTarget): Result<Boolean> = ingress.needsServer(target)
 
     /**
      * The user's [answer] to the one dialog [dialogId] on [target]'s
      * instance, as OMP takes it for that kind (a form's is `{data: …}`).
      * OMP's result comes back as it said it: `submitted`, `not_open`,
      * `invalid` or `kind_mismatch`. Anything less is a failure, never taken
-     * for submitted. Blocks on the host.
+     * for submitted.
      */
-    fun ingressSubmitDialog(target: ComposerTarget, dialogId: String, answer: JSONObject): Result<String> {
-        val session = ingressSession(target) ?: return Result.failure(IOException("not connected"))
-        val request = ingressRequest("dialog_submit", target, UUID.randomUUID().toString())
-            .put("dialogId", dialogId)
-            .put("answer", answer)
-        return ingressSubmitOutcome(dialogId) { Native.ingress(session, request.toString()) }
-    }
+    suspend fun ingressSubmitDialog(target: ComposerTarget, dialogId: String, answer: JSONObject): Result<String> =
+        ingress.submitDialog(target, dialogId, answer)
 
     /**
      * Decline the one question [dialogId] on [target]'s instance (OpenCode's
      * form, Kilo's question). `cancelled` or `not_open`, or
-     * [DIALOG_ANSWERED_ELSEWHERE]; anything less fails. Blocks on the host.
+     * [DIALOG_ANSWERED_ELSEWHERE]; anything less fails.
      */
-    fun ingressCancelDialog(target: ComposerTarget, dialogId: String): Result<String> {
-        val session = ingressSession(target) ?: return Result.failure(IOException("not connected"))
-        val request = ingressRequest("dialog_cancel", target, UUID.randomUUID().toString()).put("dialogId", dialogId)
-        return ingressCancelOutcome(dialogId) { Native.ingress(session, request.toString()) }
-    }
+    suspend fun ingressCancelDialog(target: ComposerTarget, dialogId: String): Result<String> = ingress.cancelDialog(target, dialogId)
 
     /**
      * Stop the turn running on exactly [target]'s instance: through the
      * agent's own server (OpenCode, Kilo), else with one key in its pane
      * ([StopRoute.Pty]). True when one was stopped, false when the server
-     * found none running; an unconfirmed key fails. Blocks on the host.
+     * found none running; an unconfirmed key fails.
      */
-    fun ingressAbort(target: ComposerTarget): Result<Boolean> {
-        val session = ingressSession(target) ?: return Result.failure(IOException("not connected"))
-        return ingressAbortOutcome {
-            Native.ingress(session, ingressRequest("abort", target, UUID.randomUUID().toString()).toString())
-        }
-    }
-
-    private fun ingressSession(target: ComposerTarget): Long? {
-        val session = live()
-        if (session == 0L || target.nodeId != node.id || target.session != node.session || target.instance == null) {
-            return null
-        }
-        return session
-    }
-
-    /**
-     * A steer's first step: [text] to exactly [target]'s pane and agent
-     * instance as one paste, alone; Enter waits for [steerEnter]. Never
-     * retried. Gated on [viewport] as [deliver] is. Blocks on the host: call
-     * it off the main thread.
-     */
-    fun steer(target: ComposerTarget, text: String, viewport: Viewport?): SteerStart {
-        val session = live()
-        if (session == 0L || target.nodeId != node.id || target.session != node.session) {
-            return SteerStart.Refused("not_connected")
-        }
-        if (target.instance == null) return SteerStart.Refused("instance_unknown")
-        val outcome = steerStartOutcome { Native.composerSteer(session, requestJson(target, text, viewport).toString()) }
-        if (outcome is SteerStart.Staged) track(outcome.receipt, session)
-        return outcome
-    }
-
-    /**
-     * The one Enter of the steer staged on [target] whose paste receipt
-     * [pasteReceipt] was confirmed. Blocks on the host: call it off the main
-     * thread. With no live link nothing is asked and it is refused; a call
-     * that fails midway is uncertain, since Enter may have left. [viewport] is
-     * what the view drew when Enter was asked, gated as [deliver] is.
-     */
-    fun steerEnter(target: ComposerTarget, pasteReceipt: String, viewport: Viewport?): SteerEnter {
-        val session = live()
-        if (session == 0L || target.nodeId != node.id || target.session != node.session) {
-            return SteerEnter.Refused("not_connected")
-        }
-        val seen = targetViewport(target, viewport).takeIf { it != JSONObject.NULL }?.toString()
-        val outcome = steerEnterOutcome {
-            Native.composerSteerEnter(session, targetJson(target.nodeId, target.session, target.pane), pasteReceipt, seen)
-        }
-        if (outcome is SteerEnter.Queued) track(outcome.receipt, session)
-        return outcome
-    }
-
-    /** Ends the steer staged on that pane without Enter; its paste stays in the input box. */
-    fun steerCancel(nodeId: String, session: String, pane: String) =
-        Native.composerSteerCancel(targetJson(nodeId, session, pane))
+    suspend fun ingressAbort(target: ComposerTarget): Result<Boolean> = ingress.abort(target)
 
     // Herdr's own verbs, as its other clients use them.
     fun focusWorkspace(id: String) = request("workspace.focus", JSONObject().put("workspace_id", id))
@@ -891,67 +668,6 @@ class Connection internal constructor(val node: Node, private val link: NativeLi
     fun renameWorkspace(id: String, label: String) =
         request("workspace.rename", JSONObject().put("workspace_id", id).put("label", label))
     fun closeWorkspace(id: String) = request("workspace.close", JSONObject().put("workspace_id", id))
-}
-
-/**
- * What a `composerDeliver` [call] that was made amounts to. Only the native
- * core's own refusal, which it gives before any input is sent, says nothing
- * left. A call that throws, a reply that cannot be read, a queued reply with
- * no receipt and any other outcome may follow a queued paste: all are
- * uncertain, whatever the link's state is by now.
- */
-internal fun deliveryOutcome(call: () -> String): Connection.Delivery {
-    val reply = nativeReply(call) ?: return Connection.Delivery.Uncertain(UNCONFIRMED)
-    val receipt = reply.optString("receipt")
-    val reason = reply.optString("reason")
-    return when (reply.optString("outcome")) {
-        "queued" -> if (receipt.isEmpty()) Connection.Delivery.Uncertain(UNCONFIRMED) else Connection.Delivery.Queued(receipt)
-        "refused" -> if (reason.isEmpty()) Connection.Delivery.Uncertain(UNCONFIRMED) else Connection.Delivery.Refused(reason)
-        else -> Connection.Delivery.Uncertain(reason.ifEmpty { UNCONFIRMED })
-    }
-}
-
-/**
- * What a `composerSteer` [call] that was made amounts to, by the rule of
- * [deliveryOutcome]: only a refusal with its reason says the paste did not
- * leave, and only a staged reply with a receipt is staged. Anything else may
- * follow a paste that left, so it is uncertain and nothing is resent.
- */
-internal fun steerStartOutcome(call: () -> String): Connection.SteerStart {
-    val reply = nativeReply(call) ?: return Connection.SteerStart.Uncertain(UNCONFIRMED)
-    val receipt = reply.optString("receipt")
-    val reason = reply.optString("reason")
-    return when (reply.optString("outcome")) {
-        "staged" -> if (receipt.isEmpty()) Connection.SteerStart.Uncertain(UNCONFIRMED) else Connection.SteerStart.Staged(receipt)
-        "refused" -> if (reason.isEmpty()) Connection.SteerStart.Uncertain(UNCONFIRMED) else Connection.SteerStart.Refused(reason)
-        else -> Connection.SteerStart.Uncertain(reason.ifEmpty { UNCONFIRMED })
-    }
-}
-
-/**
- * What a `composerSteerEnter` [call] that was made amounts to. Waiting and
- * refused say Enter did not leave and need their reason; queued needs its
- * receipt. Anything else may follow an Enter that left: uncertain.
- */
-internal fun steerEnterOutcome(call: () -> String): Connection.SteerEnter {
-    val reply = nativeReply(call) ?: return Connection.SteerEnter.Uncertain(UNCONFIRMED)
-    val receipt = reply.optString("receipt")
-    val reason = reply.optString("reason")
-    return when (reply.optString("outcome")) {
-        "queued" -> if (receipt.isEmpty()) Connection.SteerEnter.Uncertain(UNCONFIRMED) else Connection.SteerEnter.Queued(receipt)
-        "waiting" -> if (reason.isEmpty()) Connection.SteerEnter.Uncertain(UNCONFIRMED) else Connection.SteerEnter.Waiting(reason)
-        "refused" -> if (reason.isEmpty()) Connection.SteerEnter.Uncertain(UNCONFIRMED) else Connection.SteerEnter.Refused(reason)
-        else -> Connection.SteerEnter.Uncertain(reason.ifEmpty { UNCONFIRMED })
-    }
-}
-
-/** The native core's JSON reply to a call that was made, or null when the call threw or the reply cannot be read. */
-private fun nativeReply(call: () -> String): JSONObject? = try {
-    JSONObject(call())
-} catch (e: IOException) {
-    null
-} catch (e: JSONException) {
-    null
 }
 
 /**
@@ -989,12 +705,6 @@ internal const val REQUEST_FAILED = "request_failed"
 /** An answer with neither a readable error nor a result: never taken for a success. */
 internal const val BAD_REPLY = "bad_reply"
 
-/** The reason of a delivery whose fate the app cannot know, as the native core names it. */
-private const val UNCONFIRMED = "unconfirmed"
-
-/** Answers kept for deliveries that have not registered yet; each comes within milliseconds. */
-private const val EARLY_ANSWERS = 32
-
 /** Replies kept for an `awaitRequest` that has not registered yet; same bound. */
 private const val EARLY_REPLIES = 32
 
@@ -1031,25 +741,5 @@ internal class PendingReplies {
         waiting.values.forEach { it.complete(reply) }
         waiting.clear()
         early.clear()
-    }
-}
-
-/** The native calls a [Connection] makes to open, read and end its session. */
-internal interface NativeLink {
-    fun connect(configJson: String): Long
-    fun nextEvent(session: Long, timeoutMs: Int): String?
-    fun takeFrame(session: Long): ByteArray?
-    fun takeView(session: Long): String?
-    fun resize(session: Long, cols: Int, rows: Int, cellWidth: Int, cellHeight: Int)
-    fun disconnect(session: Long)
-
-    object Real : NativeLink {
-        override fun connect(configJson: String) = Native.connect(configJson)
-        override fun nextEvent(session: Long, timeoutMs: Int) = Native.nextEvent(session, timeoutMs)
-        override fun takeFrame(session: Long) = Native.takeFrame(session)
-        override fun takeView(session: Long) = Native.takeView(session)
-        override fun resize(session: Long, cols: Int, rows: Int, cellWidth: Int, cellHeight: Int) =
-            Native.resize(session, cols, rows, cellWidth, cellHeight)
-        override fun disconnect(session: Long) = Native.disconnect(session)
     }
 }
