@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10198,
-    "versionName": "0.6.144",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.144/herdline-0.6.144.apk",
-    "sha256": "e1c056992659e4546fc8415590a381c739b537c687c11f6c2fbe1eaaccc3381e",
-    "size": 26899259,
+    "versionCode": 10199,
+    "versionName": "0.6.145",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.145/herdline-0.6.145.apk",
+    "sha256": "6628dd368c8664f3f09ccc2b312a653dfec32e14dc7904e992b4b6b3eeee5386",
+    "size": 26897151,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked: HeaderGesturesTest 6/6 incl. sideways-scrolling block; OMP ghost-text reading unit-tested against real screens; no live-host QA"
+      "reason": "Emulator-checked: dashboard promoted idle and working, no actions, no attention notes for unpinned agents; Samsung Now Bar not checked"
     },
     "accepted": false,
     "notes": {
-      "en": "- Chat: OMP's dim guess at your next message in an empty input box no longer counts as text, so \"Clear in Terminal\" no longer shows when there is nothing to clear, and Send, Insert and Steer are no longer refused for it.\n- Chat: a code block or table that scrolls sideways now scrolls instead of switching to the next tab.",
-      "zh": "- 聊天：OMP 在空输入框中以暗色显示的下一条消息预测不再被当作文本，因此没有内容可清除时不再出现\"在终端中清除\"，发送、插入和引导也不再因此被拒绝。\n- 聊天：可横向滚动的代码块或表格现在会滚动，而不是切换到下一个标签页。"
+      "en": "- Notifications: Herdline's card is now always the agent counts (working · need input · idle) as a live update, in the Now Bar too, with no pin, switch or extra button. The setting is \"Agent counts in the Now Bar\".\n- Fixed repeated alert sounds from 0.6.142: an agent waiting for input no longer posts a sounding notification every time it starts waiting unless you pinned it.",
+      "zh": "- 通知：Herdline 的卡片现在始终以实时更新显示代理数量（工作 · 等待输入 · 空闲），也会显示在 Now Bar，无需固定、开关或额外按钮。设置项为\"在 Now Bar 显示代理数量\"。\n- 修复 0.6.142 起反复响起的提示音：除非你固定了该代理，等待输入的代理不再每次进入等待时发出带声音的通知。"
     }
   }
 }
