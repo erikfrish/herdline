@@ -1055,6 +1055,7 @@ impl Pump {
         for (pane, terminal) in &hosts {
             self.pane_of.entry(terminal.clone()).or_insert_with(|| pane.clone());
         }
+        lock(&self.shared.hosts).clone_from(&hosts);
         self.host_of = hosts;
     }
 

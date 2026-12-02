@@ -193,6 +193,10 @@ struct Shared {
     exec: Mutex<Option<ssh::Exec>>,
     /// Confirmed agent instances, by pane: Chat reads and sends only these.
     instances: Mutex<HashMap<String, transcript::Core>>,
+    /// omp-native blocks, by pane: the live terminal that hosts each one's OMP.
+    /// Herdr may also place that terminal as a pane of its own, whose id then
+    /// keys its instance; the block reads and sends through that instance.
+    hosts: Mutex<HashMap<String, String>>,
     /// Panes whose live terminal runs an OMP without hook labels, by pane:
     /// their terminal address. Chat only reads these, through the probe.
     hookless: Mutex<HashMap<String, String>>,
@@ -290,6 +294,7 @@ impl Core {
             waiters: Mutex::default(),
             exec: Mutex::default(),
             instances: Mutex::default(),
+            hosts: Mutex::default(),
             hookless: Mutex::default(),
             interactive: Mutex::default(),
             closer: Mutex::default(),
@@ -385,9 +390,17 @@ impl Core {
         omp_discovery::run(&self.exec()?, omp_discovery::Action::parse(action)?)
     }
 
-    /// The confirmed instance in `pane`, if the host confirmed one.
+    /// The confirmed instance in `pane`, if the host confirmed one; for an
+    /// omp-native block, its host terminal's, as this block's.
     fn instance(&self, pane: &str) -> Option<transcript::Core> {
-        lock(&self.shared.instances).get(pane).cloned()
+        let instances = lock(&self.shared.instances);
+        if let Some(core) = instances.get(pane) {
+            return Some(core.clone());
+        }
+        let host = lock(&self.shared.hosts).get(pane).cloned()?;
+        let mut core = instances.values().find(|core| core.identity.terminal_id == host)?.clone();
+        core.identity.pane_id = pane.to_owned();
+        Some(core)
     }
 
     /// A draft and a delivery both need the current agent, not an earlier
