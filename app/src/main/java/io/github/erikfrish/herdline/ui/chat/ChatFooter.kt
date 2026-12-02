@@ -55,10 +55,12 @@ import io.github.erikfrish.herdline.ui.chat.tsp.TspMeterOver
 import io.github.erikfrish.herdline.ui.chat.tsp.rememberTspColors
 import io.github.erikfrish.herdline.ui.components.motionAllowed
 import io.github.erikfrish.herdline.ui.glass.GlassAlertDialog
-import kotlinx.coroutines.delay
+import io.github.erikfrish.herdline.ui.session.AgentControls
+import io.github.erikfrish.herdline.ui.session.rememberPaneAgentSession
 import java.text.NumberFormat
 import java.util.Currency
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 /** Recorded metadata of the latest assistant message, never a guessed live model or session total. */
 internal data class ChatFooterData(val model: String?, val provider: String?, val usage: TranscriptUsage?)
@@ -252,13 +254,13 @@ internal fun WorkingStrip(working: WorkingFooterState, cached: Boolean, colors: 
 internal fun ChatSessionFooter(connection: Connection, pane: String, memory: ChatMemory, colors: ChatColors) {
     val kept = memory.of(pane)
     // An omp-native pane draws its own status (model, context, cost) in the composer: the line here gives way to it.
-    val tsp = remember(connection, pane) { connection.tsp(pane) }
-    val tspView by tsp.view.collectAsState()
+    val agent = rememberPaneAgentSession(connection, pane)
+    val tsp = agent.tsp
+    val tspView = agent.tspView
     val history = kept.history
     // An ordinary OMP with a control line draws its model and context in the composer too.
-    val control = remember(connection, pane) { connection.control(pane) }
-    val controlSupported by control.supported.collectAsState()
-    val controlOn = controlSupported == true && !tspView.available
+    val control = agent.control
+    val controlOn = agent.controls is AgentControls.Control
     if (history == null && !tspView.available && !controlOn) return
     val view by connection.view.collectAsState()
     val state by connection.state.collectAsState()

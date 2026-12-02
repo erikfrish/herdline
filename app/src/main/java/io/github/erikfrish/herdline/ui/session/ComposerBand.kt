@@ -1,0 +1,995 @@
+package io.github.erikfrish.herdline.ui.session
+
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import io.github.erikfrish.herdline.R
+import io.github.erikfrish.herdline.core.AgentStatus
+import io.github.erikfrish.herdline.core.REASON_UNSUPPORTED
+import io.github.erikfrish.herdline.core.REASON_UNUSABLE
+import io.github.erikfrish.herdline.core.RenderFrame
+import io.github.erikfrish.herdline.core.ShellView
+import io.github.erikfrish.herdline.data.ComposerAction
+import io.github.erikfrish.herdline.data.Draft
+import io.github.erikfrish.herdline.ui.chat.tsp.field
+import io.github.erikfrish.herdline.ui.components.NoticeAction
+import io.github.erikfrish.herdline.ui.components.glide
+import io.github.erikfrish.herdline.ui.components.jelly
+import io.github.erikfrish.herdline.ui.components.motionAllowed
+import io.github.erikfrish.herdline.ui.components.motionSpec
+import io.github.erikfrish.herdline.ui.components.rememberTick
+import io.github.erikfrish.herdline.ui.glass.GlassMenu
+import io.github.erikfrish.herdline.ui.inbox.hostLabels
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+
+/**
+ * The inline band: + menu · field · Send. The field is one line when empty
+ * (48 dp in a 64 dp band), grows to five lines, then scrolls inside. A
+ * [compact][ComposerFit.Compact] fit drops the band's padding and keeps one line.
+ */
+@Composable
+internal fun ComposerBand(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    accent: Color,
+    /** The draft's pane title, for the placeholder and the field's spoken hint. */
+    title: String,
+    view: ShellView?,
+    /** The node the To-line names after the pane, qualified as hostLabels does. */
+    toHost: String = "",
+    /** The pane the To-line names: the one on screen (CT-1: in Chat, the one read here). */
+    toPane: String? = view?.focusedPane,
+    /** Send's spoken hint, in Chat "Sends into ‹pane›'s terminal" (CT-1). */
+    sendHint: String? = null,
+    agentStatus: AgentStatus?,
+    readOnly: Boolean,
+    menu: Boolean,
+    menuItems: List<ComposerAction>,
+    fit: ComposerFit,
+    /**
+     * The draft's files as a fit without [chips][ComposerFit.chips] shows them
+     * at the head of the To-line, or null for none.
+     */
+    attachmentsLine: String? = null,
+    /** A compact notice's actions, 48 dp tall here instead of in their own row. */
+    noticeActions: List<NoticeAction>,
+    /** A compact notice's sentence, shown first in the field's top line. */
+    inlineNotice: String?,
+    onMenu: (Boolean) -> Unit,
+    insertEnabled: Boolean,
+    /** Why Insert is off, shown in its menu item instead of its help; null while it is on. */
+    insertReason: String? = null,
+    sendEnabled: Boolean,
+    /** The slot's verb: Send, Queue behind the running turn (§1 S), or Steer into it. */
+    face: SlotFace = SlotFace.Send,
+    onInsert: () -> Unit,
+    onSend: () -> Unit,
+    /** Deliveries Send has started: the face flicks as it grows. */
+    sends: Int = 0,
+    destinationMismatch: Boolean,
+    onTerminalKeyboard: () -> Unit,
+    onLargerEditor: () -> Unit,
+    onFieldFocus: (Boolean) -> Unit,
+    /** The draft is held (unsettled): read-only, and shown so (R1). */
+    locked: Boolean,
+    /** A delivery is on its way: the To-line says so instead of the agent's status (R9). */
+    inFlight: Boolean,
+    /** UR3's pickers: the menu offers them only while [attachReason] is null. */
+    onAttachImage: () -> Unit = {},
+    onAttachFile: () -> Unit = {},
+    /** Why files can't be attached now, shown under both attach items; null when they can. */
+    attachReason: String? = null,
+    fieldCanFocus: Boolean = true,
+    /** The To-line names the pane; off in Chat, whose header already does. */
+    namesPane: Boolean = true,
+    /** Stop the running turn: shown in the slot while the field is empty; null where no turn runs or none can stop. */
+    onStop: (() -> Unit)? = null,
+    /** Each increase focuses the field and shows the keyboard (a message's Quote or Edit). */
+    focusAsk: Int = 0,
+    /** omp-native's bar (model, rate, cost) for the band's bottom row; Send moves into it. Null: the band is one row. */
+    tspBar: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null,
+) {
+    val requester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(focusAsk) {
+        if (focusAsk > 0 && fieldCanFocus) {
+            requester.requestFocus()
+            keyboard?.show()
+        }
+    }
+    val lockedDescription = stringResource(R.string.composer_locked_description)
+    val sendingDescription = stringResource(R.string.composer_sending_description)
+    val hint = if (title.isEmpty()) stringResource(R.string.composer_message_empty) else stringResource(R.string.composer_message, title)
+    val context = LocalContext.current
+    val lines = value.text.count { it == '\n' } + 1
+    val hasText = value.text.isNotBlank()
+    // Radius only (M4): the band's heights, paddings and fill are ComposerFit's. Rounder than cards, as the
+    // one control the thumb lives on.
+    val shape = RoundedCornerShape(24.dp)
+    // The only primary action: Send, once the native check allows; while a turn runs and
+    // nothing is typed, Stop in its place. The two faces swap with a quick scale and fade.
+    val tick = rememberTick()
+    val motion = motionAllowed()
+    val sendSlot: @Composable () -> Unit = {
+        AnimatedContent(
+            targetState = onStop != null && !hasText,
+            transitionSpec = {
+                if (motion) (scaleIn(glide(), initialScale = 0.6f) + fadeIn(tween(120))) togetherWith (scaleOut(tween(100), targetScale = 0.6f) + fadeOut(tween(100)))
+                else fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+            },
+            label = "sendOrStop",
+        ) { stops ->
+            if (stops) {
+                StopButton(accent) { tick(); onStop?.invoke() }
+            } else Box(
+                Modifier
+                    .heightIn(min = 48.dp)
+                    .widthIn(min = 48.dp)
+                    // The accessibility node must say what the visuals say: a
+                    // greyed Send is disabled even though the tap target stays
+                    // clickable so the precheck notice explains the refusal
+                    // (lab.3 D5).
+                    .semantics { if (!sendEnabled) disabled() }
+                    .clickable(enabled = sendEnabled, onClickLabel = sendHint, role = Role.Button) { tick(); onSend() }
+                    .testTag("composer:send"),
+                contentAlignment = Alignment.Center,
+            ) {
+                SendFace(sendEnabled, accent, face, sends)
+            }
+        }
+    }
+    val bandModifier = Modifier
+        .fillMaxWidth()
+        .heightIn(min = fit.bandMin.dp, max = if (tspBar == null) fit.bandMax.dp else androidx.compose.ui.unit.Dp.Infinity)
+        .clip(shape)
+        // A held draft's field is read-only and looks it (R1).
+        .background(if (locked) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+        .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f), shape)
+        .padding(start = 4.dp, end = 4.dp, top = fit.bandTop.dp, bottom = fit.band.dp)
+    val fieldRow: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+        Box {
+            Box(
+                Modifier
+                    .size(48.dp)
+                    .clickable(role = Role.Button, onClick = { onMenu(true) })
+                    .testTag("composer:plus"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.Add, stringResource(R.string.composer_menu), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            GlassMenu(expanded = menu, onDismissRequest = { onMenu(false) }) {
+                // UR3's pickers lead the menu, also while they can't be used:
+                // then each names why instead of its help.
+                val attachItem = @Composable { title: Int, help: Int, tag: String, onClick: () -> Unit ->
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(stringResource(title))
+                                Text(
+                                    attachReason ?: stringResource(help),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (attachReason == null) {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = DISABLED_ALPHA)
+                                    },
+                                )
+                            }
+                        },
+                        enabled = attachReason == null,
+                        onClick = onClick,
+                        modifier = Modifier.testTag(tag),
+                    )
+                }
+                attachItem(R.string.attachment_attach_image, R.string.attach_image_help, "composer:attach_image", onAttachImage)
+                attachItem(R.string.attachment_attach_file, R.string.attach_file_help, "composer:attach_file", onAttachFile)
+                menuItems.forEach { action ->
+                    when (action) {
+                        ComposerAction.Insert -> DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(stringResource(R.string.composer_insert_no_enter))
+                                    // Off: the reason it is off; on: its help.
+                                    Text(
+                                        insertReason ?: stringResource(R.string.composer_insert_no_enter_help),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            },
+                            enabled = insertEnabled,
+                            onClick = { onMenu(false); onInsert() },
+                            modifier = Modifier.testTag("composer:insert"),
+                        )
+                        ComposerAction.LargerEditor -> DropdownMenuItem(
+                            text = { Text(stringResource(R.string.composer_larger_editor)) },
+                            onClick = { onMenu(false); onLargerEditor() },
+                        )
+                        ComposerAction.TerminalKeyboard -> DropdownMenuItem(
+                            text = { Text(stringResource(R.string.composer_terminal_keyboard)) },
+                            onClick = onTerminalKeyboard,
+                        )
+                        // The editor's own paste: into the local draft at the
+                        // selection, never to the pane; off while it is held.
+                        ComposerAction.Paste -> DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(stringResource(R.string.composer_paste_clipboard))
+                                    if (locked) {
+                                        Text(
+                                            stringResource(R.string.composer_locked_reason),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            },
+                            enabled = !readOnly,
+                            onClick = {
+                                onMenu(false)
+                                pasteInto(value, clipboardText(context), readOnly)?.let(onValueChange)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        // The field's inner width, which the To-line is fitted to by display columns (U1-1).
+        var fieldPx by remember { mutableIntStateOf(0) }
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            readOnly = readOnly,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+            cursorBrush = SolidColor(accent),
+            // Enter writes a newline here; only the buttons deliver.
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Sentences,
+                autoCorrectEnabled = true,
+                keyboardType = KeyboardType.Text,
+            ),
+            minLines = 1,
+            maxLines = fit.maxLines,
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 6.dp)
+                .focusRequester(requester)
+                .focusProperties { canFocus = fieldCanFocus }
+                .onFieldFocus(onFieldFocus)
+                .fieldState(locked, inFlight, lockedDescription, sendingDescription, hint)
+                .onSizeChanged { fieldPx = it.width }
+                .testTag("composer:field"),
+            decorationBox = { inner ->
+                // Two rows in every state (UR2, design 528f5b8 and 4bced42): the
+                // To-line slot, then the placeholder or the typed text. Regular
+                // holds the text row on the + and Send axis, so extra lines
+                // and spare height go above; Compact centres the pair.
+                val toLineDp = with(LocalDensity.current) { fit.toLine.sp.toDp() }
+                val textRowDp = with(LocalDensity.current) { ComposerFit.FIELD_LINE.sp.toDp() }
+                val axisGap = fit.axisGap(LocalDensity.current.fontScale).dp
+                val expand = lines >= 2 && !fit.compact
+                Box(contentAlignment = if (fit.onAxis) Alignment.BottomStart else Alignment.CenterStart) {
+                    Column(Modifier.padding(top = fit.field.dp, bottom = fit.field.dp + axisGap)) {
+                        // The in-field To-line names the draft's own pane; while
+                        // the user views another pane, the "Draft for …" strip
+                        // alone names a destination, so this line hides (lab.3 D2).
+                        // Compact: the notice leads this line; the To-line takes
+                        // what is left and ellipsizes first. The slot keeps its
+                        // 16 sp line when empty or hidden, so the placeholder and
+                        // the typed text share one baseline and nothing moves on
+                        // the first keystroke or the last delete.
+                        val to = !destinationMismatch && namesPane
+                        // A held draft says it is locked where the To-line goes (R1).
+                        val lockLine = locked && hasText
+                        // Where no chip row shows, the files' state leads the line,
+                        // also while the strip names another destination: it is
+                        // what a Send held for attachments waits on.
+                        val toFont = if (fit.compact) 12.sp else 11.sp
+                        val toEnd = with(LocalDensity.current) { (if (expand) EXPAND_TARGET.dp else 0.dp).roundToPx() }
+                        // What leads the line on it takes its own columns and a separator first.
+                        val ahead = listOfNotNull(attachmentsLine, inlineNotice).sumOf { columns(it) + DESTINATION_SEPARATOR.length }
+                        val toColumns = columnsIn(fieldPx - toEnd, toFont) - ahead
+                        val label = if (to && !lockLine) toLabel(view, toPane, agentStatus, inFlight, toColumns, toHost) else null
+                        val spoken = label?.let { destinationDescription(it) }
+                        val line = listOfNotNull(
+                            attachmentsLine,
+                            when {
+                                lockLine -> stringResource(R.string.composer_locked_line)
+                                to -> label?.shown
+                                else -> null
+                            },
+                        ).joinToString(" · ").ifEmpty { null }
+                        val lineSpoken = spoken?.let { listOfNotNull(attachmentsLine, it).joinToString(" · ") }
+                        Row(
+                            Modifier
+                                .height(toLineDp)
+                                .padding(end = if (expand) EXPAND_TARGET.dp else 0.dp)
+                                .testTag("composer:to_row"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            inlineNotice?.let {
+                                Text(
+                                    if (line != null) "$it · " else it,
+                                    fontSize = 12.sp,
+                                    lineHeight = fit.toLine.sp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("composer:notice"),
+                                )
+                            }
+                            if (line != null) {
+                                if (lockLine) LockGlyph()
+                                Text(
+                                    line,
+                                    fontSize = toFont,
+                                    lineHeight = fit.toLine.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .weight(1f, fill = inlineNotice == null)
+                                        .then(if (lineSpoken != null) Modifier.semantics { contentDescription = lineSpoken } else Modifier),
+                                )
+                            }
+                        }
+                        Box(Modifier.heightIn(min = textRowDp).testTag("composer:text_row")) {
+                            if (!hasText) {
+                                // While the To-line names the pane, the placeholder doesn't
+                                // repeat it; the field's spoken hint always does.
+                                val rowBlank = !(to || lockLine) && inlineNotice == null
+                                Text(
+                                    if (rowBlank) hint else stringResource(R.string.composer_message_empty),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.clearAndSetSemantics {},
+                                )
+                            }
+                            inner()
+                        }
+                    }
+                    // The larger editor's 48 dp target lies over the field's top
+                    // end, outside both rows' layout, so it sizes neither; its
+                    // glyph sits in the To-line row, which leaves it room. The
+                    // field is at least two lines tall whenever it shows.
+                    if (expand) {
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .size(EXPAND_TARGET.dp)
+                                .clickable(role = Role.Button, onClick = onLargerEditor)
+                                .testTag("composer:expand"),
+                            contentAlignment = Alignment.TopEnd,
+                        ) {
+                            Icon(
+                                Icons.Default.KeyboardArrowUp,
+                                stringResource(R.string.composer_larger_editor),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = fit.field.dp).size(toLineDp),
+                            )
+                        }
+                    }
+                }
+            },
+        )
+        noticeActions.forEach { a ->
+            TextButton(
+                onClick = a.onClick,
+                enabled = a.enabled,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .then(a.tag?.let { Modifier.testTag(it) } ?: Modifier),
+            ) { Text(a.label, maxLines = 1) }
+        }
+        if (tspBar == null) sendSlot()
+    }
+    // omp-native's own composer bar sits in the band's bottom row, left of Send; others keep the one row.
+    if (tspBar == null) {
+        Row(bandModifier, verticalAlignment = Alignment.Bottom, content = fieldRow)
+    } else {
+        Column(bandModifier) {
+            // The field gives way first: weighted children are measured after the fixed bar row.
+            Row(Modifier.fillMaxWidth().weight(1f, fill = false), verticalAlignment = Alignment.Bottom, content = fieldRow)
+            // A fixed height and a fixed Send: the keyboard never shrinks this row.
+            Row(
+                Modifier.fillMaxWidth().height(48.dp).padding(start = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+            ) {
+                tspBar()
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { sendSlot() }
+            }
+        }
+    }
+}
+
+/**
+ * The To-line for [pane] fitted to [maxColumns] (U1-1): who among its
+ * workspace's panes, its state and the workspace; null for a pane not in view.
+ * While a delivery is [inFlight] the state says so: the agent's own status
+ * beside it would read as nothing happening.
+ */
+@Composable
+private fun toLabel(view: ShellView?, pane: String?, status: AgentStatus?, inFlight: Boolean, maxColumns: Int, host: String): DestinationLabel? {
+    pane ?: return null
+    val state = if (inFlight) stringResource(R.string.composer_sending) else status?.let { statusLabel(it) }
+    return view?.destinationOf(pane, state, maxColumns.coerceAtLeast(1), host)
+}
+
+/** The To-line spoken uncut: pane, workspace and state, whatever the room cut from the line. */
+@Composable
+private fun destinationDescription(label: DestinationLabel): String = label.state?.let {
+    stringResource(R.string.composer_destination_description, label.who, label.place, it)
+} ?: stringResource(R.string.composer_destination_description_nostate, label.who, label.place)
+
+/** How many digit-wide display columns fit [widthPx] at [fontSize]. */
+@Composable
+private fun columnsIn(widthPx: Int, fontSize: TextUnit): Int {
+    val measurer = rememberTextMeasurer()
+    val advance = remember(measurer, fontSize) { measurer.measure("0", TextStyle(fontSize = fontSize)).size.width }
+    return if (advance <= 0 || widthPx <= 0) 1 else widthPx / advance
+}
+
+/** The 16 dp lock before a held draft's line (R1); the line itself says why. */
+@Composable
+private fun LockGlyph() {
+    Icon(
+        Icons.Default.Lock,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(end = 4.dp).size(16.dp),
+    )
+}
+
+/** Material's disabled content alpha. */
+private const val DISABLED_ALPHA = 0.38f
+
+/**
+ * The larger editor: an explicit full-height level over the session. Back or
+ * ✕ returns with the draft intact; the field is the same state, never a copy.
+ */
+@Composable
+internal fun LargerEditor(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    accent: Color,
+    /** The draft's pane title, for the field's spoken hint. */
+    title: String,
+    view: ShellView?,
+    toHost: String = "",
+    toPane: String? = view?.focusedPane,
+    sendHint: String? = null,
+    agentStatus: AgentStatus?,
+    readOnly: Boolean,
+    sendEnabled: Boolean,
+    face: SlotFace,
+    insertEnabled: Boolean,
+    onInsert: () -> Unit,
+    onSend: () -> Unit,
+    sends: Int,
+    onFieldFocus: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+    /** The draft is held (unsettled): read-only, and shown so (R1). */
+    locked: Boolean,
+    /** A delivery is on its way: the To-line says so instead of the agent's status (R9). */
+    inFlight: Boolean,
+    notice: Notice?,
+    /** The draft's attachment chips, shown above the field in every fit. */
+    chips: @Composable (Modifier) -> Unit,
+    fieldCanFocus: Boolean,
+) {
+    val lockedDescription = stringResource(R.string.composer_locked_description)
+    val sendingDescription = stringResource(R.string.composer_sending_description)
+    val hint = if (title.isEmpty()) stringResource(R.string.composer_message_empty) else stringResource(R.string.composer_message, title)
+    BackHandler(onBack = onDismiss)
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("composer:editor"),
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding(),
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .size(48.dp)
+                            .clickable(role = Role.Button, onClick = onDismiss)
+                            .testTag("composer:editor_close"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Default.Close, stringResource(R.string.composer_close))
+                    }
+                    var titlePx by remember { mutableIntStateOf(0) }
+                    Column(Modifier.weight(1f).padding(horizontal = 4.dp).onSizeChanged { titlePx = it.width }) {
+                        Text(stringResource(R.string.composer_draft), style = MaterialTheme.typography.titleMedium)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (locked) LockGlyph()
+                            val label = if (locked) null else toLabel(view, toPane, agentStatus, inFlight, columnsIn(titlePx, MaterialTheme.typography.labelSmall.fontSize), toHost)
+                            val spoken = label?.let { destinationDescription(it) }
+                            Text(
+                                if (locked) stringResource(R.string.composer_locked_line) else label?.shown.orEmpty(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = if (spoken != null) Modifier.semantics { contentDescription = spoken } else Modifier,
+                            )
+                        }
+                    }
+                    SendButton(sendEnabled, accent, sendHint, face, sends, onSend)
+                }
+                chips(Modifier.padding(horizontal = 16.dp))
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    readOnly = readOnly,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = SolidColor(accent),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        autoCorrectEnabled = true,
+                        keyboardType = KeyboardType.Text,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .focusProperties { canFocus = fieldCanFocus }
+                        .onFieldFocus(onFieldFocus)
+                        .fieldState(locked, inFlight, lockedDescription, sendingDescription, hint)
+                        .testTag("composer:field"),
+                )
+                // The same notice as the inline composer: a held draft says so
+                // here too, with Check and Unlock (lab.8.1 R2). An action
+                // closes the editor first, so what it opens is not behind it.
+                notice?.let { n ->
+                    fun closing(a: NoticeAction?) = a?.copy(onClick = { onDismiss(); a.onClick() })
+                    NoticeRow(
+                        n.copy(first = closing(n.first), second = closing(n.second)),
+                        accent,
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("composer:editor_notice"),
+                    )
+                }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    // Disabled as the + menu draws it, and while held with its reason (R2).
+                    Column(
+                        Modifier
+                            .clip(MaterialTheme.shapes.medium)
+                            .clickable(enabled = insertEnabled, role = Role.Button, onClick = onInsert)
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                            .testTag("composer:insert"),
+                    ) {
+                        Text(
+                            stringResource(R.string.composer_insert_no_enter),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (insertEnabled) accent else MaterialTheme.colorScheme.onSurface.copy(alpha = DISABLED_ALPHA),
+                        )
+                        if (locked) {
+                            Text(
+                                stringResource(R.string.composer_locked_reason),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Box(Modifier.weight(1f))
+                    // The only counter anywhere in the composer.
+                    val lines = value.text.count { it == '\n' } + 1
+                    Text(
+                        "$lines · ${value.text.length}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The 40 dp slot face inside a 48 dp target. */
+@Composable
+private fun SendButton(enabled: Boolean, accent: Color, hint: String?, face: SlotFace, sends: Int, onSend: () -> Unit) {
+    Box(
+        Modifier
+            .heightIn(min = 48.dp)
+            .widthIn(min = 48.dp)
+            .clickable(enabled = enabled, onClickLabel = hint, role = Role.Button, onClick = onSend)
+            .testTag("composer:send"),
+        contentAlignment = Alignment.Center,
+    ) {
+        SendFace(enabled, accent, face, sends)
+    }
+}
+
+/** Stop the running turn: a filled round slot with a square, where Send sits. */
+@Composable
+private fun StopButton(accent: Color, onStop: () -> Unit) {
+    Box(
+        Modifier
+            .heightIn(min = 48.dp)
+            .widthIn(min = 48.dp)
+            .clickable(onClickLabel = stringResource(R.string.chat_stop), role = Role.Button, onClick = onStop)
+            .testTag("composer:stop"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(40.dp).background(accent, CircleShape), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(13.dp).background(Color.White, RoundedCornerShape(3.dp)))
+        }
+    }
+}
+
+/**
+ * The slot's face: the round Send arrow; the solid word Queue while a send
+ * waits for the running turn (§1 S); or the tonal, outlined Steer pill, its
+ * glyph and word, while a steer goes into it. The verb is seen before the
+ * tap. Its colour glides between on and off and between faces, it pops as
+ * it turns on, never on a face change alone, and its mark flicks away once
+ * per delivery [sends] counts. The pop and flick only draw: the 48 dp target
+ * around it and the delivery itself never wait for them.
+ */
+@Composable
+private fun SendFace(enabled: Boolean, accent: Color, face: SlotFace, sends: Int) {
+    val allowed = motionAllowed()
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val steers = face == SlotFace.Steer
+    val fillTarget = when {
+        steers && enabled -> accent.copy(alpha = 0.16f)
+        steers -> Color.Transparent
+        enabled -> accent
+        else -> onSurface.copy(alpha = 0.08f)
+    }
+    // Steer's ink is onSurface: the accent over its own 16% tint falls under
+    // 4.5:1 in several themes, and the border carries the accent instead.
+    val inkTarget = when {
+        steers && enabled -> onSurface
+        steers -> onSurface.copy(alpha = 0.38f)
+        enabled -> Color.White
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val fill by animateColorAsState(fillTarget, motionSpec(allowed, glide()), label = "sendFill")
+    val ink by animateColorAsState(inkTarget, motionSpec(allowed, glide()), label = "sendInk")
+    val edge by animateColorAsState(if (enabled) accent else onSurface.copy(alpha = 0.12f), motionSpec(allowed, glide()), label = "steerEdge")
+    val pop = remember { Animatable(1f) }
+    // Read only by the effects, so a change never recomposes the face.
+    val shown = remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(enabled) {
+        val fire = popsOnEnable(shown.value, enabled)
+        shown.value = enabled
+        if (fire && allowed) pop.animateTo(1f, jelly(), initialVelocity = 5.1f) else pop.snapTo(1f)
+    }
+    val shift = remember { Animatable(0f) }
+    val fade = remember { Animatable(1f) }
+    val counted = remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(sends) {
+        val fire = flicksOnSend(counted.value, sends)
+        counted.value = sends
+        if (!fire || !allowed) {
+            shift.snapTo(0f)
+            fade.snapTo(1f)
+            return@LaunchedEffect
+        }
+        coroutineScope {
+            launch { shift.animateTo(1f, tween(80, easing = FastOutLinearInEasing)) }
+            fade.animateTo(0f, tween(80, easing = FastOutLinearInEasing))
+        }
+        shift.snapTo(0f)
+        fade.animateTo(1f, tween(120))
+    }
+    val popped = Modifier.graphicsLayer {
+        scaleX = pop.value
+        scaleY = pop.value
+    }
+    val flicked = Modifier.graphicsLayer {
+        val away = shift.value * 10.dp.toPx()
+        translationX = away
+        translationY = -away
+        alpha = fade.value
+    }
+    when (face) {
+        // Send's own 40 dp circle with Steer's mark: a word made the button wider and squeezed the field.
+        SlotFace.Steer -> Box(
+            popped
+                .size(40.dp)
+                .background(fill, CircleShape)
+                .border(1.5.dp, edge, CircleShape)
+                .testTag("composer:steer"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(SteerGlyph, stringResource(R.string.composer_steer), tint = ink, modifier = Modifier.size(20.dp).then(flicked))
+        }
+        SlotFace.Queue -> Box(
+            popped
+                .height(40.dp)
+                .background(fill, CircleShape)
+                .padding(horizontal = 14.dp)
+                .testTag("composer:queue"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(stringResource(R.string.composer_queue), color = ink, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        }
+        SlotFace.Send -> Box(popped.size(40.dp).background(fill, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(
+                Icons.Default.Send,
+                stringResource(R.string.composer_send),
+                tint = ink,
+                modifier = Modifier.size(20.dp).then(flicked),
+            )
+        }
+    }
+}
+
+/**
+ * Steer's mark: a course that runs straight, then bends 45° up and right;
+ * not a plane, an arrow forward, or a clock. Mirrored right to left. Drawn
+ * here, since the app keeps only the core icons dependency.
+ */
+private val SteerGlyph: ImageVector by lazy {
+    ImageVector.Builder(name = "Steer", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f, autoMirror = true)
+        .addPath(
+            pathData = addPathNodes("M7,21V13L16,4M10,4H16V10"),
+            fill = null,
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 2.2f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        )
+        .build()
+}
+
+/** The target's pane height in rows, when this client's frame shows it. */
+internal fun paneRows(frame: RenderFrame?, pane: String): Int? =
+    frame?.panes?.firstOrNull { it.id == pane }?.rect?.height
+
+/** "Pane is N rows on Herdr: Send needs 12", or the version without N. */
+@Composable
+internal fun shortPaneText(frame: RenderFrame?, pane: String): String =
+    paneRows(frame, pane)?.let { stringResource(R.string.composer_pane_rows, it) }
+        ?: stringResource(R.string.composer_pane_rows_unknown)
+
+/**
+ * QF-6c, QF9-N: the focused pane has no row of its own ([paneHasNoRoom]),
+ * so the terminal draws only Herdr's border. An overlay at the terminal's
+ * top: it changes no height and resizes nothing. Its words stay the same
+ * while it shows, so its polite live region speaks once per appearance. Zoom
+ * (shared) and Hide keyboard are the user's taps only, offered as
+ * [shortPaneOffers] says; the notice takes no focus, and taps on its own
+ * bounds stop there, never reaching the terminal under it.
+ */
+@Composable
+internal fun PaneNoRoomNotice(offers: List<ShortPaneOffer>, accent: Color, onZoom: () -> Unit, onHideKeyboard: () -> Unit, modifier: Modifier = Modifier) {
+    val reason = stringResource(R.string.terminal_pane_no_room)
+    val actions = offers.mapNotNull { offer ->
+        when (offer) {
+            ShortPaneOffer.Zoom -> NoticeAction(stringResource(R.string.zoom_shared), tag = "terminal:no_room:zoom", onClick = onZoom)
+            ShortPaneOffer.HideKeyboard -> NoticeAction(stringResource(R.string.composer_hide_keyboard), tag = "terminal:no_room:hide_keyboard", onClick = onHideKeyboard)
+            ShortPaneOffer.Portrait -> null
+        }
+    }
+    NoticeRow(
+        Notice(
+            if (ShortPaneOffer.Portrait in offers) stringResource(R.string.terminal_pane_no_room_portrait, reason) else reason,
+            actions.getOrNull(0),
+            actions.getOrNull(1),
+        ),
+        accent,
+        modifier
+            .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false).consume() } }
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .testTag("terminal:no_room"),
+    )
+}
+
+/** The refusal code's words, as the native core's own mapping. */
+@Composable
+internal fun reasonText(reason: String): String = stringResource(reasonRes(reason))
+
+/**
+ * The string for a refusal [reason] code. A code this build doesn't know
+ * says only that nothing was sent, never a cause it can't vouch for: an
+ * unknown `editor_*` code reads as the unreadable box, any other as the
+ * neutral refusal, and only `not_connected` says the link is down (UR4).
+ */
+@StringRes
+internal fun reasonRes(reason: String): Int =
+    when (reason) {
+        "not_connected" -> R.string.reason_not_connected
+        "boot_changed" -> R.string.reason_boot_changed
+        "pane_missing" -> R.string.reason_pane_missing
+        "agent_changed" -> R.string.reason_agent_changed
+        "popup_open" -> R.string.reason_popup_open
+        "agent_blocked" -> R.string.reason_agent_blocked
+        "agent_working" -> R.string.reason_agent_working
+        "unsupported_program" -> R.string.reason_unsupported_program
+        "not_visible" -> R.string.reason_not_visible
+        "scrolled" -> R.string.reason_scrolled
+        "remote_draft" -> R.string.reason_remote_draft
+        "editor_list_below" -> R.string.reason_editor_list_below
+        "editor_dialog_open" -> R.string.reason_editor_dialog_open
+        "editor_covered" -> R.string.reason_editor_covered
+        "editor_top_missing" -> R.string.reason_editor_top_missing
+        "editor_resizing" -> R.string.reason_editor_resizing
+        "pane_sized_elsewhere" -> R.string.reason_pane_sized_elsewhere
+        "editor_none" -> R.string.reason_editor_none
+        "editor_unrecognized" -> R.string.reason_editor_unrecognized
+        "editor_caret_unseen" -> R.string.reason_editor_caret_unseen
+        "editor_hidden" -> R.string.reason_editor_hidden
+        "target_not_visible" -> R.string.reason_target_not_visible
+        "resizing" -> R.string.reason_resizing
+        "empty_text" -> R.string.reason_empty_text
+        "too_large" -> R.string.reason_too_large
+        "no_receipt" -> R.string.reason_no_receipt
+        "unsettled", MOVE_UNSETTLED -> R.string.reason_unsettled
+        MOVE_TARGET_HELD -> R.string.reason_move_target_held
+        "agent_restarted" -> R.string.reason_agent_restarted
+        "instance_unknown" -> R.string.reason_instance_unknown
+        "agent_idle" -> R.string.agent_idle
+        "steer_expired" -> R.string.steer_expired
+        "needs_server" -> R.string.reason_needs_server
+        "server_discovery" -> R.string.reason_server_discovery
+        "steer_not_shown" -> R.string.steer_not_shown
+        WRITE_AHEAD_FAILED -> R.string.reason_write_ahead_failed
+        "attachment_target" -> R.string.reason_attachment_target
+        "attachment_needs_agent" -> R.string.reason_attachment_needs_agent
+        "attachment_steer" -> R.string.reason_attachment_steer
+        "attachment_missing" -> R.string.reason_attachment_missing
+        "attachment_too_many" -> R.string.reason_attachment_too_many
+        "attachment_too_large" -> R.string.reason_attachment_too_large
+        "attachment_unsupported" -> R.string.reason_attachment_unsupported
+        "core_image_needs_ingress" -> R.string.reason_core_image_needs_ingress
+        "unconfirmed" -> R.string.composer_uncertain
+        // Chat's OMP endpoint (ChatIngress.kt, host/omp/herdline-ingress.ts).
+        "instance_changed" -> R.string.reason_agent_restarted
+        "dialog_open" -> R.string.reason_dialog_open
+        "collab" -> R.string.reason_collab
+        "collab_state_unknown" -> R.string.reason_collab_state_unknown
+        "unsupported_type" -> R.string.reason_unsupported_type
+        "empty" -> R.string.reason_empty
+        "dropped" -> R.string.reason_dropped
+        REASON_UNSUPPORTED -> R.string.reason_endpoint_unsupported
+        REASON_UNUSABLE -> R.string.reason_endpoint_unusable
+        else -> if (reason.startsWith("editor_")) R.string.reason_editor_unrecognized else R.string.reason_unknown
+    }
+
+/** The clipboard's text, read locally for the composer's own paste. */
+private fun clipboardText(context: Context): String {
+    val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip ?: return ""
+    return (0 until clip.itemCount).joinToString("") { clip.getItemAt(it).coerceToText(context) }
+}
+
+/** Reports the field's keyboard focus so the terminal can keep its grid. */
+private fun Modifier.onFieldFocus(report: (Boolean) -> Unit): Modifier =
+    this.onFocusChanged { report(it.isFocused) }
+
+/**
+ * The field's spoken state: sending while in flight, locked once held
+ * unconfirmed, otherwise the [hint] naming the pane it writes to.
+ */
+private fun Modifier.fieldState(locked: Boolean, inFlight: Boolean, lockedDescription: String, sendingDescription: String, hint: String): Modifier =
+    semantics {
+        contentDescription = when {
+            inFlight -> sendingDescription
+            locked -> lockedDescription
+            else -> hint
+        }
+    }
+
+/** The larger-editor arrow's touch target, in dp. */
+private const val EXPAND_TARGET = 48

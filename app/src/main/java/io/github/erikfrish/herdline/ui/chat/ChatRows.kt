@@ -1,0 +1,1227 @@
+package io.github.erikfrish.herdline.ui.chat
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.Badge
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.expand
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.erikfrish.herdline.R
+import io.github.erikfrish.herdline.core.IngressChildren
+import io.github.erikfrish.herdline.core.MarkerKind
+import io.github.erikfrish.herdline.core.StopRefused
+import io.github.erikfrish.herdline.core.TranscriptBlock
+import io.github.erikfrish.herdline.core.TranscriptDetachment
+import io.github.erikfrish.herdline.core.TranscriptSteer
+import io.github.erikfrish.herdline.ui.components.ChatIcon
+import io.github.erikfrish.herdline.ui.components.CopyIcon
+import io.github.erikfrish.herdline.ui.components.QuoteIcon
+import io.github.erikfrish.herdline.ui.components.StatusChip
+import io.github.erikfrish.herdline.ui.components.rememberTick
+import io.github.erikfrish.herdline.ui.glass.GlassButton
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** What the history area shows; Crossfade keys on it, so a fading screen keeps its own state. */
+internal enum class ChatPhase { Nothing, Empty, Unavailable, Loading, List }
+
+/**
+ * The history's shape while it loads: a question bubble and an answer's
+ * lines, breathing faintly; still with motion off. Never a pretend message.
+ */
+@Composable
+internal fun ChatSkeleton(colors: ChatColors, motion: Boolean, modifier: Modifier) {
+    val beat = androidx.compose.animation.core.rememberInfiniteTransition(label = "skeleton")
+    val glow by beat.animateFloat(
+        0.35f, 0.7f,
+        androidx.compose.animation.core.infiniteRepeatable(tween(900), androidx.compose.animation.core.RepeatMode.Reverse),
+        label = "skeletonGlow",
+    )
+    val shade = colors.border.copy(alpha = if (motion) glow else 0.5f)
+    Column(
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp).testTag("chat:loading"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.align(Alignment.End).size(width = 180.dp, height = 40.dp).clip(RoundedCornerShape(18.dp)).background(shade))
+        Spacer(Modifier.size(8.dp))
+        listOf(0.9f, 0.75f, 0.55f).forEach { width ->
+            Box(Modifier.fillMaxWidth(width).height(14.dp).clip(RoundedCornerShape(7.dp)).background(shade))
+        }
+    }
+}
+
+internal fun Gap.dp() = when (this) {
+    Gap.None -> 0.dp
+    Gap.Turn -> ChatSpace.turn
+    Gap.Block -> ChatSpace.block
+    Gap.Tool -> ChatSpace.tool
+}
+
+/** What a Working row names: the running tool, else Thinking when that is the newest item. */
+@Composable
+internal fun workingOn(items: List<ChatItem>): String? {
+    val last = items.lastOrNull()
+    val tool = (items.lastOrNull { it is ChatItem.Tool } as? ChatItem.Tool)?.takeIf { it.running }
+    return when {
+        // What the agent said it is doing, as OMP shows it; else the tool's name.
+        tool != null -> tool.call?.intent ?: tool.call?.name ?: tool.result?.name
+        last is ChatItem.Thinking -> stringResource(R.string.chat_thinking)
+        else -> null
+    }
+}
+
+@Composable
+internal fun LiveGap(content: @Composable () -> Unit) {
+    Box(Modifier.padding(top = ChatSpace.turn)) { content() }
+}
+
+/**
+ * The recorded agent kind, then the tab title in a quieter style on the
+ * first labelled line; no engine is inferred from message text.
+ */
+@Composable
+internal fun AgentLabel(colors: ChatColors, tabTitle: String?, agent: String) {
+    Text(
+        buildAnnotatedString {
+            append(agent)
+            if (!tabTitle.isNullOrBlank()) {
+                withStyle(ChatType.meta.toSpanStyle().copy(color = colors.dim)) { append(" · $tabTitle") }
+            }
+        },
+        style = ChatType.label.copy(color = colors.accentText),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(bottom = 4.dp),
+    )
+}
+
+/**
+ * The quiet line under a finished reply: Copy (the turn's text with its
+ * Markdown), and for the newest reply its recorded model and, when it cost
+ * anything, its cost ([meta]).
+ */
+@Composable
+internal fun CopyReply(reply: String, colors: ChatColors, meta: ChatFooterData? = null, onQuote: ((String) -> Unit)? = null, metrics: String? = null) {
+    val context = LocalContext.current
+    val facts = remember(meta) {
+        listOfNotNull(
+            meta?.model?.takeIf { it.isNotBlank() },
+            meta?.usage?.cost?.takeIf { it > 0 }?.let { replyCost(it) },
+        ).joinToString(" · ").ifEmpty { null }
+    }
+    val tick = rememberTick()
+    // The tap answers in place: a check and "Copied" for a moment, then Copy again.
+    var copied by remember { mutableStateOf(0) }
+    LaunchedEffect(copied) { if (copied > 0) { kotlinx.coroutines.delay(1500); copied = 0 } }
+    Column {
+    metrics?.let {
+        Text(
+            it, style = ChatType.meta.copy(color = colors.dim, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 11.sp), maxLines = 2,
+            modifier = Modifier.padding(start = 4.dp, top = 4.dp).testTag("chat:reply_metrics"),
+        )
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier
+                .heightIn(min = 48.dp)
+                .clip(CircleShape)
+                .clickable(role = Role.Button) {
+                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("reply", reply))
+                    tick()
+                    copied++
+                }
+                .padding(horizontal = 4.dp)
+                .testTag("chat:copy_reply"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            androidx.compose.animation.AnimatedContent(copied > 0, label = "copied") { done ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (done) Icon(Icons.Default.Check, null, Modifier.size(15.dp), tint = colors.done)
+                    else Icon(CopyIcon, null, Modifier.size(15.dp), tint = colors.muted)
+                    Text(stringResource(if (done) R.string.chat_copied else R.string.chat_copy), style = ChatType.action.copy(color = colors.muted))
+                }
+            }
+        }
+        onQuote?.let { quote -> QuietAction(QuoteIcon, stringResource(R.string.chat_quote), colors, "chat:quote") { tick(); quote(quoted(reply)) } }
+        facts?.let {
+            Text(
+                it, style = ChatType.meta.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 8.dp).testTag("chat:reply_meta"),
+            )
+        }
+    }
+    }
+}
+
+/** [text] as a Markdown quote, ready for the user's reply below it. */
+internal fun quoted(text: String): String = text.trimEnd().lines().joinToString("\n") { "> $it" } + "\n\n"
+
+/** A small icon action in a message's quiet line: 48 dp to hit, drawn at 15 dp, said by [label]. */
+@Composable
+private fun QuietAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, colors: ChatColors, tag: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .semantics { contentDescription = label }.testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, Modifier.size(15.dp), tint = colors.muted)
+    }
+}
+
+/**
+ * Under the user's newest message: Copy, and Edit, which puts its text back
+ * in the composer to change and send again; nothing is sent by the tap.
+ */
+@Composable
+private fun UserActions(text: String, colors: ChatColors, onPrefill: (String) -> Unit) {
+    val context = LocalContext.current
+    val tick = rememberTick()
+    var copied by remember { mutableStateOf(0) }
+    LaunchedEffect(copied) { if (copied > 0) { kotlinx.coroutines.delay(1500); copied = 0 } }
+    Row(Modifier.testTag("chat:user_actions")) {
+        QuietAction(if (copied > 0) Icons.Default.Check else CopyIcon, stringResource(if (copied > 0) R.string.chat_copied else R.string.chat_copy), colors, "chat:copy_user") {
+            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("message", text))
+            tick()
+            copied++
+        }
+        QuietAction(Icons.Default.Edit, stringResource(R.string.chat_edit_message), colors, "chat:edit_user") { tick(); onPrefill(text) }
+    }
+}
+
+@Composable
+internal fun LoadOlder(loading: Boolean, colors: ChatColors, onLoad: () -> Unit) {
+    Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+        if (loading) {
+            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.accent)
+        } else {
+            Text(
+                stringResource(R.string.chat_load_older),
+                style = ChatType.button.copy(color = colors.accentText),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onLoad)
+                    .padding(horizontal = 16.dp, vertical = 15.dp)
+                    .testTag("chat:older"),
+            )
+        }
+    }
+}
+
+/** A session with nothing in it yet: a bubble, the fact, and where to start. */
+@Composable
+internal fun EmptyChat(colors: ChatColors, modifier: Modifier) {
+    Column(modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(ChatIcon, null, Modifier.size(40.dp), tint = colors.border)
+        Text(
+            stringResource(R.string.chat_empty),
+            style = ChatType.body.copy(color = colors.muted),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.testTag("chat:empty"),
+        )
+        Text(stringResource(R.string.chat_empty_hint), style = ChatType.meta.copy(color = colors.dim), textAlign = TextAlign.Center)
+    }
+}
+
+/** Back to the newest message from a history read with nothing new below: an arrow in a 48 dp circle. */
+@Composable
+internal fun JumpToLatest(colors: ChatColors, modifier: Modifier, onClick: () -> Unit) {
+    val spoken = stringResource(R.string.chat_jump_latest)
+    Box(
+        modifier
+            .size(CompactPillSize)
+            .clip(CircleShape)
+            .background(colors.surf)
+            .border(1.dp, colors.border, CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = spoken }
+            .testTag("chat:jump_latest"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(24.dp), tint = colors.accentText)
+    }
+}
+
+/** [compact]: arrow over the bare count in one 48 dp square; the full plural is still what TalkBack reads. */
+@Composable
+internal fun LatestPill(count: Int, colors: ChatColors, modifier: Modifier, compact: Boolean, onClick: () -> Unit) {
+    val spoken = pluralStringResource(R.plurals.chat_latest_new, count, count)
+    val shape = if (compact) MaterialTheme.shapes.medium else CircleShape
+    val frame = modifier
+        // A floor, not a size: at large font scales the count needs more than 48 dp and must not clip.
+        .then(if (compact) Modifier.sizeIn(minWidth = CompactPillSize, minHeight = CompactPillSize) else Modifier.height(PillHeight))
+        .clip(shape)
+        .background(colors.surf)
+        .border(1.dp, colors.border, shape)
+        .clickable(role = Role.Button, onClick = onClick)
+        .semantics { contentDescription = spoken }
+        .testTag("chat:latest")
+    if (compact) {
+        Column(frame, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(16.dp), tint = colors.accentText)
+            Text(
+                if (count > 99) "99+" else count.toString(),
+                style = ChatType.button.copy(color = colors.accentText),
+                maxLines = 1,
+                modifier = Modifier.clearAndSetSemantics {},
+            )
+        }
+    } else {
+        Row(
+            frame.padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(16.dp), tint = colors.accentText)
+            Text(spoken, style = ChatType.button.copy(color = colors.accentText), modifier = Modifier.clearAndSetSemantics {})
+        }
+    }
+}
+
+/**
+ * The user's own message: a bubble at the prose's end edge. [pale] while it
+ * has left the editor but the history doesn't show it yet; [above] says how
+ * OMP took it in, [below] what is still unknown about it.
+ */
+@Composable
+private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifier: Modifier = Modifier, pale: Boolean = false, tag: String = "chat:user", above: String? = null, below: String? = null, actions: (@Composable () -> Unit)? = null) {
+    // The row ends on the prose edge, so a bubble never sits far right of the reply.
+    BoxWithConstraints(modifier.widthIn(max = ProseMaxWidth).fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        // The small corner points at the end edge, where the turn sits; it mirrors in RTL.
+        val shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomEnd = 6.dp, bottomStart = 18.dp)
+        val bubbleWidth = minOf(maxWidth * 0.85f, BubbleMaxWidth)
+        Column(horizontalAlignment = Alignment.End) {
+            above?.let { Text(it, style = ChatType.meta.copy(color = colors.muted), modifier = Modifier.padding(bottom = 4.dp).testTag("chat:steer")) }
+            Box(
+                Modifier
+                    .widthIn(max = bubbleWidth)
+                    .alpha(if (pale) 0.6f else 1f)
+                    .clip(shape)
+                    .background(colors.userBubble)
+                    .border(1.dp, colors.bubbleEdge, shape)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .testTag(tag),
+            ) {
+                Markdown(text, colors, dense = dense)
+            }
+            below?.let { Text(it, style = ChatType.meta.copy(color = colors.muted), modifier = Modifier.padding(top = 4.dp).testTag("chat:outgoing_doubt")) }
+            actions?.invoke()
+        }
+    }
+}
+
+/** A send the history doesn't show yet: pale at once, and after a while it says so, quietly. */
+@Composable
+internal fun OutgoingBubble(out: Outgoing, colors: ChatColors, dense: Boolean, modifier: Modifier) {
+    val doubtful by produceState(System.currentTimeMillis() - out.at >= OUTGOING_DOUBT_MS, out) {
+        val left = OUTGOING_DOUBT_MS - (System.currentTimeMillis() - out.at)
+        if (left > 0) kotlinx.coroutines.delay(left)
+        value = true
+    }
+    UserBubble(out.text, colors, dense, modifier, pale = true, tag = "chat:outgoing",
+        below = if (doubtful) stringResource(R.string.chat_outgoing_unconfirmed) else null)
+}
+
+@Composable
+internal fun ChatRow(item: ChatItem, colors: ChatColors, expanded: MutableMap<String, Boolean>, dense: Boolean, onPrefill: ((String) -> Unit)? = null) {
+    val open = expanded[item.key] == true
+    val toggle = { expanded[item.key] = !open }
+    when (item) {
+        // The row ends on the prose edge, so a bubble never sits far right of the reply.
+        is ChatItem.User -> UserBubble(
+            item.text, colors, dense,
+            actions = onPrefill?.let { prefill -> { UserActions(item.text, colors, prefill) } },
+            // Already in the history: how OMP took it in, never a queue it still waits in.
+            above = item.steer?.let { stringResource(if (it == TranscriptSteer.Live) R.string.chat_steer_live else R.string.chat_steer_steering) },
+        )
+        is ChatItem.Assistant -> Column(Modifier.fillMaxWidth().testTag("chat:assistant")) {
+            Markdown(item.text, colors, dense = dense)
+            if (item.truncated) Text(stringResource(R.string.chat_truncated), style = ChatType.meta.copy(color = colors.dim), modifier = Modifier.padding(top = 4.dp))
+        }
+        is ChatItem.Thinking -> {
+            val count = remember(item.text) { item.text.trimEnd().lines().size }
+            Aside(pluralStringResource(R.plurals.chat_thought_lines, count, count), null, colors, open, toggle, italic = true) {
+                Text(item.text, style = ChatType.aside.copy(color = colors.muted), modifier = Modifier.widthIn(max = ProseMaxWidth))
+            }
+        }
+        is ChatItem.Tool -> ToolRow(item, colors, expanded)
+        is ChatItem.Note -> Aside(item.role, item.text.lineSequence().firstOrNull(), colors, open, toggle, italic = false) {
+            Markdown(item.text, colors, color = colors.muted, dense = dense)
+        }
+        is ChatItem.Compaction -> CompactionDivider(colors, open, toggle) {
+            Markdown(item.summary, colors, color = colors.muted, dense = dense)
+        }
+        is ChatItem.Boundary -> HistoryBoundary(colors)
+        is ChatItem.Marker -> MarkerRow(item, colors)
+        is ChatItem.Image -> Box(Modifier.widthIn(max = ProseMaxWidth).fillMaxWidth(), contentAlignment = if (item.fromUser) Alignment.CenterEnd else Alignment.CenterStart) {
+            ChatImageThumb(item.image, colors)
+        }
+    }
+}
+
+/** A one-line, plain disclosure (Thinking, notes) that opens to [content] under a 2 dp bar. */
+@Composable
+private fun Aside(
+    title: String,
+    hint: String?,
+    colors: ChatColors,
+    open: Boolean,
+    onToggle: () -> Unit,
+    italic: Boolean,
+    content: @Composable () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().animateContentSize()) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onToggle),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            DisclosureArrow(open, 16.dp, colors.dim)
+            val style = (if (italic) ChatType.aside.copy(fontStyle = FontStyle.Italic) else ChatType.meta).copy(color = colors.dim)
+            Text(title, style = style, maxLines = 1)
+            if (!open && hint != null) {
+                Text(hint, style = ChatType.meta.copy(color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            }
+        }
+        if (open) Barred(colors.rule, 2.dp) { content() }
+    }
+}
+
+/** [content] beside a leading bar of [color]. */
+@Composable
+private fun Barred(color: Color, width: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Row(modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+        Box(Modifier.width(width).fillMaxHeight().background(color))
+        Box(Modifier.padding(start = 12.dp).weight(1f)) { content() }
+    }
+}
+
+@Composable
+private fun CompactionDivider(colors: ChatColors, open: Boolean, onToggle: () -> Unit, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().animateContentSize()) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onToggle),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(Modifier.weight(1f).height(1.dp).background(colors.border))
+            Text(stringResource(R.string.chat_compacted), style = ChatType.meta.copy(color = colors.dim))
+            Box(Modifier.weight(1f).height(1.dp).background(colors.border))
+        }
+        if (open) Barred(colors.rule, 2.dp) { content() }
+    }
+}
+
+/**
+ * A stop or one plan item in the app's own words. The glyph is decoration:
+ * TalkBack hears the word, then the item, as one line.
+ */
+@Composable
+private fun MarkerRow(item: ChatItem.Marker, colors: ChatColors) {
+    val word = stringResource(
+        when (item.kind) {
+            MarkerKind.StoppedByYou -> R.string.chat_marker_stopped_by_you
+            MarkerKind.Stopped -> R.string.chat_marker_stopped
+            MarkerKind.Done -> R.string.chat_marker_done
+            MarkerKind.ToDo -> R.string.chat_marker_to_do
+        },
+    )
+    val glyph = when (item.kind) {
+        MarkerKind.Done -> "✓"
+        MarkerKind.ToDo -> "○"
+        MarkerKind.StoppedByYou, MarkerKind.Stopped -> null
+    }
+    val spoken = if (item.text.isBlank()) word else stringResource(R.string.chat_marker_item_spoken, word, item.text)
+    Row(
+        Modifier
+            .widthIn(max = ProseMaxWidth)
+            .fillMaxWidth()
+            .clearAndSetSemantics { contentDescription = spoken }
+            .testTag("chat:marker"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (glyph != null) Text(glyph, style = ChatType.meta.copy(color = colors.dim))
+        Text(
+            buildAnnotatedString {
+                withStyle(ChatType.meta.toSpanStyle().copy(color = colors.muted)) { append(word) }
+                if (item.text.isNotBlank()) {
+                    append("  ")
+                    append(item.text)
+                }
+            },
+            style = ChatType.aside.copy(color = colors.text),
+        )
+    }
+}
+
+/**
+ * The compaction divider's look with the boundary's own words in its place.
+ * Nothing opens: it has no body, and the text itself says what it is, so it
+ * wraps instead of being cut.
+ */
+@Composable
+private fun HistoryBoundary(colors: ChatColors) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("chat:history_boundary"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.weight(0.15f).height(1.dp).background(colors.border))
+        Text(
+            stringResource(R.string.chat_history_boundary),
+            style = ChatType.meta.copy(color = colors.dim),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.weight(1f),
+        )
+        Box(Modifier.weight(0.15f).height(1.dp).background(colors.border))
+    }
+}
+
+/** "New session in this pane": every line below is the session the pane's agent moved to (designer §1 R). */
+@Composable
+internal fun NewSessionDivider(colors: ChatColors) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("chat:new_session"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.weight(0.15f).height(1.dp).background(colors.border))
+        Text(
+            stringResource(R.string.chat_new_session_divider),
+            style = ChatType.meta.copy(color = colors.dim),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.weight(1f),
+        )
+        Box(Modifier.weight(0.15f).height(1.dp).background(colors.border))
+    }
+}
+
+@Composable
+private fun ToolGlyph(state: ToolState, colors: ChatColors) {
+    Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+        when (state) {
+            ToolState.Running -> {
+                val spoken = stringResource(R.string.chat_tool_running)
+                CircularProgressIndicator(Modifier.size(12.dp).semantics { contentDescription = spoken }, strokeWidth = 1.5.dp, color = colors.working)
+            }
+            ToolState.Failed -> Icon(Icons.Default.Close, stringResource(R.string.chat_tool_failed), Modifier.size(14.dp), tint = colors.err)
+            ToolState.Denied -> Icon(Icons.Default.Lock, stringResource(R.string.chat_tool_denied), Modifier.size(14.dp), tint = colors.blocked)
+            ToolState.Done -> Icon(Icons.Default.Check, stringResource(R.string.chat_tool_done), Modifier.size(14.dp), tint = colors.done)
+        }
+    }
+}
+
+/** Where a tool's output starts: under its name, past the 16 dp glyph and the 8 dp gap. */
+private val ToolBodyIndent = 24.dp
+
+/**
+ * A tool as one quiet 48 dp head, with no card around it: status glyph,
+ * name, what it worked on, its state chip (failed or `exit N`, denied) and
+ * a chevron; TalkBack reads the head as one node that expands and
+ * collapses. Open, the last [TOOL_TAIL_LINES] lines of the result sit in
+ * one frame under the name, with the arguments behind their own
+ * disclosure. The glyph and the chip carry the state, never a border. A
+ * failed tool starts open; a denied one, which did not run, does not.
+ */
+@Composable
+private fun ToolRow(item: ChatItem.Tool, colors: ChatColors, expanded: MutableMap<String, Boolean>) {
+    val state = toolState(item)
+    val result = item.result
+    val exit = remember(result) { result?.let(::exitCode)?.takeIf { it != 0 } }
+    val open = expanded[item.key] ?: (state == ToolState.Failed)
+    val toggle = { expanded[item.key] = !open }
+    val summary = item.summary()
+    val spoken = listOfNotNull(
+        // The name and what it worked on read as one phrase: "run_terminal_cmd: ls".
+        if (summary.isBlank()) item.name else "${item.name}: $summary",
+        stringResource(
+            when (state) {
+                ToolState.Running -> R.string.chat_tool_running
+                ToolState.Failed -> R.string.chat_tool_failed
+                ToolState.Denied -> R.string.chat_tool_denied
+                ToolState.Done -> R.string.chat_tool_done
+            },
+        ),
+        exit?.takeIf { state == ToolState.Failed }?.let { stringResource(R.string.chat_tool_exit_spoken, it) },
+    ).joinToString(", ")
+    val stateText = stringResource(if (open) R.string.chat_state_expanded else R.string.chat_state_collapsed)
+    Column(Modifier.fillMaxWidth().testTag("chat:tool")) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClick = toggle)
+                .clearAndSetSemantics {
+                    contentDescription = spoken
+                    stateDescription = stateText
+                    if (open) collapse { toggle(); true } else expand { toggle(); true }
+                },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ToolGlyph(state, colors)
+            Text(item.name, style = ChatType.toolName.copy(color = colors.text), maxLines = 1)
+            Text(
+                summary,
+                style = ChatType.toolArg.copy(color = colors.muted),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            when {
+                state == ToolState.Failed && exit != null -> StatusChip(stringResource(R.string.chat_tool_exit, exit), colors.err)
+                state == ToolState.Failed -> StatusChip(stringResource(R.string.chat_tool_failed), colors.err)
+                state == ToolState.Denied -> StatusChip(stringResource(R.string.chat_tool_denied), colors.blocked)
+                else -> Unit
+            }
+            // One glyph turned, not two swapped: the turn shows the change and the
+            // spoken state carries it, never the motion alone.
+            val turn by animateFloatAsState(if (open) 180f else 0f, tween(250), label = "toolChevron")
+            Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(16.dp).graphicsLayer { rotationZ = turn }, tint = colors.dim)
+        }
+        // Under the tail: every child when the row is open; else the ones still
+        // running, so spawned children show even while the tool row is collapsed.
+        if (item.subagents.isNotEmpty()) {
+            // Only the children's list resizes as they come and go; the body below has its own motion.
+            Box(Modifier.fillMaxWidth().animateContentSize()) {
+                SubagentSection(if (open) item.subagents else item.subagents.filter { it.alive }, colors, expanded, item.key)
+            }
+        }
+        AnimatedVisibility(
+            open,
+            enter = fadeIn(tween(150, delayMillis = 50)) + expandVertically(),
+            exit = fadeOut(tween(100)) + shrinkVertically(),
+        ) {
+            Column(Modifier.padding(start = ToolBodyIndent, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (result != null && result.answers.isNotEmpty()) {
+                    ChatFormAnswers(result.answers, result.timedOut, colors)
+                } else if (result != null && result.text.isNotBlank()) {
+                    val all = expanded["more:" + item.key] == true
+                    val (tail, earlier) = remember(result.text) { outputTail(result.text, TOOL_TAIL_LINES) }
+                    ToolOutput(if (all) result.text.trimEnd('\n') else tail, colors)
+                    if (!all && earlier > 0) {
+                        val total = earlier + TOOL_TAIL_LINES
+                        Disclosure(pluralStringResource(R.plurals.chat_show_all_lines, total, total), colors) { expanded["more:" + item.key] = true }
+                    }
+                }
+                if (item.images.isNotEmpty()) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item.images.forEach { ChatImageThumb(it, colors) }
+                    }
+                }
+                item.call?.takeIf { it.args.isNotBlank() }?.let { call ->
+                    val args = expanded["args:" + item.key] == true
+                    Disclosure(stringResource(R.string.chat_tool_arguments), colors, open = args) { expanded["args:" + item.key] = !args }
+                    if (args) CodeBlock(call.args, colors)
+                }
+                if (item.call?.truncated == true || result?.truncated == true) {
+                    Text(stringResource(R.string.chat_truncated), style = ChatType.meta.copy(color = colors.dim))
+                }
+            }
+        }
+    }
+}
+
+private val ToolOutputPadH = 12.dp
+private val ToolOutputPadV = 8.dp
+
+/**
+ * A tool's output in its one frame, scrolling sideways. Each http(s)
+ * address ([outputLinks]) is a link of its own for taps and TalkBack; a tap
+ * that misses every link but lands within a 48 dp-tall box about a link's
+ * line opens the nearest one ([nearLink]). Only a tap counts: a long press
+ * or a drag opens nothing.
+ */
+@Composable
+private fun ToolOutput(text: String, colors: ChatColors) {
+    val links = remember(text) { outputLinks(text) }
+    val linkStyle = TextLinkStyles(SpanStyle(color = colors.accentText, textDecoration = TextDecoration.Underline))
+    val shown = remember(text, links, linkStyle) {
+        buildAnnotatedString {
+            var at = 0
+            for (link in links) {
+                append(text, at, link.first)
+                withLink(LinkAnnotation.Url(text.substring(link.first, link.last + 1), linkStyle)) { append(text, link.first, link.last + 1) }
+                at = link.last + 1
+            }
+            append(text, at, text.length)
+        }
+    }
+    val uri = LocalUriHandler.current
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val shape = MaterialTheme.shapes.medium
+    val near = if (links.isEmpty()) Modifier else Modifier.pointerInput(links) {
+        val reach = 48.dp.toPx()
+        val pad = Offset(ToolOutputPadH.toPx(), ToolOutputPadV.toPx())
+        // Inside the sideways scroll and outside the padding: positions are the scrolled content's, so less
+        // the padding they are the text layout's own.
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            // A scroll consumes the move and cancels; a hold past the long-press time is not a tap.
+            val up = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation() } ?: return@awaitEachGesture
+            if ((up.position - down.position).getDistance() > viewConfiguration.touchSlop) return@awaitEachGesture
+            val laid = layout ?: return@awaitEachGesture
+            val tap = up.position - pad
+            val boxes = links.map { link ->
+                val line = laid.getLineForOffset(link.first)
+                val a = laid.getHorizontalPosition(link.first, usePrimaryDirection = true)
+                val b = laid.getHorizontalPosition(link.last + 1, usePrimaryDirection = true)
+                floatArrayOf(minOf(a, b), laid.getLineTop(line), maxOf(a, b), laid.getLineBottom(line))
+            }
+            // A tap on a link itself is the link's own.
+            if (boxes.any { (l, t, r, b) -> tap.x in l..r && tap.y in t..b }) return@awaitEachGesture
+            val hit = nearLink(tap.x, tap.y, boxes, reach) ?: return@awaitEachGesture
+            val link = links[hit]
+            runCatching { uri.openUri(text.substring(link.first, link.last + 1)) }
+        }
+    }
+    Box(Modifier.fillMaxWidth().clip(shape).background(colors.codeBg).border(1.dp, colors.border, shape)) {
+        Text(
+            shown,
+            style = ChatType.toolOutput.copy(color = colors.text),
+            softWrap = false,
+            onTextLayout = { layout = it },
+            modifier = Modifier
+                .horizontalScroll(rememberScrollState())
+                .then(near)
+                .padding(horizontal = ToolOutputPadH, vertical = ToolOutputPadV),
+        )
+    }
+}
+
+@Composable
+private fun Disclosure(label: String, colors: ChatColors, open: Boolean? = null, onClick: () -> Unit) {
+    Row(
+        Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (open != null) {
+            DisclosureArrow(open, 14.dp, colors.accentText)
+        }
+        Text(label, style = ChatType.action.copy(color = colors.accentText))
+    }
+}
+
+/**
+ * The disclosure arrow: one end-pointing glyph that turns to point down when
+ * [open] (clockwise in LTR, anticlockwise in RTL, where it starts mirrored).
+ * Drawn turned only, so the row never reflows; the row's text or spoken
+ * state says open or closed, never the turn alone.
+ */
+@Composable
+internal fun DisclosureArrow(open: Boolean, size: Dp, tint: Color, description: String? = null) {
+    val down = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 90f else -90f
+    val turn by animateFloatAsState(if (open) down else 0f, tween(250), label = "disclosure")
+    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, description, Modifier.size(size).graphicsLayer { rotationZ = turn }, tint = tint)
+}
+
+/**
+ * A run's one 48 dp control row: a disclosure glyph and [content]. TalkBack
+ * names the glyph, or, given [spoken], reads the row as that one node in
+ * [state] with an expand or collapse action.
+ */
+@Composable
+private fun RunRow(
+    open: Boolean,
+    colors: ChatColors,
+    onClick: () -> Unit,
+    spoken: String? = null,
+    state: String? = null,
+    content: @Composable RowScope.() -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .then(
+                if (spoken == null) Modifier else Modifier.clearAndSetSemantics {
+                    contentDescription = spoken
+                    if (state != null) stateDescription = state
+                    if (open) collapse { onClick(); true } else expand { onClick(); true }
+                },
+            )
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        DisclosureArrow(
+            open,
+            16.dp,
+            colors.dim,
+            if (spoken != null) null else stringResource(if (open) R.string.chat_hide_steps else R.string.chat_show_steps),
+        )
+        content()
+    }
+}
+
+/**
+ * A run of steps ([ChatLine.ToolGroup]). Folded it is one two-line row in
+ * the shape of an M3 ListItem (counts with failure badges, then the last
+ * step), kept at 48 dp rather than ListItem's 72 so history stays dense. A
+ * live run draws its last [LIVE_TAIL] steps under an "N earlier" row, and
+ * stays that way once it finishes ([runStart]): a run seen live is held
+ * open, so its finishing never pulls the steps out from under the eye.
+ * A run [answer]ed by a reply draws, when not held, as the "Worked" fold
+ * ([WorkedRun]) instead.
+ */
+@Composable
+internal fun ToolGroupRow(group: ChatLine.ToolGroup, colors: ChatColors, expanded: MutableMap<String, Boolean>, answer: ChatItem.Assistant?, dense: Boolean) {
+    val live = group.live
+    // Kept in the list-wide map, not in the row: a run scrolled away and back is still held.
+    LaunchedEffect(group.key, live) { if (live) expanded["held:" + group.key] = true }
+    val open = expanded[group.key] == true
+    val start = runStart(group, open, held = expanded["held:" + group.key] == true)
+    if (answer != null && (start == null || open)) {
+        WorkedRun(group, answer, open, colors, expanded, dense)
+        return
+    }
+    val tools = group.tools
+    val names = tools.map { it.name }.filter { it.isNotBlank() }.distinct().joinToString(", ")
+    val counts = pluralStringResource(R.plurals.chat_tool_group, tools.size, tools.size) + " · " + names
+    Column(Modifier.fillMaxWidth().animateContentSize().testTag("chat:tools")) {
+        if (start == null) {
+            RunRow(open = false, colors, onClick = { expanded[group.key] = true }) {
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(counts, style = ChatType.toolArg.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        RunBadges(group, colors)
+                    }
+                    tools.lastOrNull()?.let { last ->
+                        Text(last.stepLine(), style = ChatType.meta.copy(color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        } else {
+            when {
+                open -> RunRow(open = true, colors, onClick = {
+                    expanded[group.key] = false
+                    expanded.remove("held:" + group.key)
+                }) {
+                    Text(counts, style = ChatType.toolArg.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                start > 0 -> RunRow(open = false, colors, onClick = { expanded[group.key] = true }) {
+                    Text(pluralStringResource(R.plurals.chat_run_earlier, start, start), style = ChatType.toolArg.copy(color = colors.muted), maxLines = 1)
+                }
+            }
+            group.steps.drop(start).forEachIndexed { at, step ->
+                key(step.key) {
+                    if (at > 0 || open || start > 0) Spacer(Modifier.height(ChatSpace.tool))
+                    ChatRow(step, colors, expanded, dense)
+                }
+            }
+        }
+    }
+}
+
+/** A run's failed and denied counts as words on their badges. */
+@Composable
+private fun RunBadges(group: ChatLine.ToolGroup, colors: ChatColors) {
+    if (group.failed > 0) {
+        Badge(containerColor = colors.errBg, contentColor = colors.err) {
+            Text(pluralStringResource(R.plurals.chat_tool_group_failed, group.failed, group.failed), style = ChatType.meta, maxLines = 1)
+        }
+    }
+    if (group.denied > 0) {
+        Badge(containerColor = colors.warnBg, contentColor = colors.blocked) {
+            Text(pluralStringResource(R.plurals.chat_tool_group_denied, group.denied, group.denied), style = ChatType.meta, maxLines = 1)
+        }
+    }
+}
+
+/**
+ * A run a reply ended, as one row at least `max(48, 12 + 18·fs + 16·fs)` dp
+ * tall: "Worked · N tool calls · N thoughts" (with the time between the
+ * run's first step and the reply only when the transcript dated both,
+ * [RunFold.seconds]), then the failed and denied counts and the tools'
+ * names; only the names ellipsize. Open, every step shows as its head,
+ * 16 dp in, beside a 1 dp rule under the chevron. Its open state is the
+ * group key's in [expanded], so it holds across reads and older pages.
+ */
+@Composable
+private fun WorkedRun(group: ChatLine.ToolGroup, answer: ChatItem.Assistant, open: Boolean, colors: ChatColors, expanded: MutableMap<String, Boolean>, dense: Boolean) {
+    val fold = remember(group, answer) { runFold(group, answer) }
+    val seconds = fold.seconds
+    val title = buildList {
+        add(
+            if (seconds != null) pluralStringResource(R.plurals.chat_fold_tools_timed, fold.tools, seconds.toInt(), fold.tools)
+            else pluralStringResource(R.plurals.chat_fold_tools, fold.tools, fold.tools),
+        )
+        if (fold.thoughts > 0) add(pluralStringResource(R.plurals.chat_fold_thoughts, fold.thoughts, fold.thoughts))
+    }
+    val spoken = buildList {
+        title.forEach { part -> addAll(part.split(" · ")) }
+        if (fold.failed > 0) add(pluralStringResource(R.plurals.chat_tool_group_failed, fold.failed, fold.failed))
+        if (fold.denied > 0) add(pluralStringResource(R.plurals.chat_tool_group_denied, fold.denied, fold.denied))
+    }.joinToString(", ")
+    val state = stringResource(if (open) R.string.chat_state_expanded else R.string.chat_state_collapsed)
+    val rule = colors.rule
+    Column(Modifier.fillMaxWidth().animateContentSize().testTag("chat:worked")) {
+        RunRow(
+            open,
+            colors,
+            onClick = {
+                expanded[group.key] = !open
+                expanded.remove("held:" + group.key)
+            },
+            spoken = spoken,
+            state = state,
+        ) {
+            Column(Modifier.weight(1f).padding(vertical = 2.dp)) {
+                Text(title.joinToString(" · "), style = ChatType.fold.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    RunBadges(group, colors)
+                    Text(
+                        fold.names.joinToString(", "),
+                        style = ChatType.toolArg.copy(color = colors.dim),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
+            }
+        }
+        if (open) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .drawBehind {
+                        val x = 8.dp.toPx().let { if (layoutDirection == LayoutDirection.Ltr) it else size.width - it }
+                        drawLine(rule, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.dp.toPx())
+                    }
+                    .padding(start = 16.dp),
+            ) {
+                group.steps.forEachIndexed { at, step ->
+                    key(step.key) {
+                        if (at > 0) Spacer(Modifier.height(ChatSpace.tool))
+                        ChatRow(step, colors, expanded, dense)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** An end-of-list state row: a hairline or [fill] card with a 3 dp bar of [bar]. */
+@Composable
+private fun StateRow(bar: Color, border: Color, fill: Color, tag: String, content: @Composable () -> Unit) {
+    val shape = MaterialTheme.shapes.medium
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+            .heightIn(min = 40.dp)
+            .clip(shape)
+            .background(fill)
+            .border(1.dp, border, shape)
+            .testTag(tag),
+    ) {
+        Box(Modifier.width(3.dp).fillMaxHeight().background(bar))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
+    }
+}
+
+/**
+ * [onStop], when the agent's own server or its pane can stop this turn.
+ * Without it, [stopReason] shows Stop disabled with why; with neither there is no Stop.
+ */
+@Composable
+internal fun WorkingRow(
+    what: String?,
+    colors: ChatColors,
+    onStop: (() -> Unit)? = null,
+    stopping: Boolean = false,
+    stopProblem: String? = null,
+    stopReason: String? = null,
+) {
+    Column(Modifier.fillMaxWidth().testTag("chat:working"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = colors.working)
+            Text(
+                if (what != null) stringResource(R.string.chat_working_on, what) else stringResource(R.string.chat_working),
+                style = ChatType.meta.copy(color = colors.muted),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (onStop != null) {
+                androidx.compose.material3.TextButton(onClick = onStop, enabled = !stopping, modifier = Modifier.heightIn(min = 48.dp).testTag("chat:stop")) {
+                    Text(stringResource(R.string.chat_stop), style = ChatType.meta)
+                }
+            } else if (stopReason != null) {
+                androidx.compose.material3.TextButton(
+                    onClick = {},
+                    enabled = false,
+                    modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = stopReason }.testTag("chat:stop"),
+                ) {
+                    Text(stringResource(R.string.chat_stop), style = ChatType.meta)
+                }
+            }
+        }
+        if (onStop == null && stopReason != null) Text(stopReason, style = ChatType.meta.copy(color = colors.muted))
+        if (stopProblem != null) {
+            Text(
+                when (stopProblem) {
+                    STOP_UNCONFIRMED -> stringResource(R.string.chat_stop_failed)
+                    STOP_NONE_RUNNING -> stringResource(R.string.chat_stop_none_running)
+                    else -> stringResource(stopRefusalRes(stopProblem))
+                },
+                style = ChatType.meta.copy(color = colors.muted),
+                modifier = Modifier.testTag("chat:stop:problem"),
+            )
+        } else if (stopping) {
+            Text(stringResource(R.string.chat_stopping), style = ChatType.meta.copy(color = colors.muted), modifier = Modifier.testTag("chat:stopping"))
+        }
+    }
+}
+
+/**
+ * The sessions this one started, by title (the id where it has none); the server gives no state for
+ * them, so none is shown. A cut list says there are more, never passes for the whole.
+ */
+@Composable
+internal fun ChildrenRow(children: IngressChildren, colors: ChatColors) {
+    StateRow(colors.muted, colors.border, Color.Transparent, "chat:children") {
+        val count = children.sessions.size
+        Text(
+            if (children.more) stringResource(R.string.chat_children_more, count) else stringResource(R.string.chat_children, count),
+            style = ChatType.meta.copy(color = colors.muted),
+        )
+        children.sessions.forEach { child ->
+            Text(
+                child.title.ifBlank { child.id },
+                style = ChatType.body.copy(color = colors.text),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** More permissions or questions are open than Chat shows: answering these brings the next ones in. */
+@Composable
+internal fun DialogsMoreRow(colors: ChatColors) {
+    StateRow(colors.blocked, colors.border, Color.Transparent, "chat:dialogs:more") {
+        Text(stringResource(R.string.chat_dialogs_more), style = ChatType.meta.copy(color = colors.muted))
+    }
+}
+
+/** A Stop that may have pressed its key without a confirmation. */
+private const val STOP_UNCONFIRMED = "unconfirmed"
+
+/** A server Stop whose server had no turn running for the instance. */
+private const val STOP_NONE_RUNNING = "none_running"
+
+/** How long a Stop tap waits for the host before it says "not confirmed"; the host's own answer still replaces it. */
+internal const val STOP_ANSWER_MS = 20_000L
+
+/**
+ * The words a finished Stop call leaves: none once stopped (the turn's end shows it), else the
+ * refusal's code, [STOP_NONE_RUNNING] when the server found nothing running, or [STOP_UNCONFIRMED].
+ */
+internal fun stopProblemOf(result: Result<Boolean>): String? = result.fold(
+    { stopped -> if (stopped) null else STOP_NONE_RUNNING },
+    { (it as? StopRefused)?.reason ?: STOP_UNCONFIRMED },
+)
+
+/**
+ * One Stop tap's words, said through [say]: [STOP_UNCONFIRMED] once [waitMs] passes with no answer,
+ * then always the answer's own ([stopProblemOf]) when [call] returns, so no tap ends in silence.
+ */
+internal suspend fun stopOutcome(waitMs: Long, call: suspend () -> Result<Boolean>, say: (String?) -> Unit): Result<Boolean> = coroutineScope {
+    val answer = async { call() }
+    if (withTimeoutOrNull(waitMs) { answer.await() } == null) say(STOP_UNCONFIRMED)
+    answer.await().also { say(stopProblemOf(it)) }
+}
+
+/** A PTY stop's refusal (`control/pty.rs` `Refusal`) in words; each means no key reached the pane. */
+@StringRes
+internal fun stopRefusalRes(reason: String): Int =
+    when (reason) {
+        "boot_changed" -> R.string.stop_refused_boot_changed
+        "pane_missing" -> R.string.stop_refused_pane_missing
+        "agent_changed" -> R.string.stop_refused_agent_changed
+        "popup_open" -> R.string.stop_refused_popup_open
+        "not_working" -> R.string.stop_refused_not_working
+        "not_visible" -> R.string.stop_refused_not_visible
+        "scrolled" -> R.string.stop_refused_scrolled
+        "no_stop_key" -> R.string.stop_refused_no_stop_key
+        "screen_not_stoppable" -> R.string.stop_refused_screen
+        "unsettled" -> R.string.stop_refused_unsettled
+        "screen_unread" -> R.string.stop_refused_screen_unread
+        "key_unsent" -> R.string.stop_refused_key_unsent
+        else -> R.string.stop_refused_other
+    }
+
+/** A blocked agent without a usable structured dialog snapshot: keep the terminal route explicit. */
+@Composable
+internal fun NeedsInputRow(asking: TranscriptBlock.ToolCall?, colors: ChatColors, onTerminal: () -> Unit, problem: String?, answerReason: String? = null) {
+    StateRow(colors.blocked, colors.blocked, colors.warnBg, "chat:blocked") {
+        Text(stringResource(R.string.chat_blocked_title), style = ChatType.button.copy(color = colors.blocked))
+        Text(
+            if (asking != null) stringResource(R.string.chat_blocked_tool, asking.name) else stringResource(R.string.chat_blocked_other),
+            style = ChatType.meta.copy(color = colors.text),
+        )
+        if (!problem.isNullOrBlank()) Text(problem, style = ChatType.meta.copy(color = colors.muted))
+        // No answer from Chat for this program: why, before the way that works (§3.5).
+        answerReason?.let { Text(it, style = ChatType.meta.copy(color = colors.muted)) }
+        FilledTonalButton(onClick = onTerminal, modifier = Modifier.heightIn(min = 48.dp).testTag("chat:answer_in_terminal")) {
+            Text(stringResource(R.string.chat_answer_in_terminal))
+        }
+    }
+}
+
+@Composable
+internal fun ErrorRow(tool: ChatItem.Tool, colors: ChatColors, onTerminal: () -> Unit) {
+    StateRow(colors.err, colors.err, colors.errBg, "chat:error") {
+        Text(stringResource(R.string.chat_error_title), style = ChatType.button.copy(color = colors.err))
+        val reason = tool.result?.text?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()
+        Text(
+            listOfNotNull(tool.call?.name ?: tool.result?.name, reason).joinToString(": "),
+            style = ChatType.meta.copy(color = colors.text),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        GlassButton(stringResource(R.string.chat_open_terminal), onClick = onTerminal, accent = colors.err)
+    }
+}
+
+/** What a [detachment] adds to Detached: the reason no session is proved now, or nothing when another holds it. */
+@StringRes
+internal fun detachedCauseRes(detachment: TranscriptDetachment): Int? = when (detachment) {
+    is TranscriptDetachment.Refused -> unboundRes(detachment.reason)
+    TranscriptDetachment.Rebound -> null
+}
+
+/**
+ * Over a read-only Chat whose binding ended: Detached, why, and Check
+ * again, which identifies the pane's session afresh. The words wrap, so a
+ * large font only adds lines; the page below stays as last confirmed.
+ */
+@Composable
+internal fun DetachedStrip(detachment: TranscriptDetachment, checking: Boolean, dense: Boolean, onCheck: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        modifier = Modifier.fillMaxWidth().testTag("chat:detached"),
+    ) {
+        Row(
+            Modifier.heightIn(min = 48.dp).padding(start = if (dense) 12.dp else 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Column(Modifier.weight(1f).padding(vertical = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
+                Text(stringResource(R.string.chat_detached), style = MaterialTheme.typography.labelLarge)
+                detachedCauseRes(detachment)?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
+            }
+            if (checking) {
+                CircularProgressIndicator(Modifier.padding(horizontal = 16.dp).size(18.dp), strokeWidth = 2.dp)
+            } else {
+                TextButton(onClick = onCheck, modifier = Modifier.heightIn(min = 48.dp).testTag("chat:detached:check")) {
+                    Text(stringResource(R.string.chat_detached_check))
+                }
+            }
+        }
+    }
+}

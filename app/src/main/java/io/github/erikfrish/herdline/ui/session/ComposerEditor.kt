@@ -1,0 +1,939 @@
+package io.github.erikfrish.herdline.ui.session
+
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import android.os.SystemClock
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import io.github.erikfrish.herdline.HerdlineApp
+import io.github.erikfrish.herdline.R
+import io.github.erikfrish.herdline.core.AgentStatus
+import io.github.erikfrish.herdline.core.AttachmentKind
+import io.github.erikfrish.herdline.core.ComposerCheck
+import io.github.erikfrish.herdline.core.Connection
+import io.github.erikfrish.herdline.core.Harness
+import io.github.erikfrish.herdline.core.HarnessKey
+import io.github.erikfrish.herdline.core.REASON_UNSUPPORTED
+import io.github.erikfrish.herdline.core.RenderFrame
+import io.github.erikfrish.herdline.core.ShellView
+import io.github.erikfrish.herdline.core.TranscriptRead
+import io.github.erikfrish.herdline.core.Viewport
+import io.github.erikfrish.herdline.core.composerTitle
+import io.github.erikfrish.herdline.core.isChatAgent
+import io.github.erikfrish.herdline.core.paneWhere
+import io.github.erikfrish.herdline.core.transcriptRequest
+import io.github.erikfrish.herdline.core.tsp.TspView
+import io.github.erikfrish.herdline.core.tsp.tspComposer
+import io.github.erikfrish.herdline.data.AttachmentsState
+import io.github.erikfrish.herdline.data.Backend
+import io.github.erikfrish.herdline.data.Binding
+import io.github.erikfrish.herdline.data.ComposerAction
+import io.github.erikfrish.herdline.data.Draft
+import io.github.erikfrish.herdline.data.DraftKey
+import io.github.erikfrish.herdline.data.DraftStore
+import io.github.erikfrish.herdline.data.InstanceRead
+import io.github.erikfrish.herdline.data.MAX_ATTACHMENTS
+import io.github.erikfrish.herdline.data.Node
+import io.github.erikfrish.herdline.data.SentState
+import io.github.erikfrish.herdline.ui.chat.replyCost
+import io.github.erikfrish.herdline.ui.chat.sessionCost
+import io.github.erikfrish.herdline.ui.chat.tsp.OmpControlBar
+import io.github.erikfrish.herdline.ui.chat.tsp.OmpModelSheet
+import io.github.erikfrish.herdline.ui.chat.tsp.TspBarParts
+import io.github.erikfrish.herdline.ui.chat.tsp.field
+import io.github.erikfrish.herdline.ui.chat.tsp.rememberTspColors
+import io.github.erikfrish.herdline.ui.components.ConfirmDialog
+import io.github.erikfrish.herdline.ui.components.FittedWorkingNotice
+import io.github.erikfrish.herdline.ui.components.NoticeAction
+import io.github.erikfrish.herdline.ui.inbox.hostLabels
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+
+/**
+ * The composer's layout for one destination: reads the [ComposerController]'s state, draws the
+ * notice, the band, the larger editor and the dialogs, and hands every tap to the controller.
+ * What belongs to the screen (checks, polls while shown, dialogs) stays here; what a send, a
+ * steer or an upload does does not.
+ */
+@Composable
+internal fun Editor(
+    store: DraftStore,
+    key: DraftKey,
+    connection: Connection,
+    viewed: String?,
+    /** Herdr's shared focus; differs from [viewed] only in Chat ([reading]). */
+    desktop: String?,
+    reading: Boolean,
+    /** Chat's memory, which shows a send at once as its bubble; null in Terminal. */
+    outbox: io.github.erikfrish.herdline.ui.chat.ChatMemory?,
+    onOpenPane: (String) -> Unit,
+    onShowShared: (String) -> Unit,
+    view: ShellView?,
+    frame: RenderFrame?,
+    presentation: ShellView?,
+    sessionReady: Boolean,
+    accent: Color,
+    menuItems: List<ComposerAction>,
+    fit: ComposerFit,
+    offers: (tabZoomed: Boolean?) -> List<ShortPaneOffer>,
+    onRetarget: (String) -> Unit,
+    onHasText: (Boolean) -> Unit,
+    onAttachments: (Int) -> Unit,
+    onFieldFocus: (Boolean) -> Unit,
+    onTerminalKeyboard: () -> Unit,
+    onOpenTerminal: () -> Unit,
+    onFitPane: (String) -> Unit,
+    onZoom: () -> Unit,
+    onReceiptNotice: (Boolean) -> Unit,
+    onDeliveryStart: () -> Unit,
+    viewport: Viewport?,
+    captureViewport: () -> Viewport?,
+    imeVisible: Boolean,
+    beforeInput: (@Composable () -> Unit)?,
+    fittedChat: Boolean,
+) {
+    val context = LocalContext.current
+    // The state machine outlives this composable while a delivery waits for its answer.
+    val controller = remember(key) { ComposerHandle(ComposerControllers.acquire(key, store, context, connection)) }.controller
+    val draft = controller.draft
+    val value = controller.value
+    val pending = controller.pending
+    val steer = controller.steer
+    val refusal = controller.refusal
+    var menu by remember { mutableStateOf(false) }
+    var editorOpen by remember { mutableStateOf(false) }
+    // Move here for unlocked text asks first: it may already be in its pane.
+    var moveAsk by remember { mutableStateOf<String?>(null) }
+    // Unlock asks first: the held text may already be in the pane.
+    var unlockAsk by remember(key) { mutableStateOf(false) }
+    val state = connection.state.value
+    val check: ComposerCheck? = remember(connection, sessionReady, view, frame, state, key.pane, viewport, draft.boot, draft.instance) {
+        if (sessionReady && state is Connection.State.Connected) connection.composerCheck(key.pane, viewport, draft.boot, draft.instance) else null
+    }
+    val boot = check?.boot
+    val agentNow = check?.agent
+    // Which OMP process and session run in the pane: only the host knows, so
+    // it is read there, again on any change Herdr reports for the agent and
+    // every few seconds while the composer shows.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    var instanceNow by remember(key, connection, boot) { mutableStateOf<InstanceRead>(InstanceRead.Unread) }
+    val stateSeq = view?.agentIn(key.pane)?.stateSeq
+    LaunchedEffect(key, connection, boot, agentNow, stateSeq) {
+        if (boot == null) return@LaunchedEffect
+        if (!isChatAgent(agentNow)) {
+            instanceNow = InstanceRead.Read(null)
+            return@LaunchedEffect
+        }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val read = connection.composerInstance(key.pane)
+                instanceNow = read.fold({ InstanceRead.Read(it) }, { InstanceRead.Unread })
+                delay(INSTANCE_POLL_MS)
+            }
+        }
+    }
+
+    // The pane's own agent UI, only where Chat reads it.
+    val agent = viewed?.takeIf { reading }?.let { rememberPaneAgentSession(connection, it) }
+    val tspLive = agent?.tsp
+    val tspView = agent?.tspView ?: TspView.Unavailable
+    val tspOn = agent?.controls is AgentControls.Tsp
+    val control = agent?.control
+    val controlModels = agent?.models
+    val controlOn = agent?.controls is AgentControls.Control
+    var modelSheet by remember(key) { mutableStateOf(false) }
+
+    // What a tap decides by is what is drawn now.
+    controller.inputs = ComposerInputs(
+        sessionReady = sessionReady,
+        reading = reading,
+        viewed = viewed,
+        view = view,
+        viewport = viewport,
+        boot = boot,
+        agent = agentNow,
+        instance = instanceNow,
+        outbox = outbox,
+        clearTspEditor = { tspLive?.takeIf { tspOn }?.clearEditor() },
+        onDeliveryStart = onDeliveryStart,
+        captureViewport = captureViewport,
+        onRetarget = onRetarget,
+    )
+    SideEffect { controller.bind(connection) }
+    val binding = controller.binding
+    // A tap decides by the draft and the instance as they are when it lands: the value above is the
+    // one drawn, and a tap can land before the composition that follows a fresh instance read.
+    val readInstance = controller.readInstance
+    val waiting = controller.waiting
+
+    // Files hold the composer on this pane as text does (composerDestination).
+    val holdsDraft = controller.holdsDraft
+    LaunchedEffect(holdsDraft) { onHasText(holdsDraft) }
+    val files = draft.attachments.size
+    LaunchedEffect(files) { onAttachments(files) }
+    val latestOnAttachments by rememberUpdatedState(onAttachments)
+    DisposableEffect(Unit) { onDispose { latestOnAttachments(0) } }
+
+    // An omp-native pane's own live composer (model chip, cost, completion): its editor mirrors this field
+    // once the field's text changes, and takes over what omp's completion changed.
+    var tspSeen by remember(key) { mutableStateOf<String?>(null) }
+    LaunchedEffect(tspOn, value.text, value.selection.end) {
+        val live = tspLive
+        if (!tspOn || live == null) {
+            tspSeen = null
+            return@LaunchedEffect
+        }
+        val before = tspSeen
+        tspSeen = value.text
+        if (before != null && before != value.text) live.mirror(value.text, value.selection.end)
+    }
+    LaunchedEffect(control, controlOn, value.text) { control?.field()?.typed?.value = if (controlOn) value.text else "" }
+    LaunchedEffect(control) {
+        control?.field()?.inserts?.collect {
+            val next = TextFieldValue(it, TextRange(it.length))
+            controller.edit(next)
+            // A keyboard still holding the typed word may put it back without the space: say it once more.
+            delay(120)
+            if (controller.value.text == it.trimEnd()) controller.edit(next)
+        }
+    }
+    LaunchedEffect(tspLive) {
+        tspLive?.pulled?.collect {
+            tspSeen = it.text
+            controller.edit(TextFieldValue(it.text, TextRange(it.cursor.coerceIn(0, it.text.length))))
+        }
+    }
+
+    // A message's Quote or Edit in Chat lands here, after whatever is typed; nothing is sent.
+    val chatKept = outbox?.takeIf { reading }?.of(key.pane)
+    val asked = chatKept?.prefill
+    // Bumped by each prefill: the field takes focus and the keyboard comes up, ready to type.
+    var focusAsk by remember { mutableIntStateOf(0) }
+    LaunchedEffect(asked) {
+        val words = asked ?: return@LaunchedEffect
+        chatKept.prefill = null
+        controller.prefill(words)
+        focusAsk++
+    }
+
+    LaunchedEffect(boot, agentNow, instanceNow, draft.blank, draft.unsettled, waiting) { controller.follow() }
+
+    // J2 F: the receipt check and the K12 notices read the pane's bottom rows,
+    // so the caller shows the full terminal while one is up.
+    val receiptNotice = draft.unsettled || unlockedNoticeShown(draft)
+    val liveReceiptNotice by rememberUpdatedState(onReceiptNotice)
+    DisposableEffect(receiptNotice) {
+        liveReceiptNotice(receiptNotice)
+        onDispose { liveReceiptNotice(false) }
+    }
+
+    // P1: text in the pane's input box becomes Sent only once the bound
+    // session's history holds that very turn after the stored baseline. The
+    // baseline is stored with the record, so a return or a relaunch looks
+    // again (once, past the deadline). Nothing is ever typed again.
+    val inPane = draft.sent?.takeIf { it.state == SentState.InPane }
+    var inPaneWatched by remember(key, inPane) { mutableStateOf(false) }
+    // OMP may persist even a first Send only after the working turn finishes.
+    val paneWorking by rememberUpdatedState(view?.agentIn(key.pane)?.status == AgentStatus.Working)
+    LaunchedEffect(key, inPane, connection) {
+        val sent = inPane ?: return@LaunchedEffect
+        val from = sent.historyFrom
+        val held = controller.draft
+        val instance = held.instance
+        if (from == null || instance == null) {
+            inPaneWatched = true
+            return@LaunchedEffect
+        }
+        val via = connection
+        val submitted = if (sent.submittedImages == null && held.attachments.isNotEmpty()) {
+            sent.copy(
+                submittedText = ptySubmittedBody(sent.text, held.attachments.mapNotNull { it.staged }),
+                submittedImages = held.attachments.count { it.kind == AttachmentKind.IMAGE },
+            )
+        } else sent
+        val landed = awaitPtyTurn(
+            submitted, instance,
+            read = { offset -> via.transcript(transcriptRequest(key.pane, instance, TranscriptRead.After(offset))).getOrNull() },
+            working = { paneWorking },
+        )
+        if (landed) {
+            controller.landed(sent)
+            return@LaunchedEffect
+        }
+        inPaneWatched = true
+    }
+
+    // The steer's link and the pane's frames: its Enter is asked again on each new frame while the pane catches up.
+    LaunchedEffect(controller.steerEpoch) { controller.onEpoch() }
+    LaunchedEffect(frame) { controller.onFrame() }
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    // In Chat the endpoint and its queue are read at the instance poll's
+    // pace, also while nothing is queued: a steer queued at the desktop must
+    // show here too. A failed read shows nothing rather than an old queue.
+    // Read again at once when Herdr's status turns: until then the slot
+    // holds on the earlier read (slotGates), so the wait is one read, not a poll.
+    val probeTarget = controller.composerTarget()?.takeIf { reading && it.instance != null && agentNamed(it.agent, Harness.endpointAgents) }
+    LaunchedEffect(probeTarget, connection, paneWorking) {
+        val target = probeTarget ?: return@LaunchedEffect
+        val instance = target.instance ?: return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                controller.pollProbe(target, instance)
+                delay(INSTANCE_POLL_MS)
+            }
+        }
+    }
+    val probe = controller.probe
+    val checkedPane = controller.checkedPane
+    // Kilo lists no waiting steer: its own steers leave the record once the
+    // server reads the session idle, the only answer that says so. A send
+    // whose withdraw got no answer comes back into the editor once its chip
+    // goes without a retry; not while a withdraw is on its way, which answers itself.
+    val unlistedSteers = agentNamed(draft.agent, Harness.unlistedSteerAgents)
+    val withdrawing = controller.withdrawing
+    LaunchedEffect(probe, unlistedSteers, withdrawing) {
+        if (withdrawing != null) return@LaunchedEffect
+        val held = controller.draft
+        val settled = queueSettled(probe, held, unlistedSteers, held.instance?.path, controller.value.text) ?: return@LaunchedEffect
+        controller.settleQueue(settled)
+    }
+    val endpointSteer = controller.endpointSteer
+    val queueVerb = controller.queueVerb
+
+    val attachState = controller.attachState
+    val attachBlocked = attachBlock(
+        binding = binding,
+        sending = waiting,
+        unsettled = draft.unsettled,
+        target = controller.composerTarget(),
+        count = draft.attachments.size,
+        max = MAX_ATTACHMENTS,
+    )
+    // Nothing goes to a host before the user agreed for that
+    // host. The question comes before the picker, so a Cancel picks and
+    // uploads nothing; the action it held runs only on Copy.
+    val consent = controller.consent
+    var consentAsk by remember(key) { mutableStateOf<Pair<Node, () -> Unit>?>(null) }
+
+    fun withConsent(action: () -> Unit) {
+        val node = connection.node
+        if (consent.granted(node)) action() else consentAsk = node to action
+    }
+
+    val pickImages = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_ATTACHMENTS)) { controller.attach(it) }
+    val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { controller.attach(it) }
+
+    // The draft's target title, for the placeholder, the field's hint and the notices: its tab, as the header says it.
+    // The displayed destination can outlive its transport, but never grants it permission.
+    val titleWhere = presentation?.paneWhere(key.pane) ?: ""
+    val draftTitle = presentation?.composerTitle(key.pane) ?: ""
+    // The "Draft for …" strip names the destination in Herdr's own terms
+    // ("workspace › tab"), never the agent's task title, which changes as
+    // the agent works (lab.3 D2).
+    val draftPath = titleWhere.takeIf { it.isNotEmpty() } ?: draftTitle
+    // §9: a non-empty draft keeps its pane while the user views another.
+    val mismatched = holdsDraft && viewed != null && viewed != key.pane && pending == null && !steer.active
+    val targetGone = holdsDraft && check?.paneExists == false
+    // The sent notice is a moment, not a state: it shows for a while after
+    // the receipt, timed from the stored record, so also across a return or
+    // a restart; then the slot is free again, whatever the wall clock does.
+    val noticeSent = draft.sent
+    var noticeLive by remember(noticeSent) { mutableStateOf((sentNoticeLeft(noticeSent, System.currentTimeMillis()) ?: 0L) > 0L) }
+    LaunchedEffect(noticeSent) {
+        awaitSentNoticeEnd(noticeSent)
+        noticeLive = false
+    }
+
+    // Why Send is off before it is tapped: a disabled button cannot be
+    // tapped to learn the reason, so the precheck's reason shows as the
+    // same notice a refusal would, held steady by PrecheckHold.
+    // Core images need ingress; neither confirmed pane route can send them.
+    val coreImageFallback = connection.node.backend == Backend.HerdrCore &&
+        confirmedPaneRoute(probe, checkedPane) && draft.attachments.any { it.kind == AttachmentKind.IMAGE }
+    val sendGate = if (coreImageFallback) ComposerCheck.Gate(false, "core_image_needs_ingress") else
+        composerSendGate(reading, probe, if (reading) check?.chatSend else check?.send, checkedPane)
+    val precheck = sendGate?.takeIf { !it.ok && holdsDraft && binding == Binding.Bound && pending == null && !steer.active }?.reason
+    val precheckHold = remember(key) { PrecheckHold(PRECHECK_SETTLE_MS) }
+    // Re-reads the hold once a code may have settled, with no new frame.
+    var settleTick by remember(key) { mutableStateOf(0) }
+    LaunchedEffect(precheck) {
+        delay(PRECHECK_SETTLE_MS)
+        settleTick++
+    }
+    val steadyPrecheck = remember(precheck, settleTick) { precheckHold.observe(precheck, SystemClock.uptimeMillis()) }
+    val blocked = refusal ?: steadyPrecheck
+    // An unreadable instance at first open is usually just the first read
+    // still on its way: shown only once it holds, while nothing may go anyway.
+    var steadyUnknown by remember(key) { mutableStateOf(false) }
+    LaunchedEffect(binding == Binding.InstanceUnknown) {
+        steadyUnknown = false
+        if (binding == Binding.InstanceUnknown) {
+            delay(INSTANCE_SETTLE_MS)
+            steadyUnknown = true
+        }
+    }
+    // The one gate both buttons, the + menu and the larger editor share.
+    val busy = controller.draftBusy
+    // The field locks while a delivery runs; unlocking a focused field shows the keyboard again.
+    // A Send with the keyboard down drops focus first, so the keyboard stays down once it settles.
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(busy) { if (busy && !imeVisible) focusManager.clearFocus() }
+    // Files hold the draft back until each is uploaded for this very target.
+    val attachReady = attachState == AttachmentsState.None || attachState == AttachmentsState.Ready
+    // Why Insert is off, named in the + menu; the desktop is never moved for it (TC-RCPT-4).
+    val coreNeedsControl = connection.node.backend == io.github.erikfrish.herdline.data.Backend.HerdrCore &&
+        view?.panes?.firstOrNull { it.id == key.pane }?.interactive != true
+    val insertBlocked = if (coreNeedsControl && binding == Binding.Bound && !draft.blank && !draft.unsettled) {
+        InsertBlock.Refused("takes_size")
+    } else insertBlock(
+        sending = waiting,
+        withdrawing = withdrawing != null,
+        draft = draft,
+        binding = binding,
+        attachments = attachState,
+        insert = check?.insert,
+        desktopElsewhere = reading && desktop != key.pane,
+    )
+    val insertEnabled = insertBlocked == null
+    val endpoint = endpointRoute(reading, draft.instance, submit = true, checkedPane = checkedPane)
+    val gates = slotGates(
+        free = !busy && draft.mayDeliver(binding) && attachReady && !mismatched,
+        sendGate = sendGate,
+        check = check,
+        paneWorking = paneWorking,
+        endpoint = endpoint,
+        endpointSteer = endpointSteer,
+        probe = probe,
+        bound = draft.instance != null,
+        staged = draft.attachments.isNotEmpty(),
+        // The endpoint's steer where the program has one; the pane's paste is OMP's alone.
+        steers = if (endpoint) agentNamed(draft.agent, Harness.steerAgents) else check?.program == "omp",
+    )
+    val sendEnabled = gates.sendEnabled
+    val steerEnabled = gates.steerEnabled
+    // Whether Steer is the working agent's verb here, from the route alone:
+    // never from the text, so the slot's face does not flip while typing.
+    val steerRoute = gates.steerRoute
+    // Why Steer is off with text in the field, in Steer's own words: a disabled slot is never silent.
+    val steerHold = silentSendHold(steerEnabled, holdsDraft, controller.sending, draft.unsettled, resizingReason(check?.steer?.takeIf { !it.ok }?.reason))
+    val rebind = NoticeAction(stringResource(R.string.composer_rebind)) { controller.rebind() }
+    // Move here: offered where moveHere would go through; for unlocked text,
+    // which may already be in its pane, only after a confirmation (R5); onto a
+    // held tab, refused in words, not by a missing button (R6).
+    val sourceUnlocked = draft.sent?.state == SentState.Unlocked
+    val moveOffer = moveHereOffer(busy, viewed?.let { store.get(key.copy(pane = it)) }, sourceUnlocked)
+    val moveHereAction = when (moveOffer) {
+        MoveHereOffer.Offered -> NoticeAction(stringResource(R.string.composer_move_here), tag = "composer:move_here") {
+            viewed?.let { controller.moveHere(it) }
+        }
+        MoveHereOffer.ConfirmUnlocked -> NoticeAction(stringResource(R.string.composer_move_here), tag = "composer:move_here") {
+            moveAsk = viewed
+        }
+        MoveHereOffer.TargetHeld, MoveHereOffer.Hidden -> null
+    }
+    val checkDescription = stringResource(R.string.composer_check_description)
+    val unlock = NoticeAction(stringResource(R.string.composer_unlock)) { unlockAsk = true }
+    val checkAction = NoticeAction(stringResource(R.string.composer_check), description = checkDescription, onClick = onOpenTerminal)
+    val openTerminal = NoticeAction(stringResource(R.string.composer_open_terminal), onClick = onOpenTerminal)
+    val insertNoEnter = NoticeAction(stringResource(R.string.composer_insert_no_enter), tag = "composer:insert_no_enter") { controller.deliver(submit = false) }.takeIf { insertEnabled }
+
+    val panel = if (checkedPane) QueuePanel.Hidden else if (unlistedSteers) unlistedQueuePanel(probe, draft, draft.instance?.path) else queuePanel(probe)
+    // Which single notice the slot shows, highest priority first (composerNotice).
+    val model = composerNotice(
+        NoticeFacts(
+            binding = binding,
+            holdsDraft = holdsDraft,
+            unsettled = draft.unsettled,
+            pending = pending != null,
+            steer = steer,
+            sent = draft.sent,
+            sentHasIngressId = ingressId(draft.sent) != null,
+            steadyUnknown = steadyUnknown,
+            mismatched = mismatched,
+            targetGone = targetGone,
+            unlockedShown = unlockedNoticeShown(draft),
+            blocked = blocked,
+            refused = refusal != null,
+            reading = reading,
+            desktopElsewhere = desktop != key.pane,
+            steerRoute = steerRoute,
+            queueVerb = queueVerb,
+            attachReady = attachReady,
+            panelUnsupported = panel is QueuePanel.Unsupported,
+            remoteDraftConfirmed = remoteDraftConfirmed(check),
+            // Chat shows a confirmed message as its own bubble: no notice repeats it.
+            sentShown = sentNoticeShown(draft.sent, value.text, noticeLive) && !(reading && draft.sent?.state == SentState.Confirmed),
+        ),
+    )
+    val primary: Notice? = when (model) {
+        null -> null
+        is ComposerNotice.Offline -> Notice(
+            stringResource(if (model.held) R.string.composer_offline_held else R.string.composer_offline),
+        )
+        ComposerNotice.Pending -> Notice(stringResource(R.string.composer_pending), warning = false)
+        is ComposerNotice.SteerWorking -> Notice(
+            stringResource(if (model.notShown) R.string.steer_not_shown else R.string.steer_pending),
+            warning = false,
+            // Steer's own progress keeps it in the slot.
+            role = NoticeRole.Working,
+        )
+        is ComposerNotice.SteerLeft -> when (model.kind) {
+            // Only the paste's confirmation is missing: what the box holds is unknown.
+            SteerLeft.NotShown -> Notice(stringResource(R.string.steer_left_not_shown), openTerminal)
+            SteerLeft.Expired -> Notice(stringResource(R.string.steer_expired), openTerminal)
+            SteerLeft.Left -> Notice(stringResource(R.string.steer_left), openTerminal)
+        }
+        ComposerNotice.IngressUncertain -> Notice(
+            stringResource(if (controller.checkUnknown) R.string.ingress_check_unknown else R.string.ingress_uncertain),
+            NoticeAction(stringResource(R.string.composer_check), tag = "composer:ingress_check", description = stringResource(R.string.ingress_check_description)) {
+                controller.ingressCheck()
+            }.takeIf { !controller.checking },
+            unlock,
+        )
+        ComposerNotice.InPane -> Notice(
+            stringResource(inPaneNotice(draft.sent)),
+            checkAction,
+            unlock,
+            warning = inPaneWatched,
+        )
+        // Asks first: the text may already be in the pane (lab.8.1 U).
+        ComposerNotice.Uncertain -> Notice(stringResource(R.string.composer_uncertain), checkAction, unlock)
+        ComposerNotice.BootChanged -> Notice(stringResource(R.string.composer_restarted, draftTitle), rebind)
+        ComposerNotice.AgentChanged -> Notice(
+            stringResource(R.string.composer_agent_changed, check?.agent ?: stringResource(R.string.composer_plain_terminal), draft.agent ?: stringResource(R.string.composer_plain_terminal)),
+            rebind,
+        )
+        ComposerNotice.AgentRestarted -> Notice(
+            stringResource(R.string.composer_agent_restarted, check?.agent ?: draft.agent ?: ""),
+            rebind,
+        )
+        // Written before this pane's session was read; Rebind binds it to the one read now.
+        ComposerNotice.InstanceUnknown -> Notice(
+            stringResource(R.string.composer_instance_unknown),
+            rebind.takeIf { draft.instance == null && readInstance != null },
+        )
+        // Onto a held tab the move is refused in words, not by a missing button (R6).
+        ComposerNotice.PaneGone -> Notice(
+            stringResource(if (moveOffer == MoveHereOffer.TargetHeld) R.string.composer_pane_gone_target_held else R.string.composer_pane_gone),
+            moveHereAction,
+        )
+        ComposerNotice.DraftFor -> Notice(
+            stringResource(
+                when {
+                    moveOffer == MoveHereOffer.TargetHeld -> R.string.composer_draft_for_target_held
+                    sourceUnlocked -> R.string.composer_draft_for_unlocked
+                    else -> R.string.composer_draft_for
+                },
+                draftPath,
+            ),
+            NoticeAction(stringResource(R.string.composer_open_pane), tag = "composer:open_pane") { onOpenPane(key.pane) },
+            moveHereAction,
+        )
+        ComposerNotice.Unlocked -> Notice(
+            stringResource(R.string.composer_unlocked),
+            checkAction,
+            NoticeAction(stringResource(R.string.composer_dismiss), tag = "composer:unlocked_dismiss") { controller.acknowledge() },
+        )
+        // CT-1 S6: the pane read here isn't on the desktop, so the check
+        // can't see its terminal. Insert keeps its own check; only the
+        // labelled Show moves the desktop, and nothing is resent.
+        ComposerNotice.TargetUnchecked -> Notice(
+            stringResource(R.string.reason_target_unchecked, draftTitle),
+            insertNoEnter,
+            NoticeAction(stringResource(R.string.focus_reading_shared, draftTitle), tag = "composer:show_shared") { onShowShared(key.pane) },
+        )
+        // Steer has the slot, Queue this notice's labelled action: whichever
+        // the route allows stays one visible tap away. A refusal or held
+        // files outrank it; a held Steer says why here, in its words.
+        ComposerNotice.WorkingQueue -> Notice(
+            steerHold?.let { stringResource(holdRes(it, SlotFace.Steer)) } ?: stringResource(R.string.steer_working_queue),
+            NoticeAction(
+                stringResource(R.string.composer_queue),
+                tag = "composer:queue_action",
+                enabled = sendEnabled,
+            ) { controller.send() },
+            warning = false,
+            role = NoticeRole.WorkingQueue,
+        )
+        is ComposerNotice.Blocked -> when (val code = model.code) {
+            // The compact panel already explains this refusal and opens its full hook diagnostic.
+            REASON_UNSUPPORTED -> Notice(reasonText(code), cause = code)
+            // Insert goes only where its own check passes; Send stays disabled.
+            "agent_working" -> {
+                // Steer, where the route has it, is the slot's own face.
+                // Staged images on an OMP pane need a usable control endpoint: that is why there is
+                // no Steer, ahead of any other reason. Else, where there is no Steer, the reason the
+                // card gives for it (§3.5), else the plain one.
+                val noControl = draft.attachments.isNotEmpty() && ompControlMissing(draft.agent, probe)
+                val working = if (noControl) stringResource(R.string.omp_no_control) else
+                    controlReason(draft.agent, HarnessKey.SteerQueue, R.string.control_steer_unavailable)
+                        ?: stringResource(R.string.reason_agent_working)
+                val steering = stringResource(if (endpointSteer) R.string.steer_help_endpoint else R.string.steer_help_short)
+                Notice(
+                    text = if (!steerRoute) working else steerHold?.let { stringResource(holdRes(it, SlotFace.Steer)) } ?: steering,
+                    first = insertNoEnter,
+                    role = if (steerRoute) NoticeRole.Working else NoticeRole.Other,
+                    fittedWorkingTexts = if (fit.reservesWorkingNotice(fittedChat, draft.agent, probe, checkedPane)) listOf(
+                        working, steering, stringResource(R.string.composer_checking_steer),
+                        stringResource(R.string.composer_checking_resizing_steer), stringResource(R.string.reason_unsettled),
+                    ) else emptyList(),
+                )
+            }
+            // The reason with the pane's actual rows; the offers are optional
+            // and none of them lowers the 12-row rule (parent decision, lab.8).
+            "too_short" -> {
+                val tabZoomed = view?.panes?.firstOrNull { it.id == key.pane }
+                    ?.let { p -> view?.tabs?.firstOrNull { it.id == p.tab } }?.zoomed
+                val offered = offers(tabZoomed)
+                val reason = shortPaneText(frame, key.pane)
+                val actions = offered.mapNotNull { offer ->
+                    when (offer) {
+                        ShortPaneOffer.Zoom -> NoticeAction(stringResource(R.string.zoom_shared), tag = "composer:zoom", onClick = onZoom)
+                        // The same field and draft stay; only the keyboard goes.
+                        ShortPaneOffer.HideKeyboard -> NoticeAction(stringResource(R.string.composer_hide_keyboard), tag = "composer:hide_keyboard") {
+                            keyboard?.hide()
+                        }
+                        ShortPaneOffer.Portrait -> null
+                    }
+                }
+                Notice(
+                    if (ShortPaneOffer.Portrait in offered) stringResource(R.string.composer_portrait_reaches_send, reason) else reason,
+                    actions.getOrNull(0),
+                    actions.getOrNull(1),
+                )
+            }
+            // HG-VIS: the phone doesn't draw all of the target's box (OMP) or
+            // its cursor row (any other pane). The draft stays as it is; only
+            // the user shows more, never the app on its own.
+            "editor_hidden", "target_not_visible" -> {
+                val hide = NoticeAction(stringResource(R.string.composer_hide_keyboard), tag = "composer:hide_keyboard") {
+                    keyboard?.hide()
+                }.takeIf { imeVisible }
+                Notice(reasonText(code), hide)
+            }
+            REMOTE_DRAFT -> Notice(
+                stringResource(if (insertEnabled) R.string.composer_remote_draft else R.string.composer_remote_draft_no_append),
+                // The one action here that delivers the draft: filled.
+                NoticeAction(stringResource(R.string.composer_append), tag = "composer:append", primary = true) { controller.deliver(submit = false) }.takeIf { insertEnabled },
+                NoticeAction(
+                    stringResource(R.string.composer_clear_in_terminal),
+                    description = stringResource(R.string.composer_clear_in_terminal_description),
+                    onClick = onOpenTerminal,
+                ),
+            )
+            // UR4: each unreadable-box cause says what was measured. Only rows
+            // measured under the box, or OMP's measured question (UR4b), send
+            // the user to Terminal. Insert, Steer's start and the precheck all
+            // refuse before anything is written, so the words say "Nothing
+            // sent"; a refused steer Enter is SteerPhase.Left, never this.
+            "editor_list_below", "editor_dialog_open" -> Notice(
+                reasonText(code),
+                NoticeAction(stringResource(R.string.composer_open_terminal), tag = "composer:open_terminal", onClick = onOpenTerminal),
+            )
+            // RZ-u-2: Herdr lays the pane out for whichever client last typed
+            // into or focused it; focusing it here gives it this phone's size,
+            // and the checks then read the real box again. Only on a tap; in
+            // Chat on a pane the desktop isn't on, the words say it moves the
+            // desktop too (CT-1 §6, case M), and it is the notice's one move.
+            "pane_sized_elsewhere" -> {
+                val moves = reading && desktop != key.pane
+                Notice(
+                    reasonText(code) + " " + stringResource(if (moves) R.string.fit_pane_moves_desktop else R.string.fit_pane_crops_desktop),
+                    NoticeAction(
+                        stringResource(if (moves) R.string.composer_fit_pane_moves else R.string.composer_fit_pane),
+                        tag = "composer:fit_pane",
+                        description = stringResource(if (moves) R.string.composer_fit_pane_moves_spoken else R.string.composer_fit_pane_spoken, draftTitle),
+                    ) { onFitPane(key.pane) },
+                )
+            }
+            "popup_open", "not_visible", "scrolled" -> Notice(reasonText(code), openTerminal)
+            else -> Notice(stringResource(causeRes(code, panel), (panel as? QueuePanel.Unusable)?.reason.orEmpty()), cause = code)
+        }
+        ComposerNotice.AttachHeld -> Notice(stringResource(R.string.attachment_held), warning = attachState != AttachmentsState.Uploading)
+        ComposerNotice.Sent -> draft.sent?.let { sent ->
+            val reuse = NoticeAction(stringResource(R.string.composer_reuse)) { controller.reuse(sent.text) }
+            Notice(
+                stringResource(sentNoticeText(sent), sentNoticeName(sent, draftTitle)),
+                if (sentNoticeChecks(sent)) checkAction else reuse,
+                reuse.takeIf { sentNoticeChecks(sent) },
+                warning = false,
+            )
+        }
+    }
+    // The slot's verb: Steer only where the shown notice leaves Queue in reach.
+    val face = slotFace(steerRoute, queueVerb, primary?.role ?: NoticeRole.None)
+    val slotEnabled = if (face == SlotFace.Steer) steerEnabled else sendEnabled
+    val slotGate = if (face == SlotFace.Steer) check?.steer else check?.send
+    val notice = primary ?: when (val hold = silentSendHold(slotEnabled, holdsDraft, controller.sending, draft.unsettled, resizingReason(slotGate?.takeIf { !it.ok }?.reason)).takeUnless {
+        reading && !mismatched && panel is QueuePanel.Unsupported
+    }) {
+        // Never a silent dead slot: while a reason settles, or the tap is
+        // being checked, the slot says so in its own verb (lab.8 Chat
+        // report), and names a resize the check sees right now (10018 RZ-text).
+        null -> null
+        SendHold.Unsettled -> Notice(stringResource(holdRes(hold, face)), role = if (face == SlotFace.Steer) NoticeRole.Working else NoticeRole.Other)
+        else -> Notice(stringResource(holdRes(hold, face)), warning = false, role = if (face == SlotFace.Steer) NoticeRole.Working else NoticeRole.Other)
+    }
+    val slotHint = if (face == SlotFace.Steer) {
+        stringResource(R.string.steer_route, draftTitle)
+    } else {
+        stringResource(R.string.chat_send_route, draftTitle).takeIf { reading }
+    }
+    val slotTap: () -> Unit = if (face == SlotFace.Steer) controller::steerTap else controller::send
+
+    // U6-WRONG-TAB: the panel speaks of the draft's pane (its probe, queue and
+    // withdraw); while the draft is for a pane other than the one read, it
+    // would read as this tab's state, so only the slot's Draft for notice
+    // speaks. The probe keeps running for queueSettled.
+    if (reading && !mismatched) {
+        // An unusable endpoint the notice names is said there, once: the panel's line of the same cause goes.
+        IngressQueuePanel(
+            besideNotice(panel, noticeCause(refusal, steadyPrecheck, notice?.cause)),
+            withdrawing,
+            controller.withdrawNote,
+            controller::withdraw,
+            onPromote = if (agentNamed(draft.agent, Harness.queueAgents)) controller::promote else null,
+        )
+    }
+
+    // Compact (J2): the notice is the field's top line (ComposerBand); its
+    // actions sit in the band. Side: its own unpadded block above the band.
+    if (fit.noticeBlock) {
+        notice?.let {
+            val modifier = Modifier.fillMaxWidth().padding(bottom = fit.noticeGap.dp).testTag("composer:notice")
+            if (it.fittedWorkingTexts.isNotEmpty()) {
+                FittedWorkingNotice(it.text, it.fittedWorkingTexts, it.first, accent, modifier)
+            } else {
+                NoticeRow(it, accent, modifier, padded = fit.noticePadded, lines = fit.noticeLines(LocalDensity.current.fontScale))
+            }
+        }
+    }
+
+    val chips: @Composable (Modifier) -> Unit = { modifier ->
+        AttachmentChips(
+            attachments = draft.attachments,
+            progress = controller.progress,
+            target = controller.composerTarget(),
+            host = connection.node.title,
+            enabled = !busy,
+            onRemove = { controller.removeAttachment(it.id) },
+            onRetry = { withConsent { controller.upload(it.id) } },
+            modifier = modifier,
+        )
+    }
+    // Compact and Side have no room for the chip row (J2): the To-line
+    // counts the files and the larger editor shows their chips (§2.6).
+    if (fit.chips) chips(Modifier)
+    beforeInput?.invoke()
+    // The To-line names the node first, qualified as Inbox and Tabs do when two share a name (W10152).
+    val toHost = hostLabels((context.applicationContext as? HerdlineApp)?.connections?.collectAsState()?.value?.values?.map { it.node }.orEmpty())[connection.node.id]
+        ?: connection.node.title
+    if (modelSheet && controlOn && control != null) OmpModelSheet(control, rememberTspColors(accent)) { modelSheet = false }
+    ComposerBand(
+        value = value,
+        onValueChange = controller::edit,
+        accent = accent,
+        title = draftTitle,
+        destinationMismatch = mismatched,
+        view = presentation,
+        toHost = toHost,
+        toPane = if (mismatched) key.pane else viewed,
+        sendHint = slotHint,
+        agentStatus = check?.status,
+        readOnly = busy || !sessionReady,
+        fieldCanFocus = sessionReady,
+        menu = menu,
+        // Chat talks to the agent: the terminal-only keys stay in Terminal.
+        menuItems = if (reading) menuItems - setOf(ComposerAction.Insert, ComposerAction.TerminalKeyboard) else menuItems,
+        fit = fit,
+        attachmentsLine = if (fit.chips) {
+            null
+        } else {
+            attachmentsLine(draft.attachments, controller.uploads.keys.toSet(), controller.composerTarget())?.let { attachmentsLineText(it) }
+        },
+        noticeActions = if (fit.noticeBlock) emptyList() else listOfNotNull(notice?.first, notice?.second),
+        inlineNotice = notice?.text?.takeIf { !fit.noticeBlock },
+        onMenu = { menu = it },
+        insertEnabled = insertEnabled,
+        insertReason = insertBlocked?.let { stringResource(insertBlockRes(it)) },
+        sendEnabled = slotEnabled,
+        face = face,
+        onInsert = { controller.deliver(submit = false) },
+        onSend = slotTap,
+        sends = controller.sends,
+        onTerminalKeyboard = {
+            menu = false
+            onTerminalKeyboard()
+        },
+        onLargerEditor = {
+            menu = false
+            editorOpen = true
+        },
+        onFieldFocus = onFieldFocus,
+        // In flight the draft is sending, not locked (QA HB2-w); held once it stays unconfirmed.
+        locked = draft.unsettled && !waiting,
+        inFlight = waiting,
+        namesPane = !reading,
+        // While Chat's agent works, the empty slot is its Stop; typing turns it back into Send or Steer.
+        onStop = outbox?.takeIf { reading }?.of(key.pane)?.workingFooter?.takeIf { !it.stopping }?.onStop,
+        focusAsk = focusAsk,
+        tspBar = when {
+            tspOn && tspLive != null -> {
+                { TspBarParts(tspComposer(tspView.dock), tspLive, rememberTspColors(accent)) }
+            }
+            controlOn && control != null -> {
+                {
+                    val cost = remember(chatKept?.history?.entries) { chatKept?.history?.entries?.let { sessionCost(it) }?.takeIf { it > 0 }?.let { replyCost(it) } }
+                    val scope = rememberCoroutineScope()
+                    OmpControlBar(controlModels, cost, rememberTspColors(accent), onModel = { modelSheet = true }, onEffort = { scope.launch { control.cycleThinking() } })
+                }
+            }
+            else -> null
+        },
+        onAttachImage = { menu = false; withConsent { pickImages.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
+        onAttachFile = { menu = false; withConsent { pickFiles.launch(arrayOf("*/*")) } },
+        attachReason = when (attachBlocked) {
+            null -> null
+            AttachBlock.NotConnected -> stringResource(R.string.attach_not_connected)
+            AttachBlock.Held -> stringResource(R.string.composer_locked_reason)
+            AttachBlock.Sending -> stringResource(R.string.composer_sending)
+            AttachBlock.Rebind -> stringResource(R.string.attach_confirm_pane)
+            AttachBlock.NeedsAgent -> controlReason(draft.agent, HarnessKey.Media, R.string.control_attach_unavailable)
+                ?: stringResource(R.string.attach_needs_agent)
+            AttachBlock.Full -> stringResource(R.string.attach_full, MAX_ATTACHMENTS)
+        },
+    )
+
+    consentAsk?.let { (node, action) ->
+        ConfirmDialog(
+            title = stringResource(R.string.attach_consent_title, node.title),
+            text = stringResource(R.string.attach_consent_body, node.title),
+            confirm = stringResource(R.string.attach_consent_ok, node.title),
+            onConfirm = {
+                consentAsk = null
+                consent.grant(node)
+                // The host may have changed under the dialog: then the action asks again.
+                withConsent(action)
+            },
+            onDismiss = { consentAsk = null },
+        )
+    }
+
+    if (unlockAsk) {
+        ConfirmDialog(
+            title = stringResource(R.string.composer_unlock),
+            text = stringResource(R.string.composer_unlock_warning),
+            confirm = stringResource(R.string.composer_unlock),
+            onConfirm = {
+                unlockAsk = false
+                controller.unlock()
+            },
+            onDismiss = { unlockAsk = false },
+        )
+    }
+
+    // Unlocked text may already be in its own pane: moving it here asks first (R5).
+    moveAsk?.let { to ->
+        ConfirmDialog(
+            title = stringResource(R.string.composer_move_here),
+            text = stringResource(R.string.composer_move_unlocked_warning, draftPath),
+            confirm = stringResource(R.string.composer_move_here),
+            onConfirm = {
+                moveAsk = null
+                controller.moveHere(to)
+            },
+            onDismiss = { moveAsk = null },
+        )
+    }
+
+    if (editorOpen) {
+        LargerEditor(
+            value = value,
+            onValueChange = controller::edit,
+            accent = accent,
+            title = draftTitle,
+            agentStatus = check?.status,
+            view = presentation,
+            toHost = toHost,
+            toPane = if (mismatched) key.pane else viewed,
+            sendHint = slotHint,
+            readOnly = busy || !sessionReady,
+            fieldCanFocus = sessionReady,
+            sendEnabled = slotEnabled,
+            face = face,
+            insertEnabled = insertEnabled,
+            onInsert = { controller.deliver(submit = false) },
+            onSend = slotTap,
+            sends = controller.sends,
+            onFieldFocus = onFieldFocus,
+            onDismiss = { editorOpen = false },
+            locked = draft.unsettled && !waiting,
+            inFlight = waiting,
+            notice = notice,
+            chips = chips,
+        )
+    }
+
+    // A held source or target refuses the move: the dialog's Replace and
+    // Append are never offered onto text that may already be in its pane.
+    controller.moveConflict?.takeIf { !moveRefused(busy, store.get(key.copy(pane = it))) }?.let { to ->
+        val toTitle = view?.composerTitle(to) ?: to
+        AlertDialog(
+            onDismissRequest = { controller.moveConflict = null },
+            title = { Text(stringResource(R.string.composer_has_draft, toTitle)) },
+            text = { Text(stringResource(R.string.composer_has_draft_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    controller.moveConflict = null
+                    controller.moveHere(to, MoveResolution.Replace)
+                }) { Text(stringResource(R.string.composer_replace)) }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        controller.moveConflict = null
+                        controller.moveHere(to, MoveResolution.Append)
+                    }) { Text(stringResource(R.string.composer_append)) }
+                    TextButton(onClick = { controller.moveConflict = null }) {
+                        Text(stringResource(R.string.composer_cancel))
+                    }
+                }
+            },
+        )
+    }
+}

@@ -18,6 +18,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import io.github.erikfrish.herdline.R
+import io.github.erikfrish.herdline.ui.components.FittedWorkingNotice
+import io.github.erikfrish.herdline.ui.components.NoticeAction
 import io.github.erikfrish.herdline.ui.theme.HerdlineTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule

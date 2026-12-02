@@ -1,0 +1,937 @@
+/* Part of Bellterm, Copyright (c) 2026 Terry Wang, Apache-2.0. Modified for Herdline, 2026: Herdline identity and app changes. */
+package io.github.erikfrish.herdline.ui.session
+
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ContextWrapper
+import android.os.Build
+import android.view.HapticFeedbackConstants
+import android.view.Window
+import android.view.WindowManager
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import io.github.erikfrish.herdline.HerdlineApp
+import io.github.erikfrish.herdline.R
+import io.github.erikfrish.herdline.core.AgentStatus
+import io.github.erikfrish.herdline.core.Connection
+import io.github.erikfrish.herdline.core.Native
+import io.github.erikfrish.herdline.core.Pane
+import io.github.erikfrish.herdline.core.RenderFrame
+import io.github.erikfrish.herdline.core.ShellView
+import io.github.erikfrish.herdline.core.Tab
+import io.github.erikfrish.herdline.core.Viewport
+import io.github.erikfrish.herdline.core.paneTitle
+import io.github.erikfrish.herdline.ui.chat.ChatType
+import io.github.erikfrish.herdline.ui.chat.chatColors
+import io.github.erikfrish.herdline.ui.components.ChatIcon
+import io.github.erikfrish.herdline.ui.components.ConnectionGlyph
+import io.github.erikfrish.herdline.ui.components.SplitDownIcon
+import io.github.erikfrish.herdline.ui.components.SplitRightIcon
+import io.github.erikfrish.herdline.ui.components.TerminalIcon
+import io.github.erikfrish.herdline.ui.components.glide
+import io.github.erikfrish.herdline.ui.components.motionAllowed
+import io.github.erikfrish.herdline.ui.components.motionSpec
+import io.github.erikfrish.herdline.ui.glass.GlassButton
+import io.github.erikfrish.herdline.ui.glass.GlassMenu
+import io.github.erikfrish.herdline.ui.glass.GroupShape
+import io.github.erikfrish.herdline.ui.glass.IconBadge
+import io.github.erikfrish.herdline.ui.terminal.TerminalView
+import io.github.erikfrish.herdline.ui.theme.color
+import kotlin.math.max
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+/** How much of a failed install or update the state card shows. */
+private const val SETUP_OUTPUT_LINES = 40
+
+/** REJECT, the closest haptic to a bell, exists from API 30; older devices get a long press. */
+internal val BellHaptic =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
+
+private fun pasteClipboard(context: android.content.Context, connection: Connection, pane: String?) {
+    val clip = context.getSystemService(ClipboardManager::class.java).primaryClip ?: return
+    val text = (0 until clip.itemCount).joinToString("") { clip.getItemAt(it).coerceToText(context) }
+    if (text.isNotEmpty()) connection.paste(pane, text)
+}
+
+internal fun terminalListener(
+    app: HerdlineApp,
+    connection: Connection,
+    view: TerminalView,
+    ready: () -> Boolean,
+    onCell: (Int) -> Unit,
+    drew: (Viewport?) -> Unit,
+    onLatchCleared: (Int) -> Unit,
+    onPaneTapped: (String) -> Unit,
+    /** Any key, text or scroll the user sent from the terminal: they found their way in. */
+    onUsed: () -> Unit,
+) = object : TerminalView.Listener {
+    private fun pane() = view.frame?.panes?.firstOrNull { it.focused }?.id
+
+    override fun onGrid(cols: Int, rows: Int, cellWidth: Int, cellHeight: Int) {
+        app.settings.lastGrid = intArrayOf(cols, rows, cellWidth, cellHeight)
+        onCell(cellHeight)
+        connection.resize(cols, rows, cellWidth, cellHeight)
+    }
+
+    override fun onViewport(viewport: Viewport?) = drew(viewport)
+
+    override fun onFocusPane(pane: RenderFrame.PaneArea) {
+        if (!ready()) return
+        onPaneTapped(pane.id)
+        connection.focusPane(pane.id)
+    }
+
+    override fun onTap(pane: RenderFrame.PaneArea?, column: Int, row: Int) {
+        if (ready()) connection.touch(pane?.id ?: "", Native.TOUCH_TAP, column, row)
+    }
+
+    override fun onScroll(pane: RenderFrame.PaneArea?, column: Int, row: Int, up: Boolean, lines: Int) {
+        if (!ready()) return
+        onUsed()
+        connection.touch(pane?.id ?: "", if (up) Native.TOUCH_SCROLL_UP else Native.TOUCH_SCROLL_DOWN, column, row, lines)
+    }
+
+    override fun onKey(keyCode: Int, metaState: Int, unicode: Int, repeat: Boolean): Boolean {
+        if (!ready()) return false
+        onUsed()
+        return connection.key(pane(), keyCode, metaState, unicode, repeat)
+    }
+
+    override fun onText(text: String) {
+        if (!ready()) return
+        onUsed()
+        connection.text(pane(), text)
+    }
+
+    override fun onChord(codepoint: Int, metaState: Int) {
+        if (!ready()) return
+        onUsed()
+        connection.chord(pane(), codepoint, metaState)
+    }
+
+    override fun onCopy(startColumn: Int, startRow: Int, endColumn: Int, endRow: Int) {
+        val text = connection.selectionText(startColumn, startRow, endColumn, endRow)
+        if (text.isNotEmpty()) {
+            view.context.getSystemService(ClipboardManager::class.java)
+                .setPrimaryClip(ClipData.newPlainText("Herdline", text))
+        }
+    }
+
+    override fun onPaste() {
+        if (!ready()) return
+        onUsed()
+        pasteClipboard(view.context, connection, pane())
+    }
+
+    override fun onFontSize(sp: Float) {
+        app.settings.update { it.copy(fontSize = sp.coerceIn(8f, 24f)) }
+    }
+
+    override fun onModifiersConsumed() = onLatchCleared(0)
+}
+
+/**
+ * The session ⋮, in the same groups at every width: the tab, the shared pane
+ * actions (phone only; [paneActions] false on wide layouts, where the pane
+ * toolbar has them), then Settings above Disconnect…. In a short window
+ * ([settingsFirst], a phone held sideways) the menu cannot show every row, so
+ * Settings and Disconnect… come first and stay reachable without scrolling
+ * (lab.6 limit, DR10). Workspace actions live on the workspace rows of the
+ * Tabs sheet and sidebar.
+ */
+@Composable
+internal fun SessionMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    connection: Connection,
+    workspaceId: String?,
+    tabId: String?,
+    tabLabel: String?,
+    pane: String?,
+    /** The tab has more than one pane: closing its only pane would close the tab. */
+    split: Boolean,
+    paneActions: Boolean,
+    settingsFirst: Boolean,
+    onPrompt: (Prompt) -> Unit,
+    onDisconnect: () -> Unit,
+    /** Set while the link is lost: Retry stays here when the outage strip is hidden. */
+    onReconnect: (() -> Unit)?,
+    onSettings: () -> Unit,
+    /** Opens "What works here"; null when the focused pane runs no Herdr agent. */
+    onWorksHere: (() -> Unit)? = null,
+) {
+    @Composable
+    fun item(
+        label: Int,
+        icon: ImageVector,
+        enabled: Boolean = true,
+        destructive: Boolean = false,
+        tag: String? = null,
+        run: () -> Unit,
+    ) {
+        val color = (if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+            .let { if (enabled) it else it.copy(alpha = 0.38f) }
+        DropdownMenuItem(
+            text = { Text(stringResource(label), color = color) },
+            leadingIcon = { Icon(icon, null, tint = color.copy(alpha = 0.8f), modifier = Modifier.size(20.dp)) },
+            enabled = enabled,
+            onClick = { onDismiss(); run() },
+            contentPadding = PaddingValues(horizontal = 18.dp),
+            modifier = if (tag != null) Modifier.testTag(tag) else Modifier,
+        )
+    }
+
+    @Composable
+    fun divider() = HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+
+    @Composable
+    fun account() {
+        item(R.string.settings, Icons.Default.Settings, tag = "session:menu:settings") { onSettings() }
+        onReconnect?.let { item(R.string.reconnect, Icons.Default.Refresh, tag = "session:menu:reconnect") { it() } }
+        item(R.string.session_disconnect, Icons.AutoMirrored.Filled.ExitToApp, destructive = true, tag = "session:menu:disconnect") { onDisconnect() }
+    }
+
+    GlassMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        if (settingsFirst) {
+            account()
+            divider()
+        }
+        item(R.string.new_tab, Icons.Default.Add, workspaceId != null, tag = "session:menu:new_tab") { workspaceId?.let { onPrompt(Prompt.NewTab(it)) } }
+        item(R.string.new_workspace, Icons.Default.AddCircle, tag = "session:menu:new_workspace") { onPrompt(Prompt.NewWorkspace(workspaceId)) }
+        item(R.string.rename_tab, Icons.Default.Edit, tabId != null) { tabId?.let { onPrompt(Prompt.RenameTab(it, tabLabel.orEmpty())) } }
+        item(R.string.session_close_tab, Icons.Default.Close, tabId != null, destructive = true) { tabId?.let { onPrompt(Prompt.CloseTab(it, tabLabel.orEmpty())) } }
+        onWorksHere?.let {
+            divider()
+            item(R.string.harness_works_here, Icons.Default.Info, tag = "session:menu:works_here") { it() }
+        }
+        if (paneActions) {
+            divider()
+            item(R.string.session_split_right_shared, SplitRightIcon, pane != null) { pane?.let { connection.split(it, "right") } }
+            item(R.string.session_split_down_shared, SplitDownIcon, pane != null) { pane?.let { connection.split(it, "down") } }
+            // As in the pane toolbar: the only pane is closed with its tab, by Close tab.
+            if (split) {
+                item(R.string.session_close_pane, Icons.Default.Close, pane != null, destructive = true) { pane?.let { onPrompt(Prompt.ClosePane(it)) } }
+            }
+        }
+        if (!settingsFirst) {
+            divider()
+            account()
+        }
+    }
+}
+
+/** The header's one-tap way to what needs the user: the next agent asking, or the working ones. */
+@Composable
+internal fun AttentionChip(label: String, color: Color, tag: String, spokenLabel: String = label, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(
+        modifier
+            .height(36.dp)
+            .clip(CircleShape)
+            .background(color.copy(alpha = 0.2f))
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = spokenLabel }
+            .padding(horizontal = 12.dp)
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+        Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * The session header's place (HEADER-COMPACT): the [tabName] on screen with a
+ * ▾, then on [twoLines] the link glyph and [PlaceLine] (workspace, n/N, marks,
+ * the desktop marker); on one line, in a short window, the glyph, the tab and
+ * n/N with the marks. A tap ([onClick]) goes to Tabs, where New tab is; a long
+ * press is the tab's Rename / Close ([TabMenu]), as on the strip. TalkBack
+ * reads one node: [spoken], with [marks] as its state.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun PlaceButton(
+    tabName: String,
+    workspace: String,
+    position: String?,
+    marked: Boolean,
+    desktopElsewhere: Boolean,
+    desktop: String?,
+    state: Connection.State,
+    twoLines: Boolean,
+    halo: Color,
+    spoken: String,
+    marks: String?,
+    onClick: () -> Unit,
+    onRename: (() -> Unit)?,
+    onClose: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = LocalHapticFeedback.current
+    var menu by remember { mutableStateOf(false) }
+    val canMenu = onRename != null && onClose != null
+    Box(
+        modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .combinedClickable(
+                role = Role.Button,
+                onClick = onClick,
+                onLongClick = if (canMenu) {
+                    {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        menu = true
+                    }
+                } else null,
+                onLongClickLabel = if (canMenu) stringResource(R.string.more) else null,
+            )
+            .semantics {
+                contentDescription = spoken
+                if (marks != null) stateDescription = marks
+            }
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .testTag("session:place"),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        // W10152: the host is drawn at any width; n/N gives way first, then the host wraps (ContextLine.kt).
+        Column(Modifier.clearAndSetSemantics { }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!twoLines) {
+                    ConnectionGlyph(state)
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(
+                    tabName,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false).testTag("session:title"),
+                )
+                Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!twoLines) PlaceLine(null, position, marked, desktopElsewhere, desktop = null, halo = halo)
+            }
+            if (twoLines) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ConnectionGlyph(state)
+                    PlaceLine(workspace, position, marked, desktopElsewhere, desktop, halo, Modifier.testTag("session:context"))
+                }
+            }
+        }
+        if (onRename != null && onClose != null) TabMenu(menu, onDismiss = { menu = false }, onRename = onRename, onClose = onClose)
+    }
+}
+
+/**
+ * One segmented control for the viewed pane: Chat or Terminal, both always
+ * labelled, the selected one under a pill. Chat reads OMP's transcript, so on
+ * any other pane it is dimmed and a tap explains why. [compact] (a header too
+ * tight for the words, SESSION-HDR-308) draws each segment as its glyph,
+ * still a selectable Tab spoken by its label.
+ *
+ * The pill is one indicator behind both segments, on the edges they were
+ * placed at: a tap glides it across, its leading edge first and the trailing
+ * one 25 ms after; anything else ([indicatorSnaps]) puts it there at once.
+ */
+@Composable
+internal fun ModeSwitch(chat: Boolean, chatAvailable: Boolean, accent: Color, compact: Boolean, onMode: (Boolean) -> Unit) {
+    val outline = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
+    val pill = accent.copy(alpha = 0.24f)
+    val ring = MaterialTheme.colorScheme.onSurface
+    val allowed = motionAllowed()
+    var chatEdges by remember { mutableStateOf<Edges?>(null) }
+    var terminalEdges by remember { mutableStateOf<Edges?>(null) }
+    val geometry = chatEdges?.let { c -> terminalEdges?.let { SegmentGeometry(c, it) } }
+    val start = remember { Animatable(0f) }
+    val end = remember { Animatable(0f) }
+    // Effect-only bookkeeping: the geometry the pill was last put on, and the mode a tap asked for.
+    val placed = remember { mutableStateOf<SegmentGeometry?>(null) }
+    val tappedTo = remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(geometry, chat) {
+        val now = geometry ?: return@LaunchedEffect
+        val to = if (chat) now.chat else now.terminal
+        val tapped = tappedTo.value == chat
+        tappedTo.value = null
+        val snaps = indicatorSnaps(placed.value, now, tapped) || !allowed
+        placed.value = now
+        if (snaps) {
+            start.snapTo(to.start)
+            end.snapTo(to.end)
+            return@LaunchedEffect
+        }
+        val forward = to.end > end.value
+        val (lead, leadTo) = if (forward) end to to.end else start to to.start
+        val (trail, trailTo) = if (forward) start to to.start else end to to.end
+        coroutineScope {
+            launch { lead.animateTo(leadTo, motionSpec(allowed, glide())) }
+            launch {
+                delay(25)
+                trail.animateTo(trailTo, motionSpec(allowed, glide()))
+            }
+        }
+    }
+    val pick = { toChat: Boolean ->
+        tappedTo.value = toChat
+        onMode(toChat)
+    }
+    Row(
+        Modifier
+            .height(36.dp)
+            .clip(CircleShape)
+            .border(1.dp, outline, CircleShape)
+            .drawBehind {
+                if (placed.value == null) return@drawBehind
+                val w = end.value - start.value
+                if (w <= 0f) return@drawBehind
+                val r = CornerRadius(size.height / 2)
+                drawRoundRect(pill, Offset(start.value, 0f), Size(w, size.height), r)
+                val s = 2.dp.toPx()
+                drawRoundRect(
+                    ring,
+                    Offset(start.value + s / 2, s / 2),
+                    Size(w - s, size.height - s),
+                    CornerRadius((size.height - s) / 2),
+                    style = Stroke(s),
+                )
+            }
+            .selectableGroup()
+            .testTag("session:mode"),
+    ) {
+        ModeSegment(stringResource(R.string.chat), chat, chatAvailable, "session:chat", ChatIcon.takeIf { compact }, state = stringResource(R.string.harness_chat_state), onEdges = { chatEdges = it }) { pick(true) }
+        ModeSegment(stringResource(R.string.chat_terminal), !chat, true, "session:terminal", TerminalIcon.takeIf { compact }, onEdges = { terminalEdges = it }) { pick(false) }
+    }
+}
+
+@Composable
+private fun ModeSegment(label: String, selected: Boolean, enabled: Boolean, tag: String, glyph: ImageVector?, state: String? = null, onEdges: (Edges) -> Unit, onClick: () -> Unit) {
+    val text = MaterialTheme.colorScheme.onSurface.let { if (enabled) it else it.copy(alpha = 0.38f) }
+    // A stateDescription replaces the Tab's own Selected, so a selected unavailable
+    // segment says both itself (M5-U1); unselected, it keeps the harness's reason (N1).
+    val unavailable = when {
+        enabled -> null
+        selected -> stringResource(R.string.chat_mode_unavailable_selected)
+        else -> state ?: stringResource(R.string.chat_mode_unavailable)
+    }
+    Box(
+        Modifier
+            .fillMaxHeight()
+            .widthIn(min = if (glyph != null) 48.dp else 52.dp)
+            .onPlaced {
+                val x = it.positionInParent().x
+                onEdges(Edges(x, x + it.size.width))
+            }
+            .clip(CircleShape)
+            // Unavailable says so by shape too, not by the dimming alone: a dashed
+            // ring, drawn inside the segment, so it costs no width. A selected one
+            // has the switch's pill ring instead.
+            .then(
+                if (enabled || selected) Modifier else Modifier.drawBehind {
+                    val w = 1.dp.toPx()
+                    drawRoundRect(
+                        text,
+                        Offset(w / 2, w / 2),
+                        Size(size.width - w, size.height - w),
+                        CornerRadius((size.height - w) / 2),
+                        style = Stroke(w, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx()))),
+                    )
+                },
+            )
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 10.dp)
+            .testTag(tag)
+            .then(if (unavailable != null) Modifier.semantics { stateDescription = unavailable } else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        // The pill's thick onSurface ring says which mode is on without the fill colour, at no
+        // width: both segments keep labelLarge's one weight, so switching never resizes them.
+        // As a glyph, the label is still what TalkBack reads, with the Tab's selected state.
+        if (glyph != null) {
+            Icon(glyph, label, Modifier.size(20.dp), tint = text)
+        } else {
+            Text(label, color = text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        }
+    }
+}
+
+/**
+ * The Panes row: on a split tab, the focused tab's panes as outlined chips,
+ * so a phone too narrow to read a split can still pick a pane by name. As the
+ * wide layout's pane toolbar ([toolbar]) it also carries Split, Zoom and Close
+ * pane. Zoom and splits are Herdr's and every attached client sees them, so
+ * each says "(shared)"; a phone shows one pane anyway, so Zoom there would
+ * change only the desktop and is left out.
+ */
+@Composable
+internal fun PaneBar(
+    panes: List<Pane>,
+    view: ShellView,
+    focused: String?,
+    zoomed: Boolean,
+    accent: Color,
+    toolbar: Boolean,
+    onPane: (String) -> Unit,
+    onZoom: () -> Unit,
+    onSplit: (String) -> Unit,
+    onClosePane: () -> Unit,
+) {
+    val split = panes.size > 1
+    Row(
+        Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (split) {
+            Text(
+                stringResource(R.string.session_panes),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+        LazyRow(
+            Modifier.weight(1f).testTag("session:panes"),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (split) {
+                itemsIndexed(panes, key = { _, pane -> pane.id }) { _, pane ->
+                    val chosen = pane.id == focused
+                    val outline = if (chosen) accent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
+                    Row(
+                        Modifier
+                            .height(30.dp)
+                            .widthIn(max = 200.dp)
+                            .clip(CircleShape)
+                            .border(1.dp, outline, CircleShape)
+                            .clickable(role = Role.Tab) { onPane(pane.id) }
+                            .padding(horizontal = 12.dp)
+                            .testTag("pane-chip:${pane.id}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        view.agentIn(pane.id)?.let { Box(Modifier.size(7.dp).clip(CircleShape).background(it.status.color())) }
+                        Text(
+                            view.paneTitle(pane.id),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = if (chosen) FontWeight.Medium else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+        if (toolbar) {
+            PaneAction(stringResource(R.string.session_split_right_shared), false, accent, "session:split_right") { onSplit("right") }
+            PaneAction(stringResource(R.string.session_split_down_shared), false, accent, "session:split_down") { onSplit("down") }
+            PaneAction(stringResource(if (zoomed) R.string.session_unzoom_shared else R.string.zoom_shared), zoomed, accent, "session:zoom", onZoom)
+        }
+        if (toolbar && split) {
+            PaneAction(stringResource(R.string.session_close_pane), false, accent, "session:close_pane", onClosePane)
+        }
+    }
+}
+
+@Composable
+private fun PaneAction(label: String, on: Boolean, accent: Color, tag: String, onClick: () -> Unit) {
+    val fill by animateColorAsState(if (on) accent.copy(alpha = 0.28f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), label = "paneAction")
+    Text(
+        label,
+        style = MaterialTheme.typography.labelLarge,
+        maxLines = 1,
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(fill)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp)
+            .testTag(tag),
+    )
+}
+
+@Composable
+internal fun StateCard(
+    state: Connection.State,
+    accent: Color,
+    // What was rejected (the body) and what can be done (the action) differ: a rejected
+    // device key still offers its password, but only a password actually sent was rejected as one.
+    passwordUsed: Boolean,
+    signIn: Boolean,
+    onRetry: () -> Unit,
+    onSignIn: () -> Unit,
+    onTrust: (Connection.State.UntrustedHostKey) -> Unit,
+    onSetup: () -> Unit,
+    /** The node runs herdr-core: the user installs and updates it on the host; no Install or Update here. */
+    core: Boolean,
+    onLeave: () -> Unit,
+) {
+    val (title, body) = when (state) {
+        is Connection.State.Connecting, is Connection.State.Connected -> return
+        is Connection.State.Disconnected -> stringResource(R.string.disconnected) to coreReasonText(state.reason)
+        is Connection.State.AuthRejected -> stringResource(R.string.sign_in_rejected) to stringResource(
+            if (passwordUsed) R.string.password_rejected_text else R.string.key_rejected_text,
+            state.host,
+        )
+        is Connection.State.Incompatible -> {
+            val version = state.serverVersion ?: stringResource(R.string.unknown_version)
+            if (state.daemonOutdated && core) {
+                stringResource(R.string.hc_incompatible_title) to stringResource(R.string.hc_incompatible_text, version)
+            } else if (state.daemonOutdated) {
+                stringResource(R.string.incompatible_daemon_title) to
+                    stringResource(R.string.incompatible_daemon_text, version, state.minVersion)
+            } else {
+                stringResource(R.string.incompatible_app_title) to stringResource(R.string.incompatible_app_text, version)
+            }
+        }
+        is Connection.State.Failed -> stringResource(R.string.could_not_connect) to state.reason
+        is Connection.State.HerdrMissing -> stringResource(R.string.herdr_missing_title) to stringResource(R.string.herdr_missing_text)
+        is Connection.State.CoreMissing -> stringResource(R.string.hc_missing_title) to stringResource(R.string.hc_missing_text)
+        is Connection.State.SettingUp -> stringResource(R.string.herdr_setup_running_title) to stringResource(R.string.herdr_setup_running_text)
+        is Connection.State.SetupFailed -> stringResource(R.string.herdr_setup_failed_title) to stringResource(
+            R.string.herdr_setup_failed_text,
+            state.exitStatus?.toString() ?: stringResource(R.string.unknown_exit_status),
+        )
+        is Connection.State.UntrustedHostKey -> stringResource(
+            if (state.changed) R.string.host_key_changed else R.string.host_key_unknown,
+        ) to stringResource(
+            if (state.changed) R.string.host_key_changed_text else R.string.host_key_unknown_text,
+            if (state.hop > 0) stringResource(R.string.host_on_hop, state.host, state.hop + 1) else state.host,
+            state.fingerprint,
+        )
+    }
+    val warning = state is Connection.State.UntrustedHostKey && state.changed
+    val (icon, tone) = when (state) {
+        is Connection.State.UntrustedHostKey -> Icons.Default.Lock to if (warning) MaterialTheme.colorScheme.error else accent
+        is Connection.State.AuthRejected -> Icons.Default.Lock to MaterialTheme.colorScheme.error
+        is Connection.State.Incompatible, is Connection.State.HerdrMissing, is Connection.State.CoreMissing, is Connection.State.SetupFailed ->
+            Icons.Default.Warning to AgentStatus.Blocked.color()
+        is Connection.State.SettingUp -> Icons.Default.Refresh to accent
+        else -> Icons.Default.Refresh to MaterialTheme.colorScheme.error
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.45f))
+            .clickable(remember { MutableInteractionSource() }, indication = null) {}
+            .padding(20.dp)
+            .testTag("session:state_card"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier
+                .widthIn(max = 460.dp)
+                .fillMaxWidth()
+                .shadow(1.dp, GroupShape)
+                .clip(GroupShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh, GroupShape)
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                IconBadge(icon, tone, Modifier.size(44.dp))
+                Text(title, style = MaterialTheme.typography.titleMedium)
+            }
+            Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (state is Connection.State.SettingUp) {
+                LinearProgressIndicator(Modifier.fillMaxWidth().testTag("session:setup_progress"), color = accent)
+                GlassButton(stringResource(R.string.nodes), onClick = onLeave, modifier = Modifier.fillMaxWidth())
+                return@Column
+            }
+            if (state is Connection.State.SetupFailed && state.output.isNotBlank()) {
+                Text(
+                    state.output.lines().takeLast(SETUP_OUTPUT_LINES).joinToString("\n"),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.testTag("session:setup_output"),
+                )
+            }
+            // Installing or updating Herdr is offered only where it is the fix, and runs only on this tap;
+            // never for herdr-core, which the user keeps on the host (capability herdr.setup: core_managed).
+            val setupLabel = when {
+                core -> null
+                state is Connection.State.Incompatible && state.daemonOutdated -> R.string.update_herdr
+                state is Connection.State.HerdrMissing -> R.string.install_herdr
+                state is Connection.State.SetupFailed -> R.string.try_again
+                else -> null
+            }
+            setupLabel?.let {
+                GlassButton(
+                    stringResource(it),
+                    onClick = onSetup,
+                    primary = true,
+                    accent = accent,
+                    modifier = Modifier.fillMaxWidth().testTag("session:setup_herdr"),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
+                GlassButton(stringResource(R.string.nodes), onClick = onLeave, modifier = Modifier.weight(1f))
+                val (label, action) = when (state) {
+                    is Connection.State.UntrustedHostKey -> stringResource(R.string.trust_and_connect) to { onTrust(state) }
+                    is Connection.State.AuthRejected -> if (signIn) {
+                        stringResource(R.string.enter_password) to onSignIn
+                    } else {
+                        stringResource(R.string.reconnect) to onRetry
+                    }
+                    else -> stringResource(R.string.reconnect) to onRetry
+                }
+                GlassButton(
+                    label,
+                    onClick = action,
+                    primary = setupLabel == null,
+                    accent = if (warning) MaterialTheme.colorScheme.error else accent,
+                    modifier = Modifier.weight(1.4f).testTag("session:primary_action"),
+                )
+            }
+        }
+    }
+}
+
+/** Marks the terminal and transcript box among [SessionColumn]'s children. */
+internal object ContentSlot
+
+/** The pane and Herdr program a harness card was opened for; null [program] is a shell. */
+internal data class HarnessCardKey(val pane: String?, val program: String?)
+
+internal data class SessionPresentation(val view: ShellView, val pane: String, val chat: Boolean, val probed: Boolean, val memory: io.github.erikfrish.herdline.ui.chat.ChatMemory)
+
+/** The outage strip's words, kept so the strip leaving does not change them mid-fade. */
+internal data class OutageWords(val title: String, val detail: String, val retrying: Boolean)
+
+/**
+ * The session column: what comes before the [ContentSlot] child stacks on
+ * top at full width; what comes after it is the composer. That goes under
+ * the content, or, with a [side] width, into a column of that width at the
+ * bottom right, beside the content, which then keeps the full height (J2).
+ * One tree for both, so the terminal view and the draft survive the switch.
+ * [onRoom] hears the height under the header, before the content is measured.
+ */
+@Composable
+internal fun SessionColumn(side: Dp?, modifier: Modifier, onRoom: (Int) -> Unit, content: @Composable () -> Unit) {
+    Layout(content, modifier) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val at = measurables.indexOfFirst { it.layoutId == ContentSlot }
+        var top = 0
+        val header = measurables.take(if (at < 0) measurables.size else at).map { m ->
+            m.measure(Constraints(maxWidth = width, maxHeight = max(0, height - top))).also { top += it.height }
+        }
+        if (at < 0) {
+            return@Layout layout(width, height) {
+                var y = 0
+                header.forEach { it.place(0, y); y += it.height }
+            }
+        }
+        val left = max(0, height - top)
+        onRoom(left)
+        val sidePx = side?.roundToPx()?.coerceAtMost(width)
+        val composerWidth = sidePx ?: width
+        var composerHeight = 0
+        val composer = measurables.drop(at + 1).map { m ->
+            val bounds = Constraints(minWidth = if (sidePx != null) composerWidth else 0, maxWidth = composerWidth, maxHeight = max(0, left - composerHeight))
+            m.measure(bounds).also { composerHeight += it.height }
+        }
+        val body = measurables[at].measure(
+            if (sidePx != null) Constraints.fixed(width - sidePx, left) else Constraints.fixed(width, max(0, left - composerHeight)),
+        )
+        layout(width, height) {
+            var y = 0
+            header.forEach { it.place(0, y); y += it.height }
+            body.place(0, y)
+            var composerY = if (sidePx != null) y + left - composerHeight else y + body.height
+            val composerX = if (sidePx != null) width - sidePx else 0
+            composer.forEach { it.place(composerX, composerY); composerY += it.height }
+        }
+    }
+}
+
+/**
+ * Where the composer is for a program whose history Chat only shows
+ * (design NIGHT-READONLY-HARNESS section 1): plain text, not tappable;
+ * the mode toggle above is the way to Terminal. [subline], under it, says
+ * why this one is read only. One TalkBack node, no live region, no
+ * animation, never cut short.
+ */
+@Composable
+internal fun ReadOnlyFooter(agent: String, accent: Color, sendReason: String? = null, subline: String? = null) {
+    val colors = chatColors(accent)
+    // Where the card says why Send is not here (§3.5), that line, read as is.
+    val spoken = (sendReason ?: stringResource(R.string.chat_readonly_footer_spoken, agent)) + subline?.let { "\n$it" }.orEmpty()
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(colors.bg)
+            .navigationBarsPadding()
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 16.dp, vertical = 13.dp)
+            .clearAndSetSemantics { contentDescription = spoken }
+            .testTag("chat:readonly"),
+    ) {
+        Text(sendReason ?: stringResource(R.string.chat_readonly_footer), style = ChatType.body.copy(color = colors.muted))
+        subline?.let { Text(it, style = ChatType.meta.copy(color = colors.muted), modifier = Modifier.testTag("chat:readonly:subline")) }
+    }
+}
+
+/** The windows a session on screen holds awake, and by how many sessions: two overlap while one cross-fades into the next. */
+private val awakeHolds = java.util.WeakHashMap<Window, Int>()
+
+/**
+ * Keep screen on, while this session is composed: the activity window's own FLAG_KEEP_SCREEN_ON, set and cleared
+ * here alone. A view's keepScreenOn only adds a derived flag to the window's layout params; once those were applied
+ * again as the client's own flags, ViewRootImpl kept the window awake after the view cleared it.
+ * Released when it turns off or the session leaves for Nodes or Settings.
+ */
+@Composable
+internal fun KeepScreenOn(on: Boolean) {
+    val host = LocalView.current
+    DisposableEffect(on, host) {
+        val window = if (on) {
+            generateSequence(host.context) { (it as? ContextWrapper)?.baseContext }.filterIsInstance<Activity>().firstOrNull()?.window
+        } else {
+            null
+        }
+        if (window != null) {
+            awakeHolds[window] = (awakeHolds[window] ?: 0) + 1
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            if (window != null) {
+                val left = (awakeHolds[window] ?: 1) - 1
+                if (left > 0) {
+                    awakeHolds[window] = left
+                } else {
+                    awakeHolds.remove(window)
+                    // Window.setFlags always dispatches its attributes, so this also replaces a stale client flag.
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The pane this phone holds interactively on herdr-core, so the core sizes it here: the one Terminal shows, as
+ * before, or in Chat on herdr-core only the pane read here once a Fit tap named it ([fitPane]). Null releases it.
+ */
+internal fun coreControlPane(
+    chatMode: Boolean,
+    closed: Boolean,
+    connected: Boolean,
+    desktopPane: String?,
+    desktopInteractive: Boolean?,
+    core: Boolean,
+    readPane: String?,
+    readInteractive: Boolean?,
+    fitPane: String?,
+): String? = when {
+    closed || !connected -> null
+    !chatMode -> desktopPane?.takeIf { desktopInteractive != null }
+    core && readInteractive != null && fitPane != null && fitPane == readPane -> fitPane
+    else -> null
+}
+
+/**
+ * A Fit outlives nothing that released it: once Chat is left or [controlPane] is not the fitted pane, the Fit is
+ * gone for good, and only another tap takes the pane again.
+ */
+internal fun keptFit(chatMode: Boolean, fitPane: String?, controlPane: String?): String? =
+    fitPane?.takeIf { chatMode && it == controlPane }
+
+/** What a Fit tap on [pane] holds: herdr-core only; Herdr sizes the pane on the focus alone. */
+internal fun fitAfterTap(core: Boolean, pane: String): String? = pane.takeIf { core }
+
+/** Whether a resume of [controlPane]'s hold asks for it again: always in Terminal, in Chat only while still fitted. */
+internal fun resumeTakes(chatMode: Boolean, controlPane: String, fitPane: String?): Boolean =
+    !chatMode || fitPane == controlPane

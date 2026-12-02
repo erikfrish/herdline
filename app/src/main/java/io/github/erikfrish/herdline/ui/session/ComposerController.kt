@@ -1,0 +1,953 @@
+package io.github.erikfrish.herdline.ui.session
+
+import android.content.Context
+import android.net.Uri
+import android.os.SystemClock
+import androidx.compose.runtime.RememberObserver
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import io.github.erikfrish.herdline.R
+import io.github.erikfrish.herdline.core.AttachmentKind
+import io.github.erikfrish.herdline.core.AttachmentStager
+import io.github.erikfrish.herdline.core.Connection
+import io.github.erikfrish.herdline.core.Harness
+import io.github.erikfrish.herdline.core.IngressProbe
+import io.github.erikfrish.herdline.core.IngressQueued
+import io.github.erikfrish.herdline.core.IngressSend
+import io.github.erikfrish.herdline.core.REASON_UNSUPPORTED
+import io.github.erikfrish.herdline.core.ShellView
+import io.github.erikfrish.herdline.core.Staging
+import io.github.erikfrish.herdline.core.TranscriptRead
+import io.github.erikfrish.herdline.core.Viewport
+import io.github.erikfrish.herdline.core.composerTitle
+import io.github.erikfrish.herdline.core.transcriptRequest
+import io.github.erikfrish.herdline.data.AttachConsent
+import io.github.erikfrish.herdline.data.AttachmentsState
+import io.github.erikfrish.herdline.data.Binding
+import io.github.erikfrish.herdline.data.Draft
+import io.github.erikfrish.herdline.data.DraftAttachment
+import io.github.erikfrish.herdline.data.DraftKey
+import io.github.erikfrish.herdline.data.DraftStore
+import io.github.erikfrish.herdline.data.InstanceRead
+import io.github.erikfrish.herdline.data.MAX_ATTACHMENTS
+import io.github.erikfrish.herdline.data.SentRecord
+import io.github.erikfrish.herdline.data.SentState
+import io.github.erikfrish.herdline.data.attachmentsState
+import io.github.erikfrish.herdline.ui.chat.ChatMemory
+import io.github.erikfrish.herdline.ui.chat.historyEnd
+import java.util.UUID
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * What the screen currently shows, handed to the [ComposerController] by
+ * every composition. The controller never reads composition state itself:
+ * everything a tap needs from the screen is in here.
+ */
+internal class ComposerInputs(
+    val sessionReady: Boolean,
+    /** True in Chat, where the composer reads [viewed] instead of Herdr's focus. */
+    val reading: Boolean,
+    val viewed: String?,
+    val view: ShellView?,
+    val viewport: Viewport?,
+    /** The check's daemon run and agent for this pane, null until a check was made. */
+    val boot: String?,
+    val agent: String?,
+    val instance: InstanceRead,
+    /** Chat's memory, which shows a send at once as its bubble; null in Terminal. */
+    val outbox: ChatMemory?,
+    /** Empties omp's own editor, which mirrors the field, before a delivery. */
+    val clearTspEditor: () -> Unit,
+    val onDeliveryStart: () -> Unit,
+    val captureViewport: () -> Viewport?,
+    val onRetarget: (String) -> Unit,
+) {
+    companion object {
+        /** Before the first composition: nothing may go. */
+        val None = ComposerInputs(
+            sessionReady = false, reading = false, viewed = null, view = null, viewport = null, boot = null, agent = null,
+            instance = InstanceRead.Unread, outbox = null, clearTspEditor = {}, onDeliveryStart = {}, captureViewport = { null },
+            onRetarget = {},
+        )
+    }
+}
+
+/**
+ * The send, steer and attachment state machine of one destination's draft
+ * (the part of the composer that is not layout). It owns its own scope, so
+ * a delivery's outcome is recorded even when the user has left Chat: the
+ * controller outlives its composable until nothing it started is waiting
+ * for an answer any more, then persists the draft and releases itself.
+ *
+ * Handlers run on the main thread. State is Compose snapshot state, read by
+ * the composable and written only here.
+ */
+internal class ComposerController(
+    val key: DraftKey,
+    private val store: DraftStore,
+    private val context: Context,
+    connection: Connection,
+    dispatcher: CoroutineDispatcher = Dispatchers.Main,
+    private val onClosed: (ComposerController) -> Unit = {},
+) {
+    private val job = SupervisorJob()
+    private val scope = CoroutineScope(job + dispatcher)
+
+    /** What the composition showed last: see [ComposerInputs]. */
+    var inputs: ComposerInputs = ComposerInputs.None
+
+    var connection by mutableStateOf(connection)
+        private set
+    private var stager = AttachmentStager(connection, context.contentResolver)
+    val consent = AttachConsent.get(context)
+
+    var draft by mutableStateOf(store.get(key) ?: Draft())
+        private set
+
+    // The one field: the larger editor shows the same state, never a copy.
+    var value by mutableStateOf(TextFieldValue(draft.text, TextRange(draft.selectionStart, draft.selectionEnd)))
+        private set
+    var pending by mutableStateOf<Pending?>(null)
+        private set
+
+    // Between the tap and the native answer, which may read the host first.
+    var sending by mutableStateOf(false)
+        private set
+
+    // Deliveries Send started here: each one flicks its icon, a refused tap none.
+    var sends by mutableIntStateOf(0)
+        private set
+    private var refusalNotice by mutableStateOf<ComposerRefusal?>(null)
+
+    /** The refusal code the notice slot says, unless it belongs to an older link. */
+    val refusal: String? get() = refusalNotice?.on(connection)
+
+    // A steer: its phase, the text it took and the record that text replaced.
+    var steer by mutableStateOf<SteerPhase>(SteerPhase.Idle)
+        private set
+    private var steerText by mutableStateOf("")
+    private var steerBefore by mutableStateOf<SentRecord?>(null)
+    private var steerTarget by mutableStateOf<Connection.ComposerTarget?>(null)
+
+    // Where the bound session's history ended before the steer's paste.
+    private var steerFrom by mutableStateOf<Long?>(null)
+
+    // Chat's OMP endpoint for the draft's instance: the last probe, a Check under way or come back
+    // empty, and a withdraw.
+    var probeRead by mutableStateOf<ProbeRead?>(null)
+        private set
+
+    // Bumped by every read a send, Withdraw or Steer makes itself, and when one starts: a poll
+    // begun before then answers for an older queue and is dropped, never laid over the fresh one.
+    private var probeEpoch by mutableIntStateOf(0)
+    var checking by mutableStateOf(false)
+        private set
+    var checkUnknown by mutableStateOf(false)
+        private set
+    var withdrawing by mutableStateOf<String?>(null)
+        private set
+    var withdrawNote by mutableStateOf<Int?>(null)
+        private set
+
+    // Move here onto a pane that already holds text asks which draft survives.
+    var moveConflict by mutableStateOf<String?>(null)
+
+    // UR3: the uploads under way, by attachment ID, and how far each got.
+    // They belong to this destination: leaving it cancels them, and what
+    // was picked reads back as not uploaded, to upload only on a tap.
+    val uploads = mutableStateMapOf<String, Job>()
+    val progress = mutableStateMapOf<String, Float?>()
+
+    // Answers that came before their delivery returned from the native core.
+    private val early = LinkedHashMap<String, Connection.DeliveryUpdate>()
+
+    // QA HB2: the receipt and the steer steps are awaited here only, so the
+    // composer stays on this pane until they settle (DraftStore.releasesComposer).
+    val waiting: Boolean get() = sending || pending != null || steer.active
+
+    /** A withdraw on its way holds the draft too: its request comes back into it. */
+    val draftBusy: Boolean get() = waiting || draft.unsettled || withdrawing != null
+
+    val binding: Binding get() = draft.binding(inputs.boot, inputs.agent, inputs.instance)
+    val readInstance get() = (inputs.instance as? InstanceRead.Read)?.identity
+    val holdsDraft: Boolean get() = value.text.isNotBlank() || draft.attachments.isNotEmpty()
+    val probe: IngressProbe? get() = probeFor(probeRead, draft.instance)
+
+    // An OMP whose endpoint lacks the control hooks is typed into under the native pane checks,
+    // as one with no endpoint at all is: no choice to make, the same safety either way.
+    val checkedPane: Boolean get() = draft.agent.equals("omp", ignoreCase = true) && probe is IngressProbe.Unsupported
+    val endpointSteer: Boolean get() = endpointSteerReady(inputs.reading, draft.instance, probe)
+    val queueVerb: Boolean get() = sendQueues(inputs.reading, draft.instance, probe)
+    val steerEpoch: SteerEpoch get() = SteerEpoch(connection, inputs.boot)
+    val attachState: AttachmentsState get() = attachmentsState(draft.attachments, uploads.keys.toSet(), composerTarget())
+
+    private var persistJob: Job? = null
+    private var collector: Job? = null
+    private var collecting: Connection? = null
+    private var tickJob: Job? = null
+    private var watch: Job? = null
+    private var holders = 0
+    private var closed = false
+
+    init {
+        // The delivery answers, the in-flight mark, the hold of an unconfirmed pane and the steer's
+        // window run here, not in the composition: they go on after the user left Chat.
+        collect(connection)
+        scope.launch { snapshotFlow { waiting }.collect { store.markInFlight(key, it) } }
+        scope.launch {
+            snapshotFlow { draft.sent?.state }.collect { state ->
+                // The last delivery was never confirmed: the native core holds the pane
+                // too, also after the app restarted, until the user unlocks it. Text
+                // that is only in the pane's input box (P1) is held the same way.
+                if (state == SentState.Uncertain || state == SentState.InPane) this@ComposerController.connection.hold(key.nodeId, key.session, key.pane)
+            }
+        }
+        scope.launch {
+            snapshotFlow { steer is SteerPhase.Entering }.collectLatest { entering ->
+                // Enter is asked again on each new frame while the pane catches up,
+                // and the window closes even when no frame comes.
+                while (entering) {
+                    delay(STEER_TICK_MS)
+                    steerOn(SteerEvent.Tick(SystemClock.uptimeMillis()))
+                }
+            }
+        }
+        persist()
+    }
+
+    // ---- the draft ----
+
+    private fun putDraft(next: Draft) {
+        if (next.sent?.receipt != draft.sent?.receipt) checkUnknown = false
+        draft = next
+        persist()
+    }
+
+    fun save(update: Draft) {
+        putDraft(update.copy(updatedAt = System.currentTimeMillis()))
+    }
+
+    // Persist a little after typing stops, and always on leaving. Each save takes the
+    // destination's generation when it is scheduled: one overtaken by a write-ahead
+    // record is dropped instead (lab.8.1 L1).
+    private fun persist() {
+        val generation = store.generation(key)
+        persistJob?.cancel()
+        persistJob = scope.launch {
+            delay(300)
+            store.put(key, draft, generation)
+        }
+    }
+
+    fun write(text: String, cursor: Int = text.length) {
+        value = TextFieldValue(text, TextRange(cursor))
+        save(draft.copy(text = text, selectionStart = cursor, selectionEnd = cursor))
+    }
+
+    // Every edit, typed, IME-committed or pasted, goes through here and reads
+    // the state when it arrives: a frozen draft ignores it (lab.8.1 M1).
+    fun edit(next: TextFieldValue) {
+        if (!inputs.sessionReady) return
+        val edited = editedDraft(draft, waiting, next.text, next.selection.start, next.selection.end) ?: return
+        value = next
+        refusalNotice = null
+        // An ended steer's notice goes with the user's next edit.
+        steer = SteerPhase.Idle
+        save(edited)
+    }
+
+    /** Reuse: the sent text back into the field. */
+    fun reuse(text: String) {
+        value = TextFieldValue(text, TextRange(text.length))
+        save(draft.copy(text = text, selectionStart = text.length, selectionEnd = text.length))
+    }
+
+    fun rebind() {
+        save(draft.rebound(inputs.boot, inputs.agent, readInstance))
+    }
+
+    fun acknowledge() {
+        save(acknowledged(draft))
+    }
+
+    /**
+     * Releases the pane only: the attempted text stays in the
+     * editor, the record keeps that it may have landed, and the
+     * next delivery is the user's own tap.
+     */
+    fun unlock() {
+        connection.unlock(key.nodeId, key.session, key.pane)
+        pending = null
+        steer = SteerPhase.Idle
+        save(unlocked(draft))
+    }
+
+    /** An empty draft follows the pane. A written one never changes instance; after a proved reconnect
+     * it can renew only the link, and only once the host reads that very instance again. */
+    fun follow() {
+        if (!waiting) draft.followed(inputs.boot, inputs.agent, inputs.instance)?.let(::save)
+    }
+
+    /** What the queue's settle made of the draft: its text may come back into the field. */
+    fun settleQueue(settled: Draft) {
+        if (settled.text != draft.text) value = TextFieldValue(settled.text, TextRange(settled.text.length))
+        save(settled)
+    }
+
+    /**
+     * The history shows [sent]'s turn: the record is Confirmed, its text and files leave the
+     * editor and the pane is released. False when the draft's record has moved on meanwhile.
+     */
+    fun landed(sent: SentRecord): Boolean {
+        if (draft.sent != sent) return false
+        write(if (value.text == sent.text) "" else value.text)
+        // The draft is held since the tap, so the files it holds are the ones sent.
+        save(draft.copy(sent = sent.copy(state = SentState.Confirmed, at = System.currentTimeMillis()), attachments = emptyList()))
+        connection.unlock(key.nodeId, key.session, key.pane)
+        return true
+    }
+
+    /** A message's Quote or Edit in Chat lands here, after whatever is typed; nothing is sent. */
+    fun prefill(words: String) {
+        val text = if (value.text.isBlank()) words else value.text.trimEnd() + "\n\n" + words
+        edit(TextFieldValue(text, TextRange(text.length)))
+    }
+
+    // ---- the link ----
+
+    /** Exactly this pane, agent and instance, as the draft was bound to them. */
+    fun composerTarget(): Connection.ComposerTarget? =
+        if (!inputs.sessionReady || connection.state.value !is Connection.State.Connected) null else Connection.ComposerTarget(
+            nodeId = key.nodeId,
+            session = key.session,
+            boot = draft.boot ?: inputs.boot ?: return null,
+            pane = key.pane,
+            agent = draft.agent,
+            instance = draft.instance,
+        )
+
+    /** The composition's connection: a reconnect replaces it, and no answer can come any more for an earlier one. */
+    fun bind(link: Connection) {
+        if (link !== connection) {
+            connection = link
+            stager = AttachmentStager(link, context.contentResolver)
+        }
+        pending?.let { p ->
+            if (p.connection !== link) {
+                pending = null
+                save(draft.copy(sent = SentRecord(p.text, p.receipt, p.submit, SentState.Uncertain, System.currentTimeMillis(), to = p.to)))
+            }
+        }
+        if (collector == null || link !== collecting) collect(link)
+    }
+
+    private fun collect(link: Connection) {
+        collector?.cancel()
+        collecting = link
+        collector = scope.launch {
+            link.deliveries.collect { update ->
+                if (update.receipt == steer.awaiting) {
+                    steerOn(SteerEvent.Answer(update, SystemClock.uptimeMillis()))
+                    return@collect
+                }
+                val p = pending
+                if (p == null || update.receipt != p.receipt) {
+                    early[update.receipt] = update
+                    if (early.size > EARLY_ANSWERS) early.remove(early.keys.first())
+                    return@collect
+                }
+                pending = null
+                settle(p, update)
+            }
+        }
+    }
+
+    private fun settle(p: Pending, update: Connection.DeliveryUpdate) {
+        when (update) {
+            is Connection.DeliveryUpdate.Confirmed -> {
+                // P1: for a watched send the read receipt proves only that the
+                // text reached the pane's input box, not that the agent took it.
+                // The editor keeps it and the pane stays held until the history
+                // shows it.
+                val next = answeredDraft(
+                    draft, value.text, p.text, p.receipt, p.submit, p.watched, p.historyFrom, p.attachments,
+                    System.currentTimeMillis(), p.to,
+                )
+                val matched = next.copy(sent = next.sent?.copy(submittedText = p.submittedText, submittedImages = p.submittedImages))
+                if (!p.watched) value = TextFieldValue(next.text, TextRange(next.text.length))
+                save(matched)
+            }
+            is Connection.DeliveryUpdate.Uncertain -> save(
+                draft.copy(sent = SentRecord(p.text, p.receipt, p.submit, SentState.Uncertain, System.currentTimeMillis(), to = p.to)),
+            )
+        }
+    }
+
+    // ---- the steer ----
+
+    /** Moves the steer on by [event], records its outcome, and runs the one call it asks for. */
+    fun steerOn(event: SteerEvent) {
+        val was = steer
+        val step = was.on(event)
+        if (step.phase == was && step.effect == SteerEffect.None) return
+        steer = step.phase
+        val now = System.currentTimeMillis()
+        when (val phase = step.phase) {
+            is SteerPhase.Pasting, is SteerPhase.Entered -> if (phase != was) {
+                save(draft.copy(sent = SentRecord(steerText, phase.awaiting ?: "", true, SentState.Queued, now)))
+            }
+            SteerPhase.Sent -> {
+                // The Enter's receipt is the pane's, not the agent's: the editor
+                // keeps the text until the history shows the steer (P1 watch).
+                save(draft.copy(sent = steerEntered(steerText, was.awaiting ?: "", steerFrom, now)))
+            }
+            SteerPhase.Uncertain -> save(draft.copy(sent = SentRecord(steerText, was.awaiting ?: "", true, SentState.Uncertain, now)))
+            is SteerPhase.Refused -> {
+                save(draft.copy(sent = steerBefore))
+                refusalNotice = ComposerRefusal(phase.reason)
+            }
+            // The paste sits in the pane's box, settled; the draft stays here.
+            is SteerPhase.Left -> save(draft.copy(sent = steerBefore))
+            else -> {}
+        }
+        when (step.effect) {
+            SteerEffect.AskEnter -> {
+                val paste = (step.phase as? SteerPhase.Entering)?.paste ?: return
+                val target = steerTarget ?: return
+                if (holders == 0) {
+                    // Nobody draws the pane any more, so there is no viewport to check an Enter
+                    // against: none goes, and the window closes as for a pane that never showed it.
+                    steerOn(SteerEvent.EnterAnswer(Connection.SteerEnter.Waiting(DETACHED_WAITING), SystemClock.uptimeMillis()))
+                    return
+                }
+                val via = connection
+                // On disk before Enter may go: a restart after it reads back
+                // unconfirmed, never enters again and never re-arms Send.
+                inputs.onDeliveryStart()
+                val seen = inputs.captureViewport()
+                save(draft.copy(sent = SentRecord(steerText, paste, true, SentState.Queued, System.currentTimeMillis())))
+                val ahead = draft
+                scope.launch {
+                    val outcome = afterWriteAhead({ withContext(Dispatchers.IO) { store.writeAhead(key, ahead) } }, Connection.SteerEnter.Refused(WRITE_AHEAD_FAILED)) {
+                        via.steerEnter(target, paste, seen)
+                    }
+                    steerOn(SteerEvent.EnterAnswer(outcome, SystemClock.uptimeMillis()))
+                    // Its Enter may have been answered before this call returned.
+                    if (outcome is Connection.SteerEnter.Queued) {
+                        early.remove(outcome.receipt)?.let { steerOn(SteerEvent.Answer(it, SystemClock.uptimeMillis())) }
+                    }
+                }
+            }
+            SteerEffect.Cancel -> connection.steerCancel(key.nodeId, key.session, key.pane)
+            SteerEffect.None -> {}
+        }
+    }
+
+    /** A new frame: the pane may show the steered text now. */
+    fun onFrame() = steerOn(SteerEvent.Frame(SystemClock.uptimeMillis()))
+
+    /** The link or daemon run changed under a steer. */
+    fun onEpoch() = steerOn(SteerEvent.Epoch(steerEpoch))
+
+    // ---- delivery ----
+
+    /**
+     * Writes to [to] instead: the text moves there unless that pane has a
+     * draft of its own, which the user is then asked about. Nothing is sent.
+     */
+    fun moveHere(to: String, resolution: MoveResolution = MoveResolution.Ask) {
+        if (!inputs.sessionReady) return
+        val there = connection.composerCheck(to, inputs.viewport)
+        val moving = draft.copy(text = value.text, selectionStart = value.selection.start, selectionEnd = value.selection.end)
+        val outcome = moveDraft(
+            store, key, moving, waiting, key.copy(pane = to),
+            there?.boot, there?.agent, resolution, System.currentTimeMillis(),
+        )
+        when (outcome) {
+            MoveOutcome.Refused -> {
+                moveConflict = null
+                // Name the held side: this tab's own delivery, or the draft's (lab.8.1 N3).
+                refusalNotice = ComposerRefusal(if (store.get(key.copy(pane = to))?.unsettled == true) MOVE_TARGET_HELD else MOVE_UNSETTLED)
+            }
+            MoveOutcome.Conflict -> moveConflict = to
+            MoveOutcome.Unchanged -> {}
+            MoveOutcome.Followed -> inputs.onRetarget(to)
+            is MoveOutcome.Moved -> {
+                value = TextFieldValue("")
+                putDraft(outcome.source)
+                inputs.onRetarget(to)
+            }
+        }
+    }
+
+    /**
+     * Sends the draft through Chat's OMP endpoint as [deliverAs]. Only an
+     * instance that publishes no endpoint, known before anything left, runs
+     * [typeIn] instead; every other answer stands, and doubt is uncertain.
+     */
+    private fun endpointSend(deliverAs: String, typeIn: () -> Unit) {
+        val target = composerTarget() ?: return
+        val instance = target.instance ?: return
+        val staged = draft.attachments.mapNotNull { it.staged }
+        val carried = draft.attachments.map { it.id }.toSet()
+        val text = value.text
+        val before = draft.sent
+        val via = connection
+        val id = UUID.randomUUID().toString()
+        val now = inputs
+        refusalNotice = null
+        sending = true
+        now.onDeliveryStart()
+        // Chat shows the message at once; a refusal, where nothing left, takes it back.
+        val outbox = now.outbox
+        val posted = outbox?.takeIf { now.reading }?.post(key.pane, text)
+        // As for the pane route: on disk before the request may leave, so a
+        // restart before the answer reads back unconfirmed, with the id Check asks for.
+        // The text and files this request carries are kept by its id with it: a
+        // withdrawal restores exactly them, never the queue's display text (QA m43 C3).
+        save(draft.copy(sent = SentRecord(text, ingressReceipt(id), true, SentState.Queued, System.currentTimeMillis())).queuedWith(id, text, draft.attachments))
+        val ahead = draft
+        scope.launch {
+            val outcome = afterWriteAhead({ withContext(Dispatchers.IO) { store.writeAhead(key, ahead) } }, IngressSend.Refused(WRITE_AHEAD_FAILED)) {
+                via.ingressSend(target, id, text, staged, deliverAs)
+            }
+            val sent = sentAfterIngress(outcome, before, text, System.currentTimeMillis())
+            if (outcome is IngressSend.Accepted) {
+                // OMP holds it: the text and its files leave the editor. Nothing
+                // was typed into the pane, so the terminal is not brought up.
+                write(if (value.text == text) "" else value.text)
+                // Its record, by request id, was written ahead (PHOTO-STEER-W). A steer
+                // the server lists nowhere waits by this record and the server's word only.
+                val kept = draft.copy(sent = sent, attachments = draft.attachments.filterNot { it.id in carried })
+                save(if (deliverAs == "steer" && agentNamed(instance.agent, Harness.unlistedSteerAgents)) kept.waitingSteer(id, instance.path) else kept)
+                outcome.state?.let { probeEpoch++; probeRead = ProbeRead(instance, IngressProbe.Live(it)) }
+            } else {
+                // Refused: nothing is queued, so nothing can be withdrawn. Uncertain keeps its record.
+                save(draft.copy(sent = sent, queued = if (outcome is IngressSend.Refused) draft.queued - id else draft.queued))
+            }
+            sending = false
+            // An OMP whose hooks lack Send refuses before anything left: typed into the
+            // pane as one with no endpoint is, even when the tap raced the first probe.
+            val typed = outcome == IngressSend.Absent ||
+                outcome is IngressSend.Refused && outcome.reason == REASON_UNSUPPORTED && agentNamed(target.agent, setOf("omp"))
+            if (outcome is IngressSend.Refused || outcome == IngressSend.Absent) posted?.let { outbox?.unsend(key.pane, it) }
+            when {
+                typed -> typeIn()
+                outcome is IngressSend.Refused -> ComposerRefusal.endpoint(outcome, via, connection)?.let { refusalNotice = it }
+                else -> {}
+            }
+        }
+    }
+
+    /** The draft typed into the pane, with Enter when [submit]: Terminal, Insert, and Chat with no endpoint. */
+    private fun typeIn(submit: Boolean) {
+        // The buttons say the same; this holds against a tap that raced them.
+        if (!mayStart()) return
+        // Every file uploaded for exactly this target, or nothing goes.
+        if (!attachReady()) return
+        val staged = draft.attachments.mapNotNull { it.staged }
+        val target = composerTarget() ?: return
+        val text = value.text
+        val before = draft.sent
+        val via = connection
+        val now = inputs
+        // TC-RCPT-3: the name the composer shows now, kept for the notices about this delivery.
+        val to = now.view?.composerTitle(key.pane)
+        val reading = now.reading
+        refusalNotice = null
+        sending = true
+        now.onDeliveryStart()
+        val outbox = now.outbox
+        val posted = outbox?.takeIf { reading && submit }?.post(key.pane, text)
+        val seen = now.captureViewport()
+        // Recorded before the text may leave, and on disk before the call:
+        // should the app stop before the answer, it reads back as unconfirmed.
+        save(draft.copy(sent = SentRecord(text, "", submit, SentState.Queued, System.currentTimeMillis(), to = to)))
+        val ahead = draft
+        scope.launch {
+            // P1: where Chat sends by typing into an agent's pane, where that
+            // session's history ends before the text goes; only a turn after
+            // it can be this send.
+            val watched = reading && submit && target.instance != null
+            val historyFrom = target.instance?.takeIf { watched }?.let { instance ->
+                via.transcript(transcriptRequest(key.pane, instance, TranscriptRead.Tail))
+                    .getOrNull().let { historyEnd(it, instance) }
+            }
+            val outcome = afterWriteAhead({ withContext(Dispatchers.IO) { store.writeAhead(key, ahead) } }, Connection.Delivery.Refused(WRITE_AHEAD_FAILED)) {
+                via.deliver(target, text, submit, seen, staged, chat = reading)
+            }
+            // Stored before anything re-enables: an uncertain record holds the
+            // band, + Insert and the editor until Unlock, also after a restart.
+            // Only a refusal, where nothing left, gives the earlier record back.
+            save(draft.copy(sent = sentAfter(outcome, before, text, submit, System.currentTimeMillis(), to)))
+            sending = false
+            when (outcome) {
+                is Connection.Delivery.Queued -> {
+                    val p = Pending(outcome.receipt, text, submit, via, draft.attachments.map { it.id }.toSet(), watched, historyFrom, to,
+                        submittedText = ptySubmittedBody(text, staged), submittedImages = staged.count { it.kind == AttachmentKind.IMAGE })
+                    val answered = early.remove(outcome.receipt)
+                    when {
+                        answered != null -> settle(p, answered)
+                        // Reconnected while it went: its answer cannot come.
+                        connection !== via -> settle(p, Connection.DeliveryUpdate.Uncertain(outcome.receipt))
+                        else -> pending = p
+                    }
+                }
+                is Connection.Delivery.Refused -> {
+                    posted?.let { outbox?.unsend(key.pane, it) }
+                    refusalNotice = ComposerRefusal(outcome.reason)
+                }
+                // Never "not sent": the Uncertain notice offers Check and Unlock.
+                is Connection.Delivery.Uncertain -> {}
+            }
+        }
+    }
+
+    private fun attachReady(): Boolean = attachState.let { it == AttachmentsState.None || it == AttachmentsState.Ready }
+
+    /** A tap decides by the draft and the instance as they are when it lands. */
+    private fun mayStart(): Boolean =
+        !(waiting || withdrawing != null || !draft.mayDeliver(binding))
+
+    /** Insert (no Enter) or Send (Enter): through the endpoint in Chat, else typed into the pane. */
+    fun deliver(submit: Boolean) {
+        if (!mayStart()) return
+        if (!attachReady()) return
+        // omp's own editor holds the mirrored text: emptied first, so the delivery does not double it.
+        inputs.clearTspEditor()
+        if (endpointRoute(inputs.reading, draft.instance, submit, checkedPane)) {
+            // The verb the button showed: Queue while a queueing runtime works.
+            endpointSend(if (queueVerb) "queue" else "auto") { typeIn(submit) }
+        } else {
+            typeIn(submit)
+        }
+    }
+
+    /** Send: a delivery with Enter, counted when the tap started one. */
+    fun send() {
+        val was = sending
+        deliver(submit = true)
+        sends = sendsAfterTap(sends, was, sending)
+    }
+
+    /**
+     * The pane's steer: the paste alone first, then one Enter once its
+     * receipt is confirmed and the pane shows it.
+     */
+    private fun pasteSteer() {
+        if (draft.attachments.isNotEmpty()) {
+            refusalNotice = ComposerRefusal("attachment_steer")
+            return
+        }
+        if (!mayStart()) return
+        val target = composerTarget() ?: return
+        val text = value.text
+        val via = connection
+        refusalNotice = null
+        steerText = text
+        steerBefore = draft.sent
+        steerTarget = target
+        steerFrom = null
+        inputs.onDeliveryStart()
+        val seen = inputs.captureViewport()
+        steerOn(SteerEvent.Tap(steerEpoch))
+        // As for Send: on disk before the paste may leave, so an editor gone
+        // before the answer reads back unconfirmed. A failed write is a
+        // refusal: nothing is pasted and the earlier record comes back.
+        save(draft.copy(sent = SentRecord(text, "", true, SentState.Queued, System.currentTimeMillis())))
+        val ahead = draft
+        scope.launch {
+            // As for a Chat PTY send (P1): only a user entry after this end of
+            // the bound session's history can be this steer.
+            steerFrom = target.instance?.let { instance ->
+                via.transcript(transcriptRequest(key.pane, instance, TranscriptRead.Tail))
+                    .getOrNull().let { historyEnd(it, instance) }
+            }
+            val outcome = afterWriteAhead({ withContext(Dispatchers.IO) { store.writeAhead(key, ahead) } }, Connection.SteerStart.Refused(WRITE_AHEAD_FAILED)) {
+                via.steer(target, text, seen)
+            }
+            steerOn(SteerEvent.Started(outcome, steerEpoch))
+            if (outcome is Connection.SteerStart.Staged) {
+                early.remove(outcome.receipt)?.let { steerOn(SteerEvent.Answer(it, SystemClock.uptimeMillis())) }
+            }
+        }
+    }
+
+    /**
+     * Steer: in Chat through the endpoint as an explicit steer, else
+     * [pasteSteer]. Its own tap only; Send never becomes it.
+     */
+    private fun steerStart() {
+        val viewed = inputs.viewed
+        if (draftBusy || !draft.mayDeliver(binding) || (holdsDraft && viewed != null && viewed != key.pane)) return
+        inputs.clearTspEditor()
+        if (endpointRoute(inputs.reading, draft.instance, submit = true, checkedPane = checkedPane)) {
+            if (!attachReady()) return
+            if (draft.attachments.isNotEmpty() && !endpointSteer) return
+            endpointSend("steer", ::pasteSteer)
+        } else {
+            pasteSteer()
+        }
+    }
+
+    /** The slot's Steer: one tap, one steer; it flicks as Send does. */
+    fun steerTap() {
+        val was = sending || steer.active
+        steerStart()
+        sends = sendsAfterTap(sends, was, sending || steer.active)
+    }
+
+    /**
+     * Check on an uncertain endpoint send: OMP's own durable record for its
+     * id. It sends nothing; only a stored accept or refusal settles the
+     * draft, and anything else leaves it held as it was.
+     */
+    fun ingressCheck() {
+        val sent = draft.sent ?: return
+        val id = ingressId(sent) ?: return
+        val target = composerTarget()?.takeIf { it.instance != null } ?: return
+        val via = connection
+        checking = true
+        checkUnknown = false
+        scope.launch {
+            val found = ingressChecked(via.ingressStatus(target, id))
+            checking = false
+            // Unlocked or replaced while the host was asked: that stands.
+            if (draft.sent != sent) return@launch
+            when (found) {
+                IngressCheck.Accepted -> landed(sent)
+                is IngressCheck.Refused -> {
+                    save(draft.copy(sent = null))
+                    via.unlock(key.nodeId, key.session, key.pane)
+                    refusalNotice = ComposerRefusal(found.reason)
+                }
+                IngressCheck.Unknown -> checkUnknown = true
+            }
+        }
+    }
+
+    /** The probe read begun at [epoch] answers, unless a read of the controller's own came after it. */
+    suspend fun pollProbe(target: Connection.ComposerTarget, instance: io.github.erikfrish.herdline.core.TranscriptIdentity) {
+        val epoch = probeEpoch
+        val read = connection.ingressState(target)
+        if (epoch == probeEpoch && withdrawing == null) probeRead = read.getOrNull()?.let { ProbeRead(instance, it) }
+    }
+
+    /**
+     * Takes [entry] back out of OMP's queue, then reads the queue again.
+     * Refused before the call when the editor could not take it back.
+     */
+    fun withdraw(entry: IngressQueued) {
+        val requestId = entry.requestId ?: return
+        if (!withdrawRestorable(value.text, draftBusy)) {
+            withdrawNote = R.string.ingress_withdraw_editor
+            return
+        }
+        val target = composerTarget() ?: return
+        val instance = target.instance ?: return
+        val via = connection
+        withdrawing = requestId
+        withdrawNote = null
+        probeEpoch++
+        scope.launch {
+            val done = via.ingressWithdraw(target, requestId)
+            val fresh = via.ingressState(target)
+            withdrawing = null
+            probeEpoch++
+            probeRead = fresh.getOrNull()?.let { ProbeRead(instance, it) }
+            withdrawNote = done.fold({ if (it) null else R.string.ingress_withdraw_gone }, { R.string.ingress_withdraw_failed })
+            // Withdrawn is taken back, not lost: its text and files into the
+            // editor, after anything typed while the withdraw was on its way.
+            // Send and Steer stayed off meanwhile (draftBusy). A withdraw with no
+            // answer is remembered: a later "not waiting" may mean it took it.
+            val answer = done.getOrNull()
+            // A request this draft has no record of (sent before 10064) has no known text:
+            // nothing is guessed from the queue, and the user is told.
+            if (answer == true && draft.queued[requestId]?.text == null) withdrawNote = R.string.ingress_withdraw_text_unknown
+            val back = draft.afterWithdraw(requestId, answer, value.text)
+            if (answer == true || (requestId in draft.queued && requestId !in back.queued)) {
+                value = TextFieldValue(back.text, TextRange(back.text.length))
+            }
+            save(back)
+        }
+    }
+
+    /**
+     * Steers queued follow-up [entry] into the running turn, then reads the
+     * queue again. Only the runtime's answer moves it; a failure says so.
+     */
+    fun promote(entry: IngressQueued) {
+        val requestId = entry.requestId ?: return
+        val target = composerTarget() ?: return
+        val instance = target.instance ?: return
+        val via = connection
+        withdrawing = requestId
+        withdrawNote = null
+        probeEpoch++
+        scope.launch {
+            val done = via.ingressPromote(target, requestId)
+            val fresh = via.ingressState(target)
+            withdrawing = null
+            probeEpoch++
+            probeRead = fresh.getOrNull()?.let { ProbeRead(instance, it) }
+            withdrawNote = done.fold({ if (it) null else R.string.ingress_promote_gone }, { R.string.ingress_promote_failed })
+        }
+    }
+
+    // ---- attachments ----
+
+    private fun withAttachment(id: String, change: (DraftAttachment) -> DraftAttachment) {
+        save(draft.copy(attachments = draft.attachments.map { if (it.id == id) change(it) else it }))
+    }
+
+    /**
+     * Uploads attachment [id] for the draft's target as it is now, replacing
+     * an earlier copy. Only on the user's pick or tap; never again on its own.
+     */
+    fun upload(id: String) {
+        val a = draft.attachments.firstOrNull { it.id == id } ?: return
+        val target = composerTarget() ?: return
+        val busyNow = waiting || draft.unsettled
+        if (id in uploads || binding != Binding.Bound || !attachOffered(busyNow, target, 0, 1) || !consent.granted(connection.node)) return
+        val stager = stager
+        a.staged?.let { old -> scope.launch { stager.discard(old) } }
+        withAttachment(id) { it.copy(staged = null, failure = null) }
+        progress[id] = null
+        uploads[id] = scope.launch {
+            val result = try {
+                stager.stage(Uri.parse(a.uri), target) { sent, total ->
+                    scope.launch { if (id in progress) progress[id] = uploadFraction(sent, total) }
+                }
+            } catch (e: SecurityException) {
+                Staging.Refused("unreadable")
+            } finally {
+                uploads.remove(id)
+                progress.remove(id)
+            }
+            val kept = draft.attachments.any { it.id == id }
+            when (result) {
+                is Staging.Staged -> if (kept) withAttachment(id) { it.copy(staged = result.attachment) } else stager.discard(result.attachment)
+                is Staging.Refused -> if (kept) withAttachment(id) { it.copy(failure = result.reason) }
+            }
+        }
+    }
+
+    /** Remove: cancels its upload, takes it out of the draft and off the host. */
+    fun removeAttachment(id: String) {
+        if (draftBusy) return
+        uploads.remove(id)?.cancel()
+        progress.remove(id)
+        val a = draft.attachments.firstOrNull { it.id == id } ?: return
+        save(draft.copy(attachments = draft.attachments.filterNot { it.id == id }))
+        val stager = stager
+        a.staged?.let { staged -> scope.launch { stager.discard(staged) } }
+    }
+
+    /** The user's pick: added to the draft, read and uploaded off the main thread. */
+    fun attach(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        scope.launch {
+            val room = (MAX_ATTACHMENTS - draft.attachments.size).coerceAtLeast(0)
+            val picked = withContext(Dispatchers.IO) { uris.take(room).map { pickedAttachment(context.contentResolver, it) } }
+            if (picked.isEmpty() || waiting || draft.unsettled) return@launch
+            save(draft.copy(attachments = draft.attachments + picked))
+            picked.forEach { upload(it.id) }
+        }
+    }
+
+    // ---- lifetime ----
+
+    /** A composition holds this controller from now on; see [ComposerHandle]. */
+    internal fun hold() {
+        holders++
+        watch?.cancel()
+        watch = null
+    }
+
+    /**
+     * A composition let go. The draft is stored and the uploads cancelled; the controller itself
+     * goes on while a delivery or steer it started still waits for its answer, then closes.
+     */
+    internal fun release() {
+        if (--holders > 0) return
+        uploads.values.forEach { it.cancel() }
+        store.put(key, draft)
+        if (!waiting) {
+            close()
+            return
+        }
+        watch = scope.launch {
+            val settled = withTimeoutOrNull(DETACHED_GRACE_MS) { snapshotFlow { waiting }.first { !it } }
+            if (settled == null) expire()
+            store.put(key, draft)
+            close()
+        }
+    }
+
+    /** The answer did not come while nobody looked: the link is as good as lost, the delivery uncertain. */
+    private fun expire() {
+        pending?.let { p ->
+            pending = null
+            save(draft.copy(sent = SentRecord(p.text, p.receipt, p.submit, SentState.Uncertain, System.currentTimeMillis(), to = p.to)))
+        }
+        if (steer.active) steerOn(SteerEvent.Epoch(SteerEpoch(Unit, null)))
+    }
+
+    private fun close() {
+        if (closed) return
+        closed = true
+        store.markInFlight(key, false)
+        job.cancel()
+        onClosed(this)
+    }
+
+    companion object {
+        /** How long a controller nobody looks at waits for its answers before it calls them lost. */
+        internal const val DETACHED_GRACE_MS = 120_000L
+        internal const val DETACHED_WAITING = "detached"
+    }
+}
+
+/** The live controllers by destination: a send's outcome is awaited here, not by whichever screen showed it. */
+internal object ComposerControllers {
+    private val live = HashMap<DraftKey, ComposerController>()
+
+    /** The controller for [key], made if none lives; the caller [release][ComposerController.release]s it. */
+    fun acquire(key: DraftKey, store: DraftStore, context: Context, connection: Connection): ComposerController {
+        val controller = live.getOrPut(key) {
+            ComposerController(key, store, context.applicationContext, connection, onClosed = { live.remove(it.key, it) })
+        }
+        controller.hold()
+        return controller
+    }
+}
+
+/** Ties a [ComposerController]'s holding to the composition that remembers it. */
+internal class ComposerHandle(val controller: ComposerController) : RememberObserver {
+    private var released = false
+    override fun onRemembered() {}
+    override fun onForgotten() = drop()
+    override fun onAbandoned() = drop()
+    private fun drop() {
+        if (released) return
+        released = true
+        controller.release()
+    }
+}

@@ -1,7 +1,6 @@
 package io.github.erikfrish.herdline.ui.chat
 
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,18 +22,16 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.collapse
@@ -46,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.TranscriptSubagent
 import io.github.erikfrish.herdline.core.TranscriptSubagentEnd
+import io.github.erikfrish.herdline.ui.components.StatusChip
 
 /**
  * A subagent a `task` call spawned, as the UI holds it: one row per child
@@ -299,13 +297,13 @@ private fun SubagentRow(child: Subagent, colors: ChatColors, expanded: MutableMa
                 }
             }
             when (child.graphic) {
-                SubagentGraphic.Failed -> SubagentChip(stringResource(R.string.chat_subagents_failed_chip), colors.err)
-                SubagentGraphic.Stopped -> SubagentChip(
+                SubagentGraphic.Failed -> StatusChip(stringResource(R.string.chat_subagents_failed_chip), colors.err)
+                SubagentGraphic.Stopped -> StatusChip(
                     stringResource(if (child.status == SubagentStatus.Cancelled) R.string.chat_subagents_cancelled else R.string.chat_subagents_aborted),
                     colors.blocked,
                 )
                 // Pending in words, not by its glyph alone: the ring and the spinner are both small.
-                else -> if (child.status == SubagentStatus.Pending) SubagentChip(stringResource(R.string.chat_subagents_pending), colors.dim)
+                else -> if (child.status == SubagentStatus.Pending) StatusChip(stringResource(R.string.chat_subagents_pending), colors.dim)
             }
             DisclosureArrow(open, 16.dp, colors.dim)
         }
@@ -352,23 +350,6 @@ private fun SubagentGlyph(child: Subagent, statusWord: String, colors: ChatColor
             SubagentGraphic.Stopped -> Icon(Icons.Default.Close, statusWord, Modifier.size(14.dp), tint = colors.blocked)
             SubagentGraphic.Done -> Icon(Icons.Default.Check, statusWord, Modifier.size(14.dp), tint = colors.done)
         }
-    }
-}
-
-/**
- * The state at the end of a child's head row, drawn like a small outlined
- * chip and not a target of its own: the header is. TalkBack hears the state
- * from that one node, so the chip is hidden from it.
- */
-@Composable
-private fun SubagentChip(label: String, color: Color) {
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = Color.Transparent,
-        border = BorderStroke(1.dp, color),
-        modifier = Modifier.clearAndSetSemantics {},
-    ) {
-        Text(label, style = ChatType.meta.copy(color = color), maxLines = 1, modifier = Modifier.padding(horizontal = 8.dp, vertical = 1.dp))
     }
 }
 
