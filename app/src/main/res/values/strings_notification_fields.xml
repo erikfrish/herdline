@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="notification_content">Live notification content</string>
-    <string name="notification_content_help">Choose and order fields for the live and connection cards. Privacy caps both the notification and its public version. Agent alerts keep their own content.</string>
+    <string name="notification_content">Attached card content</string>
+    <string name="notification_content_help">Choose what the Attached card shows. Privacy caps both the notification and its public version. Agent alerts keep their own content.</string>
     <string name="notification_field_agent">Agent</string>
     <string name="notification_field_tab">Tab</string>
     <string name="notification_field_host">Host</string>

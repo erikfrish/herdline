@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="notification_content">实时通知内容</string>
-    <string name="notification_content_help">选择并排列实时与连接卡片的字段。隐私设置限制通知及其公开版本。代理提醒保留原有内容。</string>
+    <string name="notification_content">已连接卡片内容</string>
+    <string name="notification_content_help">选择已连接卡片显示的内容。隐私设置限制通知及其公开版本。代理提醒保留原有内容。</string>
     <string name="notification_field_agent">代理</string>
     <string name="notification_field_tab">标签页</string>
     <string name="notification_field_host">主机</string>

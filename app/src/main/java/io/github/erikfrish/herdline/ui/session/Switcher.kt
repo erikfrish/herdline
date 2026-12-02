@@ -45,7 +45,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
@@ -115,7 +114,6 @@ import io.github.erikfrish.herdline.ui.glass.GlassMenuItem
 import io.github.erikfrish.herdline.ui.glass.menuColor
 import io.github.erikfrish.herdline.ui.theme.LocalCompact
 import io.github.erikfrish.herdline.ui.theme.color
-import io.github.erikfrish.herdline.service.MonitorKey
 import io.github.erikfrish.herdline.service.StatusClock
 import kotlinx.coroutines.delay
 
@@ -124,7 +122,6 @@ class SwitcherActions(
     val go: (SwitchTarget) -> Unit,
     val workspace: (Workspace) -> Unit,
     val pin: (String) -> Unit,
-    val monitor: (String) -> Unit,
     val newWorkspace: () -> Unit,
     val newTab: (Workspace) -> Unit,
     val renameWorkspace: (Workspace) -> Unit,
@@ -156,7 +153,6 @@ fun Switcher(
     order: TargetOrder,
     pins: List<String>,
     recent: List<String>,
-    monitored: (String) -> Boolean,
     query: String,
     onQuery: (String) -> Unit,
     filter: SwitcherFilter,
@@ -259,7 +255,7 @@ fun Switcher(
     val clock = remember(node.id) { StatusClock() }
     val seenAt = remember(view) {
         val at = System.currentTimeMillis()
-        view?.agents.orEmpty().associate { it.pane to clock.observe(MonitorKey(node.id, it.pane), it.status, at) }
+        view?.agents.orEmpty().associate { it.pane to clock.observe(it.pane, it.status, at) }
     }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(flat) {
@@ -279,7 +275,7 @@ fun Switcher(
     val hereRow = if (reading && here == null) null else hereKey(view, here)
     val desktopRow = hereKey(view, view?.focusedPane).takeIf { reading && it != hereRow }
     val spoken = mapOf(hereRow to readingHere, desktopRow to onDesktop).filterKeys { reading && it != null }
-    val style = RowStyle(accent, pins.toSet(), monitored, actions, hereRow, held, view, unseen, spoken, query)
+    val style = RowStyle(accent, pins.toSet(), actions, hereRow, held, view, unseen, spoken, query)
     // Split tabs start expanded when they hold the focused or a needs-you pane.
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
     fun startsOpen(tab: SwitchTarget.TabRow): Boolean {
@@ -486,7 +482,6 @@ internal fun HiddenFooter(count: Int, onShow: () -> Unit) {
 private class RowStyle(
     val accent: Color,
     val pins: Set<String>,
-    val monitored: (String) -> Boolean,
     val actions: SwitcherActions,
     val hereKey: String?,
     private val held: Set<String>,
@@ -953,13 +948,6 @@ private fun TargetRow(
                     GlassMenuItem(stringResource(R.string.overview_open), Icons.Default.PlayArrow, onClick = { close(); style.actions.go(target) })
                 }
                 GlassMenuItem(pinLabel, Icons.Default.Star, onClick = { close(); style.actions.pin(target.key) })
-                for (agent in target.agents) {
-                    GlassMenuItem(
-                        stringResource(if (style.monitored(agent.pane)) R.string.monitor_stop else R.string.monitor_agent),
-                        Icons.Default.Notifications,
-                        onClick = { close(); style.actions.monitor(agent.pane) },
-                    )
-                }
                 GlassMenuItem(stringResource(R.string.rename_tab), Icons.Default.Edit, onClick = { close(); style.actions.renameTab(target.tab) })
                 GlassMenuItem(stringResource(R.string.close_tab), Icons.Default.Close, onClick = { close(); style.actions.closeTab(target.tab) }, destructive = true)
             },
@@ -984,7 +972,6 @@ private fun TargetRow(
                 ).joinToString(" · ").takeIf { it.isNotEmpty() },
             ),
             badges = listOfNotNull(
-                if (target.agent != null && style.monitored(target.pane.id)) stringResource(R.string.monitor_badge) else null,
                 hiddenBadge,
             ),
             hereLabel = stringResource(R.string.switcher_here),
@@ -993,13 +980,6 @@ private fun TargetRow(
             tag = if (target.agent != null) "agent:${target.pane.id}" else "pane:${target.pane.id}",
             menu = { close ->
                 GlassMenuItem(pinLabel, Icons.Default.Star, onClick = { close(); style.actions.pin(target.key) })
-                if (target.agent != null) {
-                    GlassMenuItem(
-                        stringResource(if (style.monitored(target.pane.id)) R.string.monitor_stop else R.string.monitor_agent),
-                        Icons.Default.Notifications,
-                        onClick = { close(); style.actions.monitor(target.pane.id) },
-                    )
-                }
             },
         )
     }

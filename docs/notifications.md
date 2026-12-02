@@ -321,7 +321,6 @@ agent status; that appearance alone does not prove a stale state.
   `NeedsAttention` (`Finished`, `UpdateInstalled`, `Custom`, plain `Notify`)
   to "not attention". All of them reach `agent_done`, labelled to say so.
   Splitting them needs the kind in the native event (`native/src/session.rs`).
-- Elapsed time exists only for status changes Herdline saw while attached.
 - Stock Samsung verification on SM-S928U1 / One UI 8.5 / Android 36.1:
   a pinned Working card carried `FLAG_PROMOTED_ONGOING` with
   `enable_notification_nowbar_test=0`, but the lock screen showed no Herdline

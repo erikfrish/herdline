@@ -23,25 +23,15 @@ enum class LayoutMode { Auto, Compact, Wide }
  */
 enum class TargetOrder { Workspace, LastActivity }
 
-/**
- * What a locked screen shows. Agent, done and connection notifications use
- * [ALERTS]; [StateOnly] exists only for the pinned live update, chosen in
- * the pin sheet. Saved by name.
- */
+/** What a locked screen shows. Saved by name. */
 enum class LockDetail {
     Hidden,
-    StateOnly,
     NamesOnly,
     Full,
     ;
 
     /** Whether this level may name hosts, nodes and agents. */
     val showsNames: Boolean get() = this == NamesOnly || this == Full
-
-    companion object {
-        /** The levels of the notification lock detail; the live update has all of [entries]. */
-        val ALERTS = listOf(Hidden, NamesOnly, Full)
-    }
 }
 
 /** Launcher icon variants, each an activity alias. */
@@ -103,7 +93,7 @@ data class Settings(
     val notifyConnection: Boolean = true,
     /** The foreground card as a live update with every connected agent's counts (Now Bar); never names. */
     val liveActivity: Boolean = true,
-    /** Visible notification fields, in the user's order; privacy still caps them. */
+    /** Attached card fields (host, counts); privacy still caps them. */
     val notificationFields: List<String> = NotificationFields.DEFAULT,
     val lockDetail: LockDetail = LockDetail.Hidden,
     val iconVariant: IconVariant = IconVariant.Default,
@@ -179,26 +169,6 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences) {
 
     private inline fun <reified E : Enum<E>> enumOf(key: String, default: E): E =
         prefs.getString(key, null)?.let { name -> enumValues<E>().firstOrNull { it.name == name } } ?: default
-
-    private val _liveLockDetail = MutableStateFlow(
-        prefs.getString(LIVE_LOCK_DETAIL, null)?.let { name -> LockDetail.entries.firstOrNull { it.name == name } },
-    )
-
-    /**
-     * The live update's lock detail, null until the user first taps Pin in
-     * the pin sheet. Kept outside [Settings] so no default, reset or
-     * migration ever writes it; until then the live update uses [Settings.lockDetail].
-     */
-    val liveLockDetail: StateFlow<LockDetail?> = _liveLockDetail
-
-    /** The notification lock detail if it was ever saved, or null on a fresh install. */
-    fun savedLockDetail(): LockDetail? = if (prefs.contains("lock_detail")) _settings.value.lockDetail else null
-
-    /** The level the user picked in the pin sheet; the only writer of [liveLockDetail]. */
-    fun chooseLiveLockDetail(level: LockDetail) {
-        prefs.edit().putString(LIVE_LOCK_DETAIL, level.name).apply()
-        _liveLockDetail.value = level
-    }
 
     private fun load(): Settings {
         val d = Settings()
@@ -303,15 +273,10 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences) {
     /** Back to the defaults for one settings page only; see [Settings.restored]. */
     fun restore(scope: ResetScope) = update { it.restored(scope) }
 
-
     /** The terminal size last laid out, so a new connection starts close to it. */
     var lastGrid: IntArray
         get() = intArrayOf(prefs.getInt("cols", 80), prefs.getInt("rows", 24), prefs.getInt("cw", 0), prefs.getInt("ch", 0))
         set(value) {
             prefs.edit().putInt("cols", value[0]).putInt("rows", value[1]).putInt("cw", value[2]).putInt("ch", value[3]).apply()
         }
-
-    private companion object {
-        const val LIVE_LOCK_DETAIL = "live_lock_detail"
-    }
 }

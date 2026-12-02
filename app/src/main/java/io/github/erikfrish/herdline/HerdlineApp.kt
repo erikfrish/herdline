@@ -21,7 +21,6 @@ import io.github.erikfrish.herdline.data.IconVariants
 import io.github.erikfrish.herdline.data.SettingsStore
 import io.github.erikfrish.herdline.data.TargetStore
 import io.github.erikfrish.herdline.data.UpdateChecker
-import io.github.erikfrish.herdline.service.AgentMonitor
 import io.github.erikfrish.herdline.service.AgentNotifications
 import io.github.erikfrish.herdline.service.ConnectionService
 import io.github.erikfrish.herdline.ui.terminal.FontManager
@@ -56,7 +55,6 @@ class HerdlineApp : Application() {
         private set
     lateinit var updates: UpdateChecker
         private set
-    lateinit var monitor: AgentMonitor
         private set
     lateinit var targets: TargetStore
         private set
@@ -105,7 +103,6 @@ class HerdlineApp : Application() {
         settings = SettingsStore(this)
         fonts = FontManager(this)
         updates = UpdateChecker(this)
-        monitor = AgentMonitor(this)
         targets = TargetStore(this)
         scope.launch {
             settings.settings.map { it.iconVariant }.distinctUntilChanged().collect { variant ->

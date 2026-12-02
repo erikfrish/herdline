@@ -12,7 +12,6 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.LocaleList
 import android.os.IBinder
-import android.text.format.DateFormat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
@@ -21,7 +20,6 @@ import io.github.erikfrish.herdline.HerdlineApp
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.core.Connection
-import io.github.erikfrish.herdline.core.ShellView
 import io.github.erikfrish.herdline.core.readableTitle
 import io.github.erikfrish.herdline.data.AppLanguages
 import io.github.erikfrish.herdline.data.LockDetail
@@ -37,7 +35,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
@@ -355,7 +352,6 @@ class ConnectionService : Service() {
         val minute: Long,
     )
 
-
     /**
      * A pinned agent turned Blocked: the live update drops it, and one
      * attention notification takes over, deduplicated with Herdr's own
@@ -440,70 +436,26 @@ class ConnectionService : Service() {
         // permitted words whatever Android's own redaction is (D10, lab.6 I1).
         val locked = LockGate.isDeviceLocked(this)
         val local = AppLanguages.localized(this)
-        val time = DateFormat.getTimeFormat(local)
         shown.summary?.let { return buildSummary(it, local) }
-        val fields = liveFields(ResourceLiveTexts(local), shown.card, shown.live, locked, System.currentTimeMillis(), shown.fields) { time.format(it) }
-        val requestPromotion = shown.promote && fields?.promote == true
-        AgentNotifications.promotionRequested = requestPromotion
-        preview.value = NotificationCardPreview(shown.card, shown.count, shown.title, shown.agents, shown.needYou, if (fields == null) shown.lock else shown.live, shown.connection)
-        val top = fields?.top ?: shown.card?.rows?.firstOrNull()
-        val content = if (top != null) {
-            AgentNotifications.open(this, top.nodeId, top.pane, "live")
-        } else {
-            PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        }
-        // Android 14+ lets the user swipe the foreground notification away: that unpins.
-        val dismiss = PendingIntent.getService(
-            this, 2, Intent(this, ConnectionService::class.java).setAction(ACTION_CARD_DISMISSED), PendingIntent.FLAG_IMMUTABLE,
+        AgentNotifications.promotionRequested = false
+        preview.value = NotificationCardPreview(shown.count, shown.title, shown.agents, shown.needYou, shown.lock, shown.connection)
+        val content = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val disconnect = PendingIntent.getService(
+            this, 1, Intent(this, ConnectionService::class.java).setAction(ACTION_DISCONNECT_ALL), PendingIntent.FLAG_IMMUTABLE,
         )
-        val builder = NotificationCompat.Builder(this, AgentNotifications.CHANNEL_LIVE)
+        val words = attachedContent(ResourceTexts(local), shown.count, shown.title, shown.lock, locked, shown.fields, shown.agents, shown.needYou, shown.connection, attachedTitle(local, shown.connection))
+        return NotificationCompat.Builder(this, AgentNotifications.CHANNEL_QUIET)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(content)
-            .setDeleteIntent(dismiss)
-        if (fields == null) {
-            val disconnect = PendingIntent.getService(
-                this, 1, Intent(this, ConnectionService::class.java).setAction(ACTION_DISCONNECT_ALL), PendingIntent.FLAG_IMMUTABLE,
-            )
-            val words = attachedContent(ResourceTexts(local), shown.count, shown.title, shown.lock, locked, shown.fields, shown.agents, shown.needYou, shown.connection, attachedTitle(local, shown.connection))
-            return builder
-                .setChannelId(AgentNotifications.CHANNEL_QUIET)
-                .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle(words.main.title)
-                .setContentText(words.main.text)
-                .setShowWhen(false)
-                .addAction(0, local.getString(R.string.disconnect), disconnect)
-                .setVisibility(AgentNotifications.visibility(shown.lock))
-                .setPublicVersion(AgentNotifications.publicOf(this, AgentNotifications.CHANNEL_QUIET, words.public).setOngoing(true).setShowWhen(false).build())
-                .build()
-        }
-        val main = fields.main
-        builder
-            .setSmallIcon(glyphIcon(main.glyph))
-            .setContentTitle(main.title)
-            .setContentText(main.text)
-            .setTicker(main.spoken)
-            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-            .setVisibility(AgentNotifications.visibility(shown.live))
-        main.liveTime(builder)
-        main.big?.let { builder.setStyle(NotificationCompat.BigTextStyle().bigText(it)) }
-        builder.setRequestPromotedOngoing(requestPromotion)
-        if (fields.unpin) {
-            val unpin = PendingIntent.getService(
-                this, 3, Intent(this, ConnectionService::class.java).setAction(ACTION_UNPIN), PendingIntent.FLAG_IMMUTABLE,
-            )
-            builder.addAction(0, local.getString(R.string.live_unpin), unpin)
-        }
-        val public = fields.public
-        val publicBuilder = AgentNotifications.publicOf(this, AgentNotifications.CHANNEL_LIVE, NoteContent(public.title, public.text), glyphIcon(public.glyph))
-            .setOngoing(true)
-            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-            .setRequestPromotedOngoing(requestPromotion)
-        // The lock screen's own time and chip, as its level permits (NB-C4).
-        public.liveTime(publicBuilder)
-        public.big?.let { publicBuilder.setStyle(NotificationCompat.BigTextStyle().bigText(it)) }
-        builder.setPublicVersion(publicBuilder.build())
-        return builder.build()
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(words.main.title)
+            .setContentText(words.main.text)
+            .setShowWhen(false)
+            .addAction(0, local.getString(R.string.disconnect), disconnect)
+            .setVisibility(AgentNotifications.visibility(shown.lock))
+            .setPublicVersion(AgentNotifications.publicOf(this, AgentNotifications.CHANNEL_QUIET, words.public).setOngoing(true).setShowWhen(false).build())
+            .build()
     }
 
     /** Counts, never names, on both faces: the lock screen and the Now Bar show the same. */
@@ -546,7 +498,7 @@ class ConnectionService : Service() {
         // Promoted the whole time it is current, idle included, so the Now Bar always holds it.
         val promote = summary.available
         AgentNotifications.promotionRequested = promote
-        // The pinned-agent preview must not pretend this aggregate is its pinned face.
+        // The Settings preview shows the Attached content, never this dashboard.
         preview.value = null
         fun face() = NotificationCompat.Builder(this, if (promote) AgentNotifications.CHANNEL_LIVE else AgentNotifications.CHANNEL_QUIET)
             .setOngoing(true)
@@ -563,18 +515,6 @@ class ConnectionService : Service() {
         val public = render(face())
         return render(face().setPublicVersion(public))
     }
-
-    /**
-     * This face's time: the status-bar chip text where the system shows one
-     * (Android 16; null lets the chronometer show, "" the icon alone), and a
-     * chronometer only from a time Herdline saw begin, never while the link
-     * is down.
-     */
-    private fun LiveFace.liveTime(builder: NotificationCompat.Builder) {
-        chip?.let { builder.setShortCriticalText(it) }
-        since?.let { builder.setWhen(it).setShowWhen(true).setUsesChronometer(true) } ?: builder.setShowWhen(false)
-    }
-
 
     override fun onDestroy() {
         watcher?.cancel()
@@ -599,9 +539,6 @@ class ConnectionService : Service() {
         internal const val NOTIFICATION_ID = 1
         private const val LOST_ID = 4
         private const val ACTION_DISCONNECT_ALL = "io.github.erikfrish.herdline.DISCONNECT_ALL"
-        private const val ACTION_CARD_DISMISSED = "io.github.erikfrish.herdline.CARD_DISMISSED"
-        private const val ACTION_UNPIN = "io.github.erikfrish.herdline.UNPIN"
-
 
         internal val preview = MutableStateFlow<NotificationCardPreview?>(null)
 

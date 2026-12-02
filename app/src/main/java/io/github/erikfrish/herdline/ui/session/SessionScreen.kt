@@ -81,7 +81,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -207,7 +206,6 @@ import io.github.erikfrish.herdline.data.Node
 import io.github.erikfrish.herdline.service.AgentNotifications
 import io.github.erikfrish.herdline.service.AlertKey
 import io.github.erikfrish.herdline.service.HerdrEcho
-import io.github.erikfrish.herdline.service.MonitorKey
 import io.github.erikfrish.herdline.service.LockGate
 import io.github.erikfrish.herdline.service.NoteSurface
 import io.github.erikfrish.herdline.service.routeNote
@@ -372,17 +370,6 @@ fun SessionScreen(
     var latched by remember { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf(false) }
     var prompt by remember { mutableStateOf<Prompt?>(null) }
-    // The agent pane whose pin sheet is open.
-    var pinFor by remember { mutableStateOf<String?>(null) }
-    val pinOrUnpin: (String) -> Unit = { pane ->
-        val nodeId = connection.node.id
-        if (app.monitor.isMonitored(nodeId, pane)) {
-            app.monitor.unpin(setOf(MonitorKey(nodeId, pane)))
-        } else {
-            switcherOpen = false
-            pinFor = pane
-        }
-    }
     var askPasswords by remember { mutableStateOf<List<Node>?>(null) }
     // The host whose device key was rejected when the password dialog opened for it, so the dialog says why.
     var askKeyRejectedBy by remember { mutableStateOf<String?>(null) }
@@ -446,7 +433,6 @@ fun SessionScreen(
     // Once the keyboard has opened here, the user knows the way in; the hint never comes back (D3-2).
     var typedOnce by remember { mutableStateOf(false) }
     LaunchedEffect(imeVisible) { if (imeVisible) typedOnce = true }
-    val monitored by app.monitor.monitored.collectAsState()
     val node = connection.node
     val sessionKey = SessionKey(node.id, node.session)
     // The Tabs overview's chosen workspace (TB1 §4): kept across closing the sheet, Grid ⇄ List and rotation.
@@ -1189,7 +1175,6 @@ fun SessionScreen(
         go = ::go,
         workspace = { chooseWorkspace(it.id); switcherOpen = false },
         pin = { app.targets.togglePin(node.id, it) },
-        monitor = pinOrUnpin,
         newWorkspace = { prompt = Prompt.NewWorkspace(workspace?.id) },
         newTab = { prompt = Prompt.NewTab(it.id) },
         renameWorkspace = { prompt = Prompt.RenameWorkspace(it.id, it.label) },
@@ -1206,7 +1191,6 @@ fun SessionScreen(
             order = settings.targetOrder,
             pins = pins[node.id].orEmpty(),
             recent = recent[node.id].orEmpty(),
-            monitored = { MonitorKey(node.id, it) in monitored },
             query = query,
             onQuery = { query = it },
             filter = filter,
@@ -1345,8 +1329,6 @@ fun SessionScreen(
                                                 // The strip can be hidden; the menu keeps a way to retry.
                                                 onReconnect = if (lostLive) ::retry else null,
                                                 onSettings = onSettings,
-                                                pinned = focusedPane?.takeIf { view?.agentIn(it) != null }?.let { MonitorKey(node.id, it) in monitored },
-                                                onPin = { focusedPane?.let(pinOrUnpin) },
                                                 onWorksHere = focusedPane?.let { p -> view?.agentIn(p) }?.let { agent -> { harnessCard = HarnessCardKey(agent.pane, agent.agent) } },
                                             )
                                         }
@@ -2120,7 +2102,6 @@ fun SessionScreen(
                             view = view,
                             state = state,
                             pins = pins[node.id].orEmpty(),
-                            monitored = { MonitorKey(node.id, it) in monitored },
                             query = query,
                             onQuery = { query = it },
                             filter = filter,
@@ -2148,7 +2129,6 @@ fun SessionScreen(
                             order = settings.targetOrder,
                             pins = pins[node.id].orEmpty(),
                             recent = recent[node.id].orEmpty(),
-                            monitored = { MonitorKey(node.id, it) in monitored },
                             query = query,
                             onQuery = { query = it },
                             filter = filter,
@@ -2188,22 +2168,6 @@ fun SessionScreen(
                 }
             },
             onDone = { prompt = null },
-        )
-    }
-    pinFor?.let { pane ->
-        PinSheet(
-            live = app.settings.liveLockDetail.value,
-            saved = remember { app.settings.savedLockDetail() },
-            nodeId = node.id,
-            node = node.title,
-            pane = pane,
-            agent = view?.agentIn(pane)?.displayName ?: pane,
-            onPin = { level ->
-                app.settings.chooseLiveLockDetail(level)
-                app.monitor.pin(node.id, pane)
-                pinFor = null
-            },
-            onDismiss = { pinFor = null },
         )
     }
     askPasswords?.let { hops ->
@@ -2342,9 +2306,6 @@ private fun SessionMenu(
     /** Set while the link is lost: Retry stays here when the outage strip is hidden. */
     onReconnect: (() -> Unit)?,
     onSettings: () -> Unit,
-    /** Whether the focused pane's agent is pinned as a live update; null when it runs no agent. */
-    pinned: Boolean?,
-    onPin: () -> Unit,
     /** Opens "What works here"; null when the focused pane runs no Herdr agent. */
     onWorksHere: (() -> Unit)? = null,
 ) {
@@ -2388,10 +2349,9 @@ private fun SessionMenu(
         item(R.string.new_workspace, Icons.Default.AddCircle, tag = "session:menu:new_workspace") { onPrompt(Prompt.NewWorkspace(workspaceId)) }
         item(R.string.rename_tab, Icons.Default.Edit, tabId != null) { tabId?.let { onPrompt(Prompt.RenameTab(it, tabLabel.orEmpty())) } }
         item(R.string.session_close_tab, Icons.Default.Close, tabId != null, destructive = true) { tabId?.let { onPrompt(Prompt.CloseTab(it, tabLabel.orEmpty())) } }
-        if (pinned != null) {
+        onWorksHere?.let {
             divider()
-            item(if (pinned) R.string.monitor_stop else R.string.monitor_agent, Icons.Default.Notifications, tag = "session:menu:pin") { onPin() }
-            onWorksHere?.let { item(R.string.harness_works_here, Icons.Default.Info, tag = "session:menu:works_here") { it() } }
+            item(R.string.harness_works_here, Icons.Default.Info, tag = "session:menu:works_here") { it() }
         }
         if (paneActions) {
             divider()

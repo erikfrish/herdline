@@ -365,7 +365,6 @@ fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation) {
                 app.disconnect(node.id)
                 app.nodes.delete(node)
                 app.keychain.forgetPassword(node.id)
-                app.monitor.forget(node.id)
                 app.targets.forget(node.id)
                 deleting = null
             },

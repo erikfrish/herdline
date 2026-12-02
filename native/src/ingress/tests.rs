@@ -878,8 +878,9 @@ fn native_host_run(state: &Path, pid: &str, op: &str, text: &str, listener: std:
         got
     });
     let encoded = base64::engine::general_purpose::STANDARD.encode(text);
+    let images = base64::engine::general_purpose::STANDARD.encode(r#"["/home/u/.cache/herdline/attachments/x/a.png"]"#);
     let output = Command::new("python3")
-        .args(["-c", NATIVE_HOST, &state.to_string_lossy(), pid, ID, op, &encoded])
+        .args(["-c", NATIVE_HOST, &state.to_string_lossy(), pid, ID, op, &encoded, &images])
         .output()
         .unwrap();
     (output.status.code(), String::from_utf8_lossy(&output.stdout).into_owned(), server.join().unwrap())
@@ -897,13 +898,16 @@ fn the_omp_native_host_takes_a_prompt_only_for_the_omp_it_runs() {
     let (code, out, got) = native_host_run(&state, &PID.to_string(), "prompt", "привет\nмир", listener, answer.clone());
     assert_eq!(code, Some(0));
     assert_eq!(serde_json::from_str::<Value>(&out).unwrap(), answer);
-    // The token first, then the prompt with its text whole.
+    // The token first, then the prompt with its text whole and its images.
     assert_eq!(got[0], json!({"t": "auth", "token": "tok"}));
-    assert_eq!(got[1], json!({"t": "prompt", "id": ID, "text": "привет\nмир"}));
+    assert_eq!(
+        got[1],
+        json!({"t": "prompt", "id": ID, "text": "привет\nмир", "images": ["/home/u/.cache/herdline/attachments/x/a.png"]})
+    );
 
     // A state file naming another OMP: nothing is sent, and the caller hears it went nowhere.
     let output = Command::new("python3")
-        .args(["-c", NATIVE_HOST, &state.to_string_lossy(), "43", ID, "prompt", "eA=="])
+        .args(["-c", NATIVE_HOST, &state.to_string_lossy(), "43", ID, "prompt", "eA==", "W10="])
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(3));

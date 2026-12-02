@@ -731,8 +731,10 @@ impl Core {
             return Ok(refused("takes_size"));
         }
         // terminal.send has one text paste; it cannot send the separate
-        // image pastes OMP needs. Do not submit an incomplete draft.
-        if request.submit && request.attachments.iter().any(|file| file.kind == attach::Kind::Image) {
+        // image pastes OMP needs. Do not submit an incomplete draft. An
+        // omp-native host pastes them itself (below).
+        let hosted = self.instance(&request.pane).is_some_and(|core| core.host_state.is_some());
+        if request.submit && !hosted && request.attachments.iter().any(|file| file.kind == attach::Kind::Image) {
             return Ok(refused("core_image_needs_ingress"));
         }
         if !request.attachments.is_empty() {
@@ -760,15 +762,21 @@ impl Core {
             && let Some(core) = self.instance(&request.pane)
             && let (Some(state), Some(pid)) = (core.host_state.clone(), core.identity.pid)
         {
-            // Images were refused above (they need OMP's own paste); files, already checked on the
-            // host, ride in the text as the pane route sends them.
+            // Files, already checked on the host, ride in the text as the pane route sends them;
+            // images go through the host's paste.
             let Ok(exec) = self.exec() else {
                 return Ok(refused("not_connected"));
             };
             let receipt = format!("core-{}-{}", self.shared.link, self.shared.next());
             let text = attach::with_files(&request.text, &request.attachments);
-            return Ok(match ingress::host_call(&exec, &state, pid, &receipt, "prompt", &text) {
-                ingress::HostAnswer::Done => match self.commands.try_send(Command::Answered { receipt: receipt.clone() }) {
+            let images: Vec<String> = request
+                .attachments
+                .iter()
+                .filter(|file| file.kind == attach::Kind::Image)
+                .map(|file| file.path.clone())
+                .collect();
+            return Ok(match ingress::host_call(&exec, &state, pid, &receipt, "prompt", &text, &images) {
+                ingress::HostAnswer::Done(_) => match self.commands.try_send(Command::Answered { receipt: receipt.clone() }) {
                     Ok(()) => json!({"outcome": "queued", "receipt": receipt}).to_string(),
                     // It went, but its answer cannot come: unconfirmed, never refused.
                     Err(_) => json!({"outcome": "queued", "receipt": ""}).to_string(),

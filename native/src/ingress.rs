@@ -310,11 +310,11 @@ pub fn run(exec: &Exec, source: transcript::BackendSource<'_>, mut request: Requ
 /// The omp-native host's client, run on the host (see the script).
 const NATIVE_HOST: &str = include_str!("ingress/native_host.py");
 
-/// What the omp-native host said to one prompt or stop.
+/// What the omp-native host said to one prompt, stop or state read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HostAnswer {
-    /// It went to OMP's live composer (or interrupt).
-    Done,
+    /// It went to OMP's live composer (or interrupt), or the state, as the host answered.
+    Done(Value),
     /// The host took nothing, for this reason.
     Refused(Refusal),
     /// Not this OMP's host, or none listening: nothing went.
@@ -323,19 +323,23 @@ pub enum HostAnswer {
     Unknown,
 }
 
-/// One `prompt` or `stop` (`op`) with `text` to the omp-native host whose
-/// state file is `state`, for OMP `pid` only: OMP's own atomic send to its
-/// live composer (a draft there is kept for recall, never merged), or its
-/// interrupt.
-pub fn host_call(exec: &Exec, state: &str, pid: u32, id: &str, op: &str, text: &str) -> HostAnswer {
+/// One `prompt`, `stop` or `state` (`op`) to the omp-native host whose
+/// state file is `state`, for OMP `pid` only. A prompt is OMP's own atomic
+/// send to its live composer (a draft there is kept for recall, never
+/// merged); with `images`, which only OMP's paste attaches, the host pastes
+/// them and the text into an empty composer and presses Enter.
+pub fn host_call(exec: &Exec, state: &str, pid: u32, id: &str, op: &str, text: &str, images: &[String]) -> HostAnswer {
     use base64::Engine;
-    let encoded = base64::engine::general_purpose::STANDARD.encode(composer::clean(text).as_bytes());
+    let engine = base64::engine::general_purpose::STANDARD;
+    let encoded = engine.encode(composer::clean(text).as_bytes());
+    let encoded_images = engine.encode(Value::from(images.to_vec()).to_string());
     let command = format!(
-        "python3 -c {} {} {pid} {} {op} {}",
+        "python3 -c {} {} {pid} {} {op} {} {}",
         shell_quote(NATIVE_HOST),
         shell_quote(state),
         shell_quote(id),
         shell_quote(&encoded),
+        shell_quote(&encoded_images),
     );
     if command.len() > LINE_MAX {
         return HostAnswer::Refused(Refusal::TooLarge);
@@ -356,43 +360,57 @@ pub fn host_call(exec: &Exec, state: &str, pid: u32, id: &str, op: &str, text: &
         return HostAnswer::Unknown;
     };
     if answer["ok"] == true {
-        HostAnswer::Done
+        HostAnswer::Done(answer)
     } else {
         HostAnswer::Refused(match answer["reason"].as_str() {
             Some("no_composer") => Refusal::EditorNone,
+            Some("draft") => Refusal::RemoteDraft,
             _ => Refusal::EditorUnrecognized,
         })
     }
 }
 
-/// Chat's endpoint route for an OMP the omp-native host runs: Send and
-/// Stop go through [`host_call`]; every other op is unsupported there, and
-/// attachments are not carried yet.
+/// Chat's endpoint route for an OMP the omp-native host runs: Send (files
+/// as path mentions, images through the host's paste), Stop and the state
+/// poll go through [`host_call`]; the host keeps no queue to list or
+/// withdraw, so every other op is unsupported there.
 fn native_host(exec: &Exec, core: &transcript::Core, state: &str, request: Request) -> Result<String> {
     let (asked, held) = (&request.instance, &core.identity);
     if (&asked.pane_id, &asked.terminal_id, asked.pid, &asked.path) != (&held.pane_id, &held.terminal_id, held.pid, &held.path) {
         return Ok(refused(Refusal::AgentRestarted));
     }
-    let (op, missing) = match request.op {
-        Op::Send if request.attachments.is_empty() => ("prompt", None),
-        Op::Send => ("prompt", Some("attachments")),
-        Op::Abort => ("stop", None),
-        _ => ("", Some("native_host")),
+    let op = match request.op {
+        Op::Send => "prompt",
+        Op::Abort => "stop",
+        Op::State => "state",
+        _ => return Ok(json!({"endpoint": "unsupported", "missing": ["native_host"]}).to_string()),
     };
-    if let Some(missing) = missing {
-        return Ok(json!({"endpoint": "unsupported", "missing": [missing]}).to_string());
-    }
     let Some(pid) = core.identity.pid else {
         return Ok(absent());
     };
-    Ok(match (op, host_call(exec, state, pid, &request.id, op, &request.text)) {
+    if !request.attachments.is_empty() {
+        match attach::present(exec, &request.attachments) {
+            Ok(true) => {}
+            Ok(false) => return Ok(refused(Refusal::AttachmentMissing)),
+            Err(error) => {
+                tracing::warn!(%error, "staged attachments not checked");
+                return Ok(refused(Refusal::AttachmentMissing));
+            }
+        }
+    }
+    let images: Vec<String> = request.attachments.iter().filter(|a| a.kind == Kind::Image).map(|a| a.path.clone()).collect();
+    let text = attach::with_files(&request.text, &request.attachments);
+    Ok(match (op, host_call(exec, state, pid, &request.id, op, &text, &images)) {
         (_, HostAnswer::Unusable) => unusable("native_host"),
-        ("prompt", HostAnswer::Done) => json!({"endpoint": "live", "id": request.id, "outcome": "accepted"}).to_string(),
+        ("prompt", HostAnswer::Done(_)) => json!({"endpoint": "live", "id": request.id, "outcome": "accepted"}).to_string(),
         ("prompt", HostAnswer::Refused(reason)) => refused(reason),
         ("prompt", HostAnswer::Unknown) => uncertain(&request.id),
-        (_, HostAnswer::Done) => json!({"endpoint": "live", "aborted": true}).to_string(),
-        (_, HostAnswer::Refused(_)) => json!({"endpoint": "live", "aborted": false}).to_string(),
-        (_, HostAnswer::Unknown) => return Err(Error::BadReply),
+        ("state", HostAnswer::Done(answer)) => {
+            json!({"endpoint": "live", "state": {"idle": answer["idle"] == true, "queued": []}}).to_string()
+        }
+        ("stop", HostAnswer::Done(_)) => json!({"endpoint": "live", "aborted": true}).to_string(),
+        ("stop", HostAnswer::Refused(_)) => json!({"endpoint": "live", "aborted": false}).to_string(),
+        _ => return Err(Error::BadReply),
     })
 }
 

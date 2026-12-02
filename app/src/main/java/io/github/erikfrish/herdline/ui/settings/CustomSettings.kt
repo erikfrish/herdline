@@ -105,7 +105,6 @@ import io.github.erikfrish.herdline.service.NoteTexts
 import io.github.erikfrish.herdline.service.ResourceTexts
 import io.github.erikfrish.herdline.service.agentContent
 import io.github.erikfrish.herdline.service.Promotion
-import io.github.erikfrish.herdline.service.liveLevel
 import io.github.erikfrish.herdline.ui.components.ColorPicker
 import io.github.erikfrish.herdline.ui.components.ConfirmDialog
 import io.github.erikfrish.herdline.ui.components.Group
@@ -416,33 +415,12 @@ internal fun LazyListScope.notificationSettings(store: SettingsStore, settings: 
             Choice(
                 stringResource(R.string.lock_detail),
                 listOf(stringResource(R.string.lock_hidden), stringResource(R.string.lock_names), stringResource(R.string.lock_full)),
-                LockDetail.ALERTS.indexOf(settings.lockDetail),
+                LockDetail.entries.indexOf(settings.lockDetail),
                 help = stringResource(R.string.lock_detail_help),
-            ) { index -> store.update { it.copy(lockDetail = LockDetail.ALERTS[index]) } }
+            ) { index -> store.update { it.copy(lockDetail = LockDetail.entries[index]) } }
             LockPreview(settings.lockDetail)
-            if (settings.liveActivity) {
-                GlassDivider()
-                LiveLevelRow(store, settings)
-            }
         }
     }
-}
-
-/** The live update's lock level; shown here, chosen only in the pin sheet. */
-@Composable
-private fun LiveLevelRow(store: SettingsStore, settings: Settings) {
-    val live by store.liveLockDetail.collectAsState()
-    val level = when (liveLevel(live, settings.lockDetail)) {
-        LockDetail.Hidden -> R.string.lock_hidden
-        LockDetail.StateOnly -> R.string.lock_state_only
-        LockDetail.NamesOnly -> R.string.lock_names
-        LockDetail.Full -> R.string.lock_full
-    }
-    ItemRow(
-        title = stringResource(R.string.live_lock_detail),
-        detail = stringResource(level) + "\n" + stringResource(R.string.live_lock_detail_help),
-        detailMaxLines = Int.MAX_VALUE,
-    )
 }
 
 /** Actual adaptive launcher artwork, with one selectable picture per persisted alias. */

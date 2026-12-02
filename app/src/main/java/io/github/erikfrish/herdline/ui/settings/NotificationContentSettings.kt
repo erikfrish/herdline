@@ -1,19 +1,11 @@
 package io.github.erikfrish.herdline.ui.settings
 
-import android.os.SystemClock
-import android.text.format.DateFormat
-import android.widget.Chronometer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -29,10 +21,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.erikfrish.herdline.R
-import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.data.NotificationFields
 import io.github.erikfrish.herdline.data.Settings
 import io.github.erikfrish.herdline.data.SettingsStore

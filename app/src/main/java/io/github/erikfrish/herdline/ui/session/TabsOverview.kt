@@ -55,7 +55,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.DropdownMenuItem
@@ -146,7 +145,6 @@ fun TabsOverview(
     view: ShellView?,
     state: Connection.State,
     pins: List<String>,
-    monitored: (String) -> Boolean,
     query: String,
     onQuery: (String) -> Unit,
     filter: SwitcherFilter,
@@ -274,10 +272,10 @@ fun TabsOverview(
                     rails != null -> if (narrowing && railList.all { it.cards.isEmpty() }) {
                         NoneMatch(clear)
                     } else {
-                        OverviewRails(railList, rails, narrowing, pins, monitored, actions, unseen, onRailNewTab, hidden, { showHidden = true }) { picking = it.tab.id }
+                        OverviewRails(railList, rails, narrowing, pins, actions, unseen, onRailNewTab, hidden, { showHidden = true }) { picking = it.tab.id }
                     }
                     sections.isEmpty() && hidden.count == 0 -> NoneMatch(clear)
-                    else -> OverviewRows(sections, headers, host, rows, pins, monitored, actions, unseen, currentTab, placed, { placed = true }, hidden, { showHidden = true }) { picking = it.tab.id }
+                    else -> OverviewRows(sections, headers, host, rows, pins, actions, unseen, currentTab, placed, { placed = true }, hidden, { showHidden = true }) { picking = it.tab.id }
                 }
             }
         }
@@ -295,7 +293,6 @@ private fun OverviewRows(
     host: String,
     rows: LazyGridState,
     pins: List<String>,
-    monitored: (String) -> Boolean,
     actions: SwitcherActions,
     unseen: Set<String>,
     currentTab: String?,
@@ -336,7 +333,7 @@ private fun OverviewRows(
                     ) {
                         for (card in pair) key(card.key) {
                             OverviewRow(
-                                card, card.key in pins, monitored, actions, onPick,
+                                card, card.key in pins, actions, onPick,
                                 changed = card.row.changedIn(unseen),
                                 hidden = card.key in hidden.marked,
                                 modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -428,14 +425,13 @@ private fun OverviewWorkspaceHeader(
  * status line, and the workspace line. The tab the reader is on is marked by
  * a 2 dp primary border, the Current pill and its spoken label, never colour
  * alone. Tapping opens the tab, or the pane picker for a split tab;
- * long-press or the ⋮ opens its menu. Pin, monitor, rename and close go
+ * long-press or the ⋮ opens its menu. Pin, rename and close go
  * through that menu; closing goes through its confirmation.
  */
 @Composable
 private fun OverviewRow(
     card: OverviewCard,
     pinned: Boolean,
-    monitored: (String) -> Boolean,
     actions: SwitcherActions,
     onPick: (OverviewCard) -> Unit,
     /** The tab is marked changed (SN-2): the strip's dot on its status glyph and "changed" as its state. */
@@ -567,13 +563,6 @@ private fun OverviewRow(
                 GlassMenuItem(openLabel, GridIcon, onClick = { menu = false; onPick(card) })
             }
             GlassMenuItem(pinLabel, Icons.Default.Star, onClick = { menu = false; actions.pin(card.key) })
-            for (agent in card.row.agents) {
-                GlassMenuItem(
-                    stringResource(if (monitored(agent.pane)) R.string.monitor_stop else R.string.monitor_agent),
-                    Icons.Default.Notifications,
-                    onClick = { menu = false; actions.monitor(agent.pane) },
-                )
-            }
             GlassMenuItem(renameLabel, Icons.Default.Edit, onClick = { menu = false; actions.renameTab(card.tab) })
             GlassMenuItem(closeLabel, Icons.Default.Close, onClick = { menu = false; actions.closeTab(card.tab) }, destructive = true)
         }
@@ -607,7 +596,6 @@ private fun OverviewRails(
     scroll: RailsScroll,
     narrowing: Boolean,
     pins: List<String>,
-    monitored: (String) -> Boolean,
     actions: SwitcherActions,
     unseen: Set<String>,
     onNewTab: (Workspace) -> Unit,
@@ -644,7 +632,6 @@ private fun OverviewRails(
                                 OverviewRow(
                                     card,
                                     card.key in pins,
-                                    monitored,
                                     actions,
                                     onPick,
                                     changed = card.row.changedIn(unseen),

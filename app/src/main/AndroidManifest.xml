@@ -8,7 +8,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-    <!-- Lets the monitored-agents card ask to be a Live Update (Android 16). -->
+    <!-- Lets the agent dashboard card ask to be a Live Update (Android 16). -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <!-- Hands a verified update to Android's installer; the user confirms there. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />

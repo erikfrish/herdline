@@ -1,7 +1,8 @@
-"""Hand one prompt or stop to the omp-native host that runs a confirmed OMP.
+"""Hand one prompt, stop or state read to the omp-native host that runs a confirmed OMP.
 
 argv: the host's state file, the OMP pid native confirmed, the request id,
-the op (`prompt` or `stop`) and the prompt text, base64 of its UTF-8.
+the op (`prompt`, `stop` or `state`), the prompt text as base64 of its
+UTF-8, and the staged image paths as base64 of a JSON list.
 
 The state file is the host's own (`--state` in its argv, as the core reports
 its foreground): this user's, a regular file, not a link. It names the host's
@@ -20,12 +21,15 @@ import time
 
 
 def main():
-    if len(sys.argv) != 6:
+    if len(sys.argv) != 7:
         return 1
-    state_path, pid, request_id, op, encoded = sys.argv[1:]
+    state_path, pid, request_id, op, encoded, encoded_images = sys.argv[1:]
     try:
         text = base64.b64decode(encoded, validate=True).decode("utf-8")
+        images = json.loads(base64.b64decode(encoded_images, validate=True).decode("utf-8"))
     except ValueError:
+        return 1
+    if not isinstance(images, list) or not all(isinstance(path, str) for path in images):
         return 1
     try:
         info = os.lstat(state_path)
@@ -45,7 +49,7 @@ def main():
         conn = socket.create_connection(("127.0.0.1", port), timeout=5)
     except OSError:
         return 3
-    lines = [{"t": "auth", "token": token}, {"t": op, "id": request_id, "text": text}]
+    lines = [{"t": "auth", "token": token}, {"t": op, "id": request_id, "text": text, "images": images}]
     conn.sendall("".join(json.dumps(line) + "\n" for line in lines).encode())
     buf = b""
     end = time.monotonic() + 10
