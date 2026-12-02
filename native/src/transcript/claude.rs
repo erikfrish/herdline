@@ -92,6 +92,7 @@ fn usage(usage: &Value) -> Option<Usage> {
         output,
         total_tokens: input + output,
         cost: None,
+        ..Default::default()
     })
 }
 
@@ -391,7 +392,8 @@ mod tests {
                 input: 10,
                 output: 7,
                 total_tokens: 17,
-                cost: None
+                cost: None,
+                ..Default::default()
             })
         );
         assert_eq!(message_key(&end).as_deref(), Some("m1"));

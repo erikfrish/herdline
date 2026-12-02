@@ -1787,6 +1787,7 @@ pub(super) fn usage(usage: &Value) -> Option<Usage> {
             .filter(|cost| cost.is_finite() && *cost >= 0.0),
         cache_read: usage["cacheRead"].as_u64(),
         cache_write: usage["cacheWrite"].as_u64(),
+        ..Default::default()
     })
 }
 

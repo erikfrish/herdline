@@ -1159,6 +1159,7 @@ fn usage(usage: &Value) -> Option<Usage> {
         output,
         total_tokens: input + output,
         cost: None,
+        ..Default::default()
     })
 }
 

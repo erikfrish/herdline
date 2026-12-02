@@ -19,7 +19,7 @@ type QueueEntry = { text: string; requestId?: string };
 type Sent = { content: unknown; options: { deliverAs?: string; requestId?: string } };
 
 /** An OMP session as the extension sees it through the public API, recording what it is asked. */
-function fakeOmp(options: { hooks?: boolean; entries?: Entry[] } = {}) {
+function fakeOmp(options: { hooks?: boolean; control?: boolean; entries?: Entry[] } = {}) {
 	const handlers = new Map<string, ((event: unknown, ctx: unknown) => unknown)[]>();
 	const bus = new Map<string, Set<(data: unknown) => void>>();
 	const events = {
@@ -70,7 +70,27 @@ function fakeOmp(options: { hooks?: boolean; entries?: Entry[] } = {}) {
 			return omp.onSend(call);
 		},
 		logger: { warn: () => {}, debug: () => {} },
-	};
+	} as { [key: string]: unknown };
+	const MODELS = [
+		{ provider: "anthropic", id: "opus", name: "Opus", contextWindow: 200000, reasoning: true, cost: { input: 15, output: 75 }, thinking: { efforts: ["low", "high"] } },
+		{ provider: "local", id: "tiny", name: "Tiny", contextWindow: 8000, reasoning: false, cost: undefined },
+	];
+	const control = { model: MODELS[0], thinking: "low", usage: { tokens: 1000, contextWindow: 200000, percent: 0.5 } as unknown, hasKey: true };
+	if (options.control !== false) {
+		pi.getCommands = () => [
+			{ name: "review", description: "Review code", source: "prompt", argumentHint: "<files>" },
+			{ name: "deploy", source: "mystery" },
+		];
+		pi.setModel = async (model: (typeof MODELS)[number]) => {
+			if (!control.hasKey) return false;
+			control.model = model;
+			return true;
+		};
+		pi.getThinkingLevel = () => control.thinking;
+		pi.setThinkingLevel = (level: string) => {
+			control.thinking = level;
+		};
+	}
 	const ui: { [key: string]: unknown } = { hasOpenDialog: () => omp.dialogOpen };
 	const sessionManager: { [key: string]: unknown } = {
 		getSessionId: () => "s1",
@@ -85,6 +105,10 @@ function fakeOmp(options: { hooks?: boolean; entries?: Entry[] } = {}) {
 		isIdle: () => omp.idle,
 		ui,
 	};
+	if (options.control !== false) {
+		ctx.models = { list: () => MODELS, current: () => control.model };
+		ctx.getContextUsage = () => control.usage;
+	}
 	if (options.hooks !== false) {
 		ctx.getQueuedMessages = () => ({ ...queue });
 		ctx.withdrawQueuedMessage = (requestId: string) => {
@@ -116,6 +140,7 @@ function fakeOmp(options: { hooks?: boolean; entries?: Entry[] } = {}) {
 	});
 	return {
 		omp,
+		control,
 		pi: pi as unknown as ExtensionAPI,
 		ctx: ctx as unknown as ExtensionContext,
 		log,
@@ -131,7 +156,7 @@ afterEach(async () => {
 	for (const done of cleanup.splice(0)) await done();
 });
 
-async function setup(options: { hooks?: boolean; entries?: Entry[] } = {}) {
+async function setup(options: { hooks?: boolean; control?: boolean; entries?: Entry[] } = {}) {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), "hi-"));
 	const runtimeDir = path.join(root, "run");
 	const stagingRoot = path.join(root, "staging");
@@ -155,7 +180,9 @@ async function setup(options: { hooks?: boolean; entries?: Entry[] } = {}) {
 		ingress.handle({ v: 1, id: ID, instance, text: "hello", deliverAs: "auto", ...fields }) as Promise<{
 			[key: string]: unknown;
 		}>;
-	return { ...fake, ingress, root, runtimeDir, stagingRoot, sidecar, instance, send };
+	const ask = (fields: { [key: string]: unknown }, as: unknown = instance) =>
+		ingress.handle({ v: 1, id: OTHER, instance: as, ...fields }) as Promise<{ [key: string]: unknown }>;
+	return { ...fake, ingress, root, runtimeDir, stagingRoot, sidecar, instance, send, ask };
 }
 
 function recorded(entries: Entry[]) {
@@ -399,6 +426,101 @@ describe("dialogs", () => {
 	});
 });
 
+describe("control requests", () => {
+	test("commands: name, description, source and argument hint, unknown sources as extension", async () => {
+		const s = await setup();
+		expect(await s.ask({ op: "commands" })).toEqual({
+			id: OTHER,
+			ok: true,
+			commands: [
+				{ name: "review", description: "Review code", source: "prompt", args: "<files>" },
+				{ name: "deploy", description: "", source: "extension" },
+			],
+		});
+	});
+
+	test("models: the current one, its thinking level and ladder, and the list", async () => {
+		const s = await setup();
+		expect(await s.ask({ op: "models" })).toEqual({
+			id: OTHER,
+			ok: true,
+			current: { provider: "anthropic", id: "opus", name: "Opus" },
+			thinking: "low",
+			levels: ["off", "low", "high"],
+			items: [
+				{ provider: "anthropic", id: "opus", name: "Opus", contextWindow: 200000, reasoning: true, cost: { input: 15, output: 75 } },
+				{ provider: "local", id: "tiny", name: "Tiny", contextWindow: 8000, reasoning: false, cost: null },
+			],
+			total: 2,
+		});
+		s.control.model = { ...s.control.model, ...{ provider: "local", id: "tiny", name: "Tiny", reasoning: false } };
+		expect(await s.ask({ op: "models" })).toMatchObject({ levels: [] });
+	});
+
+	test("set_model switches to a listed model and refuses unknown ones or a missing key", async () => {
+		const s = await setup();
+		expect(await s.ask({ op: "set_model", provider: "local", model: "tiny" })).toEqual({ id: OTHER, ok: true });
+		expect(s.control.model.id).toBe("tiny");
+		expect(await s.ask({ op: "set_model", provider: "local", model: "nope" })).toEqual({ id: OTHER, ok: false, reason: "unknown_model" });
+		expect(await s.ask({ op: "set_model", provider: "local" })).toMatchObject({ ok: false, reason: "unknown_model" });
+		s.control.hasKey = false;
+		expect(await s.ask({ op: "set_model", provider: "anthropic", model: "opus" })).toEqual({ id: OTHER, ok: false, reason: "no_key" });
+		expect(s.control.model.id).toBe("tiny");
+	});
+
+	test("set_thinking takes OMP's levels only and answers the level now set", async () => {
+		const s = await setup();
+		expect(await s.ask({ op: "set_thinking", level: "high" })).toEqual({ id: OTHER, ok: true, thinking: "high" });
+		expect(await s.ask({ op: "set_thinking", level: "ludicrous" })).toEqual({ id: OTHER, ok: false, reason: "bad_level" });
+		expect(await s.ask({ op: "set_thinking" })).toMatchObject({ ok: false, reason: "bad_level" });
+		expect(s.control.thinking).toBe("high");
+	});
+
+	test("context is OMP's usage, or null when it does not know", async () => {
+		const s = await setup();
+		expect(await s.ask({ op: "context" })).toEqual({ id: OTHER, ok: true, context: { tokens: 1000, contextWindow: 200000, percent: 0.5 } });
+		s.control.usage = undefined;
+		expect(await s.ask({ op: "context" })).toEqual({ id: OTHER, ok: true, context: null });
+	});
+
+	test("a call that throws is refused as an error, never answered as success", async () => {
+		const s = await setup();
+		(s.pi as unknown as { setThinkingLevel: () => void }).setThinkingLevel = () => {
+			throw new Error("not bound");
+		};
+		expect(await s.ask({ op: "set_thinking", level: "low" })).toEqual({ id: OTHER, ok: false, reason: "error" });
+	});
+
+	test("the instance fence and the version apply, and nothing changes behind a refusal", async () => {
+		const s = await setup();
+		expect(await s.ask({ op: "set_thinking", level: "high" }, { ...s.instance, nonce: "x" })).toEqual({
+			id: OTHER,
+			ok: false,
+			reason: "instance_changed",
+		});
+		expect(await s.ask({ op: "models" }, null)).toMatchObject({ ok: false, reason: "instance_changed" });
+		expect(await s.ask({ op: "models", v: 2 })).toMatchObject({ ok: false, reason: "version" });
+		expect(s.control.thinking).toBe("low");
+	});
+
+	test("over the socket, beside a send's own answer", async () => {
+		const s = await setup({ hooks: false });
+		const client = net.createConnection(s.ingress.socket as string);
+		cleanup.unshift(async () => {
+			client.destroy();
+		});
+		client.setEncoding("utf8");
+		let buffer = "";
+		const { promise, resolve } = Promise.withResolvers<{ [key: string]: unknown }>();
+		client.on("data", (chunk: string) => {
+			buffer += chunk;
+			if (buffer.includes("\n")) resolve(JSON.parse(buffer.split("\n")[0] as string));
+		});
+		client.write(`${JSON.stringify({ v: 1, id: OTHER, op: "models", instance: s.instance })}\n`);
+		expect(await promise).toMatchObject({ id: OTHER, ok: true, current: { id: "opus" } });
+	});
+});
+
 describe("publishing", () => {
 	test("a private socket and sidecar name the session", async () => {
 		const s = await setup();
@@ -410,7 +532,7 @@ describe("publishing", () => {
 		expect(s.sidecar).toMatchObject({ v: 1, sessionId: "s1", sessionFile: "/home/u/.omp/sessions/s1.jsonl", pid: PID });
 	});
 
-	test("an OMP without the hooks gets a sidecar saying so and no socket", async () => {
+	test("an OMP without the send hooks gets a sidecar saying so, and a socket for the control requests only", async () => {
 		const s = await setup({ hooks: false });
 		expect(s.sidecar.unsupported).toEqual([
 			"getQueuedMessages",
@@ -419,7 +541,29 @@ describe("publishing", () => {
 			"submitDialog",
 			"flush",
 		]);
-		expect(s.ingress.socket).toBeUndefined();
+		expect(s.sidecar.caps).toEqual(["commands", "models", "set_model", "set_thinking", "context"]);
+		expect(s.sidecar.ops).toBeUndefined();
+		expect(fs.statSync(s.ingress.socket as string).mode & 0o777).toBe(0o600);
+		// What needs a missing hook is refused exactly as with no endpoint: nothing is sent.
+		expect(await s.send()).toMatchObject({ id: ID, outcome: "refused", reason: "unsupported" });
+		expect(await s.ask({ op: "status" })).toMatchObject({ outcome: "refused", reason: "unsupported" });
+		expect(await s.ask({ op: "dialogs" })).toBeUndefined();
+		expect(await s.ask({ op: "withdraw" })).toBeUndefined();
+		expect(await s.ask({ op: "abort" })).toBeUndefined();
+		expect(s.sent).toHaveLength(0);
+		expect(recorded(s.entries)).toHaveLength(0);
+		expect(await s.ask({ op: "context" })).toMatchObject({ ok: true });
+	});
+
+	test("an OMP with none of the control calls lists no caps and answers each request unsupported", async () => {
+		const s = await setup({ control: false });
+		expect(s.sidecar.caps).toBeUndefined();
+		for (const op of ["commands", "models", "set_model", "set_thinking", "context"]) {
+			expect(await s.ask({ op })).toEqual({ id: OTHER, ok: false, reason: "unsupported" });
+		}
+		expect(await s.ask({ op: "caps" })).toEqual({ id: OTHER, ok: true, caps: [] });
+		// Send is untouched.
+		expect((await s.send()).outcome).toBe("accepted");
 	});
 
 	test("a shared endpoint directory publishes nothing", async () => {

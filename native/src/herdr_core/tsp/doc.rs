@@ -304,6 +304,26 @@ impl Doc {
         Some(Value::Object(wire))
     }
 
+    /// Ids of the outermost nodes below `id` (not `id` itself) whose role starts
+    /// with `prefix`, in document order.
+    pub fn with_role_below(&self, id: &str, prefix: &str) -> Vec<String> {
+        let mut found = Vec::new();
+        let mut stack: Vec<&String> = self.children(id).iter().rev().collect();
+        while let Some(at) = stack.pop() {
+            if self.role(at).is_some_and(|role| role.starts_with(prefix)) {
+                found.push(at.clone());
+            } else {
+                stack.extend(self.children(at).iter().rev());
+            }
+        }
+        found
+    }
+
+    /// The node's `role` prop.
+    pub fn role(&self, id: &str) -> Option<&str> {
+        self.nodes.get(id)?.p.get("role")?.as_str()
+    }
+
     /// The root's children's ids.
     pub fn children(&self, id: &str) -> &[String] {
         self.nodes.get(id).map_or(&[], |node| &node.c)

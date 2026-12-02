@@ -690,6 +690,56 @@ pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_transcript<
     .resolve::<ThrowIo>()
 }
 
+/// The live view of an omp-native pane's host once its revision passes
+/// `since`, or after `wait_ms`. Blocks: Kotlin calls it off the main thread.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_tspPoll<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+    pane: JString<'local>,
+    since: jlong,
+    wait_ms: jlong,
+) -> JString<'local> {
+    env.with_env(|env| -> Result<_> {
+        let pane = string(env, &pane)?;
+        let since = u64::try_from(since).unwrap_or(0);
+        let wait_ms = u64::try_from(wait_ms).unwrap_or(0);
+        let view = session(id)?.tsp_poll(&pane, since, wait_ms)?;
+        Ok(env.new_string(view)?)
+    })
+    .resolve::<ThrowIo>()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_tspSend<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+    pane: JString<'local>,
+    message: JString<'local>,
+) -> jboolean {
+    env.with_env(|env| -> Result<_> {
+        let (pane, message) = (string(env, &pane)?, string(env, &message)?);
+        Ok(session(id)?.tsp_send(&pane, &message))
+    })
+    .resolve::<DropInput>()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_tspClose<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+    pane: JString<'local>,
+) {
+    env.with_env(|env| -> Result<_> {
+        session(id)?.tsp_close(&string(env, &pane)?);
+        Ok(())
+    })
+    .resolve::<ThrowIo>()
+}
+
 /// Blocks on the host: Kotlin calls it off the main thread.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_ingress<'local>(
@@ -701,6 +751,25 @@ pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_ingress<'lo
     env.with_env(|env| -> Result<_> {
         let request = string(env, &request)?;
         let reply = session(id)?.ingress(&request)?;
+        Ok(env.new_string(reply)?)
+    })
+    .resolve::<ThrowIo>()
+}
+
+/// One control call (`commands`, `models`, `set_model`, `set_thinking`,
+/// `context`) to an ordinary OMP chat's ingress endpoint: `{"ok":true,…}` or
+/// `{"ok":false,"reason"}`. Blocks on the host: Kotlin calls it off the main
+/// thread.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_ompControl<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+    request: JString<'local>,
+) -> JString<'local> {
+    env.with_env(|env| -> Result<_> {
+        let request = string(env, &request)?;
+        let reply = session(id)?.omp_control(&request)?;
         Ok(env.new_string(reply)?)
     })
     .resolve::<ThrowIo>()

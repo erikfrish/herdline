@@ -253,6 +253,7 @@ fn entry(row: &Value) -> Option<Entry> {
             cost: info["cost"]
                 .as_f64()
                 .filter(|cost| cost.is_finite() && *cost >= 0.0),
+            ..Default::default()
         }
     });
     Some(Entry { id: row["mid"].as_str().map(str::to_owned),

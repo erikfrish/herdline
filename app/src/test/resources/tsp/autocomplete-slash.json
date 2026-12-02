@@ -1,0 +1,129 @@
+{
+ "id": "dock/composer/0/^complete",
+ "k": "overlay",
+ "p": {
+  "role": "omp.autocomplete",
+  "anchor": {
+   "caret": "dock/composer/0/line/input"
+  }
+ },
+ "c": [
+  {
+   "id": "dock/composer/0/^complete/0",
+   "k": "col",
+   "p": {
+    "role": "omp.select"
+   },
+   "c": [
+    {
+     "id": "dock/composer/0/^complete/0/list",
+     "k": "list",
+     "p": {
+      "empty": "No items",
+      "max": {
+       "lines": 10
+      },
+      "selected": "dock/composer/0/^complete/0/list/exit"
+     },
+     "c": [
+      {
+       "id": "dock/composer/0/^complete/0/list/exit",
+       "k": "item",
+       "p": {
+        "icon": "action",
+        "label": [
+         {
+          "t": "exit"
+         }
+        ],
+        "detail": [
+         {
+          "s": "muted",
+          "t": "Exit the application"
+         }
+        ]
+       }
+      },
+      {
+       "id": "dock/composer/0/^complete/0/list/new",
+       "k": "item",
+       "p": {
+        "icon": "plus",
+        "label": [
+         {
+          "t": "new"
+         }
+        ],
+        "detail": [
+         {
+          "s": "muted",
+          "t": "Start a new session"
+         }
+        ],
+        "value": [
+         {
+          "t": "prism-home/dia-proxy/claude-opus-5-5"
+         }
+        ]
+       }
+      },
+      {
+       "id": "dock/composer/0/^complete/0/list/resume",
+       "k": "item",
+       "p": {
+        "icon": "history",
+        "label": [
+         {
+          "t": "resume"
+         }
+        ],
+        "detail": [
+         {
+          "s": "muted",
+          "t": "Resume a different session"
+         }
+        ]
+       }
+      },
+      {
+       "id": "dock/composer/0/^complete/0/list/reload-plugins",
+       "k": "item",
+       "p": {
+        "icon": "restart",
+        "label": [
+         {
+          "t": "reload-plugins"
+         }
+        ],
+        "detail": [
+         {
+          "s": "muted",
+          "t": "Reload plugin skills, commands, agents, and MCP (restart for extension hooks/tools)"
+         }
+        ]
+       }
+      },
+      {
+       "id": "dock/composer/0/^complete/0/list/security",
+       "k": "item",
+       "p": {
+        "icon": "shield",
+        "label": [
+         {
+          "t": "security"
+         }
+        ],
+        "detail": [
+         {
+          "s": "muted",
+          "t": "Plan, run, inspect, import, and compare OMP-native security scans"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

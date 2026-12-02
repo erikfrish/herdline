@@ -105,7 +105,8 @@ fn sample_fixture_shows_the_user_turn_and_the_answer_with_its_usage() {
             input: 10,
             output: 5,
             total_tokens: 15,
-            cost: None
+            cost: None,
+            ..Default::default()
         })
     );
     assert_eq!((entries[1].offset, entries[1].end), (1, 2));

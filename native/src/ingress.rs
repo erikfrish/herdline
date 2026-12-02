@@ -140,6 +140,8 @@ struct Endpoint {
     nonce: String,
     /// Ops beyond the first wire the sidecar says this endpoint answers.
     ops: Vec<String>,
+    /// The control requests ([`control`]) the sidecar says it answers.
+    caps: Vec<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -148,6 +150,9 @@ enum Discovery {
     Absent,
     /// The extension runs but OMP lacks public hooks it needs.
     Unsupported(Vec<String>),
+    /// The extension runs and answers its control requests, but OMP lacks
+    /// the hooks Send, queue and dialogs need.
+    Partial(Endpoint, Vec<String>),
     /// Something is there and not usable as it is.
     Unusable(&'static str),
     /// The pane no longer runs the instance the draft was written for.
@@ -209,21 +214,11 @@ pub fn run(exec: &Exec, source: transcript::BackendSource<'_>, mut request: Requ
     let Some(pid) = request.instance.pid else {
         return Ok(absent());
     };
-    let discovery = match exec.run(
-        sh(&discovery_script(source, &request.pane, pid, RUN_USER)),
-        DISCOVERY_TIMEOUT,
-        DISCOVERY_ROOM,
-    ) {
-        Ok(output) => parse_discovery(output.exit_status, &output.tail, &request.instance),
-        Err(error) => {
-            tracing::warn!(%error, "ingress endpoint not looked up");
-            Discovery::Unusable("discovery")
-        }
-    };
+    let discovery = discover(exec, source, &request.pane, pid, &request.instance);
     let endpoint = match discovery {
         Discovery::Found(endpoint) => endpoint,
         Discovery::Absent => return Ok(absent()),
-        Discovery::Unsupported(missing) => {
+        Discovery::Unsupported(missing) | Discovery::Partial(_, missing) => {
             return Ok(json!({"endpoint": "unsupported", "missing": missing}).to_string());
         }
         Discovery::Unusable(reason) => return Ok(unusable(reason)),
@@ -304,6 +299,27 @@ pub fn run(exec: &Exec, source: transcript::BackendSource<'_>, mut request: Requ
             &answer,
         )
         .ok_or(Error::BadReply),
+    }
+}
+
+/// Look the instance's endpoint up on the host.
+fn discover(
+    exec: &Exec,
+    source: transcript::BackendSource<'_>,
+    pane: &str,
+    pid: u32,
+    instance: &Identity,
+) -> Discovery {
+    match exec.run(
+        sh(&discovery_script(source, pane, pid, RUN_USER)),
+        DISCOVERY_TIMEOUT,
+        DISCOVERY_ROOM,
+    ) {
+        Ok(output) => parse_discovery(output.exit_status, &output.tail, instance),
+        Err(error) => {
+            tracing::warn!(%error, "ingress endpoint not looked up");
+            Discovery::Unusable("discovery")
+        }
     }
 }
 
@@ -546,11 +562,10 @@ fn sidecar(path: &str, content: &str, pid: u32, session_file: &str) -> Discovery
     if value["sessionFile"].as_str() != Some(session_file) {
         return Discovery::Unusable("session_file");
     }
-    if let Some(missing) = value["unsupported"]
+    let missing: Vec<String> = value["unsupported"]
         .as_array()
         .filter(|missing| !missing.is_empty())
-    {
-        return Discovery::Unsupported(
+        .map(|missing| {
             missing
                 .iter()
                 .filter_map(Value::as_str)
@@ -562,13 +577,30 @@ fn sidecar(path: &str, content: &str, pid: u32, session_file: &str) -> Discovery
                 })
                 .take(16)
                 .map(str::to_owned)
-                .collect(),
-        );
+                .collect()
+        })
+        .unwrap_or_default();
+    let listed = |key: &str| -> Vec<String> {
+        value[key]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .filter(|name| token(name, 1))
+            .take(16)
+            .map(str::to_owned)
+            .collect()
+    };
+    let caps = listed("caps");
+    // Without control requests to serve, an OMP lacking hooks is only
+    // reported, as before; the nonce was never needed for that.
+    if !missing.is_empty() && (caps.is_empty() || !token(nonce, 16)) {
+        return Discovery::Unsupported(missing);
     }
     if !token(nonce, 16) {
         return Discovery::Unusable("sidecar");
     }
-    Discovery::Found(Endpoint {
+    let endpoint = Endpoint {
         sidecar: path.to_owned(),
         socket: format!("{dir}/{session_id}-{pid}.sock"),
         content: content.to_owned(),
@@ -576,16 +608,14 @@ fn sidecar(path: &str, content: &str, pid: u32, session_file: &str) -> Discovery
         session_file: session_file.to_owned(),
         pid,
         nonce: nonce.to_owned(),
-        ops: value["ops"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .filter(|op| token(op, 1))
-            .take(16)
-            .map(str::to_owned)
-            .collect(),
-    })
+        ops: listed("ops"),
+        caps,
+    };
+    if missing.is_empty() {
+        Discovery::Found(endpoint)
+    } else {
+        Discovery::Partial(endpoint, missing)
+    }
 }
 
 fn token(value: &str, min: usize) -> bool {
@@ -826,6 +856,9 @@ fn rsplit<'a>(bytes: &'a [u8], marker: &[u8]) -> Option<(&'a [u8], &'a [u8])> {
     Some((&bytes[..at], &bytes[at + marker.len()..]))
 }
 
+mod control;
 pub use control::{Control, control};
+pub(crate) use control::failed as control_failed;
+
 #[cfg(test)]
 mod tests;

@@ -1,0 +1,227 @@
+{
+ "id": "dock",
+ "k": "col",
+ "c": [
+  {
+   "id": "dock/0",
+   "k": "row",
+   "p": {
+    "role": "omp.hud",
+    "justify": "end",
+    "hidden": true
+   }
+  },
+  {
+   "id": "dock/1",
+   "k": "col",
+   "c": [
+    {
+     "id": "dock/1/0",
+     "k": "col",
+     "p": {
+      "role": "omp.hud.judge"
+     }
+    },
+    {
+     "id": "dock/1/1",
+     "k": "col",
+     "p": {
+      "role": "omp.hud.downloads"
+     }
+    },
+    {
+     "id": "dock/1/2",
+     "k": "col",
+     "p": {
+      "role": "omp.hud.compaction"
+     }
+    }
+   ]
+  },
+  {
+   "id": "dock/2",
+   "k": "row",
+   "p": {
+    "align": "center",
+    "gap": "sm"
+   }
+  },
+  {
+   "id": "dock/3~1",
+   "k": "col",
+   "p": {
+    "role": "omp.tray",
+    "hub": true,
+    "hidden": true
+   }
+  },
+  {
+   "id": "dock/composer",
+   "k": "col",
+   "c": [
+    {
+     "id": "dock/composer/0",
+     "k": "col",
+     "p": {
+      "role": "omp.editor"
+     },
+     "c": [
+      {
+       "id": "dock/composer/0/context",
+       "k": "meter",
+       "p": {
+        "role": "omp.composer.context",
+        "style": "bar",
+        "thresholds": {
+         "warn": 0.5,
+         "bad": 0.9
+        },
+        "marks": [
+         {
+          "at": 0.85,
+          "icon": "context.compaction",
+          "title": "Auto-compact at 85%"
+         }
+        ],
+        "total": "1M",
+        "title": "Context 5% used\n10K of 200K tokens\nAuto-compact at 85%",
+        "actions": {
+         "click": "status.context"
+        },
+        "value": 0.24,
+        "label": "24%"
+       }
+      },
+      {
+       "id": "dock/composer/0/1",
+       "k": "row",
+       "p": {
+        "role": "omp.composer.chips",
+        "gap": "sm",
+        "wrap": true,
+        "hidden": true
+       }
+      },
+      {
+       "id": "dock/composer/0/line",
+       "k": "row",
+       "p": {
+        "role": "omp.composer.line",
+        "align": "start",
+        "gap": "sm"
+       },
+       "c": [
+        {
+         "id": "dock/composer/0/line/input",
+         "k": "editor",
+         "p": {
+          "text": "/mo",
+          "cursor": 3,
+          "maxLines": 18,
+          "sendable": true,
+          "placeholder": "What are we cooking?"
+         }
+        }
+       ]
+      },
+      {
+       "id": "dock/composer/0/bar",
+       "k": "row",
+       "p": {
+        "role": "omp.composer.bar",
+        "align": "center",
+        "gap": "sm"
+       },
+       "c": [
+        {
+         "id": "dock/composer/0/bar/model",
+         "k": "row",
+         "p": {
+          "role": "omp.composer.model",
+          "align": "center",
+          "gap": "xs",
+          "title": "Switch model  Alt+P",
+          "actions": {
+           "click": "status.model"
+          }
+         },
+         "c": [
+          {
+           "id": "dock/composer/0/bar/model/effort",
+           "k": "effort",
+           "p": {
+            "level": "high",
+            "role": "omp.composer.model.effort",
+            "actions": {
+             "click": "thinking.cycle"
+            }
+           }
+          },
+          {
+           "id": "dock/composer/0/bar/model/name",
+           "k": "text",
+           "p": {
+            "spans": [
+             {
+              "t": "QA mock (synthetic, not a model)",
+              "s": "statusLineModel"
+             }
+            ],
+            "wrap": "none"
+           }
+          }
+         ]
+        },
+        {
+         "id": "dock/composer/0/bar/extras",
+         "k": "status",
+         "p": {
+          "role": "omp.composer.extras",
+          "transparent": true,
+          "grow": 1
+         },
+         "c": [
+          {
+           "id": "dock/composer/0/bar/extras/rate",
+           "k": "rate",
+           "p": {
+            "value": 95.7,
+            "unit": "tok/s"
+           }
+          }
+         ]
+        },
+        {
+         "id": "dock/composer/0/bar/usage",
+         "k": "text",
+         "p": {
+          "role": "omp.composer.usage",
+          "text": "$2.91",
+          "wrap": "none",
+          "actions": {
+           "click": "status.cost"
+          }
+         }
+        },
+        {
+         "id": "dock/composer/0/bar/send",
+         "k": "kbd",
+         "p": {
+          "actions": {
+           "click": "submit"
+          },
+          "keys": [
+           "enter"
+          ],
+          "role": "omp.composer.send",
+          "title": "Send  \u23ce"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

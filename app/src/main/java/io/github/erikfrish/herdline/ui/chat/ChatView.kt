@@ -512,6 +512,33 @@ private fun ChatContent(
     LaunchedEffect(tsp, linkLive) {
         if (linkLive) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { tsp.hold() }
     }
+    // An ordinary OMP's controls (model, thinking, context, slash commands) over its ingress control line.
+    val control = remember(connection, pane) { connection.control(pane) }
+    val controlTarget = remember(connection, view?.boot, history?.identity, pane) {
+        val boot = view?.boot
+        val identity = history?.identity
+        if (boot == null || identity == null || identity.agent != "omp" || identity.readOnlyProbe) null
+        else Connection.ComposerTarget(connection.node.id, connection.node.session, boot, pane, identity.agent, identity)
+    }
+    LaunchedEffect(control, controlTarget, linkLive, tspView.available) {
+        control.reset()
+        val target = controlTarget.takeIf { !tspView.available }
+        connection.bindControl(pane, target)
+        if (target == null || !linkLive) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            control.refresh(commands = true)
+            while (true) {
+                delay(CONTROL_REFRESH_MS)
+                control.refresh()
+            }
+        }
+    }
+    // A turn that just ended moved the context and the cost.
+    var wasBusy by remember { mutableStateOf(false) }
+    LaunchedEffect(busy) {
+        if (wasBusy && !busy) control.refresh()
+        wasBusy = busy
+    }
 
     // Whether this Chat has read the pane itself yet: until then a failure kept from an earlier one
     // (another pane read, or Chat closed meanwhile) says nothing about the pane now.
@@ -739,6 +766,7 @@ private fun ChatContent(
     // Runs a reply ended, drawn as the "Worked" fold, each with that reply.
     val runs = remember(lines) { lines.completedRuns() }
     val replies = remember(lines) { turnReplies(lines) }
+    val metricLines = remember(lines, shown?.entries) { shown?.let { replyMetricLines(lines, it.entries) }.orEmpty() }
     // The newest finished reply carries the model and cost in its quiet line (no strip above the editor).
     val lastReply = remember(lines, replies) { lines.lastOrNull { it.key in replies }?.key }
     val titled = remember(lines) { lines.titledKey }
@@ -978,7 +1006,7 @@ private fun ChatContent(
                                 // and the short window over the keyboard ([dense]) keeps its rows for the reply itself.
                                 replies[line.key]?.takeIf { !dense && (line.key != lines.last().key || status != AgentStatus.Working) }?.let { reply ->
                                     // Under an editor the status line carries model and cost; read-only Chat has none, so the reply does.
-                                    CopyReply(reply, colors, footer.takeIf { line.key == lastReply && !footerByEditor }, onQuote = prefill)
+                                    CopyReply(reply, colors, footer.takeIf { line.key == lastReply && !footerByEditor }, onQuote = prefill, metrics = metricLines[line.key])
                                 }
                             }
                         }
@@ -1074,6 +1102,8 @@ private fun ChatContent(
     }
 }
 
+private const val CONTROL_REFRESH_MS = 20_000L
+
 /** What the history area shows; Crossfade keys on it, so a fading screen keeps its own state. */
 private enum class ChatPhase { Nothing, Empty, Unavailable, Loading, List }
 
@@ -1153,7 +1183,7 @@ private fun AgentLabel(colors: ChatColors, tabTitle: String?, agent: String) {
  * anything, its cost ([meta]).
  */
 @Composable
-private fun CopyReply(reply: String, colors: ChatColors, meta: ChatFooterData? = null, onQuote: ((String) -> Unit)? = null) {
+private fun CopyReply(reply: String, colors: ChatColors, meta: ChatFooterData? = null, onQuote: ((String) -> Unit)? = null, metrics: String? = null) {
     val context = LocalContext.current
     val facts = remember(meta) {
         listOfNotNull(
@@ -1165,6 +1195,13 @@ private fun CopyReply(reply: String, colors: ChatColors, meta: ChatFooterData? =
     // The tap answers in place: a check and "Copied" for a moment, then Copy again.
     var copied by remember { mutableStateOf(0) }
     LaunchedEffect(copied) { if (copied > 0) { kotlinx.coroutines.delay(1500); copied = 0 } }
+    Column {
+    metrics?.let {
+        Text(
+            it, style = ChatType.meta.copy(color = colors.dim, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 11.sp), maxLines = 2,
+            modifier = Modifier.padding(start = 4.dp, top = 4.dp).testTag("chat:reply_metrics"),
+        )
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Row(
             Modifier
@@ -1195,6 +1232,7 @@ private fun CopyReply(reply: String, colors: ChatColors, meta: ChatFooterData? =
                 modifier = Modifier.padding(start = 8.dp).testTag("chat:reply_meta"),
             )
         }
+    }
     }
 }
 

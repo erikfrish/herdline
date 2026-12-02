@@ -72,6 +72,52 @@ pub struct Route {
 #[derive(Debug, Clone)]
 pub struct Exec {
     jobs: tokio::sync::mpsc::Sender<Job>,
+    /// Set once the host refused TCP forwarding: later [`Exec::connect`]s
+    /// go straight to the relay command.
+    relay_only: Arc<AtomicBool>,
+}
+
+/// How a streamed connection reaches its port on the last host.
+#[derive(Debug)]
+enum Forward {
+    /// A `direct-tcpip` channel to `127.0.0.1:<port>`.
+    Direct(u16),
+    /// This command on an exec channel, its stdin and stdout the stream.
+    Relay(String),
+}
+
+/// A relay for hosts that forbid forwarding (`DisableForwarding`): connects
+/// to `127.0.0.1:<port>` and copies bytes both ways until either side
+/// closes. Run as `python3 -c <script> <port>` on a plain exec channel.
+const RELAY: &str = r#"import os,socket,sys,threading
+s=socket.create_connection(("127.0.0.1",int(sys.argv[1])))
+def up():
+    try:
+        while True:
+            d=os.read(0,65536)
+            if not d:
+                break
+            s.sendall(d)
+    except OSError:
+        pass
+    os._exit(0)
+threading.Thread(target=up,daemon=True).start()
+out=sys.stdout.buffer
+try:
+    while True:
+        d=s.recv(65536)
+        if not d:
+            break
+        out.write(d)
+        out.flush()
+except OSError:
+    pass
+"#;
+
+/// Whether `error` is the host refusing to open a forwarding channel, as
+/// `DisableForwarding` does.
+fn forwarding_refused(error: &Error) -> bool {
+    matches!(error, Error::Ssh(russh::Error::ChannelOpenFailure(_)))
 }
 
 #[derive(Debug)]
@@ -81,6 +127,9 @@ struct Job {
     limit: usize,
     /// The command's stdin, for an [`Upload`]; `None` gives it none.
     input: Option<tokio::sync::mpsc::Receiver<Vec<u8>>>,
+    /// A TCP connection to `127.0.0.1:<port>` on the last host, pumped to
+    /// this socket; the reply is `Ok` once the host accepted it.
+    forward: Option<(Forward, UnixStream)>,
     reply: tokio::sync::oneshot::Sender<Result<Output>>,
 }
 
@@ -98,10 +147,59 @@ impl Exec {
                 timeout,
                 limit,
                 input: None,
+                forward: None,
                 reply,
             })
             .map_err(|_| Error::SshClosed)?;
         outcome.blocking_recv().map_err(|_| Error::SshClosed)?
+    }
+
+    /// A TCP connection from the last host to `127.0.0.1:port`, as a
+    /// blocking stream: a forwarded channel, or, once the host has refused
+    /// forwarding, [`Exec::relay`]. It runs beside other commands and ends
+    /// when either side closes. Blocks until the host answered: call it
+    /// from a background thread.
+    pub fn connect(&self, port: u16) -> Result<UnixStream> {
+        if !self.relay_only.load(Ordering::Acquire) {
+            match self.tunnel(port) {
+                Err(error) if forwarding_refused(&error) => {
+                    tracing::info!(%error, "host refuses forwarding; relaying over exec");
+                    self.relay_only.store(true, Ordering::Release);
+                }
+                other => return other,
+            }
+        }
+        self.relay(port)
+    }
+
+    /// [`Exec::connect`] over a `direct-tcpip` channel only. Fails if the
+    /// host refuses to forward.
+    pub fn tunnel(&self, port: u16) -> Result<UnixStream> {
+        self.stream(Forward::Direct(port))
+    }
+
+    /// [`Exec::connect`] through a relay command on an exec channel, for
+    /// hosts that forbid forwarding. Needs `python3` on the host.
+    pub fn relay(&self, port: u16) -> Result<UnixStream> {
+        let command = format!("python3 -c {} {port}", herdr_client::shell_quote(RELAY));
+        self.stream(Forward::Relay(command))
+    }
+
+    fn stream(&self, how: Forward) -> Result<UnixStream> {
+        let (ours, theirs) = UnixStream::pair()?;
+        let (reply, outcome) = tokio::sync::oneshot::channel();
+        self.jobs
+            .blocking_send(Job {
+                command: String::new(),
+                timeout: Duration::ZERO,
+                limit: 0,
+                input: None,
+                forward: Some((how, theirs)),
+                reply,
+            })
+            .map_err(|_| Error::SshClosed)?;
+        outcome.blocking_recv().map_err(|_| Error::SshClosed)??;
+        Ok(ours)
     }
 
     /// Start `command` with its stdin open for [`Writer::write`]. It runs
@@ -118,6 +216,7 @@ impl Exec {
                 timeout: idle,
                 limit,
                 input: Some(chunks),
+                forward: None,
                 reply,
             })
             .map_err(|_| Error::SshClosed)?;
@@ -134,9 +233,26 @@ impl Exec {
     /// so a test can drive the host scripts through the callers that use them.
     /// The tail is stdout only, cut to `limit` like the bridge's.
     pub(crate) fn local(env: Vec<(String, String)>) -> Self {
+        Self::local_forwarding(env, true)
+    }
+
+    /// [`Exec::local`], where `forwarding: false` refuses `direct-tcpip`
+    /// the way a host with `DisableForwarding` does.
+    pub(crate) fn local_forwarding(env: Vec<(String, String)>, forwarding: bool) -> Self {
         let (jobs, mut queue) = tokio::sync::mpsc::channel::<Job>(4);
         thread::spawn(move || {
             while let Some(job) = queue.blocking_recv() {
+                if let Some((how, socket)) = job.forward {
+                    let _ = job.reply.send(match how {
+                        Forward::Direct(_) if !forwarding => Err(Error::Ssh(
+                            russh::Error::ChannelOpenFailure(
+                                russh::ChannelOpenFailure::AdministrativelyProhibited,
+                            ),
+                        )),
+                        how => local_stream(how, socket, &env),
+                    });
+                    continue;
+                }
                 let output = std::process::Command::new("/bin/sh")
                     .arg("-c")
                     .arg(&job.command)
@@ -159,8 +275,54 @@ impl Exec {
                 let _ = job.reply.send(output);
             }
         });
-        Self { jobs }
+        Self { jobs, relay_only: Arc::default() }
     }
+
+    #[cfg(test)]
+    pub(crate) fn relaying(&self) -> bool {
+        self.relay_only.load(Ordering::Acquire)
+    }
+}
+
+/// What [`Exec::local`] does for a stream: connect to this machine's port
+/// (direct), or run the relay command with `env`, and pump both ways.
+#[cfg(test)]
+fn local_stream(how: Forward, socket: UnixStream, env: &[(String, String)]) -> Result<Output> {
+    let done = Output { exit_status: None, tail: Vec::new() };
+    let (mut from_socket, mut from_remote, mut to_remote);
+    let to_socket = socket.try_clone()?;
+    match how {
+        Forward::Direct(port) => {
+            let tcp = std::net::TcpStream::connect(("127.0.0.1", port))?;
+            from_remote = Box::new(tcp.try_clone()?) as Box<dyn std::io::Read + Send>;
+            to_remote = Box::new(tcp) as Box<dyn std::io::Write + Send>;
+        }
+        Forward::Relay(command) => {
+            let mut child = std::process::Command::new("/bin/sh")
+                .arg("-c")
+                .arg(command)
+                .env_clear()
+                .envs(env.iter().cloned())
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()?;
+            from_remote = Box::new(child.stdout.take().ok_or(Error::SshClosed)?);
+            to_remote = Box::new(child.stdin.take().ok_or(Error::SshClosed)?);
+            thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
+    }
+    from_socket = socket;
+    let mut to_socket_out = to_socket;
+    thread::spawn(move || {
+        let _ = std::io::copy(&mut from_remote, &mut to_socket_out);
+        let _ = to_socket_out.shutdown(std::net::Shutdown::Both);
+    });
+    thread::spawn(move || {
+        let _ = std::io::copy(&mut from_socket, &mut to_remote);
+    });
+    Ok(done)
 }
 
 /// A command started by [`Exec::upload`], its stdin still open.
@@ -249,7 +411,7 @@ pub fn open_command(route: Route, command: String, stop: &AtomicBool) -> Result<
     }
     ours.set_read_timeout(Some(POLL))?;
     ours.set_write_timeout(Some(Duration::from_secs(1)))?;
-    Ok((ours, Exec { jobs }))
+    Ok((ours, Exec { jobs, relay_only: Arc::default() }))
 }
 
 /// What a command run with [`run`] left behind.
@@ -347,6 +509,13 @@ async fn run_bridge(
                 let _ = job.reply.send(Err(Error::EmptyRoute));
                 continue;
             };
+            if let Some((how, socket)) = job.forward {
+                let handles = handles.clone();
+                tokio::spawn(async move {
+                    forward(&handles[last], how, socket, job.reply).await;
+                });
+                continue;
+            }
             match job.input {
                 Some(input) => {
                     let handles = handles.clone();
@@ -383,6 +552,52 @@ async fn run_bridge(
     // The last hop first: each inner session rides on the one before it.
     for handle in handles.iter().rev() {
         let _ = handle.disconnect(Disconnect::ByApplication, "", "en").await;
+    }
+}
+
+/// Open `how` on the host and pump it through `socket`, answering `reply`
+/// once the host accepted or refused the channel.
+async fn forward(
+    session: &Session,
+    how: Forward,
+    socket: UnixStream,
+    reply: tokio::sync::oneshot::Sender<Result<Output>>,
+) {
+    let opened = tokio::time::timeout(SETUP_TIMEOUT, async {
+        Ok::<_, Error>(match how {
+            Forward::Direct(port) => {
+                session
+                    .channel_open_direct_tcpip("127.0.0.1", u32::from(port), "127.0.0.1", 0)
+                    .await?
+            }
+            Forward::Relay(command) => {
+                let channel = session.channel_open_session().await?;
+                channel.exec(true, command).await?;
+                channel
+            }
+        })
+    })
+    .await;
+    let channel = match opened {
+        Ok(Ok(channel)) => channel,
+        Ok(Err(error)) => {
+            let _ = reply.send(Err(error));
+            return;
+        }
+        Err(_) => {
+            let _ = reply.send(Err(Error::CommandTimeout));
+            return;
+        }
+    };
+    let pumped = async {
+        socket.set_nonblocking(true)?;
+        let mut socket = tokio::net::UnixStream::from_std(socket)?;
+        let mut channel = channel.into_stream();
+        let _ = reply.send(Ok(Output { exit_status: None, tail: Vec::new() }));
+        tokio::io::copy_bidirectional(&mut channel, &mut socket).await
+    };
+    if let Err(error) = pumped.await {
+        tracing::info!(kind = ?error.kind(), "ssh tunnel ended");
     }
 }
 
@@ -536,3 +751,7 @@ impl client::Handler for Verifier {
 pub fn fingerprint(key: &PublicKey) -> String {
     key.fingerprint(HashAlg::Sha256).to_string()
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests;

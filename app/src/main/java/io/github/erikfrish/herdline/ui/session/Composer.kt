@@ -164,6 +164,10 @@ import io.github.erikfrish.herdline.ui.chat.ChatColors
 import io.github.erikfrish.herdline.ui.chat.ChatType
 import io.github.erikfrish.herdline.ui.chat.chatColors
 import io.github.erikfrish.herdline.ui.chat.tsp.NoTspView
+import io.github.erikfrish.herdline.ui.chat.tsp.OmpControlBar
+import io.github.erikfrish.herdline.ui.chat.tsp.OmpModelSheet
+import io.github.erikfrish.herdline.ui.chat.replyCost
+import io.github.erikfrish.herdline.ui.chat.sessionCost
 import io.github.erikfrish.herdline.ui.chat.tsp.TspBarParts
 import io.github.erikfrish.herdline.ui.chat.tsp.rememberTspColors
 import io.github.erikfrish.herdline.ui.chat.tsp.tspComposer
@@ -997,6 +1001,9 @@ fun Composer(
     DisposableEffect(Unit) { onDispose { onFieldFocus(false) } }
 }
 
+private val NoControlSupport: kotlinx.coroutines.flow.StateFlow<Boolean?> = kotlinx.coroutines.flow.MutableStateFlow(null)
+private val NoControlModels: kotlinx.coroutines.flow.StateFlow<io.github.erikfrish.herdline.core.OmpModels?> = kotlinx.coroutines.flow.MutableStateFlow(null)
+
 @Composable
 private fun Editor(
     store: DraftStore,
@@ -1134,6 +1141,12 @@ private fun Editor(
     val tspLive = remember(connection, viewed, reading) { if (reading && viewed != null) connection.tsp(viewed) else null }
     val tspView by (tspLive?.view ?: NoTspView).collectAsState()
     val tspOn = tspLive != null && tspView.available
+    // An ordinary OMP with a control line: the same bar, from its own model list.
+    val control = remember(connection, viewed, reading) { if (reading && viewed != null) connection.control(viewed) else null }
+    val controlSupported by (control?.supported ?: NoControlSupport).collectAsState()
+    val controlModels by (control?.models ?: NoControlModels).collectAsState()
+    val controlOn = control != null && controlSupported == true && !tspOn
+    var modelSheet by remember(key) { mutableStateOf(false) }
 
     fun write(text: String, cursor: Int = text.length) {
         value = TextFieldValue(text, TextRange(cursor))
@@ -1165,6 +1178,16 @@ private fun Editor(
         val before = tspSeen
         tspSeen = value.text
         if (before != null && before != value.text) live.mirror(value.text, value.selection.end)
+    }
+    LaunchedEffect(control, controlOn, value.text) { control?.typed?.value = if (controlOn) value.text else "" }
+    LaunchedEffect(control) {
+        control?.inserts?.collect {
+            val next = TextFieldValue(it, TextRange(it.length))
+            edit(next)
+            // A keyboard still holding the typed word may put it back without the space: say it once more.
+            delay(120)
+            if (value.text == it.trimEnd()) edit(next)
+        }
     }
     LaunchedEffect(tspLive) {
         tspLive?.pulled?.collect {
@@ -2248,6 +2271,7 @@ private fun Editor(
     // The To-line names the node first, qualified as Inbox and Tabs do when two share a name (W10152).
     val toHost = hostLabels((context.applicationContext as? HerdlineApp)?.connections?.collectAsState()?.value?.values?.map { it.node }.orEmpty())[connection.node.id]
         ?: connection.node.title
+    if (modelSheet && controlOn && control != null) OmpModelSheet(control, rememberTspColors(accent)) { modelSheet = false }
     ComposerBand(
         value = value,
         onValueChange = ::edit,
@@ -2296,6 +2320,19 @@ private fun Editor(
         // While Chat's agent works, the empty slot is its Stop; typing turns it back into Send or Steer.
         onStop = outbox?.takeIf { reading }?.of(key.pane)?.workingFooter?.takeIf { !it.stopping }?.onStop,
         focusAsk = focusAsk,
+        tspBar = when {
+            tspOn && tspLive != null -> {
+                { TspBarParts(tspComposer(tspView.dock), tspLive, rememberTspColors(accent)) }
+            }
+            controlOn && control != null -> {
+                {
+                    val cost = remember(chatKept?.history?.entries) { chatKept?.history?.entries?.let { sessionCost(it) }?.takeIf { it > 0 }?.let { replyCost(it) } }
+                    val scope = rememberCoroutineScope()
+                    OmpControlBar(controlModels, cost, rememberTspColors(accent), onModel = { modelSheet = true }, onEffort = { scope.launch { control.cycleThinking() } })
+                }
+            }
+            else -> null
+        },
         onAttachImage = { menu = false; withConsent { pickImages.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
         onAttachFile = { menu = false; withConsent { pickFiles.launch(arrayOf("*/*")) } },
         attachReason = when (attachBlocked) {

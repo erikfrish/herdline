@@ -48,6 +48,11 @@ import io.github.erikfrish.herdline.core.Connection
 import io.github.erikfrish.herdline.core.TranscriptEntry
 import io.github.erikfrish.herdline.core.TranscriptKind
 import io.github.erikfrish.herdline.core.TranscriptUsage
+import io.github.erikfrish.herdline.ui.chat.tsp.OmpMeterOver
+import io.github.erikfrish.herdline.ui.chat.tsp.OmpSlashOver
+import io.github.erikfrish.herdline.ui.chat.tsp.TspCompletionOver
+import io.github.erikfrish.herdline.ui.chat.tsp.TspMeterOver
+import io.github.erikfrish.herdline.ui.chat.tsp.rememberTspColors
 import io.github.erikfrish.herdline.ui.components.motionAllowed
 import io.github.erikfrish.herdline.ui.glass.GlassAlertDialog
 import kotlinx.coroutines.delay
@@ -246,14 +251,29 @@ internal fun WorkingStrip(working: WorkingFooterState, cached: Boolean, colors: 
 @Composable
 internal fun ChatSessionFooter(connection: Connection, pane: String, memory: ChatMemory, colors: ChatColors) {
     val kept = memory.of(pane)
-    val history = kept.history ?: return
+    // An omp-native pane draws its own status (model, context, cost) in the composer: the line here gives way to it.
+    val tsp = remember(connection, pane) { connection.tsp(pane) }
+    val tspView by tsp.view.collectAsState()
+    val history = kept.history
+    // An ordinary OMP with a control line draws its model and context in the composer too.
+    val control = remember(connection, pane) { connection.control(pane) }
+    val controlSupported by control.supported.collectAsState()
+    val controlOn = controlSupported == true && !tspView.available
+    if (history == null && !tspView.available && !controlOn) return
     val view by connection.view.collectAsState()
     val state by connection.state.collectAsState()
     val cached = state !is Connection.State.Connected || kept.read.problem != null
-    val data = remember(history.entries) { chatFooterData(history.entries) }
+    val data = remember(history?.entries) { history?.let { chatFooterData(it.entries) } }
     val motion = motionAllowed()
-    AnimatedContent(kept.workingFooter, transitionSpec = { fadeIn(tween(if (motion) 200 else 0)) togetherWith fadeOut(tween(if (motion) 150 else 0)) }, contentKey = { it != null }, label = "statusOrWorking") { working ->
-        if (working != null) WorkingStrip(working, cached, colors)
-        else ChatFooter(data, view?.panes?.firstOrNull { it.id == pane }?.cwd, cached, colors)
+    val tspColors = rememberTspColors(colors.accent)
+    Column(Modifier.fillMaxWidth()) {
+        if (tspView.available) TspCompletionOver(tspView, tsp, tspColors)
+        if (controlOn) OmpSlashOver(control, tspColors)
+        AnimatedContent(kept.workingFooter, transitionSpec = { fadeIn(tween(if (motion) 200 else 0)) togetherWith fadeOut(tween(if (motion) 150 else 0)) }, contentKey = { it != null }, label = "statusOrWorking") { working ->
+            if (working != null) WorkingStrip(working, cached, colors)
+            else if (data != null && !tspView.available && !controlOn) ChatFooter(data, view?.panes?.firstOrNull { it.id == pane }?.cwd, cached, colors)
+        }
+        if (tspView.available) TspMeterOver(tspView, tsp, tspColors)
+        if (controlOn) OmpMeterOver(control, tspColors)
     }
 }

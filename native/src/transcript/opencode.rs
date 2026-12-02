@@ -335,6 +335,7 @@ pub(super) fn entry(row: &Value) -> Option<Entry> {
             cost: data["cost"]
                 .as_f64()
                 .filter(|cost| cost.is_finite() && *cost >= 0.0),
+            ..Default::default()
         }
     });
     Some(Entry { id: row["id"].as_str().map(str::to_owned),

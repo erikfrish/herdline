@@ -478,6 +478,22 @@ impl Herdr {
         }
     }
 
+    /// One control call to the pane's OMP ingress endpoint (commands,
+    /// models, thinking, context), as JSON; see [`ingress::control`]. Blocks
+    /// on the host: call it from a background thread.
+    pub fn omp_control(&self, request: &str) -> Result<String> {
+        let request: ingress::Control = serde_json::from_str(request)?;
+        if request.session != self.shared.session
+            || lock(&self.shared.boot).as_deref() != Some(request.boot.as_str())
+        {
+            return Ok(ingress::control_failed("boot_changed"));
+        }
+        let Some(exec) = lock(&self.shared.exec).clone() else {
+            return Ok(ingress::control_failed("not_connected"));
+        };
+        ingress::control(&exec, transcript::BackendSource::Herdr(&self.shared.session), request)
+    }
+
     /// Stop the instance's working turn with the one key its runtime takes
     /// for it (see [`control::pty`]), pressed once. Answers `stopped` only
     /// when Herdr's status left working and the same session's history,
@@ -1156,10 +1172,41 @@ impl Session {
         }
     }
 
+    /// See [`crate::herdr_core::tsp`]; only `herdr_core` has omp-native hosts.
+    pub fn tsp_poll(&self, pane: &str, since: u64, wait_ms: u64) -> Result<String> {
+        match &self.0 {
+            Inner::Core(core) => core.tsp_poll(pane, since, wait_ms),
+            Inner::Herdr(_) | Inner::Closed(_) => {
+                Ok(r#"{"rev":0,"available":false,"error":null}"#.to_owned())
+            }
+        }
+    }
+
+    pub fn tsp_send(&self, pane: &str, message: &str) -> bool {
+        match &self.0 {
+            Inner::Core(core) => core.tsp_send(pane, message),
+            Inner::Herdr(_) | Inner::Closed(_) => false,
+        }
+    }
+
+    pub fn tsp_close(&self, pane: &str) {
+        if let Inner::Core(core) = &self.0 {
+            core.tsp_close(pane);
+        }
+    }
+
     pub fn ingress(&self, request: &str) -> Result<String> {
         match &self.0 {
             Inner::Herdr(herdr) => herdr.ingress(request),
             Inner::Core(core) => core.ingress(request),
+            Inner::Closed(_) => Err(not_connected()),
+        }
+    }
+
+    pub fn omp_control(&self, request: &str) -> Result<String> {
+        match &self.0 {
+            Inner::Herdr(herdr) => herdr.omp_control(request),
+            Inner::Core(core) => core.omp_control(request),
             Inner::Closed(_) => Err(not_connected()),
         }
     }

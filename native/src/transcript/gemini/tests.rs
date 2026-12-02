@@ -103,7 +103,8 @@ fn a_turn_shows_thoughts_then_text_then_tools_with_tokens() {
             input: 120,
             output: 30,
             total_tokens: 150,
-            cost: None
+            cost: None,
+            ..Default::default()
         })
     );
     let tools: Vec<_> = turn

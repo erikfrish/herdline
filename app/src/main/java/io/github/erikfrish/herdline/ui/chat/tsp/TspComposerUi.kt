@@ -1,0 +1,167 @@
+package io.github.erikfrish.herdline.ui.chat.tsp
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/** The thin context meter over the field: the bar, its percent label and the window's size; a tap opens the report. */
+@Composable
+fun TspMeterLine(meter: TspMeter, live: TspLive, c: TspColors, modifier: Modifier = Modifier) =
+    MeterLine(meter, c, modifier, meter.action?.let { act -> { live.action(meter.id, act) } })
+
+@Composable
+fun MeterLine(meter: TspMeter, c: TspColors, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+    val color = c.tone(meter.tone) ?: c.accent
+    Column(
+        modifier.fillMaxWidth().let { if (onClick != null) it.clickable(onClick = onClick) else it }
+            .padding(horizontal = 16.dp, vertical = 3.dp).testTag("tsp:meter"),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Row(Modifier.fillMaxWidth()) {
+            Text(meter.label, color = c.dim, style = monoStyle(10.5.sp), maxLines = 1)
+            Spacer(Modifier.weight(1f))
+            Text(meter.total, color = c.dim, style = monoStyle(10.5.sp), maxLines = 1)
+        }
+        TspBar(meter.value, color, c, Modifier.fillMaxWidth().height(2.dp))
+    }
+}
+
+/**
+ * The composer's bottom-row parts from omp's bar, left of Send: the model chip (effort glyph,
+ * name, chevron), the token rate when there is one, and the cost on the right.
+ */
+@Composable
+fun RowScope.TspBarParts(composer: TspComposer, live: TspLive, c: TspColors) {
+    val model = composer.modelId
+    BarParts(
+        modelName = if (model != null) composer.modelName else null,
+        effort = composer.effort?.str("level"),
+        rate = composer.rate,
+        cost = composer.cost,
+        c = c,
+        onModel = composer.modelClick?.let { act -> { live.action(model.orEmpty(), act) } },
+        onEffort = composer.effort?.let { e -> e.click?.let { act -> { live.action(e.id, act) } } },
+        onCost = composer.costId?.let { id -> composer.costClick?.let { act -> { live.action(id, act) } } },
+    )
+}
+
+/** The bottom row's parts, whoever feeds them: model chip, rate, cost. */
+@Composable
+fun RowScope.BarParts(
+    modelName: List<TspSpan>?,
+    effort: String?,
+    rate: String?,
+    cost: String?,
+    c: TspColors,
+    onModel: (() -> Unit)?,
+    onEffort: (() -> Unit)?,
+    onCost: (() -> Unit)?,
+) {
+    if (modelName != null) {
+        Row(
+            Modifier.weight(1f, fill = false).heightIn(min = 32.dp).clip(CircleShape).border(1.dp, c.outline, CircleShape)
+                .let { if (onModel != null) it.clickable(onClick = onModel) else it }
+                .padding(start = 10.dp, end = 6.dp).testTag("tsp:model"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (effort != null) {
+                Text(
+                    effortGlyph(effort),
+                    Modifier.clip(CircleShape).let { if (onEffort != null) it.clickable(onClick = onEffort) else it }
+                        .padding(horizontal = 4.dp, vertical = 4.dp).testTag("tsp:effort"),
+                    color = c.accent, fontSize = 14.sp,
+                )
+            }
+            TspText(
+                modelName, c, Modifier.weight(1f, fill = false).padding(horizontal = 2.dp),
+                TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium), c.accent, maxLines = 1,
+            )
+            Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp), tint = c.muted)
+        }
+    }
+    Spacer(Modifier.weight(1f))
+    rate?.let { Text(it, Modifier.padding(end = 8.dp), color = c.muted, style = monoStyle(11.5.sp), maxLines = 1) }
+    cost?.let {
+        Text(
+            it,
+            Modifier.let { m -> if (onCost != null) m.clip(RoundedCornerShape(6.dp)).clickable(onClick = onCost) else m }
+                .padding(horizontal = 6.dp, vertical = 6.dp).testTag("tsp:cost"),
+            color = c.muted, style = monoStyle(12.sp), maxLines = 1,
+        )
+    }
+}
+
+/** omp's completion for what is typed: a card of rows (icon, name, description, hint) right over the field. */
+@Composable
+fun TspCompletionCard(completion: TspCompletion, live: TspLive, c: TspColors, modifier: Modifier = Modifier) =
+    CompletionCard(completion, c, modifier) { live.accept(completion.listId, it) }
+
+@Composable
+fun CompletionCard(completion: TspCompletion, c: TspColors, modifier: Modifier = Modifier, onPick: (String) -> Unit) {
+    if (completion.items.isEmpty()) return
+    Column(
+        modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(c.surface)
+            .border(1.dp, c.outline, RoundedCornerShape(16.dp)).heightIn(max = 308.dp).verticalScroll(rememberScrollState()).padding(vertical = 4.dp).testTag("tsp:completion"),
+    ) {
+        for (item in completion.items) {
+            val selected = item.id == completion.selected
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp).clip(RoundedCornerShape(12.dp)).background(if (selected) c.hover else Color.Transparent)
+                    .clickable { onPick(item.id) }.heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) { Text(tspGlyph(item.icon), color = c.muted, fontSize = 14.sp) }
+                TspText(item.label, c, Modifier.widthIn(max = 180.dp), monoStyle(14.sp), c.text, mono = item.mono, maxLines = 1)
+                if (item.detail.isNotEmpty()) TspText(item.detail, c, Modifier.weight(1f), TextStyle(fontSize = 13.sp), c.muted, maxLines = 1)
+                else Spacer(Modifier.weight(1f))
+                item.hint?.let { Text(it, Modifier.widthIn(max = 150.dp), color = c.dim, style = monoStyle(12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+        }
+    }
+}
+
+/** omp's completion for what is typed, when it has one open. */
+@Composable
+fun TspCompletionOver(view: TspView, live: TspLive, c: TspColors) {
+    val completion = remember(view.layer) { tspCompletion(tspLayer(view.layer).completion) }
+    if (completion != null) TspCompletionCard(completion, live, c)
+}
+
+/** The context meter, when omp's composer has one. */
+@Composable
+fun TspMeterOver(view: TspView, live: TspLive, c: TspColors) {
+    val meter = remember(view.dock) { tspComposer(view.dock).meter }
+    if (meter != null) TspMeterLine(meter, live, c)
+}

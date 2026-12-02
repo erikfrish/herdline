@@ -751,6 +751,7 @@ fn usage(tokens: &Value) -> Option<Usage> {
             .and_then(Value::as_u64)
             .unwrap_or(input + output),
         cost: None,
+        ..Default::default()
     })
 }
 

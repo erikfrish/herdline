@@ -1,0 +1,123 @@
+{
+ "id": "dock/composer/0/^complete",
+ "k": "picker",
+ "p": {
+  "role": "omp.mention-picker",
+  "modal": false,
+  "size": "md",
+  "density": "snug",
+  "layout": "rows",
+  "search": "bar",
+  "flow": "up",
+  "query": "",
+  "completion": "__pycache__/",
+  "placeholder": "Search",
+  "scopes": [
+   {
+    "id": "files",
+    "label": "Files",
+    "icon": "file"
+   },
+   {
+    "id": "models",
+    "label": "Models",
+    "icon": "cpu"
+   },
+   {
+    "id": "chat",
+    "label": "Chat",
+    "icon": "message"
+   },
+   {
+    "id": "git",
+    "label": "Git",
+    "icon": "git-branch"
+   },
+   {
+    "id": "mcp",
+    "label": "MCP",
+    "icon": "mcp"
+   },
+   {
+    "id": "ssh",
+    "label": "SSH",
+    "icon": "host",
+    "count": 2
+   }
+  ],
+  "preview": "none",
+  "anchor": {
+   "caret": "dock/composer/0/line/input"
+  },
+  "columns": [
+   {
+    "id": "meta",
+    "format": "dim",
+    "priority": 1,
+    "min": 4
+   },
+   {
+    "id": "right",
+    "format": "text",
+    "priority": 2,
+    "min": 6
+   }
+  ],
+  "items": [
+   {
+    "id": "file:__pycache__/",
+    "label": "__pycache__/",
+    "icon": "folder",
+    "mono": true,
+    "facts": {
+     "right": "dir"
+    }
+   },
+   {
+    "id": "file:.font-unix/",
+    "label": ".font-unix/",
+    "icon": "folder",
+    "mono": true,
+    "facts": {
+     "right": "dir"
+    }
+   },
+   {
+    "id": "file:.ICE-unix/",
+    "label": ".ICE-unix/",
+    "icon": "folder",
+    "mono": true,
+    "facts": {
+     "right": "dir"
+    }
+   },
+   {
+    "id": "file:.mount_band-dV1RyO1/",
+    "label": ".mount_band-dV1RyO1/",
+    "icon": "folder",
+    "mono": true,
+    "facts": {
+     "right": "dir"
+    }
+   },
+   {
+    "id": "file:.X11-unix/",
+    "label": ".X11-unix/",
+    "icon": "folder",
+    "mono": true,
+    "facts": {
+     "right": "dir"
+    }
+   }
+  ],
+  "order": [
+   "file:__pycache__/",
+   "file:.font-unix/",
+   "file:.ICE-unix/",
+   "file:.mount_band-dV1RyO1/",
+   "file:.X11-unix/"
+  ],
+  "selected": "file:__pycache__/",
+  "empty": "No matching mentions"
+ }
+}

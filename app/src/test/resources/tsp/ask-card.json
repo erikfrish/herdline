@@ -1,0 +1,220 @@
+{
+ "id": "main/6",
+ "k": "col",
+ "p": {
+  "role": "omp.ask.card",
+  "gap": "md",
+  "transition": "layout"
+ },
+ "c": [
+  {
+   "id": "main/6/head",
+   "k": "row",
+   "p": {
+    "motionKey": "head",
+    "role": "omp.ask.card.head",
+    "align": "baseline",
+    "gap": "sm",
+    "justify": "between"
+   },
+   "c": [
+    {
+     "id": "main/6/head/0",
+     "k": "text",
+     "p": {
+      "role": "omp.ask.card.tag",
+      "spans": [
+       {
+        "s": "accent",
+        "t": "ask"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "main/6/body",
+   "k": "col",
+   "p": {
+    "role": "omp.ask.card.body",
+    "gap": "lg"
+   },
+   "c": [
+    {
+     "id": "main/6/body/g0",
+     "k": "col",
+     "p": {
+      "motionKey": "g0",
+      "role": "omp.ask.open",
+      "gap": "sm"
+     },
+     "c": [
+      {
+       "id": "main/6/body/g0/l0",
+       "k": "text",
+       "p": {
+        "motionKey": "l0",
+        "role": "omp.ask.legend",
+        "wrap": "word",
+        "spans": [
+         {
+          "t": "Which colour do you prefer?"
+         }
+        ]
+       }
+      },
+      {
+       "id": "main/6/body/g0/q0",
+       "k": "col",
+       "p": {
+        "motionKey": "q0",
+        "role": "omp.ask.field",
+        "gap": "xs"
+       },
+       "c": [
+        {
+         "id": "main/6/body/g0/q0/f0",
+         "k": "list",
+         "p": {
+          "role": "omp.ask.options",
+          "selected": "main/6/body/g0/q0/f0/o1"
+         },
+         "c": [
+          {
+           "id": "main/6/body/g0/q0/f0/o0",
+           "k": "item",
+           "p": {
+            "role": "omp.ask.option",
+            "label": [
+             {
+              "t": "Red \u2014 warm"
+             }
+            ],
+            "actions": {
+             "menu": [
+              "note"
+             ]
+            }
+           }
+          },
+          {
+           "id": "main/6/body/g0/q0/f0/o1",
+           "k": "item",
+           "p": {
+            "role": "omp.ask.option",
+            "label": [
+             {
+              "t": "Green"
+             }
+            ],
+            "actions": {
+             "menu": [
+              "note"
+             ]
+            },
+            "tone": "accent"
+           }
+          },
+          {
+           "id": "main/6/body/g0/q0/f0/o2",
+           "k": "item",
+           "p": {
+            "role": "omp.ask.option",
+            "label": [
+             {
+              "t": "Blue"
+             }
+            ],
+            "actions": {
+             "menu": [
+              "note"
+             ]
+            }
+           }
+          },
+          {
+           "id": "main/6/body/g0/q0/f0/other",
+           "k": "item",
+           "p": {
+            "role": "omp.ask.option",
+            "label": [
+             {
+              "t": "Other\u2026"
+             }
+            ]
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "main/6/actions",
+   "k": "row",
+   "p": {
+    "motionKey": "actions",
+    "role": "omp.actions",
+    "align": "center",
+    "gap": "sm"
+   },
+   "c": [
+    {
+     "id": "main/6/actions/0",
+     "k": "spacer",
+     "p": {
+      "grow": 1
+     }
+    },
+    {
+     "id": "main/6/actions/cancel",
+     "k": "button",
+     "p": {
+      "role": "omp.btn",
+      "text": "Cancel",
+      "actions": {
+       "click": "cancel"
+      },
+      "title": "Cancel"
+     }
+    },
+    {
+     "id": "main/6/actions/note",
+     "k": "button",
+     "p": {
+      "role": "omp.btn",
+      "text": "Note",
+      "actions": {
+       "click": "note"
+      },
+      "title": "Add a note to the highlighted answer  n",
+      "keys": [
+       "n"
+      ]
+     }
+    },
+    {
+     "id": "main/6/actions/submit",
+     "k": "button",
+     "p": {
+      "role": "omp.btn",
+      "text": "Submit",
+      "actions": {
+       "click": "submit"
+      },
+      "title": "Submit  \u23ce",
+      "keys": [
+       "enter"
+      ],
+      "variant": "primary",
+      "tone": "accent"
+     }
+    }
+   ]
+  }
+ ]
+}

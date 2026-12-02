@@ -167,4 +167,79 @@ class ControlModelTest {
         val view = TspView.parse(JSONObject("""{"rev":1,"available":true,"toasts":[{"id":"main/9","k":"toast","p":{"text":"Session-only model"}}]}""").toString())
         assertEquals(listOf("main/9" to "Session-only model"), tspNotices(view))
     }
+
+    @Test
+    fun modelChipPutsProviderMutedBeforeTheId() {
+        fun spans(provider: String, id: String) = modelChipSpans(OmpModels(OmpModel(provider, id, "A very long display name (with detail)", null, false, null, null), null, emptyList(), emptyList(), null))
+        assertEquals(listOf(TspSpan("dia-proxy/", "muted"), TspSpan("claude-opus-5-5", "accent")), spans("dia-proxy", "claude-opus-5-5"))
+        // too long together: the id stays, the provider goes
+        assertEquals(listOf(TspSpan("claude-opus-5-5-20251001-thinking", "accent")), spans("prism-home/dia-proxy", "claude-opus-5-5-20251001-thinking"))
+        assertNull(modelChipSpans(null))
+        assertNull(modelChipSpans(OmpModels(null, null, emptyList(), emptyList(), null)))
+    }
+
+    @Test
+    fun longDisplayNamesLoseTheirParenthetical() {
+        assertEquals(listOf(TspSpan("QA mock", "statusLineModel")), shortModelName(listOf(TspSpan("QA mock (synthetic, not a model)", "statusLineModel"))))
+        assertEquals(listOf(TspSpan("GPT-5.6 Sol")), shortModelName(listOf(TspSpan("GPT-5.6 Sol"))))
+        val noParens = listOf(TspSpan("a-very-long-model-name-without-any-parens"))
+        assertEquals(noParens, shortModelName(noParens))
+    }
+
+    @Test
+    fun olderOmpsNestedAskIsFoundByItsInnerList() {
+        val card = TspNode.parse(
+            JSONObject(
+                """{"id":"s","k":"col","p":{"role":"omp.editor.ask"},"c":[
+                  {"id":"s/l","k":"list","p":{"role":"omp.ask.options"},"c":[{"id":"s/f","k":"col","p":{"role":"omp.ask.form"},"c":[
+                    {"id":"s/a","k":"col","p":{"role":"omp.ask.section"},"c":[
+                      {"id":"s/a/t","k":"text","p":{"role":"omp.ask.text","text":"Which?"}},
+                      {"id":"s/a/f","k":"col","p":{"role":"omp.ask.field"},"c":[{"id":"s/a/f/l","k":"list","p":{"role":"omp.ask.options","selected":"s/a/f/l/o1"},"c":[
+                        {"id":"s/a/f/l/o0","k":"item","p":{"role":"omp.ask.option","label":"Red"}},
+                        {"id":"s/a/f/l/o1","k":"item","p":{"role":"omp.ask.option","label":"Green","detail":"calm"}},
+                        {"id":"s/a/f/l/other","k":"item","p":{"role":"omp.ask.option","label":"Other…"}}]}]}]},
+                    {"id":"s/b","k":"col","p":{"role":"omp.ask.section"},"c":[{"id":"s/b/t","k":"text","p":{"role":"omp.ask.text","text":"And?"}}]}]}]},
+                  {"id":"s/actions","k":"row","p":{"role":"omp.actions"},"c":[
+                    {"id":"s/actions/hide","k":"button","p":{"text":"Hide","actions":{"click":"hide"}}},
+                    {"id":"s/actions/submit","k":"button","p":{"text":"Submit","actions":{"click":"submit"}}}]}]}""",
+            ),
+        )
+        val lists = card.findAll({ it.kind == "list" && it.role == "omp.ask.options" })
+        // only the inner list holds items: that one is drawn as options and named by a pick
+        assertEquals(listOf(false, true), lists.map { l -> l.children.any { it.kind == "item" } })
+        val options = tspOptions(lists.last())
+        assertEquals(listOf("Red", "Green", "Other…"), options.map { plainText(it.label) })
+        assertEquals(listOf("calm"), options.map { plainText(it.detail) }.filter { it.isNotEmpty() })
+        assertTrue(options.last().other)
+        assertEquals(listOf("Which?", "And?"), card.findAll({ it.role == "omp.ask.text" }).map { plainText(it.words()) })
+        assertEquals(listOf("hide", "submit"), card.findAll({ it.kind == "button" }).map { it.click })
+    }
+
+    @Test
+    fun dockPartsAreFoundByRoleWhateverTheIds() {
+        val dock = TspNode.parse(
+            JSONObject(
+                """{"id":"d","k":"col","c":[{"id":"p","k":"col","p":{"role":"omp.editor"},"c":[
+                  {"id":"m","k":"meter","p":{"role":"omp.composer.context","value":0.3,"label":"30%","total":"200K"}},
+                  {"id":"e","k":"editor","p":{"text":"hi"}},
+                  {"id":"b","k":"row","p":{"role":"omp.composer.bar"},"c":[
+                    {"id":"x","k":"row","p":{"role":"omp.composer.model","actions":{"click":"status.model"}},"c":[{"id":"x1","k":"text","p":{"text":"GPT"}}]},
+                    {"id":"u","k":"text","p":{"role":"omp.composer.usage","text":"$1"}}]}]}]}""",
+            ),
+        )
+        val c = tspComposer(dock)
+        assertEquals("e", c.editor?.id)
+        assertEquals("30%", c.meter?.label)
+        assertEquals("x", c.modelId)
+        assertEquals("$1", c.cost)
+    }
+
+    @Test
+    fun dockWithoutComposerPartsHasNoBarButIsNotAnError() {
+        val c = tspComposer(TspNode.parse(JSONObject("""{"id":"d","k":"col","c":[{"id":"a","k":"col","p":{"role":"omp.editor.ask"}}]}""")))
+        assertFalse(c.hasBar)
+        assertNull(c.meter)
+        assertNull(c.modelId)
+        assertNull(c.cost)
+    }
 }

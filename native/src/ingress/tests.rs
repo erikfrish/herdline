@@ -495,6 +495,7 @@ fn endpoint(sidecar: &Path, socket: &Path) -> Endpoint {
         pid: PID,
         nonce: NONCE.into(),
         ops: Vec::new(),
+        caps: Vec::new(),
     }
 }
 
@@ -855,6 +856,7 @@ fn endpoint_for_line() -> Endpoint {
         pid: PID,
         nonce: NONCE.into(),
         ops: Vec::new(),
+        caps: Vec::new(),
     }
 }
 

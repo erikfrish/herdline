@@ -10,10 +10,12 @@
  * session entry, so a repeated id is answered from that record and never sent
  * again.
  *
- * An OMP without the hooks this needs gets a sidecar that says which are
- * missing and no socket: Herdline then shows that, and never types into the
- * pane instead. A repository asset: installed into an OMP only on the user's
- * own decision.
+ * An OMP without the hooks Send needs gets a sidecar that says which are
+ * missing: Herdline then shows that for Send, queue and dialogs, and never
+ * types into the pane instead. Its socket still serves the control requests
+ * ({@link CONTROL_OPS}: slash commands, models, thinking, context), which
+ * need only the public API calls the sidecar's `caps` lists. A repository
+ * asset: installed into an OMP only on the user's own decision.
  */
 import { createHash, randomBytes } from "node:crypto";
 import * as fs from "node:fs";
@@ -38,6 +40,14 @@ export const IMAGE_LIMIT = 20 * 1024 * 1024;
 const IMAGE_TYPES: Record<string, true> = { "image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const TOKEN = /^[A-Za-z0-9_-]{1,128}$/;
+/** Read and control requests that need no Send hook, each gated by the capability of the same name. */
+export const CONTROL_OPS = ["commands", "models", "set_model", "set_thinking", "context"] as const;
+type ControlOp = (typeof CONTROL_OPS)[number];
+/** Most slash commands and models one answer carries. */
+export const COMMANDS_MAX = 500;
+export const MODELS_MAX = 500;
+const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+const COMMAND_SOURCES = ["builtin", "skill", "prompt", "extension"];
 
 type Outcome = "accepted" | "admitted" | "replayed" | "refused" | "uncertain";
 type Reason =
@@ -105,6 +115,18 @@ export function missingHooks(ctx: ExtensionContext): string[] {
 	return missing;
 }
 
+/** The control requests [pi] and [ctx] can answer: a public call this OMP lacks leaves its request out. */
+export function controlCaps(pi: ExtensionAPI, ctx: ExtensionContext): ControlOp[] {
+	const caps: ControlOp[] = [];
+	const models = typeof ctx.models?.list === "function" && typeof ctx.models?.current === "function";
+	if (typeof pi.getCommands === "function") caps.push("commands");
+	if (models) caps.push("models");
+	if (models && typeof pi.setModel === "function") caps.push("set_model");
+	if (typeof pi.setThinkingLevel === "function" && typeof pi.getThinkingLevel === "function") caps.push("set_thinking");
+	if (typeof ctx.getContextUsage === "function") caps.push("context");
+	return caps;
+}
+
 /**
  * Why a send must not go into [ctx]'s session because of collab, or
  * undefined when OMP says it is not shared. Only a plain `false` lets it
@@ -142,6 +164,8 @@ interface Published {
 	sidecar: string;
 	socket?: string;
 	server?: net.Server;
+	/** The control requests this OMP can answer, as the sidecar lists them. */
+	caps: ControlOp[];
 }
 
 export class Ingress {
@@ -197,14 +221,13 @@ export class Ingress {
 			sessionFile,
 			nonce: randomBytes(24).toString("base64url"),
 			sidecar: path.join(dir, `${base}.json`),
+			caps: controlCaps(this.#pi, ctx),
 		};
 		const missing = missingHooks(ctx);
-		if (missing.length === 0) {
-			const socket = path.join(dir, `${base}.sock`);
-			fs.rmSync(socket, { force: true });
-			published.server = await this.#listen(socket);
-			published.socket = socket;
-		}
+		const socket = path.join(dir, `${base}.sock`);
+		fs.rmSync(socket, { force: true });
+		published.server = await this.#listen(socket);
+		published.socket = socket;
 		const sidecar = JSON.stringify({
 			v: 1,
 			sessionId,
@@ -212,6 +235,7 @@ export class Ingress {
 			pid: this.#options.pid,
 			nonce: published.nonce,
 			...(missing.length > 0 ? { unsupported: missing } : {}),
+			...(published.caps.length > 0 ? { caps: published.caps } : {}),
 			// Ops beyond the first wire that this endpoint answers; an older one lists none.
 			...(missing.length === 0 && typeof ctx.abort === "function" ? { ops: ["abort"] } : {}),
 		});
@@ -260,6 +284,11 @@ export class Ingress {
 		const id = line.id;
 		if (typeof id !== "string" || !UUID.test(id)) return undefined;
 		const ctx = published.ctx;
+		if (line.op === "caps" || CONTROL_OPS.includes(line.op as ControlOp)) return this.#control(published, id, line);
+		if (missingHooks(ctx).length > 0) {
+			// Send and its queue and dialogs need hooks this OMP lacks: nothing is sent, as with no endpoint.
+			return line.op === undefined || line.op === "status" ? { id, outcome: "refused", reason: "unsupported" } : undefined;
+		}
 		if (line.v !== 1) return { id, outcome: "uncertain", state: this.#state(ctx) };
 		if (line.op === "status") return this.#status(ctx, id);
 		if (line.op === "withdraw") {
@@ -279,6 +308,90 @@ export class Ingress {
 		if (line.op === "abort") return this.#abort(published, id, line);
 		if (line.op !== undefined) return { id, outcome: "uncertain", state: this.#state(ctx) };
 		return this.#send(published, id, line);
+	}
+
+	/**
+	 * `caps` and the control requests, fenced to this exact instance like a send.
+	 * Answers `{id, ok: true, ...}` or `{id, ok: false, reason}`; nothing here sends a prompt.
+	 */
+	async #control(published: Published, id: string, line: { [key: string]: unknown }): Promise<object> {
+		const refuse = (reason: string) => ({ id, ok: false, reason });
+		if (line.v !== 1) return refuse("version");
+		if (!this.#sameInstance(published, line.instance)) return refuse("instance_changed");
+		const { ctx, caps } = published;
+		const op = line.op as string;
+		if (op === "caps") return { id, ok: true, caps };
+		if (!caps.includes(op as ControlOp)) return refuse("unsupported");
+		try {
+			switch (op as ControlOp) {
+				case "commands":
+					return { id, ok: true, commands: this.#commands() };
+				case "models":
+					return { id, ok: true, ...this.#models(ctx) };
+				case "context": {
+					const usage = ctx.getContextUsage();
+					return {
+						id,
+						ok: true,
+						context: usage
+							? { tokens: usage.tokens ?? null, contextWindow: usage.contextWindow ?? null, percent: usage.percent ?? null }
+							: null,
+					};
+				}
+				case "set_model": {
+					// `id` names the request, so the model's own id travels as `model`.
+					const { provider, model: modelId } = line as { provider?: unknown; model?: unknown };
+					const model = ctx.models.list().find(m => m.provider === provider && m.id === modelId);
+					if (!model) return refuse("unknown_model");
+					return (await this.#pi.setModel(model)) ? { id, ok: true } : refuse("no_key");
+				}
+				case "set_thinking": {
+					const level = line.level;
+					if (typeof level !== "string" || !THINKING_LEVELS.includes(level)) return refuse("bad_level");
+					this.#pi.setThinkingLevel(level as Parameters<ExtensionAPI["setThinkingLevel"]>[0]);
+					return { id, ok: true, thinking: this.#pi.getThinkingLevel() ?? null };
+				}
+			}
+		} catch (error) {
+			this.#pi.logger.warn("herdline-ingress: control request failed", { op, error: String(error) });
+			return refuse("error");
+		}
+	}
+
+	#commands(): object[] {
+		return this.#pi.getCommands().slice(0, COMMANDS_MAX).map(command => {
+			const extra = command as { argumentHint?: unknown };
+			return {
+				name: command.name,
+				description: command.description ?? "",
+				source: COMMAND_SOURCES.includes(command.source) ? command.source : "extension",
+				...(typeof extra.argumentHint === "string" && extra.argumentHint !== "" ? { args: extra.argumentHint } : {}),
+			};
+		});
+	}
+
+	#models(ctx: ExtensionContext): object {
+		const describe = (m: ReturnType<ExtensionContext["models"]["list"]>[number]) => ({
+			provider: m.provider,
+			id: m.id,
+			name: m.name,
+			contextWindow: m.contextWindow ?? null,
+			reasoning: m.reasoning === true,
+			cost: m.cost && typeof m.cost.input === "number" ? { input: m.cost.input, output: m.cost.output ?? null } : null,
+		});
+		const current = ctx.models.current();
+		const all = ctx.models.list();
+		let items = all.slice(0, MODELS_MAX);
+		// The one in use is always there to pick the list's position by.
+		if (current && !items.some(m => m.provider === current.provider && m.id === current.id)) items = [current, ...items.slice(1)];
+		const efforts = current?.reasoning ? (current.thinking?.efforts ?? []) : [];
+		return {
+			current: current ? { provider: current.provider, id: current.id, name: current.name } : null,
+			thinking: typeof this.#pi.getThinkingLevel === "function" ? (this.#pi.getThinkingLevel() ?? null) : null,
+			levels: efforts.length > 0 ? ["off", ...efforts] : [],
+			items: items.map(describe),
+			total: all.length,
+		};
 	}
 
 	/** OMP's queue changed: remembered for waiting sends and pushed to every client. */

@@ -18,6 +18,7 @@ pub mod modes;
 pub mod omp_discovery;
 mod present;
 mod pump;
+pub mod tsp;
 pub mod view;
 pub mod wire;
 
@@ -58,6 +59,8 @@ const TEMPLATES_WAIT: Duration = Duration::from_secs(15);
 /// `terminal.run` of a template answers once its first message went.
 const START_WAIT: Duration = Duration::from_secs(90);
 const READ_WAIT: Duration = Duration::from_secs(10);
+/// A failed TSP open is not retried sooner than this.
+const TSP_RETRY: Duration = Duration::from_secs(2);
 /// `terminal.interrupt` watches 10 s for an effect before it answers.
 const STOP_SECS: u64 = 10;
 const STOP_WAIT: Duration = Duration::from_secs(STOP_SECS + 5);
@@ -197,6 +200,8 @@ struct Shared {
     /// Herdr may also place that terminal as a pane of its own, whose id then
     /// keys its instance; the block reads and sends through that instance.
     hosts: Mutex<HashMap<String, String>>,
+    /// Live links to omp-native hosts, by pane.
+    tsp: Mutex<HashMap<String, Arc<tsp::Link>>>,
     /// Panes whose live terminal runs an OMP without hook labels, by pane:
     /// their terminal address. Chat only reads these, through the probe.
     hookless: Mutex<HashMap<String, String>>,
@@ -295,6 +300,7 @@ impl Core {
             exec: Mutex::default(),
             instances: Mutex::default(),
             hosts: Mutex::default(),
+            tsp: Mutex::default(),
             hookless: Mutex::default(),
             interactive: Mutex::default(),
             closer: Mutex::default(),
@@ -465,6 +471,66 @@ impl Core {
         Ok(serde_json::to_string(&response)?)
     }
 
+    /// The live view of an omp-native pane's host, as the contract JSON of
+    /// [`tsp`], once its revision passes `since` or after `wait_ms`. Opens the
+    /// pane's link on first use, and again after it ended or its instance
+    /// changed. Blocks: Kotlin calls it off the main thread.
+    pub fn tsp_poll(&self, pane: &str, since: u64, wait_ms: u64) -> Result<String> {
+        let wait = Duration::from_millis(wait_ms.min(60_000));
+        let unavailable = |error: Option<&str>| {
+            json!({"rev": 0, "available": false, "error": error}).to_string()
+        };
+        let Some(core) = self.instance(pane).filter(|core| core.host_state.is_some()) else {
+            self.tsp_close(pane);
+            return Ok(unavailable(None));
+        };
+        let wanted = tsp::Instance::of(&core);
+        let held = lock(&self.shared.tsp).get(pane).cloned();
+        let link = match held {
+            Some(link) if link.instance() == &wanted && !(link.dead() && since >= link.rev()) => link,
+            held => {
+                let floor = held.as_ref().map_or(0, |link| link.rev()).max(since);
+                if let Some(link) = held {
+                    link.close();
+                }
+                let Ok(exec) = self.exec() else {
+                    return Ok(unavailable(Some("not_connected")));
+                };
+                match tsp::open(&exec, &core, floor) {
+                    Ok(link) => {
+                        let link = Arc::new(link);
+                        if let Some(old) = lock(&self.shared.tsp).insert(pane.to_owned(), link.clone()) {
+                            old.close();
+                        }
+                        link
+                    }
+                    Err(word) => {
+                        thread::sleep(wait.min(TSP_RETRY));
+                        return Ok(unavailable(Some(word)));
+                    }
+                }
+            }
+        };
+        Ok(link.poll(since, wait))
+    }
+
+    /// One client message to an omp-native pane's host; false when the pane
+    /// has no live link for its current instance.
+    pub fn tsp_send(&self, pane: &str, message: &str) -> bool {
+        let Some(core) = self.instance(pane) else {
+            return false;
+        };
+        let link = lock(&self.shared.tsp).get(pane).cloned();
+        link.is_some_and(|link| link.instance() == &tsp::Instance::of(&core) && link.send(message))
+    }
+
+    /// Drops the pane's link.
+    pub fn tsp_close(&self, pane: &str) {
+        if let Some(link) = lock(&self.shared.tsp).remove(pane) {
+            link.close();
+        }
+    }
+
     /// Chat's own-agent route: OMP's ingress endpoint, found through the
     /// confirmed claim exactly as through Herdr's report, and the guarded
     /// stop through the core's own interrupt. Blocks on the host.
@@ -513,6 +579,26 @@ impl Core {
             });
         };
         ingress::run(&exec, transcript::BackendSource::Core(&core), request)
+    }
+
+    /// Chat's controls for an OMP in a terminal: commands, models, thinking
+    /// and context through its ingress endpoint, found through the confirmed
+    /// claim as for [`Self::ingress`]; an omp-native block answers `tsp`.
+    /// Blocks on the host.
+    pub fn omp_control(&self, request: &str) -> Result<String> {
+        let request: ingress::Control = serde_json::from_str(request)?;
+        let boot = lock(&self.shared.registry).boot.clone();
+        if request.session != self.shared.session || boot.as_deref() != Some(request.boot.as_str())
+        {
+            return Ok(ingress::control_failed("boot_changed"));
+        }
+        let Ok(exec) = self.exec() else {
+            return Ok(ingress::control_failed("not_connected"));
+        };
+        let Some(core) = self.instance(&request.pane) else {
+            return Ok(ingress::control_failed("instance_unknown"));
+        };
+        ingress::control(&exec, transcript::BackendSource::Core(&core), request)
     }
 
     fn id(&self, kind: &str) -> String {
@@ -1140,6 +1226,9 @@ impl Core {
 
     pub fn disconnect(&self) {
         self.shared.stop.store(true, Ordering::Release);
+        for (_, link) in lock(&self.shared.tsp).drain() {
+            link.close();
+        }
         if let Some(stream) = lock(&self.shared.closer).as_ref() {
             let _ = stream.shutdown(Shutdown::Both);
         }

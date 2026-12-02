@@ -134,6 +134,13 @@ object Native {
     external fun tspClose(id: Long, pane: String)
 
     /**
+     * One control call to an ordinary OMP (`commands`, `models`, `set_model`, `set_thinking`,
+     * `context`; see ingress/control.rs) as `{"ok":true,…}` or `{"ok":false,"reason"}`.
+     * Blocks on the host: never call it on the main thread.
+     */
+    external fun ompControl(id: Long, request: String): String
+
+    /**
      * One call to an OMP instance's ingress endpoint (send, status, state or
      * withdraw; see core/Ingress.kt); blocks on the host, so never call it
      * on the main thread.

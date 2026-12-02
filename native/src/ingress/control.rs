@@ -1,0 +1,203 @@
+//! Chat's controls for an ordinary OMP, the ones Tern draws from its own
+//! protocol: slash commands for autocomplete, the model list and picker,
+//! the thinking level and the context meter. They go through the same
+//! `herdline-ingress` endpoint as a send, found and fenced the same way, to
+//! the extension's control requests (`commands`, `models`, `set_model`,
+//! `set_thinking`, `context`), which need only OMP's public extension API,
+//! not the hooks a send needs. An OMP the omp-native host runs has TSP
+//! instead: it answers `tsp`.
+//!
+//! One answer shape: `{"ok": true, ...result}` or `{"ok": false, "reason"}`.
+//! `unsupported` is a pane with no endpoint, an extension of an older
+//! version, or an OMP lacking the public call; `uncertain` a change that may
+//! have reached OMP without an answer.
+
+use super::{
+    Discovery, EXCHANGE_ROOM, EXCHANGE_TIMEOUT, Endpoint, Exchange, discover, exchange_script,
+    parse_exchange, sh, token, valid_id,
+};
+use crate::{Error, Result, ssh::Exec, transcript::{self, Identity}};
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+
+/// OMP's thinking levels, as `setThinkingLevel` takes them.
+const LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+const NAME_MAX: usize = 256;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ControlOp {
+    Commands,
+    Models,
+    SetModel,
+    SetThinking,
+    Context,
+}
+
+impl ControlOp {
+    /// The extension's op and capability name.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Commands => "commands",
+            Self::Models => "models",
+            Self::SetModel => "set_model",
+            Self::SetThinking => "set_thinking",
+            Self::Context => "context",
+        }
+    }
+
+    fn changes(self) -> bool {
+        matches!(self, Self::SetModel | Self::SetThinking)
+    }
+}
+
+/// One control call as Kotlin asks for it.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Control {
+    pub op: ControlOp,
+    pub session: String,
+    pub boot: String,
+    pub pane: String,
+    /// The agent instance the view was made for; only that one's endpoint is used.
+    pub instance: Identity,
+    /// A fresh request id (a lowercase UUID).
+    pub id: String,
+    /// `set_model`: the model's provider and its own id.
+    #[serde(default)]
+    pub provider: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    /// `set_thinking`: one of OMP's levels.
+    #[serde(default)]
+    pub level: Option<String>,
+}
+
+pub(crate) fn failed(reason: &str) -> String {
+    json!({"ok": false, "reason": reason}).to_string()
+}
+
+fn name(value: &Option<String>) -> Option<&str> {
+    value.as_deref().filter(|value| !value.is_empty() && value.len() <= NAME_MAX)
+}
+
+/// The extension's request line, or `None` for a request that names
+/// nothing it could act on.
+pub(super) fn line(request: &Control, endpoint: &Endpoint) -> Option<String> {
+    let mut line = Map::new();
+    line.insert("v".into(), json!(1));
+    line.insert("id".into(), json!(request.id));
+    line.insert("op".into(), json!(request.op.name()));
+    line.insert(
+        "instance".into(),
+        json!({
+            "sessionId": endpoint.session_id,
+            "sessionFile": endpoint.session_file,
+            "pid": endpoint.pid,
+            "nonce": endpoint.nonce,
+        }),
+    );
+    match request.op {
+        ControlOp::SetModel => {
+            line.insert("provider".into(), json!(name(&request.provider)?));
+            line.insert("model".into(), json!(name(&request.model)?));
+        }
+        ControlOp::SetThinking => {
+            let level = request.level.as_deref().filter(|level| LEVELS.contains(level))?;
+            line.insert("level".into(), json!(level));
+        }
+        ControlOp::Commands | ControlOp::Models | ControlOp::Context => {}
+    }
+    Some(Value::Object(line).to_string())
+}
+
+type Required = &'static [(&'static str, fn(&Value) -> bool)];
+
+fn is_object_or_null(value: &Value) -> bool {
+    value.is_object() || value.is_null()
+}
+
+/// What an answer must carry for `op`: its required keys with their shape
+/// check, then the optional keys. Nothing else is passed on.
+fn shape(op: ControlOp) -> (Required, &'static [&'static str]) {
+    match op {
+        ControlOp::Commands => (&[("commands", Value::is_array)], &[]),
+        ControlOp::Models => (
+            &[("items", Value::is_array), ("levels", Value::is_array)],
+            &["current", "thinking", "total"],
+        ),
+        ControlOp::Context => (&[("context", is_object_or_null)], &[]),
+        ControlOp::SetModel => (&[], &[]),
+        ControlOp::SetThinking => (&[], &["thinking"]),
+    }
+}
+
+/// Kotlin's reply for the extension's `answer` to `op`.
+pub(super) fn answer_reply(op: ControlOp, answer: &Value) -> String {
+    if answer["ok"] != true {
+        let reason = answer["reason"].as_str().filter(|reason| token(reason, 1));
+        return failed(reason.unwrap_or("refused"));
+    }
+    let (required, optional) = shape(op);
+    let mut reply = Map::new();
+    reply.insert("ok".into(), json!(true));
+    for (key, valid) in required {
+        match answer.get(*key) {
+            Some(value) if valid(value) => {
+                reply.insert((*key).into(), value.clone());
+            }
+            _ => return failed("bad_answer"),
+        }
+    }
+    for key in optional {
+        if let Some(value) = answer.get(*key) {
+            reply.insert((*key).into(), value.clone());
+        }
+    }
+    Value::Object(reply).to_string()
+}
+
+/// Run one control call on the host; the JSON of the module docs.
+/// `source` reports the pane's instance as for [`super::run`]. Blocks on
+/// the host: call it from a background thread.
+pub fn control(exec: &Exec, source: transcript::BackendSource<'_>, request: Control) -> Result<String> {
+    if !valid_id(&request.id) {
+        return Err(Error::BadReply);
+    }
+    if let transcript::BackendSource::Core(core) = source
+        && core.host_state.is_some()
+    {
+        return Ok(failed("tsp"));
+    }
+    let Some(pid) = request.instance.pid.filter(|_| request.instance.agent == "omp") else {
+        return Ok(failed("unsupported"));
+    };
+    let endpoint = match discover(exec, source, &request.pane, pid, &request.instance) {
+        Discovery::Found(endpoint) | Discovery::Partial(endpoint, _) => endpoint,
+        Discovery::Absent | Discovery::Unsupported(_) => return Ok(failed("unsupported")),
+        Discovery::Unusable(_) => return Ok(failed("unavailable")),
+        Discovery::Refused(_) => return Ok(failed("instance_changed")),
+    };
+    if !endpoint.caps.iter().any(|cap| cap == request.op.name()) {
+        return Ok(failed("unsupported"));
+    }
+    let Some(line) = line(&request, &endpoint) else {
+        return Ok(failed("bad_request"));
+    };
+    let silent = if request.op.changes() { "uncertain" } else { "no_answer" };
+    let exchange = match exec.run(
+        sh(&exchange_script(&endpoint, &line, &request.id)),
+        EXCHANGE_TIMEOUT,
+        EXCHANGE_ROOM,
+    ) {
+        Ok(output) => parse_exchange(output.exit_status, &output.tail, &request.id),
+        Err(error) => {
+            tracing::warn!(%error, op = request.op.name(), "ingress control not answered");
+            Exchange::NoAnswer
+        }
+    };
+    Ok(match exchange {
+        Exchange::Stale | Exchange::Unreachable => failed("unavailable"),
+        Exchange::NoAnswer => failed(silent),
+        Exchange::Answer(answer) => answer_reply(request.op, &answer),
+    })
+}

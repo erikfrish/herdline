@@ -94,6 +94,8 @@ class TspView(
     val cards: List<TspNode>,
     val focus: String?,
     val error: String?,
+    /** Notices omp raised (its toasts), each with an id of its own. */
+    val toasts: List<TspNode> = emptyList(),
 ) {
     companion object {
         val Unavailable = TspView(0, false, false, null, null, null, null, null, null, emptyList(), null, null)
@@ -102,6 +104,7 @@ class TspView(
 
         fun parse(json: JSONObject): TspView {
             val cards = json.optJSONArray("cards")
+            val toasts = json.optJSONArray("toasts")
             fun opt(key: String) = if (json.has(key) && !json.isNull(key)) json.optString(key) else null
             return TspView(
                 rev = json.optLong("rev"),
@@ -116,6 +119,7 @@ class TspView(
                 cards = if (cards == null) emptyList() else (0 until cards.length()).mapNotNull { cards.optJSONObject(it)?.let(TspNode::parse) },
                 focus = opt("focus"),
                 error = opt("error"),
+                toasts = if (toasts == null) emptyList() else (0 until toasts.length()).mapNotNull { toasts.optJSONObject(it)?.let(TspNode::parse) },
             )
         }
     }

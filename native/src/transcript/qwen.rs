@@ -390,6 +390,7 @@ fn usage(usage: &Value) -> Option<Usage> {
         output,
         total_tokens: usage["totalTokenCount"].as_u64().unwrap_or(input + output),
         cost: None,
+        ..Default::default()
     })
 }
 

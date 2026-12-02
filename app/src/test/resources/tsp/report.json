@@ -1,0 +1,423 @@
+{
+ "id": "layer/report",
+ "k": "overlay",
+ "p": {
+  "role": "omp.overlay.report",
+  "anchor": "center",
+  "size": "lg",
+  "modal": true,
+  "head": [
+   {
+    "t": "Context",
+    "s": "strong"
+   },
+   {
+    "t": " \u00b7 QA mock (synthetic, not a model)",
+    "s": "muted"
+   }
+  ]
+ },
+ "c": [
+  {
+   "id": "layer/report/0",
+   "k": "col",
+   "p": {
+    "role": "omp.context",
+    "grow": 1,
+    "min": {
+     "h": 0
+    }
+   },
+   "c": [
+    {
+     "id": "layer/report/0/summary",
+     "k": "row",
+     "p": {
+      "role": "omp.context.summary",
+      "align": "baseline",
+      "wrap": true
+     },
+     "c": [
+      {
+       "id": "layer/report/0/summary/0",
+       "k": "text",
+       "p": {
+        "role": "omp.context.used",
+        "grow": 1,
+        "wrap": "none",
+        "spans": [
+         {
+          "s": "strong",
+          "t": "10K"
+         },
+         {
+          "s": "dim",
+          "t": " of 200K tokens \u00b7 5%"
+         }
+        ]
+       }
+      },
+      {
+       "id": "layer/report/0/summary/1",
+       "k": "text",
+       "p": {
+        "role": "omp.context.room",
+        "wrap": "none",
+        "text": "160K left before auto-compaction at 85%"
+       }
+      }
+     ]
+    },
+    {
+     "id": "layer/report/0/bar",
+     "k": "meter",
+     "p": {
+      "value": 0.05002,
+      "style": "bar",
+      "size": "lg",
+      "parts": [
+       {
+        "value": 0.02016,
+        "token": "accent",
+        "label": "System Prompt \u00b7 4K tokens (2.0%)"
+       },
+       {
+        "value": 0.029435,
+        "token": "warning",
+        "label": "Built-in Tools \u00b7 5.9K tokens (2.9%)"
+       },
+       {
+        "value": 1e-05,
+        "token": "accent",
+        "label": "User / Developer Messages \u00b7 2 tokens (<0.1%)"
+       },
+       {
+        "value": 0.00012,
+        "token": "userMessageText",
+        "label": "Assistant Messages \u00b7 24 tokens (<0.1%)"
+       },
+       {
+        "value": 0.000235,
+        "token": "warning",
+        "label": "Tool Calls \u00b7 47 tokens (<0.1%)"
+       },
+       {
+        "value": 6e-05,
+        "token": "muted",
+        "label": "Tool Output \u00b7 12 tokens (<0.1%)"
+       },
+       {
+        "value": 0.79998,
+        "token": "track",
+        "label": "Free space \u00b7 160K tokens (80.0%)"
+       },
+       {
+        "value": 0.15,
+        "token": "warning",
+        "hatch": true,
+        "label": "Autocompact buffer \u00b7 30K tokens (15.0%)"
+       }
+      ],
+      "marks": [
+       {
+        "at": 0.85,
+        "tone": "warning",
+        "title": "Auto-compaction at 85% \u00b7 170K tokens"
+       }
+      ],
+      "aria": "Context usage by category"
+     }
+    },
+    {
+     "id": "layer/report/0/overview",
+     "k": "col",
+     "p": {
+      "grow": 1,
+      "min": {
+       "h": 0
+      }
+     },
+     "c": [
+      {
+       "id": "layer/report/0/overview/categories",
+       "k": "list",
+       "p": {
+        "actions": {
+         "click": "select",
+         "dblclick": "activate"
+        },
+        "selected": "layer/report/0/overview/categories/system-prompt",
+        "grow": 1,
+        "min": {
+         "h": 0
+        },
+        "max": {
+         "lines": 34
+        }
+       },
+       "c": [
+        {
+         "id": "layer/report/0/overview/categories/system-prompt",
+         "k": "item",
+         "p": {
+          "label": [
+           {
+            "s": "accent",
+            "t": "\u25a0 "
+           },
+           {
+            "s": "accent strong",
+            "t": "System Prompt"
+           }
+          ],
+          "value": [
+           {
+            "s": "accent",
+            "t": "4K \u00b7 2.0%"
+           }
+          ]
+         }
+        },
+        {
+         "id": "layer/report/0/overview/categories/instruction-files",
+         "k": "item",
+         "p": {
+          "label": [
+           {
+            "s": "muted",
+            "t": "\u25a0 "
+           },
+           {
+            "t": "Instruction Files"
+           }
+          ],
+          "value": "0 \u00b7 0.0%"
+         }
+        },
+        {
+         "id": "layer/report/0/overview/categories/skills",
+         "k": "item",
+         "p": {
+          "label": [
+           {
+            "s": "success",
+            "t": "\u25a0 "
+           },
+           {
+            "t": "Skills"
+           }
+          ],
+          "value": "0 \u00b7 0.0%"
+         }
+        },
+        {
+         "id": "layer/report/0/overview/categories/built-in-tools",
+         "k": "item",
+         "p": {
+          "label": [
+           {
+            "s": "warning",
+            "t": "\u25a0 "
+           },
+           {
+            "t": "Built-in Tools"
+           }
+          ],
+          "value": "5.9K \u00b7 2.9%"
+         }
+        },
+        {
+         "id": "layer/report/0/overview/categories/custom-tools",
+         "k": "item",
+         "p": {
+          "label": [
+           {
+            "s": "customMessageLabel",
+            "t": "\u25a0 "
+           },
+           {
+            "t": "Custom Tools"
+           }
+          ],
+          "value": "0 \u00b7 0.0%"
+         }
+        },
+        {
+         "id": "layer/report/0/overview/categories/user-messages",
+         "k": "item",
+         "p": {
+          "label": [
+           {
+            "s": "accent",
+            "t": "\u25a0 "
+           },
+           {
+            "t": "User / Developer Messages"
+           }
+          ],
+          "value": "2 \u00b7 <0.1%"
+         }
+        },
+        {
+         "id": "layer/report/0/overview/categories/assistant-messages",
+         "k": "item",
+         "p": {
+          "label": [
+           {
+            "s": "userMessageText",
+            "t": "\u25a0 "
+           },
+           {
+            "t": "Assistant Messages"
+           }
+          ],
+          "value": "24 \u00b7 <0.1%"
+         }
+        },
+        {
+         "id": "layer/report/0/overview/categories/assistant-thinking",
+         "k": "item",
+         "p": {
+          "label": [
+           {
+            "s": "customMessageLabel",
+            "t": "\u25a0 "
+           },
+           {
+            "t": "Assistant Thinking"
+           }
+          ],
+          "value": "0 \u00b7 0.0%"
+         }
+        },
+        {
+         "id": "layer/report/0/overview/categories/tool-calls",
+         "k": "item",
+         "p": {
+          "label": [
+           {
+            "s": "warning",
+            "t": "\u25a0 "
+           },
+           {
+            "t": "Tool Calls"
+           }
+          ],
+          "value": "47 \u00b7 <0.1%"
+         }
+        },
+        {
+         "id": "layer/report/0/overview/categories/tool-output",
+         "k": "item",
+         "p": {
+          "label": [
+           {
+            "s": "muted",
+            "t": "\u25a0 "
+           },
+           {
+            "t": "Tool Output"
+           }
+          ],
+          "value": "12 \u00b7 <0.1%"
+         }
+        },
+        {
+         "id": "layer/report/0/overview/categories/tool-output%2Ftool-0",
+         "k": "item",
+         "p": {
+          "label": [
+           {
+            "s": "muted",
+            "t": "  \u25a0 "
+           },
+           {
+            "t": "ask"
+           }
+          ],
+          "value": "12 \u00b7 <0.1%"
+         }
+        },
+        {
+         "id": "layer/report/0/overview/categories/buffer",
+         "k": "item",
+         "p": {
+          "label": [
+           {
+            "s": "warning",
+            "t": "\u25a8 "
+           },
+           {
+            "t": "Auto-Compact Buffer"
+           }
+          ],
+          "value": "30K \u00b7 15.0%"
+         }
+        },
+        {
+         "id": "layer/report/0/overview/categories/free",
+         "k": "item",
+         "p": {
+          "label": [
+           {
+            "s": "dim",
+            "t": "\u25a1 "
+           },
+           {
+            "t": "Free Space"
+           }
+          ],
+          "value": "160K \u00b7 80.0%"
+         }
+        }
+       ]
+      },
+      {
+       "id": "layer/report/0/overview/1",
+       "k": "text",
+       "p": {
+        "wrap": "word",
+        "spans": [
+         {
+          "s": "dim",
+          "t": "Category totals split Used by estimated share; the entries inside may not add up to them."
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "layer/report/0/actions",
+     "k": "row",
+     "p": {
+      "role": "omp.actions",
+      "align": "center",
+      "gap": "sm"
+     },
+     "c": [
+      {
+       "id": "layer/report/0/actions/0",
+       "k": "spacer",
+       "p": {
+        "grow": 1
+       }
+      },
+      {
+       "id": "layer/report/0/actions/close",
+       "k": "button",
+       "p": {
+        "role": "omp.btn",
+        "text": "Close",
+        "actions": {
+         "click": "close"
+        },
+        "title": "Close"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

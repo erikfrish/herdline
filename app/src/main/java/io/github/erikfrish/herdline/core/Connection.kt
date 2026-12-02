@@ -589,6 +589,31 @@ class Connection(val node: Node) {
         }
     }
 
+    private val controls = HashMap<String, OmpControl>()
+    private val controlTargets = HashMap<String, ComposerTarget?>()
+
+    /** The controls of an ordinary OMP in [pane] (model, thinking, context, commands); one object per pane. */
+    fun control(pane: String): OmpControl = synchronized(controls) {
+        controls.getOrPut(pane) { OmpControl { op, extra -> controlCall(pane, op, extra) } }
+    }
+
+    /** Points [pane]'s controls at the OMP instance Chat reads there; null where it has no controllable one. */
+    fun bindControl(pane: String, target: ComposerTarget?) {
+        synchronized(controlTargets) { controlTargets[pane] = target }
+    }
+
+    private fun controlCall(pane: String, op: String, extra: Map<String, String>): String? {
+        val target = synchronized(controlTargets) { controlTargets[pane] } ?: return null
+        val session = ingressSession(target) ?: return null
+        val request = ingressRequest(op, target, UUID.randomUUID().toString())
+        extra.forEach { (k, v) -> request.put(k, v) }
+        return try {
+            Native.ompControl(session, request.toString())
+        } catch (e: IOException) {
+            null
+        }
+    }
+
     /**
      * One image of a pane's transcript ([mediaRequest]). A refusal is a
      * success; a lost link or a bad reply is a failure. Blocks on the host:

@@ -1,0 +1,256 @@
+{
+ "id": "layer/0",
+ "k": "picker",
+ "p": {
+  "icon": "cpu",
+  "noun": "models",
+  "size": "md",
+  "anchor": "composer",
+  "search": "list",
+  "density": "snug",
+  "layout": "rows",
+  "preview": "aside",
+  "placeholder": "Search, @ for roles\u2026",
+  "scopes": [
+   {
+    "id": "provider:commandcode",
+    "label": "commandcode",
+    "mark": {
+     "text": "Co",
+     "seed": "commandcode",
+     "icon": "provider:commandcode"
+    },
+    "count": 107
+   },
+   {
+    "id": "provider:qa-mock",
+    "label": "qa-mock",
+    "mark": {
+     "text": "QM",
+     "seed": "qa-mock",
+     "icon": "provider:qa-mock"
+    },
+    "count": 1
+   }
+  ],
+  "scope": "all",
+  "scopeStyle": "rail",
+  "query": "",
+  "cursor": 0,
+  "columns": [
+   {
+    "id": "int",
+    "head": "Int",
+    "format": "num",
+    "priority": 4
+   },
+   {
+    "id": "speed",
+    "head": "t/s",
+    "format": "num",
+    "priority": 3
+   },
+   {
+    "id": "ctx",
+    "head": "Ctx",
+    "format": "num",
+    "priority": 1
+   },
+   {
+    "id": "price",
+    "head": "$/M",
+    "format": "price",
+    "priority": 2
+   }
+  ],
+  "items": [
+   {
+    "id": "commandcode/claude-haiku-5-5",
+    "label": "claude-haiku-5-5",
+    "mark": {
+     "text": "Co",
+     "seed": "commandcode",
+     "icon": "provider:commandcode"
+    },
+    "mono": true,
+    "facts": {
+     "int": "37",
+     "speed": "~246",
+     "ctx": 100000,
+     "price": "$0.1\u00b70.5"
+    },
+    "chips": [
+     {
+      "text": "smol",
+      "on": false,
+      "auto": true
+     },
+     {
+      "text": "tiny",
+      "on": false,
+      "auto": true
+     },
+     {
+      "text": "memory",
+      "on": false,
+      "auto": true
+     },
+     {
+      "text": "widget",
+      "on": false,
+      "auto": true
+     },
+     {
+      "text": "judge",
+      "on": false,
+      "auto": true
+     }
+    ],
+    "title": "commandcode \u00b7 Intelligence 37"
+   },
+   {
+    "id": "commandcode/gpt-5.6-sol",
+    "label": "gpt-5.6-sol",
+    "mark": {
+     "text": "Co",
+     "seed": "commandcode",
+     "icon": "provider:commandcode"
+    },
+    "mono": true,
+    "facts": {
+     "speed": "~110",
+     "ctx": 1050000,
+     "price": "$5\u00b730"
+    },
+    "chips": [
+     {
+      "text": "slow",
+      "on": false,
+      "auto": true
+     },
+     {
+      "text": "advisor",
+      "on": false,
+      "auto": true
+     }
+    ],
+    "title": "commandcode"
+   },
+   {
+    "id": "commandcode/Qwen/Qwen3.8-Max-0902",
+    "label": "Qwen/Qwen3.8-Max-0902",
+    "mark": {
+     "text": "Co",
+     "seed": "commandcode",
+     "icon": "provider:commandcode"
+    },
+    "mono": true,
+    "facts": {
+     "int": "34",
+     "speed": "~66",
+     "ctx": 1000000,
+     "price": "$2\u00b76"
+    },
+    "title": "commandcode \u00b7 Intelligence 34"
+   },
+   {
+    "id": "qa-mock/qa-mock-1",
+    "label": "qa-mock-1",
+    "mark": {
+     "text": "QM",
+     "seed": "qa-mock",
+     "icon": "provider:qa-mock"
+    },
+    "mono": true,
+    "facts": {
+     "ctx": 200000,
+     "price": "free"
+    },
+    "badges": [
+     {
+      "text": "free",
+      "tone": "success"
+     }
+    ],
+    "title": "qa-mock"
+   }
+  ],
+  "order": [
+   {
+    "group": "recent",
+    "label": "Recent",
+    "count": 2
+   },
+   "commandcode/claude-haiku-5-5",
+   "commandcode/gpt-5.6-sol",
+   {
+    "group": "rest",
+    "label": "All",
+    "count": 106
+   },
+   "commandcode/Qwen/Qwen3.8-Max-0902",
+   "qa-mock/qa-mock-1"
+  ],
+  "selected": "qa-mock/qa-mock-1",
+  "current": [
+   "qa-mock/qa-mock-1"
+  ],
+  "total": 108,
+  "level": {
+   "label": "Thinking",
+   "steps": [
+    {
+     "id": "off",
+     "label": "Off"
+    },
+    {
+     "id": "minimal",
+     "label": "Min"
+    },
+    {
+     "id": "low",
+     "label": "Low"
+    },
+    {
+     "id": "medium",
+     "label": "Med"
+    },
+    {
+     "id": "high",
+     "label": "High"
+    }
+   ],
+   "value": "off",
+   "detail": "qa-mock",
+   "icon": "brain",
+   "keys": [
+    "left",
+    "right"
+   ],
+   "disabled": "QA mock (synthetic, not a model) does not reason"
+  },
+  "empty": "No models available",
+  "actions": [
+   {
+    "id": "task",
+    "label": "Task / Main",
+    "keys": [
+     "alt",
+     "p"
+    ],
+    "on": false,
+    "head": true,
+    "icon": "users"
+   }
+  ],
+  "hits": {
+   "commandcode/gpt-5.6-sol": [
+    [
+     0,
+     3
+    ]
+   ]
+  }
+ },
+ "c": []
+}
