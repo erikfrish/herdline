@@ -195,7 +195,10 @@ harness support.
 Choose **herdr-core (herdr-app)** when adding the SSH host, and set its hc
 session (normally `default`). The desktop app and phone share the core's
 spaces, tabs and terminals, but keep their own focus and zoom. Desktop
-JavaScript mod panels are not terminals and cannot be rendered on the phone.
+JavaScript mod panels are not terminals and cannot be rendered on the phone,
+with one exception: an **omp-native** panel (OMP drawn natively on the
+desktop) opens in Chat on the phone, which reads and sends to its OMP. It
+has no Terminal view there.
 The visible **Terminal** takes input and uses the phone's terminal size
 automatically. Switching away from that pane, opening Chat, or leaving the
 app's foreground releases control. There is no interactive-mode switch.

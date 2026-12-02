@@ -9,11 +9,12 @@ process start (empty when unbound), as native confirmed them. stdin: the termina
 foreground process), prints nothing and exits 3, so the command stops
 before it reads any file or endpoint; an unreadable record exits 1.
 
-The foreground is the labelled pid, or Herdr's session-restore `flock` that
-runs the agent: on exactly the labelled file, or with the hook's
-`herdline.parent` naming flock itself (identity.rs `of`), for an agent that
-switched session since. flock forks, so the agent is its child and the
-label names the child.
+The foreground is the labelled pid, or a wrapper that runs the agent as its
+child (identity.rs `of`): Herdr's session-restore `flock`, on exactly the
+labelled file or with the hook's `herdline.parent` naming flock itself (for an
+agent that switched session since), or the omp-native desktop mod's host
+(`bun .../omp-native/host.ts ... -- agent`) named by `herdline.parent`. Both
+fork, so the label names the child.
 """
 
 import json
@@ -31,16 +32,22 @@ def base(arg):
 
 
 def runs(argv, agent):
-    """Where `agent` starts in `argv` when it is a flock running it, else None."""
+    """Where `agent` starts in `argv` when it is a wrapper running it, else None."""
     if not isinstance(argv, list) or not all(isinstance(arg, str) for arg in argv):
         return None
-    if not argv or base(argv[0]) != "flock":
-        return None
-    return next((i for i, arg in enumerate(argv) if base(arg) == agent), None)
+    if argv and base(argv[0]) == "flock":
+        return next((i for i, arg in enumerate(argv) if base(arg) == agent), None)
+    # The omp-native host: `bun .../omp-native/host.ts [options] -- agent`.
+    if len(argv) > 1 and base(argv[0]) == "bun" and argv[1].endswith("/omp-native/host.ts") and "--" in argv:
+        at = len(argv) - argv[::-1].index("--")
+        return at if at < len(argv) and base(argv[at]) == agent else None
+    return None
 
 
 def wraps(argv, agent, path):
     """Whether `argv` is a flock running `agent` on exactly `path`."""
+    if not isinstance(argv, list) or not argv or not isinstance(argv[0], str) or base(argv[0]) != "flock":
+        return False
     at = runs(argv, agent)
     if at is None:
         return False

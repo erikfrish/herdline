@@ -88,6 +88,13 @@ internal fun chatReadable(view: ShellView?, pane: String): Boolean =
     view != null && isChatAgent(view.agentIn(pane)?.agent) && view.panes.firstOrNull { it.id == pane }?.chat == null
 
 /**
+ * Whether Chat is the only view of [pane]: a desktop mod panel Chat reads
+ * (the omp-native mod's OMP), which has no terminal the phone could show.
+ */
+internal fun chatOnly(view: ShellView?, pane: String): Boolean =
+    view?.panes?.firstOrNull { it.id == pane }?.kind == io.github.erikfrish.herdline.core.PaneKind.Mod && chatReadable(view, pane)
+
+/**
  * Over a herdr-core pane that has no running terminal ([Pane.unsupported]):
  * why, in place of a blank screen, and never an offer to type. It covers the
  * terminal, takes its taps, and changes no grid. A lost or ended terminal

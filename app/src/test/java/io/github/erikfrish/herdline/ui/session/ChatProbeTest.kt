@@ -4,6 +4,7 @@ import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.Agent
 import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.core.Pane
+import io.github.erikfrish.herdline.core.PaneKind
 import io.github.erikfrish.herdline.core.ReasonCode
 import io.github.erikfrish.herdline.core.ShellView
 import io.github.erikfrish.herdline.core.TranscriptDetached
@@ -74,6 +75,15 @@ class ChatProbeTest {
     }
 
     @Test
+    fun `a desktop panel Chat reads is Chat only, and only while Chat reads it`() {
+        // The omp-native mod's OMP: a mod panel with a confirmed instance.
+        assertTrue(chatOnly(view("b1", chat = null, kind = PaneKind.Mod), PANE))
+        // A panel Chat cannot read, or a terminal pane Chat reads, keeps the choice of views.
+        assertFalse(chatOnly(view("b1", chat = ReasonCode.IDENTITY_UNKNOWN, kind = PaneKind.Mod), PANE))
+        assertFalse(chatOnly(view("b1", chat = null), PANE))
+    }
+
+    @Test
     fun `detached keeps the last confirmed page until a tap identifies anew`() = runBlocking {
         val kept = ChatKept()
         val first = probed("/s/one.jsonl")
@@ -114,10 +124,10 @@ class ChatProbeTest {
             .toString(),
     )
 
-    private fun view(boot: String, chat: String?, agent: String = "omp") = ShellView(
+    private fun view(boot: String, chat: String?, agent: String = "omp", kind: PaneKind = PaneKind.Terminal) = ShellView(
         revision = 1, boot = boot, focusedWorkspace = "w", focusedTab = "t", focusedPane = PANE, updateAvailable = null,
         workspaces = emptyList(), tabs = emptyList(),
-        panes = listOf(Pane(PANE, "w", "t", null, null, true, chat = chat)),
+        panes = listOf(Pane(PANE, "w", "t", null, null, true, kind = kind, chat = chat)),
         agents = listOf(Agent(PANE, "w", "t", null, agent, null, AgentStatus.Idle, true)),
     )
 

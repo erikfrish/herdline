@@ -159,9 +159,15 @@ pub(super) struct Pump {
     pub visible_terminal: Option<String>,
     /// One attempt per visible terminal and process. Losing a stream never steals it back in a loop.
     pub attempted_terminal: Option<(String, u64)>,
-    /// The pane each terminal shows, from the document.
+    /// The pane each terminal shows, from the document; an omp-native host
+    /// terminal maps to the mod block that shows its OMP.
     pub pane_of: HashMap<String, String>,
     pub terminal_of: HashMap<String, String>,
+    /// omp-native blocks by session id, from the document.
+    pub native_of: HashMap<String, String>,
+    /// The host terminal of each omp-native block: read for Chat, never
+    /// attached, drawn or typed into (it is not in `terminal_of`).
+    pub host_of: HashMap<String, String>,
     pub claims: Claims,
     pub verified: Sender<Verified>,
     pub size: (u16, u16),
@@ -263,6 +269,8 @@ pub(super) fn run(
         attempted_terminal: None,
         pane_of: HashMap::new(),
         terminal_of: HashMap::new(),
+        native_of: HashMap::new(),
+        host_of: HashMap::new(),
         claims: Claims::default(),
         verified,
         size: (
@@ -984,6 +992,7 @@ impl Pump {
     pub(super) fn document_changed(&mut self) {
         self.pane_of.clear();
         self.terminal_of.clear();
+        self.native_of.clear();
         for space in doc::space_list(&self.doc) {
             for tab in doc::tabs(space) {
                 let Some(root) = tab.get("root") else {
@@ -996,10 +1005,14 @@ impl Pump {
                             .entry(terminal.to_owned())
                             .or_insert_with(|| pane.clone());
                         self.terminal_of.insert(pane, terminal.to_owned());
+                    } else if let Some(session) = doc::native_session(block) {
+                        self.native_of.insert(session.to_owned(), doc::id(block).to_owned());
                     }
                 }
             }
         }
+        self.host_of.clear();
+        self.index_hosts();
         // A pane that left the document is no longer held.
         let gone: Vec<String> = self
             .interactive
@@ -1018,6 +1031,29 @@ impl Pump {
         self.dirty_sync = true;
     }
 
+    /// Pair each omp-native block with the live terminal labelled with its
+    /// session, as records and the document change.
+    pub(super) fn index_hosts(&mut self) {
+        let hosts: HashMap<String, String> = self
+            .records
+            .iter()
+            .filter(|(_, record)| record["state"] == "live")
+            .filter_map(|(address, record)| {
+                let pane = self.native_of.get(record["labels"]["omp-native"].as_str()?)?;
+                Some((pane.clone(), address.clone()))
+            })
+            .collect();
+        for terminal in self.host_of.values() {
+            if !hosts.values().any(|now| now == terminal) {
+                self.pane_of.remove(terminal);
+            }
+        }
+        for (pane, terminal) in &hosts {
+            self.pane_of.entry(terminal.clone()).or_insert_with(|| pane.clone());
+        }
+        self.host_of = hosts;
+    }
+
     fn replace_records(&mut self, terminals: &Value) {
         self.records.clear();
         for record in terminals.as_array().map(Vec::as_slice).unwrap_or_default() {
@@ -1025,6 +1061,7 @@ impl Pump {
                 self.records.insert(address.to_owned(), record.clone());
             }
         }
+        self.index_hosts();
     }
 
     /// Event lines from the event stream, reassembled across frames.
@@ -1157,6 +1194,9 @@ impl Pump {
             kind,
             "created" | "restarted" | "lost" | "finished" | "removed" | "foreground" | "labels" | "status"
         ) {
+            if matches!(kind, "created" | "restarted" | "finished" | "removed" | "labels") {
+                self.index_hosts();
+            }
             self.reclaim(&terminal, matches!(kind, "status" | "labels" | "foreground"));
         }
         self.dirty_view = true;

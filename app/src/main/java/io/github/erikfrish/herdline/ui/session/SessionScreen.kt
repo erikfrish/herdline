@@ -663,11 +663,12 @@ fun SessionScreen(
     fun chatFor(pane: String?, stored: Map<ModeKey, ModeChoice> = modeChoices): Boolean {
         val shown = view ?: return false
         val agent = pane?.let { shown.agentIn(it)?.agent }
-        return pane != null && showsChat(
+        // A desktop panel Chat reads (omp-native) has no terminal: Chat is the only view.
+        return pane != null && (chatOnly(shown, pane) || showsChat(
             stored, ModeKey(node.id, node.session, pane), shown.boot, agent,
             chatAvailable = chatOpens(shown, pane, probeBound[pane]), remembered = sessionModes[sessionKey],
             session = sessionOf(pane),
-        )
+        ))
     }
     val chatPane = reading?.pane?.takeIf { chatOpens(view, it, probeBound[it]) }
     // A choice holds for one daemon run and agent session (or program, where no session is confirmed):
@@ -1318,7 +1319,7 @@ fun SessionScreen(
                                                 groups.nextNeedingInput(focusedPane)?.let(::go)
                                             }
                                         }
-                                        if (headerMode != null) {
+                                        if (headerMode != null && displayReading?.let { chatOnly(displayView, it) } != true) {
                                             ModeSwitch(chat = headerMode, chatAvailable = headerMode || chatPane != null, accent = accent, compact = compactMode, onMode = ::chooseMode)
                                         }
                                         Box {

@@ -1529,6 +1529,29 @@ fn core_report_reads_a_flocked_agent_that_switched_session_by_its_parent_label()
     assert!(matches!(instance, Err(Error::PaneGone)));
 }
 
+#[test]
+fn core_report_reads_the_omp_the_omp_native_host_runs_by_its_parent_label() {
+    let mut record = core_record();
+    let host = json!(["/usr/bin/bun", "/home/u/.config/herdr-app/mods/omp-native/host.ts", "--state", "/s.json", "--", "/home/u/.bun/bin/omp"]);
+    record["foreground"] = json!({"pid": 41, "argv": host});
+    record["labels"]["herdline.parent"] = json!("41");
+    let (instance, _) = core_report(&core_claim(), Some(&record));
+    assert_eq!(instance.unwrap(), Some(core_claim().identity));
+    // Without the parent label, another script, or another program after `--`, it is not the claim.
+    record["labels"]["herdline.parent"] = json!("7");
+    let (instance, _) = core_report(&core_claim(), Some(&record));
+    assert!(matches!(instance, Err(Error::PaneGone)));
+    record["labels"]["herdline.parent"] = json!("41");
+    for argv in [
+        json!(["/usr/bin/bun", "/tmp/host.ts", "--", "/home/u/.bun/bin/omp"]),
+        json!(["/usr/bin/bun", "/home/u/.config/herdr-app/mods/omp-native/host.ts", "--", "/usr/bin/bash"]),
+    ] {
+        record["foreground"]["argv"] = argv.clone();
+        let (instance, _) = core_report(&core_claim(), Some(&record));
+        assert!(matches!(instance, Err(Error::PaneGone)), "{argv} held: {instance:?}");
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn core_report_fences_the_socket_peer_and_the_foreground_birth() {

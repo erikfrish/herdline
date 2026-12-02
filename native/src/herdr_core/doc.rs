@@ -181,6 +181,17 @@ pub fn content(block: &Value) -> Content<'_> {
     }
 }
 
+/// The desktop omp-native mod's session id a block shows (`content.mod` is
+/// `omp-native`, `content.props.id` its session). Its OMP runs in a hidden
+/// host terminal labelled `omp-native=<id>`: Chat reads it, nothing draws it.
+pub fn native_session(block: &Value) -> Option<&str> {
+    let content = block.get("content")?;
+    (content.get("mod").and_then(Value::as_str) == Some("omp-native"))
+        .then(|| content["props"]["id"].as_str())
+        .flatten()
+        .filter(|id| !id.is_empty())
+}
+
 /// Every block under `node`, hidden ones included, in document order.
 pub fn blocks(node: &Value) -> Vec<&Value> {
     let mut out = Vec::new();

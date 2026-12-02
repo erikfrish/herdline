@@ -201,10 +201,13 @@ impl Pump {
                     let pane_id = doc::id(block);
                     let focused = Some(tab_id) == focused_tab
                         && focused_pane.as_deref() == Some(pane_id);
+                    // An omp-native block is a mod panel here too, but its OMP's host
+                    // terminal gives it an agent, a status and Chat.
                     let (kind, terminal) = match doc::content(block) {
                         doc::Content::Terminal(terminal) => ("terminal", Some(terminal)),
-                        doc::Content::Unsupported => ("mod", None),
+                        doc::Content::Unsupported => ("mod", self.host_of.get(pane_id).map(String::as_str)),
                     };
+                    let host = kind == "mod" && terminal.is_some();
                     let record = terminal.and_then(|terminal| self.records.get(terminal));
                     let claim = terminal.and_then(|terminal| self.confirmed(terminal));
                     let word = record.and_then(state);
@@ -229,7 +232,7 @@ impl Pump {
                         id: pane_id,
                         workspace: space_id,
                         tab: tab_id,
-                        label: field("name"),
+                        label: field("name").filter(|_| !host),
                         cwd,
                         focused,
                         kind,
@@ -257,7 +260,7 @@ impl Pump {
                             pane: pane_id,
                             workspace: space_id,
                             tab: tab_id,
-                            name: field("name"),
+                            name: field("name").filter(|_| !host),
                             agent: agent_name,
                             title: field("title"),
                             status,

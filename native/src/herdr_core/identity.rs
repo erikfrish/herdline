@@ -12,10 +12,13 @@
 //! terminal may list no foreground yet: the claim is recomputed on every
 //! `labels`, `foreground`, `lost`, `finished`, `restarted` and `missed`, and
 //! an early miss is never final. A wrapper that does not exec its agent keeps
-//! another foreground pid and so stays unknown, except `flock`, which Herdr's
-//! session restore puts around OMP (`flock -n FILE omp --resume=FILE`): its
-//! argv must run this agent, and either the hook's `herdline.parent` label is
-//! the flock itself or the argv names the labelled session file ([`wraps`]).
+//! another foreground pid and so stays unknown, except two that run OMP as
+//! their child: `flock`, which Herdr's session restore puts around OMP
+//! (`flock -n FILE omp --resume=FILE`), and the omp-native desktop mod's host
+//! (`bun …/omp-native/host.ts … -- omp`), which runs OMP on a pty of its own.
+//! The argv must run this agent, and the hook's `herdline.parent` label must
+//! be the wrapper itself; a flock may instead name the labelled session file
+//! ([`wraps`]).
 
 use crate::transcript::{self, Identity};
 use herdr_client::shell_quote;
@@ -85,8 +88,8 @@ pub fn of(record: &Value, pane: &str) -> Result<Identity, Unknown> {
             .as_array()
             .map(|argv| argv.iter().filter_map(Value::as_str).collect())
             .unwrap_or_default();
-        // The agent flock runs, named by its own parent: it may have switched session since.
-        (parent == Some(foreground) && after_flock(&argv, agent).is_some()) || wraps(record, agent, file)
+        // The agent a wrapper runs, named by its own parent: it may have switched session since.
+        (parent == Some(foreground) && after_wrapper(&argv, agent).is_some()) || wraps(record, agent, file)
     };
     if foreground != labelled && !wrapped() {
         return Err(Unknown::OtherProcess);
@@ -114,6 +117,17 @@ fn after_flock<S: AsRef<str>>(argv: &[S], agent: &str) -> Option<usize> {
     (argv.first().map(|arg| base(arg.as_ref())) == Some("flock"))
         .then(|| argv.iter().position(|arg| base(arg.as_ref()) == agent))
         .flatten()
+}
+
+/// Where `agent` starts in a wrapper foreground's `argv`: a `flock` running
+/// it, or the omp-native host (`bun …/omp-native/host.ts [options] -- agent`).
+fn after_wrapper<S: AsRef<str>>(argv: &[S], agent: &str) -> Option<usize> {
+    after_flock(argv, agent).or_else(|| {
+        let arg = |i: usize| argv.get(i).map(AsRef::as_ref);
+        let host = arg(0).map(base) == Some("bun") && arg(1).is_some_and(|script| script.ends_with("/omp-native/host.ts"));
+        let at = argv.iter().rposition(|arg| arg.as_ref() == "--")? + 1;
+        (host && arg(at).map(base) == Some(agent)).then_some(at)
+    })
 }
 
 /// Whether the foreground is a `flock` that runs `agent` on exactly `file`:
@@ -163,8 +177,9 @@ pub fn claim(record: &Value, pane: &str) -> Result<Claim, Unknown> {
                 .collect()
         })
         .unwrap_or_default();
-    // Behind Herdr's flock restore, the agent's own arguments pick its profile and roots.
-    let argv = match after_flock(&argv, &identity.agent) {
+    // Behind a wrapper (Herdr's flock restore, the omp-native host), the agent's own arguments
+    // pick its profile and roots.
+    let argv = match after_wrapper(&argv, &identity.agent) {
         Some(at) => argv[at..].to_vec(),
         None => argv,
     };

@@ -82,6 +82,26 @@ fn a_flocked_omp_that_switched_session_is_named_by_its_parent_label() {
 }
 
 #[test]
+fn the_omp_native_host_names_the_omp_it_runs() {
+    // The desktop mod's host runs omp on its own pty: the foreground is bun, the label is omp's pid.
+    let argv = json!(["/usr/sbin/bun", "/home/u/.config/herdr-app/mods/omp-native/host.ts", "--state", "/s.json", "--", "/home/u/.bun/bin/omp"]);
+    let mut host = record(json!({"pid": 4241, "name": "bun", "argv": argv}));
+    assert_eq!(of(&host, "p1"), Err(Unknown::OtherProcess));
+    host["labels"]["herdline.parent"] = json!("4241");
+    assert_eq!(of(&host, "p1").unwrap().pid, Some(4242));
+    assert_eq!(claim(&host, "p1").unwrap().argv, vec!["/home/u/.bun/bin/omp".to_owned()]);
+    // Another script, or another program after `--`, proves nothing.
+    for argv in [
+        json!(["bun", "/tmp/host.ts", "--", "omp"]),
+        json!(["bun", "/home/u/.config/herdr-app/mods/omp-native/host.ts", "--", "bash"]),
+    ] {
+        let mut other = record(json!({"pid": 4241, "argv": argv}));
+        other["labels"]["herdline.parent"] = json!("4241");
+        assert_eq!(of(&other, "p1"), Err(Unknown::OtherProcess), "{other}");
+    }
+}
+
+#[test]
 fn a_finished_terminal_names_no_instance() {
     let mut value = record(json!({"pid": 4242}));
     value["state"] = json!("finished");
