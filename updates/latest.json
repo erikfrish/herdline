@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10209,
-    "versionName": "0.6.155",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.155/herdline-0.6.155.apk",
-    "sha256": "9d908f049b85fc9ef5325de1c30c05d245b2f376d1178c768a3bf133b2a87182",
-    "size": 27336294,
+    "versionCode": 10210,
+    "versionName": "0.6.156",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.156/herdline-0.6.156.apk",
+    "sha256": "28faa0bb0ce910efc45579214b6418eeb093b3f0ff26e142a39a5e892b7d281e",
+    "size": 27442422,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Checked on the owner's phone against the live host and omp 19.4.1: omp-native Chat shows the meter, chip, picker, / and @ autocomplete, and answered a live ask"
+      "reason": "Checked on the owner's phone against the live host and omp 19.4.1: ordinary omp tab sent through the hook, switched model and effort, answered a live ask; omp-native as in 0.6.155"
     },
     "accepted": false,
     "notes": {
-      "en": "- The model chip reads provider/model, opens the model picker from anywhere on it, and keeps its row and the Send button the same size while the keyboard is open; cost stays beside it.\n- Autocomplete rows show omp's icons, and model picker rows wrap long names onto two lines instead of cutting them.",
-      "zh": "- 模型标签显示为“提供方/模型”，点击标签任意位置即可打开模型选择器；键盘打开时，该行和发送按钮的尺寸保持不变，费用显示在旁边。\n- 自动补全的各行显示 omp 的图标；模型选择器中较长的名称会换行显示两行，不再被截断。"
+      "en": "- Ordinary omp chats send without typing into the terminal, so the tab no longer has to be visible on the desktop, and steer a working agent.\n- Ordinary omp chats answer omp's questions from Chat: options, multiple choice, Other and text fields, as in omp-native panels.\n- The model picker lists the current model first, finds models by name reliably and shows full ids.\n- After a model error, Chat can send again; the composer keeps its size while the keyboard is open.\n- Reinstall the Chat integration (Settings) and restart omp in a tab to get the new controls there.",
+      "zh": "- 普通 omp 聊天发送消息时不再向终端键入，因此标签页无需在桌面上可见；也可以引导正在工作的智能体。\n- 普通 omp 聊天可在 Chat 中回答 omp 的提问：选项、多选、\"其他\"和文本字段，与 omp-native 面板一致。\n- 模型选择器先列出当前模型，按名称搜索更准确，并显示完整 ID。\n- 模型出错后 Chat 可以再次发送；键盘打开时输入框保持原有尺寸。\n- 重新安装 Chat 集成（设置）并在标签页中重启 omp，即可在其中使用新控件。"
     }
   }
 }
