@@ -1099,10 +1099,9 @@ private fun Editor(
         }
     }
     val binding = draft.binding(boot, agentNow, instanceNow)
-    // What a tap decides by: the draft and the instance as they are when it lands. The value
-    // above is the one drawn, and a tap can land before the composition that follows a fresh
-    // instance read or a saved draft; read then, a bound draft was dropped as unbound.
-    fun bindingNow(): Binding = draft.binding(boot, agentNow, instanceNow)
+    // A tap decides by the draft and the instance as they are when it lands (the delivery
+    // functions read them again): the value above is the one drawn, and a tap can land before
+    // the composition that follows a fresh instance read; read then, a bound draft was dropped.
     val readInstance = (instanceNow as? InstanceRead.Read)?.identity
 
     fun save(update: Draft) {
@@ -1560,7 +1559,7 @@ private fun Editor(
     /** The draft typed into the pane, with Enter when [submit]: Terminal, Insert, and Chat with no endpoint. */
     fun typeIn(submit: Boolean) {
         // The buttons say the same; this holds against a tap that raced them.
-        if (sending || pending != null || steer.active || withdrawing != null || !draft.mayDeliver(bindingNow())) return
+        if (sending || pending != null || steer.active || withdrawing != null || !draft.mayDeliver(draft.binding(boot, agentNow, instanceNow))) return
         // Every file uploaded for exactly this target, or nothing goes.
         if (attachState != AttachmentsState.None && attachState != AttachmentsState.Ready) return
         val staged = draft.attachments.mapNotNull { it.staged }
@@ -1621,7 +1620,7 @@ private fun Editor(
     }
 
     fun deliver(submit: Boolean) {
-        if (sending || pending != null || steer.active || withdrawing != null || !draft.mayDeliver(bindingNow())) return
+        if (sending || pending != null || steer.active || withdrawing != null || !draft.mayDeliver(draft.binding(boot, agentNow, instanceNow))) return
         if (attachState != AttachmentsState.None && attachState != AttachmentsState.Ready) return
         if (endpointRoute(reading, draft.instance, submit, checkedPane)) {
             // The verb the button showed: Queue while a queueing runtime works.
@@ -1647,7 +1646,7 @@ private fun Editor(
             refusalNotice = ComposerRefusal("attachment_steer")
             return
         }
-        if (sending || pending != null || steer.active || withdrawing != null || !draft.mayDeliver(bindingNow())) return
+        if (sending || pending != null || steer.active || withdrawing != null || !draft.mayDeliver(draft.binding(boot, agentNow, instanceNow))) return
         val target = composerTarget() ?: return
         val text = value.text
         val via = connection
@@ -1688,7 +1687,7 @@ private fun Editor(
      * [pasteSteer]. Its own tap only; Send never becomes it.
      */
     fun steerStart() {
-        if (draftBusy || !draft.mayDeliver(bindingNow()) || (holdsDraft && viewed != null && viewed != key.pane)) return
+        if (draftBusy || !draft.mayDeliver(draft.binding(boot, agentNow, instanceNow)) || (holdsDraft && viewed != null && viewed != key.pane)) return
         if (endpointRoute(reading, draft.instance, submit = true, checkedPane = checkedPane)) {
             if (attachState != AttachmentsState.None && attachState != AttachmentsState.Ready) return
             if (draft.attachments.isNotEmpty() && !endpointSteer) return
@@ -2169,13 +2168,7 @@ private fun Editor(
     } else {
         stringResource(R.string.chat_send_route, draftTitle).takeIf { reading }
     }
-    // The band keeps the lambdas it was first given (strong skipping memoizes them), so a tap
-    // must reach this composition's send and deliver, never one bound to an earlier binding:
-    // a stale one read the draft as not yet bound and dropped the tap without a word.
-    val currentSlotTap by rememberUpdatedState(if (face == SlotFace.Steer) ::steerTap else ::send)
-    val currentDeliver by rememberUpdatedState(::deliver)
-    val slotTap: () -> Unit = { currentSlotTap() }
-    val insertTap: () -> Unit = { currentDeliver(false) }
+    val slotTap: () -> Unit = if (face == SlotFace.Steer) ::steerTap else ::send
 
     // U6-WRONG-TAB: the panel speaks of the draft's pane (its probe, queue and
     // withdraw); while the draft is for a pane other than the one read, it
@@ -2253,7 +2246,7 @@ private fun Editor(
         insertReason = insertBlocked?.let { stringResource(insertBlockRes(it)) },
         sendEnabled = slotEnabled,
         face = face,
-        onInsert = insertTap,
+        onInsert = { deliver(submit = false) },
         onSend = slotTap,
         sends = sends,
         onTerminalKeyboard = {
@@ -2350,7 +2343,7 @@ private fun Editor(
             sendEnabled = slotEnabled,
             face = face,
             insertEnabled = insertEnabled,
-            onInsert = insertTap,
+            onInsert = { deliver(submit = false) },
             onSend = slotTap,
             sends = sends,
             onFieldFocus = onFieldFocus,
