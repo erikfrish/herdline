@@ -824,7 +824,8 @@ private fun ChatContent(
     val band = with(LocalDensity.current) { FollowBand.roundToPx() }
     // A run held open because it was seen live folds when the next user turn arrives, only while
     // the reader follows the end (releasedRuns): nothing above a reader who scrolled up changes.
-    val newestUser = remember(items) { items.lastOrNull { it is ChatItem.User }?.key }
+    val newestUserItem = remember(items) { items.lastOrNull { it is ChatItem.User } as ChatItem.User? }
+    val newestUser = newestUserItem?.key
     var seenUser by remember { mutableStateOf(newestUser) }
     LaunchedEffect(newestUser) {
         val held = expanded.keys.filter { it.startsWith("held:") }.mapTo(HashSet()) { it.removePrefix("held:") }
@@ -837,7 +838,7 @@ private fun ChatContent(
     val prefill: ((String) -> Unit)? = if (footerByEditor) ({ text -> kept.prefill = text }) else null
     // Each Chat send shows at once, pale, until the history has it; only a read history can settle it.
     LaunchedEffect(newestUser, outbox.size, shown != null) {
-        if (shown != null) settleOutbox(outbox, newestUser, System.currentTimeMillis())
+        if (shown != null) settleOutbox(outbox, newestUser, System.currentTimeMillis(), newestUserItem?.text, newestUserItem?.timestamp)
     }
     // The user's own send brings the end into view, as any chat does.
     var outboxSeen by remember { mutableStateOf(outbox.size) }
@@ -1122,6 +1123,8 @@ private fun ChatContent(
                 if (pill) LatestPill(fresh, colors, place, compact = dense, onClick = jump) else JumpToLatest(colors, place, onClick = jump)
             }
         }
+        // What the agent is doing now, pinned just above the composer; the short window over the keyboard has no room for it.
+        if (shown != null && !dense) ChatActivity(shown.todos, remember(items) { aliveSubagents(items) }, colors)
     }
 }
 

@@ -142,6 +142,7 @@ fn response(reply: &Value, expect: &Identity, reset: bool) -> Result<Response> {
         end: reply["end"].as_u64().ok_or(Error::BadReply)?,
         has_older: reply["has_older"].as_bool().ok_or(Error::BadReply)?,
         entries: rows.iter().filter_map(entry).collect(),
+        todos: None,
     })
 }
 

@@ -64,6 +64,10 @@
         <item quantity="one">Show all %d line</item>
         <item quantity="other">Show all %d lines</item>
     </plurals>
+    <plurals name="chat_activity_subagents">
+        <item quantity="one">Subagents · %d running</item>
+        <item quantity="other">Subagents · %d running</item>
+    </plurals>
     <string name="chat_copy">Copy</string>
     <string name="chat_copied">Copied</string>
     <string name="chat_quote">Quote in reply</string>

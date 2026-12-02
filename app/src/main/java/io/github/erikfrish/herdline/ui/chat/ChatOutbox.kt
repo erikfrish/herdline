@@ -25,11 +25,20 @@ internal const val OUTGOING_KEPT_MS = 120_000L
 /**
  * Settles [outbox] against the history's newest user message [newestUser]
  * at [now]: each send anchors to the newest user message when first seen,
- * and a newer one appearing takes the oldest send that waited on it.
+ * and a newer one appearing takes the oldest send that waited on it. A send
+ * first seen when the history already ends on it ([newestText], written at
+ * [newestAt] no earlier than the send's window) is settled at once: the
+ * history was unread, or not yet on disk, until after it landed.
  */
-internal fun settleOutbox(outbox: MutableList<Outgoing>, newestUser: String?, now: Long) {
+internal fun settleOutbox(outbox: MutableList<Outgoing>, newestUser: String?, now: Long, newestText: String? = null, newestAt: Long? = null) {
     outbox.removeAll { now - it.at > OUTGOING_KEPT_MS }
-    outbox.filterNot { it.anchored }.forEach { it.baseline = newestUser; it.anchored = true }
+    val fresh = outbox.filterNot { it.anchored }
+    val landed = fresh.firstOrNull()?.takeIf { it === outbox.firstOrNull() && newestText != null && it.text.trim() == newestText.trim() && (newestAt ?: Long.MAX_VALUE) >= it.at - OUTGOING_KEPT_MS }
+    fresh.forEach { it.baseline = newestUser; it.anchored = true }
+    if (landed != null) {
+        outbox.remove(landed)
+        return
+    }
     val first = outbox.firstOrNull() ?: return
     if (first.baseline != newestUser) {
         outbox.removeAt(0)

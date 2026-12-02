@@ -35,6 +35,18 @@ class ChatOutboxTest {
         assertEquals(emptyList<Long>(), outbox.map { it.id })
     }
 
+    @Test fun aSendTheFirstReadAlreadyEndsOnIsSettledNotLeftAsADuplicate() {
+        val outbox = mutableListOf(sent(1, at = 1_000))
+        settleOutbox(outbox, newestUser = "u1", now = 2_000, newestText = "m1", newestAt = 1_500)
+        assertEquals(emptyList<Long>(), outbox.map { it.id })
+        // The same text sent long before the tap is an earlier message: the send waits as before.
+        val again = mutableListOf(sent(2, at = 1_000_000))
+        settleOutbox(again, newestUser = "u1", now = 1_000_001, newestText = "m2", newestAt = 1_000)
+        assertEquals(listOf(2L), again.map { it.id })
+        settleOutbox(again, newestUser = "u2", now = 1_000_002, newestText = "m2", newestAt = 1_000_001)
+        assertEquals(emptyList<Long>(), again.map { it.id })
+    }
+
     @Test fun aQuoteMarksEveryLineAndLeavesRoomToReply() {
         assertEquals("> a\n> \n> b\n\n", quoted("a\n\nb\n"))
     }

@@ -8,6 +8,9 @@
     <plurals name="chat_show_all_lines">
         <item quantity="other">显示全部 %d 行</item>
     </plurals>
+    <plurals name="chat_activity_subagents">
+        <item quantity="other">子代理 · %d 个运行中</item>
+    </plurals>
     <string name="chat_load_older">加载更早的消息</string>
     <string name="chat_loading">正在读取对话记录…</string>
     <string name="chat_not_refreshed">聊天无法再次读取对话记录，仍在重试</string>

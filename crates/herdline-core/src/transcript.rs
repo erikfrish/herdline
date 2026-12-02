@@ -39,6 +39,7 @@ mod opencode;
 mod pi;
 mod qwen;
 mod subagents;
+mod todos;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
@@ -230,7 +231,7 @@ impl Default for Identity {
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
 pub enum Answer {
-    Page(Response),
+    Page(Box<Response>),
     Media { media: MediaAnswer },
     Refused { refused: Refused },
     Pending { pending: Pending },
@@ -291,6 +292,9 @@ pub struct Response {
     /// infer it from `start > 0`, sequence engines (OpenCode) name it.
     pub has_older: bool,
     pub entries: Vec<Entry>,
+    /// OMP's current todo list as of the newest line read; absent when these lines carry none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub todos: Option<Vec<todos::Phase>>,
 }
 
 /// One image's bytes as base64, or why there are none.
@@ -523,7 +527,7 @@ pub fn fetch(exec: &Exec, source: BackendSource<'_>, request: &Request) -> Resul
         });
     }
     match page(exec, source, request) {
-        Ok(page) => Ok(Answer::Page(page)),
+        Ok(page) => Ok(Answer::Page(Box::new(page))),
         Err(Error::TranscriptPending) => Ok(Answer::Pending { pending: Pending { agent: "omp" } }),
         Err(Error::UnsupportedFormat(format)) => Ok(Answer::Refused {
             refused: Refused::UnsupportedFormat { format },
@@ -703,6 +707,7 @@ fn page(exec: &Exec, source: BackendSource<'_>, request: &Request) -> Result<Res
             Plan::Lines { start, end, lines } => {
                 // Computed before `identity` is moved into the response.
                 let entries = entries(&identity.agent, lines, start);
+                let todos = if identity.agent == "omp" { todos::latest(lines) } else { None };
                 return Ok(Response {
                     identity,
                     status,
@@ -713,6 +718,7 @@ fn page(exec: &Exec, source: BackendSource<'_>, request: &Request) -> Result<Res
                     // A byte window at a nonzero start still has older lines.
                     has_older: start > 0,
                     entries,
+                    todos,
                 });
             }
             Plan::Rewritten => {

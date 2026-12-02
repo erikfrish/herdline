@@ -10,6 +10,7 @@ import io.github.erikfrish.herdline.core.TranscriptIdentity
 import io.github.erikfrish.herdline.core.TranscriptImage
 import io.github.erikfrish.herdline.core.TranscriptKind
 import io.github.erikfrish.herdline.core.TranscriptPage
+import io.github.erikfrish.herdline.core.TranscriptTodoPhase
 import io.github.erikfrish.herdline.core.TranscriptSteer
 import io.github.erikfrish.herdline.core.isChatAgent
 import java.text.Normalizer
@@ -29,6 +30,8 @@ data class ChatHistory(
     val hasOlder: Boolean = start > 0,
     /** This history began when the pane's agent changed to another session; Chat shows a divider above it (R1, C-2). */
     val newSession: Boolean = false,
+    /** OMP's current todo list, from the newest page that carried one. */
+    val todos: List<TranscriptTodoPhase>? = null,
 ) {
 
     /**
@@ -50,11 +53,13 @@ data class ChatHistory(
             start = merged.first().offset
             older = true
         }
-        return copy(start = start, end = maxOf(end, page.end), entries = merged, hasOlder = older)
+        // An older page never replaces the list a newer read already gave.
+        val todos = if (page.todos != null && page.end >= end) page.todos else todos
+        return copy(start = start, end = maxOf(end, page.end), entries = merged, hasOlder = older, todos = todos)
     }
 
     companion object {
-        fun of(page: TranscriptPage) = ChatHistory(page.identity, page.start, page.end, page.entries.sortedBy { it.offset }, page.hasOlder)
+        fun of(page: TranscriptPage) = ChatHistory(page.identity, page.start, page.end, page.entries.sortedBy { it.offset }, page.hasOlder, todos = page.todos)
     }
 }
 

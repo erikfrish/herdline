@@ -331,6 +331,25 @@ data class TranscriptEntry(
     }
 }
 
+/** One task of OMP's todo list; [status] is `pending`, `in_progress`, `completed` or `abandoned`. */
+data class TranscriptTodoTask(val content: String, val status: String)
+
+/** One phase of OMP's todo list (wire `todos[]`: `{name, tasks:[{content,status}]}`). */
+data class TranscriptTodoPhase(val name: String, val tasks: List<TranscriptTodoTask>) {
+    companion object {
+        fun parse(json: JSONObject) = TranscriptTodoPhase(
+            name = json.optString("name"),
+            tasks = json.optJSONArray("tasks").objects().mapNotNull { task ->
+                val content = task.nonEmptyOrNull("content") ?: return@mapNotNull null
+                TranscriptTodoTask(content, task.optString("status").ifEmpty { "pending" })
+            }.take(MAX_TODO_TASKS),
+        )
+    }
+}
+
+private const val MAX_TODO_PHASES = 16
+private const val MAX_TODO_TASKS = 64
+
 /** One read: entries from bytes [start, end) of a file [size] long. */
 data class TranscriptPage(
     val identity: TranscriptIdentity,
@@ -340,6 +359,8 @@ data class TranscriptPage(
     val end: Long,
     val entries: List<TranscriptEntry>,
     val hasOlder: Boolean = start > 0,
+    /** OMP's current todo list as of the newest line this read holds (wire `todos`); null when it holds none. */
+    val todos: List<TranscriptTodoPhase>? = null,
 ) {
     companion object {
         /**
@@ -359,6 +380,7 @@ data class TranscriptPage(
                 end = json.getLong("end"),
                 entries = json.optJSONArray("entries").objects().map(TranscriptEntry::parse),
                 hasOlder = json.optBoolean("has_older", json.getLong("start") > 0),
+                todos = json.optJSONArray("todos")?.objects()?.map(TranscriptTodoPhase::parse)?.take(MAX_TODO_PHASES),
             )
         }
     }

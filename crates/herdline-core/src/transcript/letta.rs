@@ -145,6 +145,7 @@ fn response(reply: &Value, expect: &Identity, read: Read, reset: bool) -> Result
         end: base + end,
         has_older: start > 0,
         entries,
+        todos: None,
     })
 }
 

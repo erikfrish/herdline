@@ -93,6 +93,7 @@ fn answer(bytes: &[u8], expect: &Identity, reset: bool) -> Result<Response> {
         end: stamp,
         has_older: false,
         entries,
+        todos: None,
     })
 }
 

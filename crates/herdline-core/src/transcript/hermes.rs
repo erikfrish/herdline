@@ -107,6 +107,7 @@ fn response(reply: &Value, expect: &Identity, reset: bool) -> Result<Response> {
         end: reply["end"].as_u64().ok_or(Error::BadReply)?,
         has_older,
         entries,
+        todos: None,
     })
 }
 
