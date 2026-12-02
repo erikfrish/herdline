@@ -1,6 +1,5 @@
 # Fixed installer, executed as the connected SSH account. No agent is launched.
-# Stages the bundled OMP Chat runtime (identity hook + ingress + its subagents
-# listing) into ~/.herdline-chat/<content hash>/ and reports the managed
+# Stages the bundled OMP Chat runtime (identity hook + ingress and its modules) into ~/.herdline-chat/<content hash>/ and reports the managed
 # launch specification as one JSON line on stdout. Nothing outside that one
 # private folder is written; no OMP configuration is read or changed.
 import base64
@@ -11,9 +10,12 @@ import secrets
 import stat
 import sys
 
-FILES = ('herdline-core.ts', 'herdline-ingress.ts', 'live-subagents.ts', 'herdline-dialogs.ts')
-if len(sys.argv) != 5:
-    sys.exit('The installer takes the four bundled runtime files.')
+# Same list and order as contracts/constants.json `hook_files`.
+FILES = ('herdline-core.ts', 'herdline-ingress.ts', 'live-subagents.ts', 'herdline-dialogs.ts', 'herdline-constants.json',
+         'ingress-wire.ts', 'ingress-roles.ts', 'ingress-records.ts', 'ingress-send.ts', 'ingress-control.ts',
+         'ingress-intercept.ts', 'ingress-server.ts')
+if len(sys.argv) != len(FILES) + 1:
+    sys.exit('The installer takes the %d bundled runtime files.' % len(FILES))
 payloads = [base64.b64decode(argument, validate=True) for argument in sys.argv[1:]]
 digest = hashlib.sha256()
 for payload in payloads:

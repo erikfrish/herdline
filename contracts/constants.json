@@ -1,0 +1,63 @@
+{
+  "extension": {
+    "version": 1
+  },
+  "limits": {
+    "client_line_max": 262144,
+    "host_line_max": 1048576,
+    "image_bytes": 20971520,
+    "commands_max": 500,
+    "models_max": 500,
+    "sidecar_max": 4096
+  },
+  "ingress": {
+    "dir_name": "herdline-ingress",
+    "custom_type": "herdline-ingress",
+    "wire_version": 1
+  },
+  "image_mime_types": ["image/png", "image/jpeg", "image/gif", "image/webp"],
+  "hook_files": [
+    "herdline-core.ts",
+    "herdline-ingress.ts",
+    "live-subagents.ts",
+    "herdline-dialogs.ts",
+    "herdline-constants.json",
+    "ingress-wire.ts",
+    "ingress-roles.ts",
+    "ingress-records.ts",
+    "ingress-send.ts",
+    "ingress-control.ts",
+    "ingress-intercept.ts",
+    "ingress-server.ts"
+  ],
+  "hook_entry_points": ["herdline-core.ts", "herdline-ingress.ts"],
+  "label_keys": [
+    "herdline.agent",
+    "herdline.session_file",
+    "herdline.session_id",
+    "herdline.pid",
+    "herdline.parent"
+  ],
+  "refusal_reasons": [
+    "instance_changed",
+    "dialog_open",
+    "collab",
+    "collab_state_unknown",
+    "too_large",
+    "unsupported_type",
+    "empty",
+    "dropped",
+    "agent_working",
+    "agent_idle",
+    "unsupported"
+  ],
+  "wire_ops": {
+    "control": ["commands", "models", "set_model", "set_thinking", "context", "ask_dialogs", "ask_answer"],
+    "full": ["status", "withdraw", "dialogs", "dialog_submit", "abort"],
+    "basic": ["send_basic", "status"]
+  },
+  "app_ops": {
+    "ingress": ["send", "status", "state", "withdraw", "dialogs", "dialog_submit", "dialog_cancel", "abort", "promote", "children"],
+    "control": ["commands", "models", "set_model", "set_thinking", "context", "dialogs", "answer"]
+  }
+}

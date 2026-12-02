@@ -63,6 +63,8 @@ jobs:
           cargo fmt --all --check
           cargo clippy --workspace --locked --all-targets -- -D warnings
           cargo test --workspace --locked
+          # The golden fixtures in contracts/ are read by the Rust tests above and the Kotlin ones below;
+          # the host tests regenerate and compare them.
 
       - name: Host scripts
         run: |
@@ -70,6 +72,8 @@ jobs:
           (cd host/omp && bun install --frozen-lockfile)
           bun test host/omp
           python3 -m unittest discover -s host/py/agent_chat -p 'test_*.py'
+          python3 -m unittest discover -s host/py/herdr -p 'test_*.py'
+          python3 contracts/generate.py --check
           find host -name '*.py' -not -path '*/node_modules/*' -print0 | xargs -0 python3 -m py_compile
 
       # The extensions are written against a newer OMP surface than its

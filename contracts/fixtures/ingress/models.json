@@ -1,0 +1,37 @@
+{
+  "id": "1a2b3c4d-5e6f-4a8b-9c0d-1e2f3a4b5c6d",
+  "ok": true,
+  "current": {
+    "provider": "anthropic",
+    "id": "opus",
+    "name": "Opus"
+  },
+  "thinking": "low",
+  "levels": [
+    "off",
+    "low",
+    "high"
+  ],
+  "items": [
+    {
+      "provider": "anthropic",
+      "id": "opus",
+      "name": "Opus",
+      "contextWindow": 200000,
+      "reasoning": true,
+      "cost": {
+        "input": 15,
+        "output": 75
+      }
+    },
+    {
+      "provider": "local",
+      "id": "tiny",
+      "name": "Tiny",
+      "contextWindow": 8000,
+      "reasoning": false,
+      "cost": null
+    }
+  ],
+  "total": 2
+}

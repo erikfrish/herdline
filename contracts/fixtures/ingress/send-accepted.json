@@ -1,0 +1,36 @@
+{
+  "id": "0f8e7c1a-2b3d-4e5f-8a9b-0c1d2e3f4a5b",
+  "outcome": "accepted",
+  "state": {
+    "idle": false,
+    "queued": [
+      {
+        "requestId": "2b3d4e5f-0f8e-4e5f-8a9b-0c1d2e3f4a5b",
+        "text": "queued earlier",
+        "queue": "steering"
+      },
+      {
+        "requestId": "0f8e7c1a-2b3d-4e5f-8a9b-0c1d2e3f4a5b",
+        "text": "hello",
+        "queue": "steering"
+      },
+      {
+        "requestId": null,
+        "text": "after the turn",
+        "queue": "followUp"
+      }
+    ],
+    "subagents": [
+      {
+        "id": "Parser",
+        "parentCallId": "call-1",
+        "agent": "Parser",
+        "type": "scout",
+        "status": "running",
+        "stage": "reading parser",
+        "output": "earlier\nlatest",
+        "requests": 3
+      }
+    ]
+  }
+}

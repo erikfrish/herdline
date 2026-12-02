@@ -1,0 +1,31 @@
+{
+  "id": "1a2b3c4d-5e6f-4a8b-9c0d-1e2f3a4b5c6d",
+  "aborted": true,
+  "state": {
+    "idle": true,
+    "queued": [
+      {
+        "requestId": "0f8e7c1a-2b3d-4e5f-8a9b-0c1d2e3f4a5b",
+        "text": "hello",
+        "queue": "steering"
+      },
+      {
+        "requestId": null,
+        "text": "after the turn",
+        "queue": "followUp"
+      }
+    ],
+    "subagents": [
+      {
+        "id": "Parser",
+        "parentCallId": "call-1",
+        "agent": "Parser",
+        "type": "scout",
+        "status": "running",
+        "stage": "reading parser",
+        "output": "earlier\nlatest",
+        "requests": 3
+      }
+    ]
+  }
+}

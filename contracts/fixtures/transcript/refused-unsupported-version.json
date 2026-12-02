@@ -1,0 +1,8 @@
+{
+  "refused": {
+    "kind": "unsupported_version",
+    "agent": "codex",
+    "found": 3,
+    "supported": 2
+  }
+}

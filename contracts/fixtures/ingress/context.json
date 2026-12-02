@@ -1,0 +1,9 @@
+{
+  "id": "1a2b3c4d-5e6f-4a8b-9c0d-1e2f3a4b5c6d",
+  "ok": true,
+  "context": {
+    "tokens": 1000,
+    "contextWindow": 200000,
+    "percent": 0.5
+  }
+}

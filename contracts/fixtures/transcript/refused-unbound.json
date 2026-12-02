@@ -1,0 +1,6 @@
+{
+  "refused": {
+    "kind": "unbound",
+    "reason": "lease_not_held"
+  }
+}

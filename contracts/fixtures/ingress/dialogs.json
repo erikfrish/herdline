@@ -1,0 +1,20 @@
+{
+  "id": "1a2b3c4d-5e6f-4a8b-9c0d-1e2f3a4b5c6d",
+  "dialogs": [
+    {
+      "id": "d1",
+      "kind": "ask",
+      "questions": [
+        {
+          "id": "q",
+          "question": "Proceed?",
+          "options": [
+            {
+              "label": "Yes"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

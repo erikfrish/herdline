@@ -1,0 +1,15 @@
+{
+  "id": "1a2b3c4d-5e6f-4a8b-9c0d-1e2f3a4b5c6d",
+  "ok": true,
+  "caps": [
+    "send_basic",
+    "steer_basic",
+    "commands",
+    "models",
+    "set_model",
+    "set_thinking",
+    "context",
+    "ask_dialogs",
+    "ask_answer"
+  ]
+}

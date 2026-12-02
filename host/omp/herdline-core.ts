@@ -9,7 +9,7 @@ import { accessSync, constants } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
-import { inheritedTerminal, isSubagent, ownsRole } from "./herdline-ingress";
+import { holdsRole, inheritedTerminal, isSubagent, ownsRole } from "./ingress-roles";
 
 /**
  * `herdline.parent` is this process's parent: behind Herdr's `flock` restore
@@ -60,7 +60,7 @@ export default function herdlineCore(pi: ExtensionAPI): void {
 		return queue.pending;
 	};
 	const publish = (ctx: ExtensionContext) => {
-		if (stopped) return queue.pending;
+		if (stopped || !holdsRole("core", import.meta.url)) return queue.pending;
 		queue.owner = me;
 		const version = ++epoch;
 		const file = ctx.sessionManager.getSessionFile();

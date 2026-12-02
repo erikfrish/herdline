@@ -1,0 +1,6 @@
+{
+  "detached": {
+    "kind": "refused",
+    "reason": "no_omp"
+  }
+}

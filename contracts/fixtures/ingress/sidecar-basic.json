@@ -1,0 +1,26 @@
+{
+  "v": 1,
+  "ext": 1,
+  "sessionId": "s1",
+  "sessionFile": "/home/u/.omp/sessions/s1.jsonl",
+  "pid": 4242,
+  "nonce": "fixture-nonce-0123456789abcdef",
+  "unsupported": [
+    "getQueuedMessages",
+    "withdrawQueuedMessage",
+    "getOpenDialogs",
+    "submitDialog",
+    "flush"
+  ],
+  "caps": [
+    "send_basic",
+    "steer_basic",
+    "commands",
+    "models",
+    "set_model",
+    "set_thinking",
+    "context",
+    "ask_dialogs",
+    "ask_answer"
+  ]
+}

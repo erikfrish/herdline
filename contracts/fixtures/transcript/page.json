@@ -1,0 +1,195 @@
+{
+  "identity": {
+    "pane_id": "w1:p1",
+    "terminal_id": "term_1",
+    "pid": 4242,
+    "path": "/home/u/.omp/agent/sessions/-work/s.jsonl",
+    "agent": "omp",
+    "source": "herdr:omp",
+    "kind": "path",
+    "start": 918273
+  },
+  "status": "working",
+  "reset": true,
+  "size": 800,
+  "start": 0,
+  "end": 800,
+  "has_older": false,
+  "entries": [
+    {
+      "id": "e0",
+      "parent_id": null,
+      "offset": 0,
+      "end": 100,
+      "kind": "message",
+      "role": "user",
+      "blocks": [
+        {
+          "type": "text",
+          "text": "fix the parser",
+          "truncated": false
+        }
+      ],
+      "timestamp": 1764720000000,
+      "steer": "steering"
+    },
+    {
+      "id": "e100",
+      "parent_id": "e0",
+      "offset": 100,
+      "end": 400,
+      "kind": "message",
+      "role": "assistant",
+      "blocks": [
+        {
+          "type": "thinking",
+          "text": "look at the lexer first",
+          "truncated": false
+        },
+        {
+          "type": "text",
+          "text": "Reading it now.",
+          "truncated": true
+        },
+        {
+          "type": "tool_call",
+          "call_id": "call-1",
+          "name": "bash",
+          "args": "{\"command\":\"cargo test\"}",
+          "intent": "Running the tests",
+          "truncated": false
+        },
+        {
+          "type": "image",
+          "part": 3,
+          "source": {
+            "kind": "inline",
+            "bytes": 2048
+          }
+        },
+        {
+          "type": "marker",
+          "marker": "stopped_by_you",
+          "text": "",
+          "truncated": false
+        }
+      ],
+      "timestamp": 1764720000100,
+      "usage": {
+        "input": 1200,
+        "output": 340,
+        "total_tokens": 1540,
+        "cost": 0.0123,
+        "cache_read": 800,
+        "cache_write": 64,
+        "duration_ms": 5400,
+        "ttft_ms": 420
+      },
+      "stop_reason": "toolUse",
+      "model": "opus",
+      "provider": "anthropic"
+    },
+    {
+      "id": "e400",
+      "parent_id": "e300",
+      "offset": 400,
+      "end": 700,
+      "kind": "message",
+      "role": "toolResult",
+      "blocks": [
+        {
+          "type": "tool_result",
+          "call_id": "call-1",
+          "name": "task",
+          "text": "3 passed",
+          "is_error": false,
+          "images": [
+            {
+              "part": 0,
+              "source": {
+                "kind": "blob",
+                "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              }
+            },
+            {
+              "part": 1,
+              "source": {
+                "kind": "unreadable"
+              }
+            }
+          ],
+          "truncated": false,
+          "exit_code": 0,
+          "answers": [
+            {
+              "name": "scope",
+              "question": "Which scope?",
+              "answer": "Core",
+              "options": [
+                {
+                  "label": "Core",
+                  "selected": true
+                },
+                {
+                  "label": "UI",
+                  "selected": false
+                }
+              ]
+            }
+          ],
+          "timed_out": false,
+          "subagents": [
+            {
+              "id": "Parser",
+              "agent": "Parser",
+              "type": "scout",
+              "status": "running",
+              "task": "read the lexer",
+              "stage": "reading",
+              "output": "so far",
+              "durationMs": 1500,
+              "requests": 3
+            }
+          ]
+        },
+        {
+          "type": "marker",
+          "marker": "to_do",
+          "text": "ship it",
+          "truncated": false
+        }
+      ],
+      "timestamp": 1764720000400,
+      "subagent_ends": [
+        {
+          "id": "Parser",
+          "status": "completed",
+          "durationMs": 2600
+        }
+      ]
+    },
+    {
+      "id": "e700",
+      "parent_id": "e600",
+      "offset": 700,
+      "end": 800,
+      "kind": "compaction",
+      "timestamp": 1764720000700
+    }
+  ],
+  "todos": [
+    {
+      "name": "Parser",
+      "tasks": [
+        {
+          "content": "lex",
+          "status": "completed"
+        },
+        {
+          "content": "parse",
+          "status": "in_progress"
+        }
+      ]
+    }
+  ]
+}

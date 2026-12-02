@@ -1,0 +1,6 @@
+{
+  "refused": {
+    "kind": "unsupported_format",
+    "format": "managed_session_journal"
+  }
+}
