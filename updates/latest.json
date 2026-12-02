@@ -4,10 +4,10 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10201,
-    "versionName": "0.6.147",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.147/herdline-0.6.147.apk",
-    "sha256": "44f42b2b7181bfc0bbed071659620ba85c37ca9d637a3d4ea7d475bd137b7ee1",
+    "versionCode": 10202,
+    "versionName": "0.6.148",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.148/herdline-0.6.148.apk",
+    "sha256": "2c3be0d68698b07e5b678c93dd4d07065fb6dba811cc17c968387a446991f581",
     "size": 26938647,
     "minSdk": 29,
     "qa": {
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Chat sends to omp-native panels (OMP drawn natively in Herdr) again: messages and Stop go through the panel's host, also the first message of a new session. Update the omp-native mod and restart its tab.\n- OMP's dimmed guess at your next prompt no longer counts as text in its input box, so Chat stops asking you to clear the box in Terminal.",
-      "zh": "- Chat 可以再次向 omp-native 面板（在 Herdr 中原生绘制的 OMP）发送消息：消息和停止都经由面板的宿主进程，新会话的第一条消息也可以。请更新 omp-native 模组并重启其标签页。\n- OMP 对下一条提示的灰色预测不再被当作输入框中的文字，Chat 不再要求你先在终端里清空输入框。"
+      "en": "- Fixed Send doing nothing when tapped: a draft could still count as unbound for a moment after the agent was read, and the tap was dropped without a word. Send now goes on the first tap, in Chat and in Terminal.",
+      "zh": "- 修复点击发送没有反应的问题：读取到智能体后，草稿可能在短时间内仍被视为未绑定，点击被悄悄丢弃。现在在 Chat 和终端中，第一次点击发送即可发出。"
     }
   }
 }
