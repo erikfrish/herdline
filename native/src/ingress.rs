@@ -340,7 +340,7 @@ fn discover(
 }
 
 /// The omp-native host's client, run on the host (see the script).
-const NATIVE_HOST: &str = include_str!("ingress/native_host.py");
+const NATIVE_HOST: &str = crate::host_assets::INGRESS_NATIVE_HOST;
 
 /// What the omp-native host said to one prompt, stop or state read.
 #[derive(Debug, Clone, PartialEq, Eq)]

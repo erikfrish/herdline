@@ -848,8 +848,8 @@ withdraw takes back exactly one of them by its id; an idle read drops them.
 Kilo has no queue behind the turn and no promote: both are answered
 unsupported by name. Codex answers `abort` and dialogs as unsupported. The
 real loopback transport boundary is exercised with
-`python3 -B native/src/agent_chat/test_opencode_ctl.py` and
-`python3 -B native/src/agent_chat/test_kilo_ctl.py`.
+`python3 -B host/py/agent_chat/test_opencode_ctl.py` and
+`python3 -B host/py/agent_chat/test_kilo_ctl.py`.
 
 
 ### Questions and submitted answers

@@ -9,7 +9,7 @@ use herdr_client::shell_quote;
 use serde_json::{Value, json};
 use std::time::Duration;
 
-const SCRIPT: &str = include_str!("omp_discovery.py");
+const SCRIPT: &str = crate::host_assets::HERDR_OMP_DISCOVERY;
 /// The host copies and hashes ~35 KB; a slow disk still answers well within this.
 const WAIT: Duration = Duration::from_secs(20);
 const ROOM: usize = 16 * 1024;
@@ -47,10 +47,10 @@ pub(crate) fn command(action: Action) -> String {
     let mut command = format!("python3 -c {} {}", shell_quote(SCRIPT), action.word());
     if action != Action::Uninstall {
         for payload in [
-            &include_bytes!("../../../host/omp/herdline-core.ts")[..],
-            include_bytes!("../../../host/omp/herdline-ingress.ts"),
-            include_bytes!("../../../host/omp/live-subagents.ts"),
-            include_bytes!("../../../host/omp/herdline-dialogs.ts"),
+            crate::host_assets::OMP_CORE,
+            crate::host_assets::OMP_INGRESS,
+            crate::host_assets::OMP_SUBAGENTS,
+            crate::host_assets::OMP_DIALOGS,
         ] {
             command.push_str(&format!(" '{}'", STANDARD.encode(payload)));
         }

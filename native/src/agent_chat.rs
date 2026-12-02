@@ -594,7 +594,7 @@ HERDLINE_CODEX_CTL"#,
         id = shell_quote(&request.id),
         text = shell_quote(text),
         images = shell_quote(&json!(images).to_string()),
-        client = include_str!("agent_chat/codex_ctl.py"),
+        client = crate::host_assets::AGENT_CHAT_CODEX_CTL,
     )
 }
 
@@ -623,7 +623,7 @@ fn kilo_step(request: &Request, text: &str, media: bool) -> String {
     };
     let (helper, fd) = if media {
         (
-            concat!(include_str!("agent_chat/opencode_media.py"), "\n"),
+            crate::host_assets::AGENT_CHAT_OPENCODE_MEDIA_LINE,
             " media 3<&0",
         )
     } else {
@@ -634,7 +634,7 @@ fn kilo_step(request: &Request, text: &str, media: bool) -> String {
         PANE_ROOT,
         shell_quote(&request.instance.path),
         shell_quote(&payload),
-        include_str!("agent_chat/kilo_ctl.py"),
+        crate::host_assets::AGENT_CHAT_KILO_CTL,
     )
 }
 
@@ -663,7 +663,7 @@ fn control_step(
     };
     let (helper, fd) = if media {
         (
-            concat!(include_str!("agent_chat/opencode_media.py"), "\n"),
+            crate::host_assets::AGENT_CHAT_OPENCODE_MEDIA_LINE,
             " media 3<&0",
         )
     } else {
@@ -674,7 +674,7 @@ fn control_step(
         PANE_ROOT,
         shell_quote(&instance.path),
         shell_quote(payload),
-        include_str!("agent_chat/opencode_ctl.py"),
+        crate::host_assets::AGENT_CHAT_OPENCODE_CTL,
     )
 }
 

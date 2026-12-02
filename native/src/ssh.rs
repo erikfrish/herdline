@@ -86,34 +86,6 @@ enum Forward {
     Relay(String),
 }
 
-/// A relay for hosts that forbid forwarding (`DisableForwarding`): connects
-/// to `127.0.0.1:<port>` and copies bytes both ways until either side
-/// closes. Run as `python3 -c <script> <port>` on a plain exec channel.
-const RELAY: &str = r#"import os,socket,sys,threading
-s=socket.create_connection(("127.0.0.1",int(sys.argv[1])))
-def up():
-    try:
-        while True:
-            d=os.read(0,65536)
-            if not d:
-                break
-            s.sendall(d)
-    except OSError:
-        pass
-    os._exit(0)
-threading.Thread(target=up,daemon=True).start()
-out=sys.stdout.buffer
-try:
-    while True:
-        d=s.recv(65536)
-        if not d:
-            break
-        out.write(d)
-        out.flush()
-except OSError:
-    pass
-"#;
-
 /// Whether `error` is the host refusing to open a forwarding channel, as
 /// `DisableForwarding` does.
 fn forwarding_refused(error: &Error) -> bool {
@@ -200,7 +172,7 @@ impl Exec {
     /// [`Exec::connect`] through a relay command on an exec channel, for
     /// hosts that forbid forwarding. Needs `python3` on the host.
     pub fn relay(&self, port: u16) -> Result<UnixStream> {
-        let command = format!("python3 -c {} {port}", herdr_client::shell_quote(RELAY));
+        let command = format!("python3 -c {} {port}", herdr_client::shell_quote(crate::host_assets::SSH_RELAY));
         self.stream(Forward::Relay(command))
     }
 

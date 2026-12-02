@@ -64,6 +64,20 @@ jobs:
           cargo clippy --workspace --locked --all-targets -- -D warnings
           cargo test --workspace --locked
 
+      - name: Host scripts
+        run: |
+          npm install --global bun@1.4.5
+          (cd host/omp && bun install --frozen-lockfile)
+          bun test host/omp
+          python3 -m unittest discover -s host/py/agent_chat -p 'test_*.py'
+          find host -name '*.py' -not -path '*/node_modules/*' -print0 | xargs -0 python3 -m py_compile
+
+      # The extensions are written against a newer OMP surface than its
+      # published types describe, so this reports but does not fail the build.
+      - name: Type-check OMP extensions
+        continue-on-error: true
+        run: cd host/omp && bunx tsc --noEmit -p .
+
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: Unit tests and APKs

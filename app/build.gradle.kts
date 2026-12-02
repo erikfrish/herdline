@@ -1,10 +1,10 @@
 /* Part of Bellterm, Copyright (c) 2026 Terry Wang, Apache-2.0. Modified for Herdline, 2026: Herdline identity and app changes. */
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    id("herdline.rust")
 }
 
 android {
@@ -73,40 +73,11 @@ android {
     }
 }
 
-// The Rust core (native/) is built by cargo-ndk into build/rustJniLibs.
-// It needs Zig 0.15.2 for libghostty-vt; see README.md.
-val cargoProfile = providers.gradleProperty("herdr.rustProfile").orElse("release")
-val buildRust = tasks.register<Exec>("buildRust") {
-    val native = rootProject.layout.projectDirectory.dir("native")
-    val out = layout.buildDirectory.dir("rustJniLibs")
-    workingDir = native.asFile
-    inputs.dir(native.dir("src"))
-    inputs.file(rootProject.layout.projectDirectory.file("host/omp/herdline-core.ts"))
-    inputs.file(rootProject.layout.projectDirectory.file("host/omp/herdline-ingress.ts"))
-    inputs.file(rootProject.layout.projectDirectory.file("host/omp/herdline-dialogs.ts"))
-    inputs.file(rootProject.layout.projectDirectory.file("host/omp/live-subagents.ts"))
-    inputs.file(native.file("Cargo.toml"))
-    inputs.file(rootProject.layout.projectDirectory.file("Cargo.toml"))
-    inputs.file(rootProject.layout.projectDirectory.file("Cargo.lock"))
-    inputs.dir(rootProject.layout.projectDirectory.dir("crates/herdr-client/src"))
-    inputs.dir(rootProject.layout.projectDirectory.dir("crates/herdr-protocol/src"))
-    outputs.dir(out)
-    val local = Properties().apply {
-        rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
-    }
-    val sdk = local.getProperty("sdk.dir") ?: System.getenv("ANDROID_HOME")
-    if (System.getenv("ANDROID_NDK_HOME") == null && sdk != null) {
-        environment("ANDROID_NDK_HOME", "$sdk/ndk/${android.ndkVersion}")
-    }
-    local.getProperty("zig.dir")?.let { environment("PATH", "$it:${System.getenv("PATH")}") }
-    val profile = cargoProfile.get()
-    commandLine(
-        buildList {
-            addAll(listOf("cargo", "ndk", "-t", "arm64-v8a", "-t", "x86_64", "-P", "29", "-o", out.get().asFile.path, "build", "--locked"))
-            if (profile == "release") add("--release")
-        },
-    )
+// The Rust core (native/) is built by the herdline.rust plugin (build-logic).
+herdlineRust {
+    ndkVersion.set(android.ndkVersion)
 }
+val buildRust = tasks.named("buildRust")
 // LICENSE, NOTICE, and the vendored protocol's attribution ship in the APK for
 // the licences screen, copied so the repository keeps a single copy of each.
 val legalAssets = tasks.register<Copy>("legalAssets") {

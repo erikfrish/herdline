@@ -16,6 +16,7 @@ mod herdr_config;
 pub mod herdr_core;
 pub mod herdr_setup;
 mod hold;
+mod host_assets;
 mod ingress;
 pub mod input;
 mod jni_api;

@@ -368,11 +368,11 @@ impl Core {
     fn provision_omp(&self) -> Result<Value> {
         use base64::{Engine, engine::general_purpose::STANDARD};
         use herdr_client::shell_quote;
-        let script = include_str!("install_omp_runtime.py");
-        let identity = STANDARD.encode(include_bytes!("../../../host/omp/herdline-core.ts"));
-        let ingress = STANDARD.encode(include_bytes!("../../../host/omp/herdline-ingress.ts"));
-        let subagents = STANDARD.encode(include_bytes!("../../../host/omp/live-subagents.ts"));
-        let dialogs = STANDARD.encode(include_bytes!("../../../host/omp/herdline-dialogs.ts"));
+        let script = crate::host_assets::HERDR_INSTALL_OMP_RUNTIME;
+        let identity = STANDARD.encode(crate::host_assets::OMP_CORE);
+        let ingress = STANDARD.encode(crate::host_assets::OMP_INGRESS);
+        let subagents = STANDARD.encode(crate::host_assets::OMP_SUBAGENTS);
+        let dialogs = STANDARD.encode(crate::host_assets::OMP_DIALOGS);
         let output = self.exec()?.run(
             format!("python3 -c {} '{identity}' '{ingress}' '{subagents}' '{dialogs}'", shell_quote(script)),
             READ_WAIT,

@@ -65,7 +65,7 @@ fn install_is_private_idempotent_and_reported() {
     );
     assert_eq!(
         std::fs::read(folder.join("herdline-ingress.ts")).unwrap(),
-        include_bytes!("../../../../host/omp/herdline-ingress.ts")
+        crate::host_assets::OMP_INGRESS
     );
 
     // A second install leaves the same folder in place, inode and all.
@@ -108,7 +108,7 @@ fn an_older_install_is_outdated_until_installed_again() {
     assert_eq!(host(home.path(), Action::Install)["state"], "installed");
     assert_eq!(
         std::fs::read(folder.join("herdline-core.ts")).unwrap(),
-        include_bytes!("../../../../host/omp/herdline-core.ts")
+        crate::host_assets::OMP_CORE
     );
 }
 

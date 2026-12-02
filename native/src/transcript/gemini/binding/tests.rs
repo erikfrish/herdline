@@ -690,9 +690,9 @@ fn a_child_the_session_names_is_not_sent_and_leaves_its_place_to_the_next_newest
 fn launcher_dir(root: &Path) -> PathBuf {
     let dir = root.join("launcher");
     fs::create_dir(&dir).unwrap();
-    fs::write(dir.join("gemini"), include_str!("../wrapper.js")).unwrap();
-    fs::write(dir.join("hook.js"), include_str!("../hook.js")).unwrap();
-    fs::write(dir.join("sidecar.js"), include_str!("../sidecar.js")).unwrap();
+    fs::write(dir.join("gemini"), crate::host_assets::GEMINI_WRAPPER).unwrap();
+    fs::write(dir.join("hook.js"), crate::host_assets::GEMINI_HOOK).unwrap();
+    fs::write(dir.join("sidecar.js"), crate::host_assets::GEMINI_SIDECAR).unwrap();
     fs::write(dir.join("package.json"), r#"{"type":"module"}"#).unwrap();
     fs::write(
         dir.join("bundle.mjs"),

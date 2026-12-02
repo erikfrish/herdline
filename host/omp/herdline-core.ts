@@ -1,7 +1,7 @@
 /** Opt-in OMP identity and status for Herdline's herdr-core backend.
  * Loaded with `omp -e /path/to/herdline-core.ts` inside an hc terminal, or
  * from OMP's own discovery once the user installed it there
- * (native/src/herdr_core/omp_discovery.py); one copy per process acts.
+ * (host/py/herdr/omp_discovery.py); one copy per process acts.
  * No prompts or configuration changes are performed.
  */
 import { spawn } from "node:child_process";

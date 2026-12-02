@@ -1291,12 +1291,12 @@ head -c "$bytes" "$blob"
 
 /// The session resolver, run on the host. It also resolves the blob store,
 /// so a session root and the store follow the same profile rules.
-pub(crate) const RESOLVER: &str = include_str!("transcript/resolve_session.py");
+pub(crate) const RESOLVER: &str = crate::host_assets::TRANSCRIPT_RESOLVE_SESSION;
 
 /// Checks a live herdr-core terminal record against a confirmed claim on
 /// the host, and only then reports it as Herdr would.
-const CORE_REPORT: &str = include_str!("transcript/core_report.py");
-const CORE_GET: &str = include_str!("transcript/core_get.py");
+const CORE_REPORT: &str = crate::host_assets::TRANSCRIPT_CORE_REPORT;
+const CORE_GET: &str = crate::host_assets::TRANSCRIPT_CORE_GET;
 
 /// The linked core's incarnation, obtained from its local socket peer and Linux procfs.
 pub(crate) fn core_run(exec: &Exec, session: &str, id: &str, pid: u64) -> Option<String> {

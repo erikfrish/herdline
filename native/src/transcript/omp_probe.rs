@@ -34,7 +34,7 @@ use serde_json::Value;
 pub const SOURCE: &str = "probe:omp";
 
 /// The host collector, run in the same command as each read.
-pub(super) const COLLECT: &str = include_str!("omp_probe.py");
+pub(super) const COLLECT: &str = crate::host_assets::TRANSCRIPT_OMP_PROBE;
 
 /// The collector's exit when the breadcrumb names another file than the one
 /// asked for: it printed its facts and the file is not read.

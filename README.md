@@ -241,7 +241,7 @@ launch, OMP runs one copy of each extension. To uninstall, from a checkout on
 the computer:
 
 ```sh
-python3 native/src/herdr_core/omp_discovery.py uninstall
+python3 host/py/herdr/omp_discovery.py uninstall
 ```
 
 ### Notifications
