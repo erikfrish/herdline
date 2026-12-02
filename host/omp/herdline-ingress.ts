@@ -23,6 +23,16 @@ import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
+import {
+	type AskDialogQuestion,
+	type DialogAnswer,
+	type DialogQuestion,
+	askQuestions,
+	askResult,
+	formQuestions,
+	formResult,
+	parseForm,
+} from "./herdline-dialogs";
 import { LiveSubagents, type ChildSnapshot } from "./live-subagents";
 
 /** A subagent session (task tool, eval agent(), /tan clone) in the same process; an older OMP says nothing: main. */
@@ -41,11 +51,48 @@ const IMAGE_TYPES: Record<string, true> = { "image/png": true, "image/jpeg": tru
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const TOKEN = /^[A-Za-z0-9_-]{1,128}$/;
 /** Read and control requests that need no Send hook, each gated by the capability of the same name. */
+export const CONTROL_OPS = [
+	"commands",
+	"models",
+	"set_model",
+	"set_thinking",
+	"context",
+	// The `ask` dialogs of a plain TUI omp: listed and answered through the re-registered `ask` tool.
+	"ask_dialogs",
+	"ask_answer",
+] as const;
 type ControlOp = (typeof CONTROL_OPS)[number];
+/** Sending through `pi.sendUserMessage` alone, for an OMP without the queue and dialog hooks. */
+type Cap = ControlOp | "send_basic" | "steer_basic";
 /** Most slash commands and models one answer carries. */
 export const COMMANDS_MAX = 500;
 export const MODELS_MAX = 500;
 const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+/** A dialog of OMP's waiting for its answer: from its own terminal dialog or from the socket. */
+interface PendingDialog {
+	id: string;
+	questions: DialogQuestion[];
+	at: number;
+	/** Resolves the dialog with Herdline's answers; false when they do not fit its questions. */
+	answer: (answers: DialogAnswer[]) => boolean;
+}
+
+/** The object in [object]'s prototype chain that has [name] of its own. */
+function ownerOf(object: object, name: string): object | undefined {
+	for (let at: object | null = object; at; at = Object.getPrototypeOf(at)) {
+		if (Object.hasOwn(at, name)) return at;
+	}
+	return undefined;
+}
+
+/** The options of a `ui` dialog call that matter here: its signal. */
+interface DialogOptions {
+	signal?: AbortSignal;
+	[key: string]: unknown;
+}
+type DialogCall = (this: unknown, ...args: unknown[]) => Promise<unknown>;
+/** The dialog wrappers this module made, so a second session in the process wraps nothing twice. */
+const WRAPPED = new WeakSet<object>();
 const COMMAND_SOURCES = ["builtin", "skill", "prompt", "extension"];
 
 type Outcome = "accepted" | "admitted" | "replayed" | "refused" | "uncertain";
@@ -57,7 +104,10 @@ type Reason =
 	| "too_large"
 	| "unsupported_type"
 	| "empty"
-	| "dropped";
+	| "dropped"
+	| "agent_working"
+	| "agent_idle"
+	| "unsupported";
 type Stored = "pending" | "accepted" | "admitted" | "refused";
 
 /** One durable record of a request, as appended under {@link CUSTOM_TYPE}. */
@@ -114,9 +164,33 @@ export function missingHooks(ctx: ExtensionContext): string[] {
 	return missing;
 }
 
+function isRecord(value: unknown): value is { [key: string]: unknown } {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** [value] as answers when each has an id and string choices, with `other` and `note` strings if present. */
+export function parseAnswers(value: unknown): DialogAnswer[] | undefined {
+	if (!Array.isArray(value) || value.length === 0) return undefined;
+	const answers: DialogAnswer[] = [];
+	for (const item of value) {
+		if (!isRecord(item) || typeof item.id !== "string" || !Array.isArray(item.selected)) return undefined;
+		if (!item.selected.every((label): label is string => typeof label === "string")) return undefined;
+		if (item.other !== undefined && typeof item.other !== "string") return undefined;
+		if (item.note !== undefined && typeof item.note !== "string") return undefined;
+		answers.push({
+			id: item.id,
+			selected: item.selected,
+			...(item.other === undefined ? {} : { other: item.other }),
+			...(item.note ? { note: item.note } : {}),
+		});
+	}
+	return answers;
+}
+
 /** The control requests [pi] and [ctx] can answer: a public call this OMP lacks leaves its request out. */
-export function controlCaps(pi: ExtensionAPI, ctx: ExtensionContext): ControlOp[] {
-	const caps: ControlOp[] = [];
+export function controlCaps(pi: ExtensionAPI, ctx: ExtensionContext): Cap[] {
+	const caps: Cap[] = [];
+	if (typeof pi.sendUserMessage === "function" && typeof ctx.isIdle === "function") caps.push("send_basic", "steer_basic");
 	const models = typeof ctx.models?.list === "function" && typeof ctx.models?.current === "function";
 	if (typeof pi.getCommands === "function") caps.push("commands");
 	if (models) caps.push("models");
@@ -164,7 +238,7 @@ interface Published {
 	socket?: string;
 	server?: net.Server;
 	/** The control requests this OMP can answer, as the sidecar lists them. */
-	caps: ControlOp[];
+	caps: Cap[];
 }
 
 export class Ingress {
@@ -179,10 +253,132 @@ export class Ingress {
 	readonly #waiters = new Set<() => void>();
 	readonly #subagents = new LiveSubagents();
 	#stopSubagents: (() => void)[] = [];
+	/** Dialogs of OMP's waiting for an answer, by id. */
+	readonly #dialogs = new Map<string, PendingDialog>();
+	#dialogCount = 0;
+	/** Whether this process's dialogs go through us: set once the UI's dialog calls are wrapped. */
+	#intercepting = false;
 
 	constructor(pi: ExtensionAPI, options: IngressOptions) {
 		this.#pi = pi;
 		this.#options = options;
+	}
+
+	/** The control requests this OMP can answer; the dialog ones once its UI's dialogs go through us. */
+	#caps(ctx: ExtensionContext): Cap[] {
+		const caps = controlCaps(this.#pi, ctx);
+		if (this.#intercept(ctx)) caps.push("ask_dialogs", "ask_answer");
+		return caps;
+	}
+
+	/**
+	 * Wraps the `formDialog` and `askDialog` of [ctx]'s UI, which the `ask` tool calls, so that
+	 * each dialog is also open to an answer from the socket. The handler context's `ui` is a
+	 * proxy of a per-extension object whose prototype is the session's one UI object, which the
+	 * tool's context reads on every call: redefining the call on that object is what the tool
+	 * then sees. OMP builds the tool
+	 * result from the dialog's result as for a terminal answer. Only where the UI has such
+	 * writable calls (not a UI-less or RPC host); true once at least one is wrapped.
+	 */
+	#intercept(ctx: ExtensionContext): boolean {
+		const ui = ctx.ui as unknown as { [name: string]: unknown };
+		if (!ctx.hasUI || typeof ui !== "object" || ui === null) return this.#intercepting;
+		for (const name of ["formDialog", "askDialog"] as const) {
+			try {
+				const owner = ownerOf(ui, name);
+				const found = owner && Object.getOwnPropertyDescriptor(owner, name);
+				const original = found?.value as ((...args: unknown[]) => Promise<unknown>) | undefined;
+				if (!owner || !found || typeof original !== "function" || !found.writable || !found.configurable) continue;
+				if (WRAPPED.has(original)) {
+					this.#intercepting = true;
+					continue;
+				}
+				const wrapper = (first: unknown, options: unknown) =>
+					name === "formDialog"
+						? this.#formDialog(original, ui, first as string, options as DialogOptions | undefined)
+						: this.#askDialog(original, ui, first as AskDialogQuestion[], options as DialogOptions | undefined);
+				WRAPPED.add(wrapper);
+				Object.defineProperty(owner, name, { ...found, value: wrapper });
+				this.#intercepting = true;
+			} catch (error) {
+				this.#pi.logger.warn("herdline-ingress: dialog not wrapped", { name, error: String(error) });
+			}
+		}
+		return this.#intercepting;
+	}
+
+	#formDialog(original: DialogCall, ui: unknown, html: string, options: DialogOptions | undefined): Promise<unknown> {
+		const form = typeof html === "string" ? parseForm(html) : undefined;
+		if (!form) return original.call(ui, html, options);
+		return this.#race(
+			(signal, onAbandon) => original.call(ui, html, { ...options, signal, onAbandon }),
+			formQuestions(form),
+			answers => formResult(form, answers),
+			options,
+		);
+	}
+
+	#askDialog(original: DialogCall, ui: unknown, questions: AskDialogQuestion[], options: DialogOptions | undefined): Promise<unknown> {
+		return this.#race(
+			(signal, onAbandon) => original.call(ui, questions, { ...options, signal, onAbandon }),
+			askQuestions(questions),
+			answers => askResult(questions, answers),
+			options,
+		);
+	}
+
+	/**
+	 * Lists a dialog for the socket and runs OMP's own beside it: the first answer wins. A
+	 * phone answer that fits closes the terminal's dialog (an abort) and is the dialog's result;
+	 * the terminal's own answer, abort or failure is passed on untouched. Either way the
+	 * dialog is no longer listed.
+	 */
+	async #race(
+		run: (signal: AbortSignal, onAbandon: () => void) => Promise<unknown>,
+		questions: DialogQuestion[],
+		build: (answers: DialogAnswer[]) => unknown,
+		options: DialogOptions | undefined,
+	): Promise<unknown> {
+		const id = `d${++this.#dialogCount}`;
+		const ours = new AbortController();
+		const signal = options?.signal ? AbortSignal.any([options.signal, ours.signal]) : ours.signal;
+		const { promise: phone, resolve } = Promise.withResolvers<unknown>();
+		this.#dialogs.set(id, {
+			id,
+			questions,
+			at: Date.now(),
+			answer: answers => {
+				const result = build(answers);
+				if (result === undefined) return false;
+				resolve(result);
+				return true;
+			},
+		});
+		// The terminal closes its dialog without settling it when the user abandons it (Esc, a
+		// message typed over it) or the caller's signal aborts: either way it is over, unanswered.
+		const over = Promise.withResolvers<{ terminal: undefined }>();
+		const terminal = run(signal, () => {
+			over.resolve({ terminal: undefined });
+			(options?.onAbandon as (() => void) | undefined)?.();
+		}).then(
+			result => ({ terminal: result }) as const,
+			(error: unknown) => ({ failed: error }) as const,
+		);
+		if (options?.signal?.aborted) over.resolve({ terminal: undefined });
+		else options?.signal?.addEventListener("abort", () => over.resolve({ terminal: undefined }), { once: true });
+		try {
+			const first = await Promise.race([terminal, over.promise, phone.then(result => ({ phone: result }) as const)]);
+			if ("phone" in first) {
+				ours.abort();
+				// The terminal's dialog closes on the abort; what it returns is of no use.
+				await terminal;
+				return first.phone;
+			}
+			if ("failed" in first) throw first.failed;
+			return first.terminal;
+		} finally {
+			this.#dialogs.delete(id);
+		}
 	}
 
 	/** The sidecar's path while one is published. */
@@ -220,6 +416,7 @@ export class Ingress {
 			sessionFile,
 			nonce: randomBytes(24).toString("base64url"),
 			sidecar: path.join(dir, `${base}.json`),
+			caps: this.#caps(ctx),
 		};
 		const missing = missingHooks(ctx);
 		const socket = path.join(dir, `${base}.sock`);
@@ -283,9 +480,16 @@ export class Ingress {
 		if (typeof id !== "string" || !UUID.test(id)) return undefined;
 		const ctx = published.ctx;
 		if (line.op === "caps" || CONTROL_OPS.includes(line.op as ControlOp)) return this.#control(published, id, line);
+		if (line.op === "send_basic" || line.op === "status") {
+			if (published.caps.includes("send_basic") && (line.op === "send_basic" || missingHooks(ctx).length > 0)) {
+				return line.op === "send_basic" ? this.#sendBasic(published, id, line) : this.#statusBasic(ctx, id);
+			}
+		}
 		if (missingHooks(ctx).length > 0) {
 			// Send and its queue and dialogs need hooks this OMP lacks: nothing is sent, as with no endpoint.
-			return line.op === undefined || line.op === "status" ? { id, outcome: "refused", reason: "unsupported" } : undefined;
+			return line.op === undefined || line.op === "status" || line.op === "send_basic"
+				? { id, outcome: "refused", reason: "unsupported" }
+				: undefined;
 		}
 		if (line.v !== 1) return { id, outcome: "uncertain", state: this.#state(ctx) };
 		if (line.op === "status") return this.#status(ctx, id);
@@ -335,6 +539,21 @@ export class Ingress {
 							? { tokens: usage.tokens ?? null, contextWindow: usage.contextWindow ?? null, percent: usage.percent ?? null }
 							: null,
 					};
+				}
+				case "ask_dialogs":
+					return {
+						id,
+						ok: true,
+						dialogs: [...this.#dialogs.values()].map(d => ({ id: d.id, questions: d.questions, at: d.at })),
+					};
+				case "ask_answer": {
+					const dialog = typeof line.dialog === "string" ? this.#dialogs.get(line.dialog) : undefined;
+					if (!dialog) return refuse("gone");
+					const answers = parseAnswers(line.answers);
+					// One answer per dialog: the first that fits resolves it and unlists it.
+					if (!answers || !dialog.answer(answers)) return refuse("bad_answer");
+					this.#dialogs.delete(dialog.id);
+					return { id, ok: true };
 				}
 				case "set_model": {
 					// `id` names the request, so the model's own id travels as `model`.
@@ -390,6 +609,127 @@ export class Ingress {
 			items: items.map(describe),
 			total: all.length,
 		};
+	}
+
+	/** The state a basic endpoint can tell: whether a turn runs; OMP exposes no queue to list. */
+	#stateBasic(ctx: ExtensionContext): State {
+		return { idle: ctx.isIdle(), queued: [], subagents: this.#subagents.snapshot() };
+	}
+
+	/** The stored outcome of [id] and whether a turn runs; asks nothing of OMP and never sends. */
+	#statusBasic(ctx: ExtensionContext, id: string): object {
+		const record = this.#records.get(id);
+		const state = this.#stateBasic(ctx);
+		switch (record?.outcome) {
+			case "accepted":
+			case "admitted":
+				return { id, outcome: record.outcome, state };
+			case "refused":
+				return { id, outcome: "refused", reason: record.reason ?? "dropped", state };
+			default:
+				return { id, outcome: "uncertain", state };
+		}
+	}
+
+	/** User messages that ended, by their text, for the basic sends waiting to see theirs reach the session. */
+	readonly #basicWaiting = new Map<string, string>();
+
+	/** A user message with no request id reached message_end: the basic send of that text is in the session. */
+	userMessageEnded(text: string): void {
+		const id = this.#basicWaiting.get(text.trim());
+		if (id === undefined) return;
+		this.#basicWaiting.delete(text.trim());
+		this.messageEnded(id);
+	}
+
+	/**
+	 * A send through `pi.sendUserMessage` alone: the same fence, durable record and
+	 * repeated-id rule as {@link #send}, for an OMP that cannot list its queue or dialogs.
+	 * An idle agent takes the text as a new turn, admitted once the user message is in the
+	 * session; a working one takes only a steer, accepted once OMP queued it. Nothing is
+	 * sent while one of this process's own dialogs is open, or into the wrong state.
+	 */
+	async #sendBasic(published: Published, id: string, line: { [key: string]: unknown }): Promise<object> {
+		const ctx = published.ctx;
+		const refuse = (reason: Reason) => ({ id, outcome: "refused" as Outcome, reason, state: this.#stateBasic(ctx) });
+		const uncertain = () => ({ id, outcome: "uncertain" as Outcome, state: this.#stateBasic(ctx) });
+		if (line.v !== 1 || !this.#sameInstance(published, line.instance)) return refuse("instance_changed");
+		const text = typeof line.text === "string" ? line.text : undefined;
+		const deliverAs = line.deliverAs;
+		if (text === undefined || (deliverAs !== "auto" && deliverAs !== "steer" && deliverAs !== "prompt")) return uncertain();
+		const digest = digestOf(text, line.attachments);
+		const stored = this.#records.get(id);
+		if (stored) {
+			if (stored.digest !== digest || stored.outcome === "pending") return uncertain();
+			if (stored.outcome === "refused") return refuse(stored.reason ?? "dropped");
+			return { id, outcome: "replayed" as Outcome, state: this.#stateBasic(ctx) };
+		}
+		if (this.#inFlight.has(id)) return uncertain();
+		this.#inFlight.add(id);
+		try {
+			// What may go now, and as what: `auto` follows the agent, the others must match it.
+			const gate = (): Reason | "prompt" | "steer" => {
+				if (this.#dialogs.size > 0) return "dialog_open";
+				const collab = typeof ctx.isCollabSession === "function" ? collabRefusal(ctx) : undefined;
+				if (collab) return collab;
+				const idle = ctx.isIdle();
+				const mode = deliverAs === "auto" ? (idle ? "prompt" : "steer") : deliverAs;
+				if (mode === "prompt" && !idle) return "agent_working";
+				if (mode === "steer" && idle) return "agent_idle";
+				return mode;
+			};
+			const early = gate();
+			if (early !== "prompt" && early !== "steer") return refuse(early);
+			const images = await this.#images(line.attachments);
+			if (typeof images === "string") return refuse(images);
+			if (text.trim() === "" && images.length === 0) return refuse("empty");
+			const record: RequestRecord = { id, digest, outcome: "pending", at: Date.now() };
+			this.#records.set(id, record);
+			try {
+				await this.#store(ctx, record);
+			} catch {
+				return uncertain();
+			}
+			const mode = this.#sameInstance(published, line.instance) ? gate() : "instance_changed";
+			if (mode !== early) {
+				const reason = mode === "prompt" || mode === "steer" ? "agent_working" : mode;
+				await this.#store(ctx, { ...record, outcome: "refused", reason, at: Date.now() }).catch(() => {});
+				return refuse(reason);
+			}
+			const content: Content =
+				images.length === 0 ? text : [...(text === "" ? [] : [{ type: "text" as const, text }]), ...images];
+			if (mode === "prompt") this.#basicWaiting.set(text.trim(), id);
+			const settled = this.#pi
+				.sendUserMessage(content, mode === "steer" ? { deliverAs: "steer", requestId: id } : { requestId: id })
+				.then(
+					() => "resolved" as const,
+					(error: unknown) => (isDropped(error) ? ("dropped" as const) : ("failed" as const)),
+				);
+			let result: "accepted" | "admitted" | "dropped" | "uncertain";
+			if (mode === "steer") {
+				// The call resolves once OMP queued the steer, and not before.
+				const how = await Promise.race([settled, new Promise<"timeout">(r => setTimeout(() => r("timeout"), this.#options.observeMs ?? 2_000))]);
+				result = how === "resolved" ? "accepted" : how === "dropped" ? "dropped" : "uncertain";
+			} else {
+				result = await this.#promptResult(id, settled);
+				this.#basicWaiting.delete(text.trim());
+			}
+			if (result === "uncertain") return uncertain();
+			const outcome: Stored = result === "dropped" ? "refused" : result;
+			try {
+				await this.#store(ctx, {
+					...record,
+					outcome,
+					at: Date.now(),
+					...(result === "dropped" ? { reason: "dropped" as Reason } : {}),
+				});
+			} catch {
+				return uncertain();
+			}
+			return result === "dropped" ? refuse("dropped") : { id, outcome: result as Outcome, state: this.#stateBasic(ctx) };
+		} finally {
+			this.#inFlight.delete(id);
+		}
 	}
 
 	/** OMP's queue changed: remembered for waiting sends and pushed to every client. */
@@ -672,8 +1012,9 @@ export class Ingress {
 	 */
 	async #store(ctx: ExtensionContext, record: RequestRecord): Promise<void> {
 		this.#pi.appendEntry(CUSTOM_TYPE, record);
-		await ctx.sessionManager.ensureOnDisk();
-		await ctx.sessionManager.flush();
+		// An OMP without the flush hook (public 19.4) appends the entry and persists it in its own time.
+		await ctx.sessionManager.ensureOnDisk?.();
+		await ctx.sessionManager.flush?.();
 		this.#records.set(record.id, record);
 	}
 
@@ -782,6 +1123,15 @@ function privateDir(dir: string): boolean {
 	);
 }
 
+/** The text of a user message's content, as `sendUserMessage` joins it. */
+function messageText(content: unknown): string {
+	if (typeof content === "string") return content;
+	if (!Array.isArray(content)) return "";
+	return content
+		.flatMap(part => (isRecord(part) && part.type === "text" && typeof part.text === "string" ? [part.text] : []))
+		.join("\n");
+}
+
 /** Registers the endpoint's lifecycle and events on [pi]. */
 export function install(pi: ExtensionAPI, options: IngressOptions): Ingress {
 	const ingress = new Ingress(pi, options);
@@ -804,7 +1154,9 @@ export function install(pi: ExtensionAPI, options: IngressOptions): Ingress {
 	pi.on("ui_dialog_close", (_event, ctx) => ingress.dialogsChanged(ctx));
 	pi.on("message_end", event => {
 		const message = event.message;
-		if (message.role === "user" && typeof message.requestId === "string") ingress.messageEnded(message.requestId);
+		if (message.role !== "user") return;
+		if (typeof message.requestId === "string") ingress.messageEnded(message.requestId);
+		else ingress.userMessageEnded(messageText(message.content));
 	});
 	return ingress;
 }
