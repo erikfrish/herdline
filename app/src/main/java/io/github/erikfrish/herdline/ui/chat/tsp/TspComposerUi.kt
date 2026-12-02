@@ -77,7 +77,6 @@ fun RowScope.TspBarParts(composer: TspComposer, live: TspLive, c: TspColors) {
     )
 }
 
-/** The bottom row's parts, whoever feeds them: model chip, rate, cost. */
 @Composable
 fun RowScope.BarParts(
     modelName: List<TspSpan>?,
@@ -105,18 +104,13 @@ fun RowScope.BarParts(
                 )
             }
             TspText(
-                modelName, c, Modifier.weight(1f, fill = false).padding(horizontal = 2.dp),
                 TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium), c.accent, maxLines = 1,
             )
             Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp), tint = c.muted)
         }
     }
     Spacer(Modifier.weight(1f))
-    rate?.let { Text(it, Modifier.padding(end = 8.dp), color = c.muted, style = monoStyle(11.5.sp), maxLines = 1) }
-    cost?.let {
         Text(
-            it,
-            Modifier.let { m -> if (onCost != null) m.clip(RoundedCornerShape(6.dp)).clickable(onClick = onCost) else m }
                 .padding(horizontal = 6.dp, vertical = 6.dp).testTag("tsp:cost"),
             color = c.muted, style = monoStyle(12.sp), maxLines = 1,
         )

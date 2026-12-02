@@ -252,14 +252,18 @@ private fun PickerRow(item: TspPickerItem, columns: List<TspColumn>, c: TspColor
         when {
             item.mark != null -> MarkBadge(item.mark, 26)
             item.dot != null -> Box(Modifier.size(8.dp).background(c.tone(item.dot) ?: c.muted, CircleShape))
-            item.icon != null -> Text(tspGlyph(item.icon), color = c.muted, fontSize = 15.sp, modifier = Modifier.width(26.dp), textAlign = TextAlign.Center)
+            item.icon != null -> TspIconView(item.icon, c.muted, 22.dp, Modifier.width(26.dp))
         }
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                val spans = if (item.prefix.isEmpty()) item.label else listOf(TspSpan(item.prefix, "muted")) + item.label
-                TspText(spans, c, Modifier.weight(1f, fill = false), if (item.mono || item.prefix.isNotEmpty()) monoStyle(14.sp) else TextStyle(fontSize = 14.sp), c.text, mono = item.mono || item.prefix.isNotEmpty(), maxLines = 1)
-                for (chip in item.chips) TspBadgeChip(chip.text, if (chip.on) c.accent else c.dim, Modifier)
-                for (b in item.badges) TspBadgeChip(b.text, c.tone(b.tone) ?: c.muted, Modifier)
+            // The id takes the width and may wrap to a second line; the provider is muted and small before it.
+            val spans = if (item.prefix.isEmpty()) item.label else listOf(TspSpan(item.prefix, "muted")) + item.label
+            TspText(spans, c, Modifier, if (item.mono || item.prefix.isNotEmpty()) monoStyle(13.sp, 18.sp) else TextStyle(fontSize = 14.sp, lineHeight = 19.sp), c.text, mono = item.mono || item.prefix.isNotEmpty(), maxLines = 2)
+            if (item.chips.isNotEmpty() || item.badges.isNotEmpty()) {
+                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    for (chip in item.chips) TspBadgeChip(chip.text, if (chip.on) c.accent else c.dim, Modifier)
+                    for (b in item.badges) TspBadgeChip(b.text, c.tone(b.tone) ?: c.muted, Modifier)
+                }
             }
             if (item.detail.isNotEmpty()) TspText(item.detail, c, style = TextStyle(fontSize = 12.sp), color = c.muted, maxLines = 1)
         }

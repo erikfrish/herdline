@@ -144,6 +144,17 @@ fun effortGlyph(level: String?): String = when (level) {
     else -> "◌"
 }
 
+/**
+ * A model name split for the chip: what the provider part is (muted, ellipsized first) and the model's own
+ * tail. Several spans: the last is the tail; one span `provider/model`: cut after its last slash; else no prefix.
+ */
+fun chipSplit(spans: List<TspSpan>): Pair<List<TspSpan>?, List<TspSpan>> {
+    if (spans.size >= 2) return spans.dropLast(1) to listOf(spans.last())
+    val only = spans.singleOrNull() ?: return null to spans
+    val cut = only.text.lastIndexOf('/')
+    return if (cut <= 0 || cut == only.text.lastIndex) null to spans else listOf(TspSpan(only.text.substring(0, cut + 1), "muted")) to listOf(only.copy(text = only.text.substring(cut + 1)))
+}
+
 /** A long display name without its trailing parenthetical ("QA mock (synthetic, not a model)" → "QA mock"); short names as they are. */
 fun shortModelName(spans: List<TspSpan>): List<TspSpan> {
     val text = plainText(spans)

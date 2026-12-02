@@ -2825,9 +2825,13 @@ internal fun ComposerBand(
     } else {
         Column(bandModifier) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, content = fieldRow)
-            Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            // A fixed height and a fixed Send: the keyboard never shrinks this row.
+            Row(
+                Modifier.fillMaxWidth().height(48.dp).padding(start = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+            ) {
                 tspBar()
-                sendSlot()
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { sendSlot() }
             }
         }
     }

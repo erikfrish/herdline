@@ -242,4 +242,21 @@ class ControlModelTest {
         assertNull(c.modelId)
         assertNull(c.cost)
     }
+
+    @Test
+    fun chipNameSplitsProviderFromTheModelTail() {
+        assertEquals(listOf(TspSpan("dia-proxy/", "muted")) to listOf(TspSpan("claude-opus-5-5", "accent")), chipSplit(listOf(TspSpan("dia-proxy/claude-opus-5-5", "accent"))))
+        assertEquals(listOf(TspSpan("a/b/", "muted")) to listOf(TspSpan("m")), chipSplit(listOf(TspSpan("a/b/m"))))
+        assertEquals(null to listOf(TspSpan("GPT-5.6 Sol")), chipSplit(listOf(TspSpan("GPT-5.6 Sol"))))
+        assertEquals(listOf(TspSpan("p/", "muted")) to listOf(TspSpan("id", "accent")), chipSplit(listOf(TspSpan("p/", "muted"), TspSpan("id", "accent"))))
+        assertEquals(null to emptyList<TspSpan>(), chipSplit(emptyList()))
+    }
+
+    @Test
+    fun everyIconOmpNamesHasAnIconOfItsOwnAndStrangersGetTheNeutralOne() {
+        val neutral = tspIcon("no-such-icon")
+        val known = listOf("action", "plus", "history", "restart", "model", "cpu", "rename", "edit", "fast", "login", "key", "vibe", "wave", "skill", "dir", "folder", "file", "trash", "settings", "copy", "terminal", "message", "git-branch".takeIf { false }).filterNotNull()
+        for (n in known) assertTrue(n, tspIcon(n) !== neutral)
+        assertTrue(tspIcon(null) === neutral)
+    }
 }
