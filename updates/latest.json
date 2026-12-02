@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10207,
-    "versionName": "0.6.153",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.153/herdline-0.6.153.apk",
-    "sha256": "59dac427eff821813be2e60cfe390e5e0f433dac95b24bbe54e6402f5fbbbb8f",
-    "size": 26895583,
+    "versionCode": 10208,
+    "versionName": "0.6.154",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.154/herdline-0.6.154.apk",
+    "sha256": "7455dd4112bffe4697c35f8b76effe1eafe446a1f050d37ccf04a228ddead464",
+    "size": 27336294,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Checked on the owner's phone against the live host: the omp-native tab opens Chat with no Panes row"
+      "reason": "Emulator-checked against a sandboxed herdr-core, an omp-native host and a mock agent (controls, picker, autocomplete, ask answered); not yet on the live host"
     },
     "accepted": false,
     "notes": {
-      "en": "- An omp-native tab no longer shows a phantom second pane, and the Panes row with its idle Zoom (shared) button is gone from phones; Zoom only ever changed the desktop's layout.",
-      "zh": "- omp-native 标签页不再显示多余的第二个窗格；手机上不再显示带有无效 Zoom (shared) 按钮的窗格栏，Zoom 只会改变桌面端布局。"
+      "en": "- Chat shows omp's own controls, laid out like Tern: a context meter above the field, a model chip with thinking effort, tok/s and cost, the model picker, and omp's / and @ autocomplete.\n- In omp-native panels Chat answers omp's questions (ask cards with options) and shows its reports and notices.\n- In ordinary omp chats the model, effort, context and slash commands work too, once the Chat integration is reinstalled on the host.\n- A quiet line under every answer shows its time, duration, tokens in/out, cache, time to first token and tok/s.",
+      "zh": "- Chat 显示 omp 自己的控件，布局参照 Tern：输入框上方的上下文条、带思考强度的模型标签、tok/s 和费用、模型选择器，以及 omp 的 / 和 @ 自动补全。\n- 在 omp-native 面板中，Chat 可以回答 omp 的提问（带选项的 ask 卡片），并显示其报告和提示。\n- 在普通 omp 聊天中，重新在主机上安装 Chat 集成后，模型、思考强度、上下文和斜杠命令同样可用。\n- 每条回答下方有一行简要信息：时间、耗时、输入/输出 token、缓存、首个 token 时间和 tok/s。"
     }
   }
 }
