@@ -89,6 +89,17 @@ impl RenderFrame {
     /// Plain text of the cells from `start` to `end` inclusive, in reading
     /// order, with trailing blanks of each row trimmed.
     pub fn text(&self, start: (u16, u16), end: (u16, u16)) -> String {
+        self.text_of(start, end, |_| true)
+    }
+
+    /// [`Self::text`] with faint cells read as blanks: the ghost text an
+    /// editor paints after its cursor (OMP's predicted next prompt, SGR 2)
+    /// is not what the box holds.
+    pub fn lit_text(&self, start: (u16, u16), end: (u16, u16)) -> String {
+        self.text_of(start, end, |run| run.flags & flags::FAINT == 0)
+    }
+
+    fn text_of(&self, start: (u16, u16), end: (u16, u16), keep: impl Fn(&Run) -> bool) -> String {
         let (start, end) = if (start.1, start.0) <= (end.1, end.0) {
             (start, end)
         } else {
@@ -104,7 +115,7 @@ impl RenderFrame {
             };
             let mut line = String::new();
             let mut col = from;
-            for run in self.runs.iter().filter(|run| run.row == row) {
+            for run in self.runs.iter().filter(|run| run.row == row && keep(run)) {
                 if run.col + run.cells <= from || run.col > to {
                     continue;
                 }

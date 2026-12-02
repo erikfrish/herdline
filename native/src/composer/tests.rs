@@ -540,6 +540,35 @@ pub(crate) fn frame(pane: &str, screen: &str) -> RenderFrame {
     }
 }
 
+#[test]
+fn omps_dim_predicted_prompt_in_an_empty_box_is_not_a_draft() {
+    // OMP 19 paints its guess at the next prompt dim (SGR 2) after the cursor of an empty box.
+    let screen = "\
+╭── π  dia-proxy/claude-opus-5-5  work ────8%──╮
+╰─ давай удали мёртвые поды                    ─╯
+";
+    let mut ghost = frame("p1", screen);
+    let row = ghost.runs.iter().position(|run| run.text.starts_with("╰─")).unwrap();
+    let line = ghost.runs.remove(row);
+    let prompt = "╰─ ";
+    let guess = "давай удали мёртвые поды";
+    let width = |text: &str| u16::try_from(text.chars().count()).unwrap();
+    let tail = &line.text[prompt.len() + guess.len()..];
+    let run = |col: u16, text: &str, faint: bool| Run {
+        row: line.row,
+        col,
+        cells: width(text),
+        flags: if faint { flags::FAINT } else { 0 },
+        fg: 0,
+        bg: 0,
+        text: text.to_owned(),
+    };
+    ghost.runs.extend([run(0, prompt, false), run(width(prompt), guess, true), run(width(prompt) + width(guess), tail, false)]);
+    assert_eq!(omp_editor(&lit_pane_rows(&ghost, "p1").unwrap()), Ok(Editor::Empty));
+    // The same words typed, not faint, are the user's draft.
+    assert_eq!(omp_editor(&pane_rows(&frame("p1", screen), "p1").unwrap()), Ok(Editor::Draft));
+}
+
 pub(crate) fn registry(agent: Option<&str>, status: Option<AgentStatus>) -> Registry {
     Registry {
         boot: Some("boot-1".into()),

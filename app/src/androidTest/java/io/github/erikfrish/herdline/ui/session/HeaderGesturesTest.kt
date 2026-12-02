@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.size
@@ -223,5 +224,34 @@ class HeaderGesturesTest {
             assertTrue("Chat must retain vertical scrolling", scroll!!.value > before)
             assertEquals(listOf(HeaderSwipe.Left), swipes.toList())
         }
+    }
+
+    @Test
+    fun aBlockThatScrollsSidewaysInChatScrollsAndNeverSwitchesTabs() {
+        var wide: androidx.compose.foundation.ScrollState? = null
+        compose.setContent {
+            val state = rememberScrollState()
+            wide = state
+            Box(Modifier.size(300.dp, 400.dp).headerSwipes(true, target, horizontalOnly = true) { swipes += it }.testTag("chat")) {
+                // A code block wider than the screen, as Chat draws one.
+                Text("x".repeat(400), Modifier.size(300.dp, 80.dp).horizontalScroll(state).testTag("chat:code"), softWrap = false)
+            }
+        }
+        compose.onNodeWithTag("chat:code").performTouchInput {
+            down(center)
+            moveTo(center + Offset(-120.dp.toPx(), 0f), 100)
+            up()
+        }
+        compose.runOnIdle {
+            assertTrue("The block must scroll", wide!!.value > 0)
+            assertTrue("No tab switch under a scrolling block", swipes.isEmpty())
+        }
+        // Outside the block the same drag still switches tabs.
+        compose.onNodeWithTag("chat").performTouchInput {
+            down(Offset(center.x, height - 20f))
+            moveTo(Offset(center.x - 120.dp.toPx(), height - 20f), 100)
+            up()
+        }
+        compose.runOnIdle { assertEquals(listOf(HeaderSwipe.Left), swipes.toList()) }
     }
 }

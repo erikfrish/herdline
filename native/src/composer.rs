@@ -397,7 +397,7 @@ pub fn check(registry: &Registry, surface: &Surface<'_>, pane: &str, phone: &Pho
     let agent = facts.and_then(|facts| facts.agent.clone());
     let status = facts.and_then(|facts| facts.status);
     let program = Program::of(agent.as_deref());
-    let rows = surface.frame.and_then(|frame| pane_rows(frame, pane));
+    let rows = surface.frame.and_then(|frame| editor_rows(program, frame, pane));
     let scroll = surface.scroll.and_then(|scroll| scroll.get(pane)).copied();
     let scrolled = scroll.is_some_and(|scroll| scroll.scrolled);
     let reading = match program {
@@ -612,7 +612,7 @@ fn insert_gate(
     // screen.
     let program = Program::of(facts.agent.as_deref());
     if program.holds_box() {
-        let rows = surface.frame.and_then(|frame| pane_rows(frame, pane));
+        let rows = surface.frame.and_then(|frame| editor_rows(program, frame, pane));
         let scroll = surface.scroll.and_then(|scroll| scroll.get(pane)).copied();
         live_box(program, rows.as_deref(), scroll, sized_here(surface))?;
     }
@@ -796,7 +796,7 @@ pub fn admit_steer_enter(
     let now = facts.and_then(|facts| facts.agent.as_deref());
     same_agent(agent, now)?;
     steer_status(Program::of(now), facts.and_then(|facts| facts.status))?;
-    let rows = surface.frame.and_then(|frame| pane_rows(frame, pane));
+    let rows = surface.frame.and_then(|frame| lit_pane_rows(frame, pane));
     let scroll = surface.scroll.and_then(|scroll| scroll.get(pane)).copied();
     box_on_screen(rows.is_some(), scroll)?;
     let Some(rows) = rows else {
@@ -840,6 +840,16 @@ pub fn clean(text: &str) -> String {
 /// The rows of `pane` in the frame, each trimmed of trailing blanks; `None`
 /// when the pane is not on the surface.
 pub fn pane_rows(frame: &RenderFrame, pane: &str) -> Option<Vec<String>> {
+    rows_of(frame, pane, false)
+}
+
+/// [`pane_rows`] without faint cells, for OMP's box: the predicted next
+/// prompt it paints dim after the cursor of an empty editor is not a draft.
+pub fn lit_pane_rows(frame: &RenderFrame, pane: &str) -> Option<Vec<String>> {
+    rows_of(frame, pane, true)
+}
+
+fn rows_of(frame: &RenderFrame, pane: &str, lit: bool) -> Option<Vec<String>> {
     let area = frame.panes.iter().find(|area| area.id == pane)?;
     let rect = area.rect;
     if rect.width == 0 || rect.height == 0 {
@@ -848,9 +858,14 @@ pub fn pane_rows(frame: &RenderFrame, pane: &str) -> Option<Vec<String>> {
     let last_col = rect.x.saturating_add(rect.width - 1);
     Some(
         (rect.y..rect.y.saturating_add(rect.height))
-            .map(|row| frame.text((rect.x, row), (last_col, row)))
+            .map(|row| if lit { frame.lit_text((rect.x, row), (last_col, row)) } else { frame.text((rect.x, row), (last_col, row)) })
             .collect(),
     )
+}
+
+/// The rows a boxed `program`'s editor is read from: OMP's without its ghost text.
+fn editor_rows(program: Program, frame: &RenderFrame, pane: &str) -> Option<Vec<String>> {
+    if program == Program::Omp { lit_pane_rows(frame, pane) } else { pane_rows(frame, pane) }
 }
 
 /// How far into its row OMP right-aligns a hint in an empty box when the

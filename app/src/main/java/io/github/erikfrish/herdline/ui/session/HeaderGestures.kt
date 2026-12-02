@@ -68,10 +68,14 @@ internal fun Modifier.headerSwipes(
         val travel = maxOf(SwipeTravel.toPx(), viewConfiguration.touchSlop)
         val longPressMs = viewConfiguration.longPressTimeoutMillis
         awaitEachGesture {
+            // Chat's swipe looks last, after its content: a code block or table that scrolls sideways
+            // consumes the drag first, and the swipe then dies on that consumption instead of
+            // switching tabs under it. The header looks first, so its title click is cancelled in time.
+            val pass = if (horizontalOnlyNow) PointerEventPass.Final else PointerEventPass.Initial
             // One pointer, one gesture: wait for an event carrying a fresh press.
-            var event = awaitPointerEvent(PointerEventPass.Initial)
+            var event = awaitPointerEvent(pass)
             while (event.changes.none { it.pressed && !it.previousPressed }) {
-                event = awaitPointerEvent(PointerEventPass.Initial)
+                event = awaitPointerEvent(pass)
             }
             val down = event.changes.first { it.pressed && !it.previousPressed }
             val id = down.id
@@ -91,7 +95,7 @@ internal fun Modifier.headerSwipes(
             if (swallow) event.changes.forEach { it.consume() }
 
             while (true) {
-                event = awaitPointerEvent(PointerEventPass.Initial)
+                event = awaitPointerEvent(pass)
                 val change = event.changes.firstOrNull { it.id == id }
                 if (event.changes.size > 1) {
                     dead = true // multi-touch ends recognition for good

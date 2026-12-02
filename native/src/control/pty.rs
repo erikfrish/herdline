@@ -16,7 +16,7 @@
 //! unconfirmed, never as stopped.
 
 use crate::composer::{
-    Editor, Registry, Surface, claude_blocker, claude_editor, omp_editor, pane_rows, pi_editor,
+    Editor, Registry, Surface, claude_blocker, claude_editor, omp_editor, lit_pane_rows, pane_rows, pi_editor,
 };
 use crate::ssh::Exec;
 use crate::transcript::Entry;
@@ -232,7 +232,8 @@ pub fn admit(
     if surface.popup_open {
         return Err(Refusal::PopupOpen);
     }
-    let shown = surface.frame.and_then(|frame| pane_rows(frame, pane));
+    // OMP's dim predicted prompt behind an empty box is not a draft.
+    let shown = surface.frame.and_then(|frame| if agent.eq_ignore_ascii_case("omp") { lit_pane_rows(frame, pane) } else { pane_rows(frame, pane) });
     let rows = shown.as_deref().or(read).ok_or(Refusal::NotVisible)?;
     if surface
         .scroll
