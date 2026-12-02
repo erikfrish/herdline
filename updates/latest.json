@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10208,
-    "versionName": "0.6.154",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.154/herdline-0.6.154.apk",
-    "sha256": "7455dd4112bffe4697c35f8b76effe1eafe446a1f050d37ccf04a228ddead464",
+    "versionCode": 10209,
+    "versionName": "0.6.155",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.155/herdline-0.6.155.apk",
+    "sha256": "9d908f049b85fc9ef5325de1c30c05d245b2f376d1178c768a3bf133b2a87182",
     "size": 27336294,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against a sandboxed herdr-core, an omp-native host and a mock agent (controls, picker, autocomplete, ask answered); not yet on the live host"
+      "reason": "Checked on the owner's phone against the live host and omp 19.4.1: omp-native Chat shows the meter, chip, picker, / and @ autocomplete, and answered a live ask"
     },
     "accepted": false,
     "notes": {
-      "en": "- Chat shows omp's own controls, laid out like Tern: a context meter above the field, a model chip with thinking effort, tok/s and cost, the model picker, and omp's / and @ autocomplete.\n- In omp-native panels Chat answers omp's questions (ask cards with options) and shows its reports and notices.\n- In ordinary omp chats the model, effort, context and slash commands work too, once the Chat integration is reinstalled on the host.\n- A quiet line under every answer shows its time, duration, tokens in/out, cache, time to first token and tok/s.",
-      "zh": "- Chat 显示 omp 自己的控件，布局参照 Tern：输入框上方的上下文条、带思考强度的模型标签、tok/s 和费用、模型选择器，以及 omp 的 / 和 @ 自动补全。\n- 在 omp-native 面板中，Chat 可以回答 omp 的提问（带选项的 ask 卡片），并显示其报告和提示。\n- 在普通 omp 聊天中，重新在主机上安装 Chat 集成后，模型、思考强度、上下文和斜杠命令同样可用。\n- 每条回答下方有一行简要信息：时间、耗时、输入/输出 token、缓存、首个 token 时间和 tok/s。"
+      "en": "- The model chip reads provider/model, opens the model picker from anywhere on it, and keeps its row and the Send button the same size while the keyboard is open; cost stays beside it.\n- Autocomplete rows show omp's icons, and model picker rows wrap long names onto two lines instead of cutting them.",
+      "zh": "- 模型标签显示为“提供方/模型”，点击标签任意位置即可打开模型选择器；键盘打开时，该行和发送按钮的尺寸保持不变，费用显示在旁边。\n- 自动补全的各行显示 omp 的图标；模型选择器中较长的名称会换行显示两行，不再被截断。"
     }
   }
 }
