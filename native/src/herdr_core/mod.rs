@@ -173,6 +173,9 @@ enum Command {
         params: Value,
         fence: Option<(String, String)>,
     },
+    /// A delivery `receipt` already done off the core (the omp-native
+    /// host took it): answered as delivered, in order with every other.
+    Answered { receipt: String },
     Liveness,
     Disconnect,
 }
@@ -389,13 +392,20 @@ impl Core {
 
     /// A draft and a delivery both need the current agent, not an earlier
     /// foreground sample with the same numeric PID. On hosts without the
-    /// kernel proof, keep the existing claim for this link only.
+    /// kernel proof, keep the existing claim for this link only. An OMP the
+    /// omp-native host runs, whose prompts go through that host (fenced on
+    /// the OMP pid), is its confirmed claim until OMP writes its session
+    /// file: a first prompt need not wait for one.
     fn current_identity(&self, pane: &str) -> Option<transcript::Identity> {
         let core = self.instance(pane)?;
         if core.run.is_none() {
             return Some(core.identity);
         }
-        let current = transcript::core_instance(&self.exec().ok()?, &core).ok()??;
+        let current = match transcript::core_instance(&self.exec().ok()?, &core) {
+            Ok(Some(current)) => current,
+            Ok(None) if core.host_state.is_some() => return Some(core.identity),
+            _ => return None,
+        };
         let latest = self.instance(pane)?;
         (current.start.is_some()
             && latest.identity == core.identity
@@ -678,7 +688,7 @@ impl Core {
             Some(json) => serde_json::from_str(json)?,
             None => None,
         };
-        let check = self.with_surface(|registry, surface| {
+        let mut check = self.with_surface(|registry, surface| {
             let phone = composer::Phone {
                 viewport: viewport.as_ref(),
                 bind: visible::Bind {
@@ -694,6 +704,13 @@ impl Core {
             };
             composer::check(registry, surface, pane, &phone)
         });
+        // An OMP the omp-native host runs takes its prompt through the host, at rest or working
+        // (OMP queues it): no box on screen gates it.
+        if check.pane_exists && self.instance(pane).is_some_and(|core| core.host_state.is_some()) {
+            let ok = composer::Gate { ok: true, reason: None };
+            check.send = ok.clone();
+            check.chat_send = ok;
+        }
         Ok(serde_json::to_string(&check)?)
     }
 
@@ -737,6 +754,30 @@ impl Core {
             return Ok(delivery::refused(reason));
         }
         let target = request.target();
+        // An OMP the omp-native host runs has no terminal: its host takes the prompt, with OMP's
+        // own atomic send, which keeps a draft there for recall instead of merging into it.
+        if request.submit
+            && let Some(core) = self.instance(&request.pane)
+            && let (Some(state), Some(pid)) = (core.host_state.clone(), core.identity.pid)
+        {
+            if !request.attachments.is_empty() {
+                return Ok(refused("core_image_needs_ingress"));
+            }
+            let Ok(exec) = self.exec() else {
+                return Ok(refused("not_connected"));
+            };
+            let receipt = format!("core-{}-{}", self.shared.link, self.shared.next());
+            return Ok(match ingress::host_call(&exec, &state, pid, &receipt, "prompt", &request.text) {
+                ingress::HostAnswer::Done => match self.commands.try_send(Command::Answered { receipt: receipt.clone() }) {
+                    Ok(()) => json!({"outcome": "queued", "receipt": receipt}).to_string(),
+                    // It went, but its answer cannot come: unconfirmed, never refused.
+                    Err(_) => json!({"outcome": "queued", "receipt": ""}).to_string(),
+                },
+                ingress::HostAnswer::Refused(reason) => delivery::refused(reason),
+                ingress::HostAnswer::Unusable => delivery::refused(Refusal::InstanceUnknown),
+                ingress::HostAnswer::Unknown => json!({"outcome": "queued", "receipt": ""}).to_string(),
+            });
+        }
         let mut holds = hold::holds();
         if holds.is_held(&target) || steer::steers().takes(&target, self.shared.link) {
             return Ok(delivery::refused(Refusal::Unsettled));

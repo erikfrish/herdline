@@ -162,7 +162,7 @@ pub fn compose(cols: u16, rows: u16, colors: (u32, u32, u32), parts: &[Part<'_>]
     };
     for part in parts {
         let Some(screen) = part.screen else {
-            frame.panes.push(pane(part, part.rect));
+            frame.panes.push(pane(part, part.rect, None));
             continue;
         };
         let width = part.rect.width.min(screen.cols);
@@ -180,16 +180,12 @@ pub fn compose(cols: u16, rows: u16, colors: (u32, u32, u32), parts: &[Part<'_>]
                 });
             }
         }
+        let cursor = (screen.cursor.y >= top && screen.cursor.y < top + height && screen.cursor.x < width)
+            .then(|| (screen.cursor.x + part.rect.x, screen.cursor.y - top + part.rect.y));
         if part.focused
-            && screen.cursor.y >= top
-            && screen.cursor.y < top + height
-            && screen.cursor.x < width
+            && let Some((x, y)) = cursor
         {
-            frame.cursor = Cursor {
-                x: screen.cursor.x + part.rect.x,
-                y: screen.cursor.y - top + part.rect.y,
-                ..screen.cursor
-            };
+            frame.cursor = Cursor { x, y, ..screen.cursor };
         }
         frame.panes.push(pane(
             part,
@@ -198,18 +194,20 @@ pub fn compose(cols: u16, rows: u16, colors: (u32, u32, u32), parts: &[Part<'_>]
                 height,
                 ..part.rect
             },
+            cursor,
         ));
     }
     frame
 }
 
-fn pane(part: &Part<'_>, rect: Rect) -> Pane {
+fn pane(part: &Part<'_>, rect: Rect, cursor: Option<(u16, u16)>) -> Pane {
     Pane {
         id: part.pane.to_owned(),
         rect,
         focused: part.focused,
         mouse_reporting: part.mouse_reporting,
         alternate_screen: part.alternate_screen,
+        cursor,
     }
 }
 

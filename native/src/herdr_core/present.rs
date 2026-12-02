@@ -462,6 +462,7 @@ impl Pump {
                         status,
                         session: self.shared.session.clone(),
                         run: self.core_run.clone(),
+                        host_state: claim.host_state,
                     },
                 );
             }

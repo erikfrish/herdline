@@ -69,6 +69,10 @@ pub struct Pane {
     pub focused: bool,
     pub mouse_reporting: bool,
     pub alternate_screen: bool,
+    /// Where this pane's own cursor sits in surface cells, when it is inside
+    /// the pane's drawn window; known for an unfocused pane too where its
+    /// screen is drawn on its own (herdr-core).
+    pub cursor: Option<(u16, u16)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -92,11 +96,27 @@ impl RenderFrame {
         self.text_of(start, end, |_| true)
     }
 
-    /// [`Self::text`] with faint cells read as blanks: the ghost text an
-    /// editor paints after its cursor (OMP's predicted next prompt, SGR 2)
-    /// is not what the box holds.
-    pub fn lit_text(&self, start: (u16, u16), end: (u16, u16)) -> String {
-        self.text_of(start, end, |run| run.flags & flags::FAINT == 0)
+    /// [`Self::text`] without an editor's ghost text, which is not what its
+    /// box holds: faint cells (SGR 2, OMP's default hint style), and, on the
+    /// row of `cursor` (the editor's own, when known), a tail from the cursor
+    /// to `end`'s column drawn all in one colour other than the default
+    /// foreground, box borders aside. OMP paints its predicted next prompt
+    /// there in its theme's dim colour, while what a person types is drawn in
+    /// the default foreground.
+    pub fn lit_text(&self, start: (u16, u16), end: (u16, u16), cursor: Option<(u16, u16)>) -> String {
+        let border = |text: &str| text.chars().all(|c| c == ' ' || ('\u{2500}'..='\u{257f}').contains(&c));
+        let ghost = cursor.and_then(|(x, y)| {
+            let mut tail = self
+                .runs
+                .iter()
+                .filter(|run| run.row == y && run.col + run.cells > x && run.col <= end.0 && !border(&run.text));
+            let first = tail.next()?;
+            (first.col >= x && first.fg != self.foreground && tail.all(|run| run.fg == first.fg)).then_some((x, y, first.fg))
+        });
+        self.text_of(start, end, |run| {
+            run.flags & flags::FAINT == 0
+                && !ghost.is_some_and(|(x, y, fg)| run.row == y && run.col >= x && run.fg == fg)
+        })
     }
 
     fn text_of(&self, start: (u16, u16), end: (u16, u16), keep: impl Fn(&Run) -> bool) -> String {

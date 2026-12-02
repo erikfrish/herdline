@@ -843,8 +843,9 @@ pub fn pane_rows(frame: &RenderFrame, pane: &str) -> Option<Vec<String>> {
     rows_of(frame, pane, false)
 }
 
-/// [`pane_rows`] without faint cells, for OMP's box: the predicted next
-/// prompt it paints dim after the cursor of an empty editor is not a draft.
+/// [`pane_rows`] without OMP's ghost text: the predicted next prompt it
+/// paints after the cursor of an empty editor, faint or in its dim colour,
+/// is not a draft.
 pub fn lit_pane_rows(frame: &RenderFrame, pane: &str) -> Option<Vec<String>> {
     rows_of(frame, pane, true)
 }
@@ -856,9 +857,12 @@ fn rows_of(frame: &RenderFrame, pane: &str, lit: bool) -> Option<Vec<String>> {
         return None;
     }
     let last_col = rect.x.saturating_add(rect.width - 1);
+    let cursor = area.cursor.filter(|&(x, y)| {
+        (rect.x..=last_col).contains(&x) && (rect.y..rect.y.saturating_add(rect.height)).contains(&y)
+    });
     Some(
         (rect.y..rect.y.saturating_add(rect.height))
-            .map(|row| if lit { frame.lit_text((rect.x, row), (last_col, row)) } else { frame.text((rect.x, row), (last_col, row)) })
+            .map(|row| if lit { frame.lit_text((rect.x, row), (last_col, row), cursor) } else { frame.text((rect.x, row), (last_col, row)) })
             .collect(),
     )
 }

@@ -1385,6 +1385,7 @@ fn core_claim() -> Core {
         status: "working".into(),
         session: "lab".into(),
         run: None,
+        host_state: None,
     }
 }
 

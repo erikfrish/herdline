@@ -534,6 +534,7 @@ pub(crate) fn frame(pane: &str, screen: &str) -> RenderFrame {
             focused: true,
             mouse_reporting: false,
             alternate_screen: false,
+            cursor: Some((3, u16::try_from(cursor_row).unwrap())),
         }],
         runs,
         ..RenderFrame::default()
@@ -567,6 +568,42 @@ fn omps_dim_predicted_prompt_in_an_empty_box_is_not_a_draft() {
     assert_eq!(omp_editor(&lit_pane_rows(&ghost, "p1").unwrap()), Ok(Editor::Empty));
     // The same words typed, not faint, are the user's draft.
     assert_eq!(omp_editor(&pane_rows(&frame("p1", screen), "p1").unwrap()), Ok(Editor::Draft));
+}
+
+#[test]
+fn omps_predicted_prompt_in_its_theme_colour_after_the_cursor_is_not_a_draft() {
+    // With a theme, OMP paints the guess in the theme's dim colour, not SGR 2, after the cursor.
+    let screen = "\
+╭── π  dia-proxy/claude-opus-5-5  work ────8%──╮
+╰─ давай проверь запросом и поставь на паузу  ─╯
+";
+    let base = frame("p1", screen);
+    let row = base.runs.iter().position(|run| run.text.starts_with("╰─")).unwrap();
+    let line = base.runs[row].clone();
+    let prompt = "╰─ ";
+    let guess = "давай проверь запросом и поставь на паузу";
+    let width = |text: &str| u16::try_from(text.chars().count()).unwrap();
+    let tail = line.text.chars().skip(prompt.chars().count() + guess.chars().count()).collect::<String>();
+    let with = |guess_fg: u32, border_fg: u32, cursor: Option<(u16, u16)>| {
+        let mut drawn = base.clone();
+        drawn.runs.remove(row);
+        let run = |col: u16, text: &str, fg: u32| Run { row: line.row, col, cells: width(text), flags: 0, fg, bg: 0, text: text.to_owned() };
+        drawn.runs.extend([
+            run(0, prompt, border_fg),
+            run(width(prompt), guess, guess_fg),
+            run(width(prompt) + width(guess), &tail, border_fg),
+        ]);
+        drawn.panes[0].cursor = cursor;
+        omp_editor(&lit_pane_rows(&drawn, "p1").unwrap())
+    };
+    let at_start = Some((3, line.row));
+    assert_eq!(with(0x0090_89b1, 0x00d0_67ec, at_start), Ok(Editor::Empty));
+    // Typed text is drawn in the default foreground: a draft, also with the cursor moved to its start.
+    assert_eq!(with(0, 0x00d0_67ec, at_start), Ok(Editor::Draft));
+    // With no cursor known for the pane, a coloured tail is not assumed to be a guess.
+    assert_eq!(with(0x0090_89b1, 0x00d0_67ec, None), Ok(Editor::Draft));
+    // Text before the cursor is the user's, whatever follows it.
+    assert_eq!(with(0x0090_89b1, 0x00d0_67ec, Some((10, line.row))), Ok(Editor::Draft));
 }
 
 pub(crate) fn registry(agent: Option<&str>, status: Option<AgentStatus>) -> Registry {

@@ -227,6 +227,7 @@ fn stacked(cursor_row: u16, visible: bool, focused: Option<usize>) -> RenderFram
             focused: Some(i) == focused,
             mouse_reporting: false,
             alternate_screen: false,
+            cursor: None,
         })
         .collect();
     shown

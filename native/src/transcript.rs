@@ -164,6 +164,9 @@ pub struct Core {
     pub session: String,
     /// Host-proven core incarnation, when the socket and /proc can prove it.
     pub run: Option<String>,
+    /// The omp-native host's state file, when that host runs the agent: Chat
+    /// sends and stops through it ([`crate::ingress`]).
+    pub host_state: Option<String>,
 }
 
 /// Which agent the transcript belongs to; any change starts over.

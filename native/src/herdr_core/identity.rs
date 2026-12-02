@@ -120,14 +120,29 @@ fn after_flock<S: AsRef<str>>(argv: &[S], agent: &str) -> Option<usize> {
 }
 
 /// Where `agent` starts in a wrapper foreground's `argv`: a `flock` running
-/// it, or the omp-native host (`bun …/omp-native/host.ts [options] -- agent`).
+/// it, or the omp-native host ([`native_host`]).
 fn after_wrapper<S: AsRef<str>>(argv: &[S], agent: &str) -> Option<usize> {
-    after_flock(argv, agent).or_else(|| {
-        let arg = |i: usize| argv.get(i).map(AsRef::as_ref);
-        let host = arg(0).map(base) == Some("bun") && arg(1).is_some_and(|script| script.ends_with("/omp-native/host.ts"));
-        let at = argv.iter().rposition(|arg| arg.as_ref() == "--")? + 1;
-        (host && arg(at).map(base) == Some(agent)).then_some(at)
-    })
+    after_flock(argv, agent).or_else(|| native_host(argv, agent).map(|(at, _)| at))
+}
+
+/// The omp-native desktop mod's host running `agent`: `bun …/omp-native/host.ts
+/// [options] -- agent`. Where the agent starts in `argv`, and the host's
+/// state file (`--state`, absolute), which names the local port and token
+/// its clients use; None for any other foreground.
+fn native_host<S: AsRef<str>>(argv: &[S], agent: &str) -> Option<(usize, Option<String>)> {
+    let arg = |i: usize| argv.get(i).map(AsRef::as_ref);
+    let host = arg(0).map(base) == Some("bun") && arg(1).is_some_and(|script| script.ends_with("/omp-native/host.ts"));
+    let at = argv.iter().rposition(|arg| arg.as_ref() == "--")? + 1;
+    if !host || arg(at).map(base) != Some(agent) {
+        return None;
+    }
+    let state = argv[2..at - 1]
+        .iter()
+        .position(|arg| arg.as_ref() == "--state")
+        .and_then(|i| arg(i + 3))
+        .filter(|path| path.starts_with('/') && path.ends_with(".json"))
+        .map(str::to_owned);
+    Some((at, state))
 }
 
 /// Whether the foreground is a `flock` that runs `agent` on exactly `file`:
@@ -158,6 +173,9 @@ pub struct Claim {
     /// The foreground process's argv as the core reports it, which picks
     /// OMP's profile and so its session roots.
     pub argv: Vec<String>,
+    /// The omp-native host's state file, when that host runs this OMP: the
+    /// way in to its composer, there being no terminal to type into.
+    pub host_state: Option<String>,
 }
 
 /// The claim the terminal `record` makes for block `pane`.
@@ -179,6 +197,7 @@ pub fn claim(record: &Value, pane: &str) -> Result<Claim, Unknown> {
         .unwrap_or_default();
     // Behind a wrapper (Herdr's flock restore, the omp-native host), the agent's own arguments
     // pick its profile and roots.
+    let host_state = native_host(&argv, &identity.agent).and_then(|(_, state)| state);
     let argv = match after_wrapper(&argv, &identity.agent) {
         Some(at) => argv[at..].to_vec(),
         None => argv,
@@ -187,6 +206,7 @@ pub fn claim(record: &Value, pane: &str) -> Result<Claim, Unknown> {
         identity,
         session_id,
         argv,
+        host_state,
     })
 }
 

@@ -89,7 +89,11 @@ fn the_omp_native_host_names_the_omp_it_runs() {
     assert_eq!(of(&host, "p1"), Err(Unknown::OtherProcess));
     host["labels"]["herdline.parent"] = json!("4241");
     assert_eq!(of(&host, "p1").unwrap().pid, Some(4242));
-    assert_eq!(claim(&host, "p1").unwrap().argv, vec!["/home/u/.bun/bin/omp".to_owned()]);
+    let claimed = claim(&host, "p1").unwrap();
+    assert_eq!(claimed.argv, vec!["/home/u/.bun/bin/omp".to_owned()]);
+    // Its state file is the way to its composer; a flock or a plain OMP has none.
+    assert_eq!(claimed.host_state.as_deref(), Some("/s.json"));
+    assert_eq!(claim(&record(json!({"pid": 4242, "name": "omp"})), "p1").unwrap().host_state, None);
     // Another script, or another program after `--`, proves nothing.
     for argv in [
         json!(["bun", "/tmp/host.ts", "--", "omp"]),

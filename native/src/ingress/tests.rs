@@ -856,3 +856,56 @@ fn endpoint_for_line() -> Endpoint {
         ops: Vec::new(),
     }
 }
+
+/// Run [`NATIVE_HOST`] for `op` against `state` and answer it as a host at `port` would.
+#[allow(clippy::unwrap_used)]
+fn native_host_run(state: &Path, pid: &str, op: &str, text: &str, listener: std::net::TcpListener, answer: Value) -> (Option<i32>, String, Vec<Value>) {
+    use base64::Engine;
+    let server = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut got = Vec::new();
+        for _ in 0..2 {
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            got.push(serde_json::from_str::<Value>(&line).unwrap());
+        }
+        let mut stream = stream;
+        // A snapshot and an unrelated push come first, as from a real host.
+        writeln!(stream, "{}", json!({"t": "snapshot", "surfaces": []})).unwrap();
+        writeln!(stream, "{}", json!({"t": "status", "status": "idle"})).unwrap();
+        writeln!(stream, "{answer}").unwrap();
+        got
+    });
+    let encoded = base64::engine::general_purpose::STANDARD.encode(text);
+    let output = Command::new("python3")
+        .args(["-c", NATIVE_HOST, &state.to_string_lossy(), pid, ID, op, &encoded])
+        .output()
+        .unwrap();
+    (output.status.code(), String::from_utf8_lossy(&output.stdout).into_owned(), server.join().unwrap())
+}
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn the_omp_native_host_takes_a_prompt_only_for_the_omp_it_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("lab1.json");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    fs::write(&state, json!({"port": port, "token": "tok", "pid": 7, "omp": PID}).to_string()).unwrap();
+    let answer = json!({"t": "prompt", "id": ID, "ok": true});
+    let (code, out, got) = native_host_run(&state, &PID.to_string(), "prompt", "привет\nмир", listener, answer.clone());
+    assert_eq!(code, Some(0));
+    assert_eq!(serde_json::from_str::<Value>(&out).unwrap(), answer);
+    // The token first, then the prompt with its text whole.
+    assert_eq!(got[0], json!({"t": "auth", "token": "tok"}));
+    assert_eq!(got[1], json!({"t": "prompt", "id": ID, "text": "привет\nмир"}));
+
+    // A state file naming another OMP: nothing is sent, and the caller hears it went nowhere.
+    let output = Command::new("python3")
+        .args(["-c", NATIVE_HOST, &state.to_string_lossy(), "43", ID, "prompt", "eA=="])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(3));
+    assert!(output.stdout.is_empty());
+}

@@ -74,6 +74,7 @@ impl Screen {
         self.terminal.vt_write(&self.vt);
         self.shown = Some(grid.into_owned());
         let mut frame = self.read()?;
+        let cursor = (frame.cursor.x, frame.cursor.y);
         frame.panes = surface
             .panes
             .iter()
@@ -83,6 +84,8 @@ impl Screen {
                 focused: pane.focused,
                 mouse_reporting: pane.mouse_reporting,
                 alternate_screen: pane.alternate_screen_active,
+                // Herdr draws one cursor, the focused pane's.
+                cursor: pane.focused.then_some(cursor),
             })
             .collect();
         frame.popup = surface.popup.as_ref().map(|popup| {

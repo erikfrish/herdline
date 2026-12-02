@@ -37,6 +37,7 @@ fn sample() -> RenderFrame {
             focused: true,
             mouse_reporting: true,
             alternate_screen: false,
+            cursor: None,
         }],
         popup: None,
         runs: vec![run(0, 0, "hello"), run(0, 7, "xyz"), run(1, 2, "ok")],

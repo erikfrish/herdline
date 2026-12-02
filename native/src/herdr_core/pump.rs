@@ -475,6 +475,10 @@ impl Pump {
                 pane,
                 events,
             } => self.typed(receipt, &target, &pane, &events),
+            Command::Answered { receipt } => {
+                self.answer(&receipt, json!({}));
+                Ok(())
+            }
             Command::Call {
                 id,
                 method,
