@@ -187,11 +187,12 @@ private fun ScopeSelector(picker: TspPicker, c: TspColors, onScope: (String) -> 
             Modifier.clip(CircleShape).border(1.dp, c.outline, CircleShape).clickable { open = true }.padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp).testTag("tsp:scope"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Text(current?.label ?: androidx.compose.ui.res.stringResource(io.github.erikfrish.herdline.R.string.tsp_scope), color = c.text, fontSize = 14.sp, maxLines = 1, modifier = Modifier.widthIn(max = 160.dp))
             Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp), tint = c.muted)
         }
         DropdownMenu(open, { open = false }) {
             val pick = { id: String -> open = false; onScope(id) }
-            DropdownMenuItem(text = { Text("All") }, onClick = { pick("all") }, trailingIcon = { if (current == null) Icon(Icons.Default.Check, null, Modifier.size(18.dp)) })
+            DropdownMenuItem(text = { Text(androidx.compose.ui.res.stringResource(io.github.erikfrish.herdline.R.string.tsp_scope_all)) }, onClick = { pick("all") }, trailingIcon = { if (current == null) Icon(Icons.Default.Check, null, Modifier.size(18.dp)) })
             for (s in picker.scopes) DropdownMenuItem(
                 text = { Text(s.label + (s.count?.let { "  $it" } ?: "")) },
                 leadingIcon = s.mark?.let { m -> { MarkBadge(m, 20) } },
