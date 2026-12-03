@@ -79,7 +79,7 @@ use crate::{
     Error, Result, attach, composer,
     ingress::{DeliverAs, Op, Request},
     ssh::Exec,
-    transcript::{self, Identity},
+    transcript::{self, BackendSource, Identity},
 };
 use herdr_client::shell_quote;
 use serde_json::{Value, json};
@@ -120,7 +120,7 @@ enum Engine {
     Pty,
 }
 
-pub fn run(exec: &Exec, herdr_session: &str, request: Request) -> Result<String> {
+pub fn run(exec: &Exec, source: BackendSource<'_>, request: Request) -> Result<String> {
     if !valid_request_id(&request.id) {
         return Err(Error::InvalidRequest("request id"));
     }
@@ -309,11 +309,11 @@ pub fn run(exec: &Exec, herdr_session: &str, request: Request) -> Result<String>
                 Op::DialogCancel => ("cancel", submitted.unwrap_or_else(|| String::from("{}"))),
                 _ => unreachable!("answered as absent above"),
             };
-            claude_step(op, &request.instance.pane_id, &payload)
+            claude_step(op, &hook_pane(&request.instance), &payload)
         }
         Engine::Pty => unreachable!("routed to the PTY above"),
     };
-    let word = match host_gate(exec, herdr_session, &request.instance, &step, media) {
+    let word = match host_gate(exec, source, &request.instance, &step, media) {
         Ok(word) => word,
         Err(error) => {
             tracing::warn!(%error, "agent chat call not confirmed");
@@ -606,6 +606,16 @@ fn claude_step(op: &str, pane: &str, payload: &str) -> String {
     )
 }
 
+/// What Claude's hook files a pane's requests under: the Herdr pane id, or
+/// for a herdr-core terminal (which exports no pane) `core:<terminal>`.
+fn hook_pane(instance: &Identity) -> String {
+    if instance.source.starts_with("herdline-core:") {
+        format!("core:{}", instance.terminal_id)
+    } else {
+        instance.pane_id.clone()
+    }
+}
+
 /// The Codex daemon client for this request, bounded to its own thread: one
 /// line, a word and a JSON payload ([`codex_reply`]). The client is found as
 /// the night route found the CLI, and speaks only to a daemon already
@@ -764,13 +774,13 @@ fn media_input(request: &Request) -> Result<Vec<u8>> {
 /// rejects prints its own refusal word and `step` never runs.
 fn host_gate(
     exec: &Exec,
-    herdr_session: &str,
+    source: BackendSource<'_>,
     expect: &Identity,
     step: &str,
     input: Option<Vec<u8>>,
 ) -> Result<String> {
     let pane = expect.pane_id.as_str();
-    let mut report = transcript::instance_script(herdr_session, pane);
+    let mut report = transcript::report_script(source, pane);
     report.push('\n');
     let script = format!(
         r#"exec 2>/dev/null

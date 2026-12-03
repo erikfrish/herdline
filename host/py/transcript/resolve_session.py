@@ -236,14 +236,23 @@ def resolve():
     if agent in ('omp', 'pi') and kind == 'path':
         roots = path_roots(agent, env, argv)
         candidates = [value]
-    elif agent == 'claude' and kind == 'id':
-        roots = [absolute(os.path.join(absolute(env.get('CLAUDE_CONFIG_DIR') or os.path.join(home, '.claude')), 'projects'))]
-        candidates = glob.glob(os.path.join(roots[0], '*', glob.escape(value) + '.jsonl'))
-    elif agent == 'codex' and kind == 'id':
-        roots = [absolute(os.path.join(absolute(env.get('CODEX_HOME') or os.path.join(home, '.codex')), 'sessions'))]
-        candidates = glob.glob(os.path.join(roots[0], '**', 'rollout-*-' + glob.escape(value) + '.jsonl'), recursive=True)
+    elif kind == 'id':
+        roots, candidates = id_candidates(agent, value, env)
     else:
         raise ValueError('agent')
+    return only(agent, kind, pid, roots, candidates)
+
+def id_candidates(agent, value, env):
+    """The session roots of a Claude or Codex id and the files that may be it."""
+    if agent == 'claude':
+        roots = [absolute(os.path.join(absolute(env.get('CLAUDE_CONFIG_DIR') or os.path.join(home, '.claude')), 'projects'))]
+        return roots, glob.glob(os.path.join(roots[0], '*', glob.escape(value) + '.jsonl'))
+    if agent == 'codex':
+        roots = [absolute(os.path.join(absolute(env.get('CODEX_HOME') or os.path.join(home, '.codex')), 'sessions'))]
+        return roots, glob.glob(os.path.join(roots[0], '**', 'rollout-*-' + glob.escape(value) + '.jsonl'), recursive=True)
+    raise ValueError('agent')
+
+def only(agent, kind, pid, roots, candidates):
     valid = []
     for candidate in candidates:
         canonical = absolute(candidate)
@@ -304,6 +313,16 @@ if sys.argv[1] == '--core-verify':
         if not isinstance(argv, list) or not all(isinstance(part, str) for part in argv):
             argv = []
         print(core_verify(agent, path, session_id, argv))
+    except OutsideHome:
+        sys.exit(11)
+    except Exception:
+        sys.exit(3)
+elif sys.argv[1] == '--core-id':
+    # Run by native for a herdr-core terminal whose Claude or Codex session
+    # the host proved by id: 3 unconfined, 11 outside HOME.
+    agent, value, home = sys.argv[2:]
+    try:
+        print(only(agent, 'id', None, *id_candidates(agent, value, environment())))
     except OutsideHome:
         sys.exit(11)
     except Exception:

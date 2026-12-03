@@ -45,12 +45,14 @@ use super::{MAX_RUNNING, fold};
 use crate::agent::Agent;
 use crate::transcript::Stop;
 use crate::transcript::host_page;
-use crate::transcript::{HEADER_ROOM, Identity, MAX_WINDOW, Read, Response, read_timeout};
+use crate::transcript::{
+    BackendSource, HEADER_ROOM, Identity, MAX_WINDOW, Read, Response, read_timeout,
+};
 use crate::{Error, Result, ssh::Exec};
 use serde_json::{Value, json};
 
 /// The source the hook reports with, and the identity's `source`.
-pub(super) const SOURCE: &str = "user:gemini-session";
+pub(in crate::transcript) const SOURCE: &str = "user:gemini-session";
 /// The pane tokens the hook reports.
 pub(super) const TOKEN_ID: &str = "hl_gemini_id";
 pub(super) const TOKEN_PID: &str = "hl_gemini_pid";
@@ -117,7 +119,14 @@ pub(in crate::transcript) fn identity(pane: &Value, process: &Value) -> Result<O
         agent: Agent::Gemini,
         source: SOURCE.to_owned(),
         kind: "id".to_owned(),
-        start: None,
+        // Only a herdr-core report carries the process start its own proof made.
+        start: process["result"]["process_info"]["foreground_processes"]
+            .as_array()
+            .and_then(|all| {
+                all.iter()
+                    .find(|p| p["pid"].as_u64() == Some(u64::from(pid)))
+            })
+            .and_then(|p| p["start"].as_u64()),
     }))
 }
 
@@ -171,7 +180,7 @@ fn node_name(name: &str) -> bool {
 /// records, so there is no byte cursor: any change replaces the chat.
 pub(in crate::transcript) fn page(
     exec: &Exec,
-    session: &str,
+    source: BackendSource<'_>,
     pane: &str,
     expect: &Identity,
     read: Read,
@@ -183,7 +192,7 @@ pub(in crate::transcript) fn page(
     };
     let output = host_page::run(
         exec,
-        &script(session, pane, expect, stamp),
+        &script(source, pane, expect, stamp),
         read_timeout(MAX_WINDOW),
         usize::try_from(MAX_WINDOW).unwrap_or(usize::MAX) + HEADER_ROOM + CHILDREN_ROOM,
     )?;
@@ -194,11 +203,11 @@ pub(in crate::transcript) fn page(
 /// the host script's `CHILD_HEAD + CHILD_TAIL`.
 const CHILDREN_ROOM: usize = MAX_RUNNING * (16 + 64) * 1024;
 
-fn script(session: &str, pane: &str, expect: &Identity, stamp: u64) -> String {
+fn script(source: BackendSource<'_>, pane: &str, expect: &Identity, stamp: u64) -> String {
     host_page::script(
         "HERDLINE_GEMINI_PY",
         PYTHON,
-        session,
+        source,
         pane,
         expect,
         &json!({ "stamp": stamp }),

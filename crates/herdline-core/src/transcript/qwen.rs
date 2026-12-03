@@ -7,8 +7,8 @@
 
 use super::host_page;
 use super::{
-    ARGS_LIMIT, Block, Entry, HEADER_ROOM, Identity, Image, Kind, MAX_WINDOW, RESULT_LIMIT, Read,
-    Response, Source, Usage, cap, inline_bytes, iso_timestamp, text_block,
+    ARGS_LIMIT, BackendSource, Block, Entry, HEADER_ROOM, Identity, Image, Kind, MAX_WINDOW,
+    RESULT_LIMIT, Read, Response, Source, Usage, cap, inline_bytes, iso_timestamp, text_block,
 };
 use crate::transcript::Stop;
 use crate::{Error, Result, ssh::Exec};
@@ -24,7 +24,7 @@ const MANAGED: &str = "managed_session_journal";
 /// any change reloads the chain and replaces it (`reset`).
 pub(super) fn page(
     exec: &Exec,
-    session: &str,
+    source: BackendSource<'_>,
     pane: &str,
     expect: &Identity,
     read: Read,
@@ -36,18 +36,18 @@ pub(super) fn page(
     };
     let output = host_page::run(
         exec,
-        &script(session, pane, expect, stamp),
+        &script(source, pane, expect, stamp),
         super::read_timeout(MAX_WINDOW),
         usize::try_from(MAX_WINDOW).unwrap_or(usize::MAX) + HEADER_ROOM,
     )?;
     answer(&output, expect, reset)
 }
 
-fn script(session: &str, pane: &str, expect: &Identity, stamp: u64) -> String {
+fn script(source: BackendSource<'_>, pane: &str, expect: &Identity, stamp: u64) -> String {
     host_page::script(
         "HERDLINE_QWEN_PY",
         PYTHON,
-        session,
+        source,
         pane,
         expect,
         &json!({ "stamp": stamp }),

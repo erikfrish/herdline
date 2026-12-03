@@ -19,7 +19,7 @@ fn query_script(session: &str, pane: &str, expect: &Identity, options: &Value) -
     host_page::script(
         MastraCode::TAG,
         MastraCode::PYTHON,
-        session,
+        crate::transcript::BackendSource::Herdr(session),
         pane,
         expect,
         options,

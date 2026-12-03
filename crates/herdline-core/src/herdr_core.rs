@@ -9,6 +9,7 @@
 //! libghostty terminal, and publishes frames and views into mailboxes.
 
 pub(crate) mod claude_hook;
+mod detect;
 pub(crate) mod doc;
 mod docindex;
 mod edits;
@@ -325,9 +326,21 @@ impl ChatHost for Core {
         Some(call(transcript::BackendSource::Core(&core)))
     }
 
-    /// Only OMP has an endpoint of its own; Pi has none, as on Herdr.
-    fn other_agent(&self, _exec: &ssh::Exec, _request: ingress::Request) -> Result<String> {
-        Ok(NoEndpoint::Absent.json())
+    /// The agents with a control path of their own (Codex, OpenCode, Kilo,
+    /// Claude's dialogs) go through it behind the confirmed instance, exactly
+    /// as on Herdr; the rest, Pi included, have none and report it.
+    fn other_agent(&self, exec: &ssh::Exec, request: ingress::Request) -> Result<String> {
+        let send = request.op == ingress::Op::Send;
+        match self.instance(&request.pane) {
+            Some(core) => {
+                crate::agent_chat::run(exec, transcript::BackendSource::Core(&core), request)
+            }
+            None if send => Ok(delivery::refused(Refusal::InstanceUnknown)),
+            None => Ok(NoEndpoint::Unusable {
+                reason: "instance_unknown",
+            }
+            .json()),
+        }
     }
 
     fn stop(&self, _exec: &ssh::Exec, request: &ingress::Request) -> String {

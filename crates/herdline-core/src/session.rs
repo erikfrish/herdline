@@ -333,7 +333,11 @@ impl ChatHost for Herdr {
     }
 
     fn other_agent(&self, exec: &ssh::Exec, request: ingress::Request) -> Result<String> {
-        crate::agent_chat::run(exec, &self.shared.session, request)
+        crate::agent_chat::run(
+            exec,
+            transcript::BackendSource::Herdr(&self.shared.session),
+            request,
+        )
     }
 
     fn stop(&self, exec: &ssh::Exec, request: &ingress::Request) -> String {

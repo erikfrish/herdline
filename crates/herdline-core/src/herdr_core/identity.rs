@@ -187,6 +187,9 @@ pub struct Claim {
     /// The omp-native host's state file, when that host runs this OMP: the
     /// way in to its composer, there being no terminal to type into.
     pub host_state: Option<String>,
+    /// Set when the host proved the session from the process itself
+    /// ([`super::detect`]) instead of the hook's labels naming it.
+    pub resolved: Option<transcript::Resolved>,
 }
 
 /// The claim the terminal `record` makes for block `pane`.
@@ -218,6 +221,7 @@ pub fn claim(record: &Value, pane: &str) -> Result<Claim, Unknown> {
         session_id,
         argv,
         host_state,
+        resolved: None,
     })
 }
 

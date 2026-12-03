@@ -36,7 +36,7 @@ def identity():
     owned=[p for p in procs if isinstance(p,dict) and p.get('pid')==pid]
     if len(owned)!=1 or not launcher(owned[0].get('argv')): raise Refuse('gemini_binding_stale')
     got={'pane_id':pane['pane_id'],'terminal_id':pane['terminal_id'],'pid':pid,'path':sid,'agent':'gemini','source':'user:gemini-session','kind':'id'}
-    return got,gen,pane.get('agent_status','unknown')
+    return got,gen,pane.get('agent_status','unknown'),pane.get('sidecar') or pane['pane_id']
 
 def private(path):
     try: st=os.lstat(path)
@@ -71,9 +71,9 @@ def sidecar(pane, pid, gen, sid):
     if owned_text(os.path.join(folder,pane+'.'+gen+'.session'))!=sid.encode(): raise Refuse('gemini_binding_stale')
 
 def bind():
-    got,gen,status=identity()
+    got,gen,status,key=identity()
     if got!=expect: raise Changed()
-    sidecar(got['pane_id'],got['pid'],gen,got['path'])
+    sidecar(key,got['pid'],gen,got['path'])
     return gen,status
 
 def regular(path, limit):

@@ -4,8 +4,8 @@
 
 use super::host_page::{self, HostReader};
 use super::{
-    Block, Entry, Identity, Image, Kind, Media, MediaOutcome, Refusal, Source, Usage, cap,
-    text_block,
+    BackendSource, Block, Entry, Identity, Image, Kind, Media, MediaOutcome, Refusal, Source,
+    Usage, cap, text_block,
 };
 use crate::{Error, Result, ssh::Exec};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -31,7 +31,7 @@ impl HostReader for OpenCode {
 
 pub(super) fn image(
     exec: &Exec,
-    session: &str,
+    source: BackendSource<'_>,
     pane: &str,
     expect: &Identity,
     media: &Media,
@@ -52,7 +52,7 @@ pub(super) fn image(
     }
     let reply = host_page::query::<OpenCode>(
         exec,
-        session,
+        source,
         pane,
         expect,
         &json!({"mode":"media", "seq":media.offset,"entry":media.entry,"part":media.part,"blob":media.blob}),
@@ -411,7 +411,7 @@ conn.commit()
             ]);
             super::super::page(
                 &exec,
-                super::super::BackendSource::Herdr("lab"),
+                BackendSource::Herdr("lab"),
                 &super::super::Request {
                     pane: "w1:p1".into(),
                     expect: Some(expect.clone()),

@@ -1198,6 +1198,7 @@ fn an_omp_native_pane_is_controlled_through_tsp() {
         session: "lab".into(),
         run: None,
         host_state: Some("/state.json".into()),
+        resolved: None,
     };
     let exec = Exec::local(Vec::new());
     let reply = control(
@@ -1552,6 +1553,7 @@ fn an_omp_native_send_is_checked_for_its_attachments_like_every_route() {
         session: "lab".into(),
         run: None,
         host_state: Some("/state.json".into()),
+        resolved: None,
     };
     // Staged for another node: refused with admit's reason, nothing run on the host.
     let mut stray = attachment(Kind::Image, "a.png");

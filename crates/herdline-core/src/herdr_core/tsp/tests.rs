@@ -243,6 +243,7 @@ fn core_with(state: &std::path::Path) -> transcript::Core {
         session: "lab".to_owned(),
         run: None,
         host_state: Some(state.to_string_lossy().into_owned()),
+        resolved: None,
     }
 }
 

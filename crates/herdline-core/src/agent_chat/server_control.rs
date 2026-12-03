@@ -14,6 +14,7 @@ use crate::{
     Result,
     ingress::{Control, ControlOp, control_failed as failed},
     ssh::Exec,
+    transcript::BackendSource,
 };
 use serde_json::{Value, json};
 
@@ -23,7 +24,7 @@ const NAME_MAX: usize = 256;
 /// One model-control call to the pane's OpenCode or Kilo server, as JSON
 /// (see the module docs). Blocks on the host: call it from a background
 /// thread.
-pub fn control(exec: &Exec, herdr_session: &str, request: Control) -> Result<String> {
+pub fn control(exec: &Exec, source: BackendSource<'_>, request: Control) -> Result<String> {
     let engine = engine(&request.instance);
     if !matches!(engine, Engine::OpenCode | Engine::Kilo) {
         return Ok(failed("unsupported"));
@@ -61,7 +62,7 @@ pub fn control(exec: &Exec, herdr_session: &str, request: Control) -> Result<Str
     };
     let changes = matches!(request.op, ControlOp::SetModel | ControlOp::SetThinking);
     let step = control_step(engine, op, &request.instance, &payload.to_string(), false);
-    match host_gate(exec, herdr_session, &request.instance, &step, None) {
+    match host_gate(exec, source, &request.instance, &step, None) {
         Ok(line) => Ok(reply(&line, request.op).to_string()),
         Err(error) => {
             tracing::warn!(%error, op, "server control not confirmed");

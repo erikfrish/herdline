@@ -41,7 +41,8 @@ delete process.env.GEMINI_CLI_HERDLINE_PANE;
 delete process.env.GEMINI_CLI_HERDLINE_SOCKET;
 
 let sidecar = null;
-const pane = process.env.HERDR_PANE_ID;
+// A Herdr pane, else a herdr-core terminal (which exports no pane): `core:<address>`.
+const pane = process.env.HERDR_PANE_ID || (process.env.HC_TERMINAL_ID ? `core:${process.env.HC_TERMINAL_ID}` : undefined);
 if (pane && PANE.test(pane)) {
   process.env.GEMINI_CLI_HERDLINE_PANE = pane;
   if (process.env.HERDR_SOCKET_PATH) {

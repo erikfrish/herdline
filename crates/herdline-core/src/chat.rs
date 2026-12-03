@@ -86,7 +86,13 @@ pub(crate) fn omp_control(host: &impl ChatHost, request: ingress::Control) -> Re
     // OpenCode and Kilo have no OMP endpoint: their model controls go through
     // the control script of their own server.
     if matches!(request.instance.agent, Agent::OpenCode | Agent::Kilo) {
-        return crate::agent_chat::control(&exec, host.session(), request);
+        let pane = request.pane.clone();
+        return match host.with_omp(&pane, |source| {
+            crate::agent_chat::control(&exec, source, request)
+        }) {
+            Some(reply) => reply,
+            None => Ok(ingress::control_failed("instance_unknown")),
+        };
     }
     let pane = request.pane.clone();
     match host.with_omp(&pane, |source| ingress::control(&exec, source, request)) {

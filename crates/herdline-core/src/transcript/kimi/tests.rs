@@ -388,7 +388,12 @@ impl Host {
         let bin = self.path(".local/bin");
         let output = Command::new("/bin/sh")
             .arg("-c")
-            .arg(script("lab", "w1:p1", &self.expect(sid), stamp))
+            .arg(script(
+                BackendSource::Herdr("lab"),
+                "w1:p1",
+                &self.expect(sid),
+                stamp,
+            ))
             .env_remove("KIMI_CODE_HOME")
             .envs(self.env.borrow().iter().cloned())
             .env("HOME", self.home.path())

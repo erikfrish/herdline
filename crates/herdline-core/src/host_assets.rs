@@ -58,10 +58,31 @@ pub(crate) const TRANSCRIPT_CORE_GET: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../host/py/transcript/core_get.py"
 ));
-pub(crate) const TRANSCRIPT_CORE_REPORT: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../host/py/transcript/core_report.py"
-));
+/// The agent resolver, then the checker that reports a core terminal as
+/// Herdr would: one script, so a read re-proves the session it reports.
+pub(crate) const TRANSCRIPT_CORE_REPORT: &str = concat!(
+    include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../host/py/transcript/core_agent.py"
+    )),
+    "\n",
+    include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../host/py/transcript/core_report.py"
+    )),
+);
+/// The agent resolver, then the command that names a terminal's session.
+pub(crate) const TRANSCRIPT_CORE_RESOLVE: &str = concat!(
+    include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../host/py/transcript/core_agent.py"
+    )),
+    "\n",
+    include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../host/py/transcript/core_resolve.py"
+    )),
+);
 pub(crate) const TRANSCRIPT_OMH_BIND: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../host/py/transcript/omh_bind.py"

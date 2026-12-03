@@ -2,6 +2,7 @@
 //! view, the composer registry, and agent identity claims.
 
 use super::{
+    detect::{self, Outcome, Target, Why},
     doc,
     identity::{self, Claim, Verdict},
     layout::{self, Part, Placed},
@@ -374,29 +375,34 @@ impl Pump {
 
     /// Recompute `terminal`'s claim from its labels, foreground and pane. A
     /// new claim is checked on the host; with `reverify`, a pending one is
-    /// checked again.
+    /// checked again, and the session of an unlabelled agent is proved again
+    /// (a turn may have ended in a new one).
     pub(super) fn reclaim(&mut self, terminal: &str, reverify: bool) {
-        let now = match (self.docs.pane_of.get(terminal), self.records.get(terminal)) {
-            (Some(pane), Some(record)) => identity::claim(record, pane)
-                .ok()
-                .map(|claim| (pane.clone(), claim)),
-            _ => None,
-        };
+        let (labelled, detected) =
+            match (self.docs.pane_of.get(terminal), self.records.get(terminal)) {
+                (Some(pane), Some(record)) => {
+                    let labelled = identity::claim(record, pane)
+                        .ok()
+                        .map(|claim| (pane.clone(), claim));
+                    let detected = labelled.is_none().then(|| detect::target(record)).flatten();
+                    (labelled, detected)
+                }
+                _ => (None, None),
+            };
+        if let Some(target) = detected {
+            self.detect(terminal, target, reverify);
+            return;
+        }
+        self.claims.targets.remove(terminal);
+        let now = labelled;
         let changed = self.claims.current.get(terminal) != now.as_ref();
         if changed {
             tracing::info!(terminal = %terminal, available = now.is_some(), "core identity claim changed");
-            self.claims.verdicts.remove(terminal);
-            self.unpublish(terminal);
-            match now {
-                Some(now) => {
-                    self.claims.current.insert(terminal.to_owned(), now);
-                    self.verify(terminal);
-                }
-                None => {
-                    self.claims.current.remove(terminal);
-                }
+            self.drop_claim(terminal);
+            if let Some(now) = now {
+                self.claims.current.insert(terminal.to_owned(), now);
+                self.verify(terminal);
             }
-            self.dirty_view = true;
         } else if reverify
             && self.claims.current.contains_key(terminal)
             && self.claims.verdicts.get(terminal) != Some(&Verdict::Confirmed)
@@ -405,10 +411,72 @@ impl Pump {
         }
     }
 
+    /// Forget `terminal`'s claim, its verdict and its published instance.
+    fn drop_claim(&mut self, terminal: &str) {
+        self.claims.verdicts.remove(terminal);
+        self.unpublish(terminal);
+        self.claims.current.remove(terminal);
+        self.dirty_view = true;
+    }
+
     fn unpublish(&self, terminal: &str) {
         lock(&self.shared.index)
             .instances
             .retain(|_, core| core.identity.terminal_id != terminal);
+    }
+
+    /// The terminal runs `target`, no hook labelled it: a new process is
+    /// proved at once, the same one again on an event that may have moved its
+    /// session. Without the kernel proof of process starts nothing is proved.
+    fn detect(&mut self, terminal: &str, target: Target, reverify: bool) {
+        if self.core_run.is_none() {
+            self.claims.targets.remove(terminal);
+            self.drop_claim(terminal);
+            return;
+        }
+        let known = self.claims.targets.get(terminal).map(|(held, _)| held) == Some(&target);
+        if known && !reverify {
+            return;
+        }
+        if !known {
+            tracing::info!(terminal = %terminal, agent = target.agent.name(), "core agent process changed");
+            self.drop_claim(terminal);
+            self.claims
+                .targets
+                .insert(terminal.to_owned(), (target.clone(), None));
+        }
+        self.prove(terminal, target);
+    }
+
+    /// Prove `target`'s session on the host, off this thread.
+    fn prove(&mut self, terminal: &str, target: Target) {
+        if self.claims.inflight.contains(terminal) {
+            self.claims.again.insert(terminal.to_owned());
+            return;
+        }
+        let exec = self.exec.clone();
+        let to = self.verified.clone();
+        let address = terminal.to_owned();
+        let spawned = thread::Builder::new()
+            .name("herdline-core-prove".into())
+            .spawn(move || {
+                let outcome =
+                    match exec.run(detect::command(&target), detect::TIMEOUT, detect::LIMIT) {
+                        Ok(output) => detect::outcome(output.exit_status, &output.tail),
+                        Err(error) => {
+                            tracing::warn!(%error, "agent session not proved");
+                            Outcome::Unavailable
+                        }
+                    };
+                let _ = to.send(Verified::Proved(address, target, outcome));
+            });
+        match spawned {
+            Ok(_) => {
+                self.claims.inflight.insert(terminal.to_owned());
+                self.dirty_view = true;
+            }
+            Err(error) => tracing::warn!(%error, "session proof not started"),
+        }
     }
 
     /// Check `terminal`'s current claim on the host, off this thread.
@@ -437,7 +505,7 @@ impl Pump {
                         None
                     }
                 };
-                let _ = to.send((address, claim, verdict));
+                let _ = to.send(Verified::Hook(address, claim, verdict));
             });
         match spawned {
             Ok(_) => {
@@ -448,45 +516,108 @@ impl Pump {
     }
 
     /// A host check came back; it counts only for the claim it checked.
-    pub(super) fn verified(&mut self, (terminal, claim, verdict): Verified) {
-        self.claims.inflight.remove(&terminal);
+    pub(super) fn verified(&mut self, verified: Verified) {
+        let terminal = match verified {
+            Verified::Hook(terminal, claim, verdict) => {
+                self.hook_verified(&terminal, claim, verdict);
+                terminal
+            }
+            Verified::Proved(terminal, target, outcome) => {
+                self.proved(&terminal, &target, outcome);
+                terminal
+            }
+        };
+        if self.claims.again.remove(&terminal) {
+            self.reclaim(&terminal, true);
+        }
+    }
+
+    fn hook_verified(&mut self, terminal: &str, claim: Claim, verdict: Option<Verdict>) {
+        self.claims.inflight.remove(terminal);
         let current = self
             .claims
             .current
-            .get(&terminal)
+            .get(terminal)
             .filter(|(_, now)| *now == claim)
             .cloned();
         if let Some((pane, claim)) = current {
             tracing::info!(terminal = %terminal, ?verdict, "core identity verification completed");
             match verdict {
                 Some(verdict) => {
-                    self.claims.verdicts.insert(terminal.clone(), verdict);
+                    self.claims.verdicts.insert(terminal.to_owned(), verdict);
                 }
                 None => {
-                    self.claims.verdicts.remove(&terminal);
+                    self.claims.verdicts.remove(terminal);
                 }
             }
-            self.unpublish(&terminal);
+            self.unpublish(terminal);
             if matches!(verdict, Some(Verdict::Confirmed | Verdict::Pending)) {
-                let status = view::status(self.records.get(&terminal).and_then(state)).to_owned();
-                lock(&self.shared.index).instances.insert(
-                    pane,
-                    transcript::Core {
-                        identity: claim.identity,
-                        session_id: claim.session_id,
-                        argv: claim.argv,
-                        status,
-                        session: self.shared.session.clone(),
-                        run: self.core_run.clone(),
-                        host_state: claim.host_state,
-                    },
-                );
+                self.publish(&pane, claim, terminal);
             }
             self.dirty_view = true;
         }
-        if self.claims.again.remove(&terminal) {
-            self.verify(&terminal);
+    }
+
+    /// The host proved, or refused, a session for the process `target`; it
+    /// counts only while the terminal still runs that process.
+    fn proved(&mut self, terminal: &str, target: &Target, outcome: Outcome) {
+        self.claims.inflight.remove(terminal);
+        if self.claims.targets.get(terminal).map(|(held, _)| held) != Some(target) {
+            return;
         }
+        let Some(pane) = self.docs.pane_of.get(terminal).cloned() else {
+            return;
+        };
+        tracing::info!(terminal = %terminal, agent = target.agent.name(), ?outcome, "core agent session proof completed");
+        let refused = match outcome {
+            Outcome::Unavailable => return,
+            Outcome::Refused(why) => Some(why),
+            Outcome::Proved(proved) => match detect::claim(target, &proved, &pane, terminal) {
+                Some(claim) => {
+                    let same =
+                        self.claims.current.get(terminal) == Some(&(pane.clone(), claim.clone()));
+                    if !same {
+                        self.drop_claim(terminal);
+                        self.claims
+                            .current
+                            .insert(terminal.to_owned(), (pane.clone(), claim.clone()));
+                        self.claims
+                            .verdicts
+                            .insert(terminal.to_owned(), Verdict::Confirmed);
+                        self.publish(&pane, claim, terminal);
+                    }
+                    None
+                }
+                None => Some(Why::Unproven),
+            },
+        };
+        if let Some(why) = refused {
+            self.drop_claim(terminal);
+            if let Some(entry) = self.claims.targets.get_mut(terminal) {
+                entry.1 = Some(why);
+            }
+        } else if let Some(entry) = self.claims.targets.get_mut(terminal) {
+            entry.1 = None;
+        }
+        self.dirty_view = true;
+    }
+
+    /// Make `claim` the confirmed instance of block `pane`.
+    fn publish(&self, pane: &str, claim: Claim, terminal: &str) {
+        let status = view::status(self.records.get(terminal).and_then(state)).to_owned();
+        lock(&self.shared.index).instances.insert(
+            pane.to_owned(),
+            transcript::Core {
+                identity: claim.identity,
+                session_id: claim.session_id,
+                argv: claim.argv,
+                status,
+                session: self.shared.session.clone(),
+                run: self.core_run.clone(),
+                host_state: claim.host_state,
+                resolved: claim.resolved,
+            },
+        );
     }
 }
 

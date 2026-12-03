@@ -3,7 +3,7 @@
 //! this module turns into a [`Response`]. A reader supplies only its
 //! script, the refusals it names and how one row becomes an [`Entry`].
 
-use super::{Entry, Identity, Read, Response};
+use super::{BackendSource, Entry, Identity, Read, Response};
 use crate::transcript::Stop;
 use crate::util::sh;
 use crate::{Error, Result, ssh::Exec};
@@ -69,16 +69,23 @@ pub(super) fn cursor(read: Read) -> Value {
 pub(super) fn script(
     tag: &str,
     python: &str,
-    session: &str,
+    source: BackendSource<'_>,
     pane: &str,
     expect: &Identity,
     options: &Value,
 ) -> String {
+    // The reader compares the identity it reads from the pane report, which
+    // carries no process start; a herdr-core report was already checked for
+    // that start in this very command, before the reader runs.
+    let expect = Identity {
+        start: None,
+        ..expect.clone()
+    };
     format!(
         "python3 - {} {} {} <<'{tag}'\n{python}\n{tag}",
-        shell_quote(&serde_json::to_string(expect).unwrap_or_default()),
+        shell_quote(&serde_json::to_string(&expect).unwrap_or_default()),
         shell_quote(&options.to_string()),
-        shell_quote(&super::instance_script(session, pane)),
+        shell_quote(&super::report_script(source, pane)),
     )
 }
 
@@ -94,26 +101,26 @@ pub(super) fn run(exec: &Exec, script: &str, timeout: Duration, room: usize) -> 
 /// One reply of `R`'s script.
 pub(super) fn query<R: HostReader>(
     exec: &Exec,
-    session: &str,
+    source: BackendSource<'_>,
     pane: &str,
     expect: &Identity,
     options: &Value,
     room: usize,
 ) -> Result<Value> {
-    let script = script(R::TAG, R::PYTHON, session, pane, expect, options);
+    let script = script(R::TAG, R::PYTHON, source, pane, expect, options);
     let bytes = run(exec, &script, TIMEOUT, room)?;
     serde_json::from_slice(&bytes).map_err(Error::from)
 }
 
 pub(super) fn page<R: HostReader>(
     exec: &Exec,
-    session: &str,
+    source: BackendSource<'_>,
     pane: &str,
     expect: &Identity,
     read: Read,
     reset: bool,
 ) -> Result<Response> {
-    let reply = query::<R>(exec, session, pane, expect, &R::options(read), PAGE_ROOM)?;
+    let reply = query::<R>(exec, source, pane, expect, &R::options(read), PAGE_ROOM)?;
     response::<R>(&reply, expect, reset)
 }
 
@@ -154,6 +161,25 @@ pub(super) fn response<R: HostReader>(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_core_identitys_process_start_never_reaches_the_reader_that_compares_reports() {
+        // The pane report a reader parses has no `start`; the core report's
+        // start is already proved in the same command.
+        let expect = super::Identity {
+            start: Some(77),
+            ..super::Identity::default()
+        };
+        let script = super::script(
+            "TAG",
+            "pass",
+            super::BackendSource::Herdr("lab"),
+            "w1:p1",
+            &expect,
+            &serde_json::json!({}),
+        );
+        assert!(!script.contains("\"start\""), "{script}");
+    }
+
     #[test]
     fn the_prelude_reads_reports_as_large_as_rust_allows() {
         assert!(

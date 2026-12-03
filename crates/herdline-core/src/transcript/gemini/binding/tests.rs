@@ -182,7 +182,7 @@ echo
     fn read(&self, pane: &str, expect: &Identity, stamp: u64) -> Result<Response> {
         let output = Command::new("/bin/sh")
             .arg("-c")
-            .arg(script("lab", pane, expect, stamp))
+            .arg(script(BackendSource::Herdr("lab"), pane, expect, stamp))
             .env_clear()
             .envs(self.env.iter().cloned())
             .env("HOME", self.home.path())
@@ -1080,4 +1080,74 @@ fn a_renumbered_pane_is_refused_and_never_reported_into() {
         (fake.reports(), fake.tokens()),
         (0, tokens(OTHER, 43, NEW_GEN))
     );
+}
+
+#[test]
+fn a_core_terminals_sidecar_is_read_under_its_own_key_not_the_blocks_id() {
+    let host = Host::new();
+    host.session("app", &name(SID), &chat(SID, "on core"));
+    // The core report: the block's id names the pane, the terminal keys the sidecar.
+    host.bind("w1:p1", SID, 42, GEN);
+    let mut pane: Value =
+        serde_json::from_str(&fs::read_to_string(host.path("pane.json")).unwrap()).unwrap();
+    pane["result"]["pane"]["sidecar"] = json!("core:t9");
+    fs::write(host.path("pane.json"), pane.to_string()).unwrap();
+    // The launcher wrote nothing under the block's id.
+    fs::remove_file(host.sidecars().join("w1:p1.json")).unwrap();
+    fs::remove_file(host.sidecars().join(format!("w1:p1.{GEN}.session"))).unwrap();
+    let identity = host.identity().unwrap().unwrap();
+    assert_eq!(refused(host.read("w1:p1", &identity, 0)), STALE);
+    host.sidecar("core:t9", &json!({"pid": 42, "nonce": GEN}).to_string());
+    host.publish("core:t9", GEN, SID);
+    assert_eq!(
+        shown(&host.read("w1:p1", &identity, 0).unwrap()),
+        ["on core"]
+    );
+    // Another session published for that launch is not the one the tokens name.
+    host.publish("core:t9", GEN, OTHER);
+    assert!(host.read("w1:p1", &identity, 0).is_err());
+}
+
+#[test]
+fn the_hook_in_a_core_terminal_publishes_and_retracts_beside_the_sidecar_without_herdr() {
+    let fake = Fake::new();
+    fake.host
+        .sidecar("core:t9", &json!({"pid": 42, "nonce": GEN}).to_string());
+    let run = |event: &str, sid: &str| {
+        let mut child = Command::new("node")
+            .arg(fake.dir.join("hook.js"))
+            .env_clear()
+            .env("HOME", fake.host.home.path())
+            .env("XDG_RUNTIME_DIR", fake.host.path("run"))
+            .env(
+                "PATH",
+                format!("{}:/usr/bin:/bin", fake.host.path(".local/bin").display()),
+            )
+            .env("GEMINI_CLI_HERDLINE_PANE", "core:t9")
+            .env("GEMINI_CLI_HERDLINE_PID", "42")
+            .env("GEMINI_CLI_HERDLINE_GEN", GEN)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let input = json!({"hook_event_name": event, "session_id": sid, "timestamp": at(5)});
+        std::io::Write::write_all(
+            &mut child.stdin.take().unwrap(),
+            input.to_string().as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(child.wait_with_output().unwrap().stdout, b"{}");
+    };
+    let file = fake.host.sidecars().join(format!("core:t9.{GEN}.session"));
+    run("SessionStart", SID);
+    assert_eq!(fs::read_to_string(&file).unwrap(), SID);
+    // /new: the next start replaces it; a late end of the old one leaves the new.
+    run("SessionStart", OTHER);
+    run("SessionEnd", SID);
+    assert_eq!(fs::read_to_string(&file).unwrap(), OTHER);
+    run("SessionEnd", OTHER);
+    assert!(!file.exists());
+    // Herdr was never asked anything.
+    assert_eq!(fake.reports(), 0);
+    assert!(!fake.host.path("calls").exists());
 }

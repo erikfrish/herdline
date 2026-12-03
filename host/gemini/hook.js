@@ -76,6 +76,11 @@ function here(env, pane, pid) {
   }
 }
 
+/// The label's value: the session a start published, empty once an end retracted it.
+function start_or_end(event) {
+  return event.hook_event_name === 'SessionStart' ? event.session_id : '';
+}
+
 function main(input) {
   const pane = process.env.GEMINI_CLI_HERDLINE_PANE;
   const pid = process.env.GEMINI_CLI_HERDLINE_PID;
@@ -99,6 +104,24 @@ function main(input) {
     return;
   }
   if (!own || own.pid !== Number(pid) || own.nonce !== gen) return;
+  if (pane.startsWith('core:')) {
+    // herdr-core has no pane tokens: the session published beside the sidecar
+    // is the binding, and the host proves it from there (core_agent.py).
+    try {
+      if (event.hook_event_name === 'SessionStart') publish(pane, gen, event.session_id);
+      else if (event.hook_event_name === 'SessionEnd') retract(pane, gen, event.session_id);
+    } catch {
+      return;
+    }
+    // The core tells the phone only what happens to the terminal itself: a
+    // label is the nudge that makes it read the sidecar again. Best effort.
+    spawnSync('herdr-core', ['label', pane.slice('core:'.length), `herdline.gemini_session=${start_or_end(event)}`], {
+      env: process.env,
+      stdio: 'ignore',
+      timeout: 2000,
+    });
+    return;
+  }
 
   const env = { ...process.env };
   if (process.env.GEMINI_CLI_HERDLINE_SOCKET) env.HERDR_SOCKET_PATH = process.env.GEMINI_CLI_HERDLINE_SOCKET;

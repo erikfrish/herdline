@@ -15,7 +15,7 @@
 //! this reader supplies no media-fetch route or prompt/control channel.
 
 use super::host_page;
-use super::{Identity, Read, Response, pi};
+use super::{BackendSource, Identity, Read, Response, pi};
 use crate::agent::Agent;
 use crate::transcript::Stop;
 use crate::{Error, Result, ssh::Exec};
@@ -74,7 +74,7 @@ pub(super) fn identity(pane: &Value, process: &Value) -> Result<Option<Identity>
 
 pub(super) fn page(
     exec: &Exec,
-    session: &str,
+    source: BackendSource<'_>,
     pane: &str,
     expect: &Identity,
     read: Read,
@@ -82,18 +82,18 @@ pub(super) fn page(
 ) -> Result<Response> {
     let output = host_page::run(
         exec,
-        &script(session, pane, expect),
+        &script(source, pane, expect),
         Duration::from_secs(60),
         ROOM,
     )?;
     response(&serde_json::from_slice(&output)?, expect, read, reset)
 }
 
-fn script(session: &str, pane: &str, expect: &Identity) -> String {
+fn script(source: BackendSource<'_>, pane: &str, expect: &Identity) -> String {
     format!(
         "python3 - {} {} <<'HERDLINE_LETTA_LOCAL'\n{}\nHERDLINE_LETTA_LOCAL",
         shell_quote(&serde_json::to_string(expect).unwrap_or_default()),
-        shell_quote(&super::instance_script(session, pane)),
+        shell_quote(&super::report_script(source, pane)),
         PYTHON
     )
 }

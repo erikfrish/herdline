@@ -173,6 +173,24 @@ pub struct Core {
     /// The omp-native host's state file, when that host runs the agent: Chat
     /// sends and stops through it ([`crate::ingress`]).
     pub host_state: Option<String>,
+    /// How the host proved the session of a terminal no hook labelled
+    /// ([`Resolved`]); None for a hook's claim.
+    pub resolved: Option<Resolved>,
+}
+
+/// A session the host proved from the agent's own process (`core_agent.py`),
+/// not named by any label. Every read proves it again before it reports the
+/// terminal, so a session the agent moved to is never read as the old one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Resolved {
+    /// The terminal's foreground pid the proof was made for.
+    pub fg: u32,
+    /// The session ref kind, `id` or `path`.
+    pub kind: String,
+    /// The descendant the proof names instead of the foreground (OMH's TUI).
+    pub process: Option<u32>,
+    /// What proved it: `open`, `registry`, `lock`, `argv`, `omh` or `cwd`.
+    pub proof: String,
 }
 
 /// Which agent the transcript belongs to; any change starts over.
@@ -613,17 +631,17 @@ fn page(exec: &Exec, source: BackendSource<'_>, request: &Request) -> Result<Res
             // its local conversation's in-context order, read only, each via
             // its module.
             Some(identity) if let Reader::Store(store_page) = identity.agent.reader() => {
-                // Core identities are OMP or Pi alone: these engines are
-                // read through Herdr's own reports only.
-                let BackendSource::Herdr(session) = source else {
+                // Only a hook's OMP or Pi, a proved session or Herdr's own report
+                // names one of these engines: the read-only OMP probe never does.
+                if matches!(source, BackendSource::Probe(_)) {
                     return Err(Error::NoTranscript);
-                };
-                let page = store_page(exec, session, &request.pane, identity, read, reset);
+                }
+                let page = store_page(exec, source, &request.pane, identity, read, reset);
                 match page {
                     Ok(page) => return Ok(page),
                     Err(error @ Error::NoTranscript) => {
-                        let current =
-                            instance(exec, session, &request.pane)?.ok_or(Error::NoTranscript)?;
+                        let current = current_instance(exec, source, &request.pane)?
+                            .ok_or(Error::NoTranscript)?;
                         if expect.as_ref() == Some(&current) {
                             return Err(error);
                         }
@@ -772,10 +790,7 @@ fn image(
     // OpenCode's rows are a keyed sequence, not byte ranges: its own module
     // fetches by `seq` and rechecks the instance before and after.
     if expect.agent == Agent::OpenCode {
-        let BackendSource::Herdr(session) = source else {
-            return refused(Refusal::Unsupported);
-        };
-        return opencode::image(exec, session, pane, expect, media);
+        return opencode::image(exec, source, pane, expect, media);
     }
     // Qwen's images are shown as references only, and every other store
     // reader's history is read without its media: chat never fetches any,
@@ -1073,6 +1088,21 @@ pub fn instance(exec: &Exec, session: &str, pane: &str) -> Result<Option<Identit
     parse_instance(output.exit_status, &output.tail)
 }
 
+/// The instance `pane` holds now, read on the host from either backend's own
+/// report without touching a session file.
+fn current_instance(
+    exec: &Exec,
+    source: BackendSource<'_>,
+    pane: &str,
+) -> Result<Option<Identity>> {
+    let output = exec.run(
+        format!("/bin/sh -c {}", shell_quote(&report_script(source, pane))),
+        TIMEOUT,
+        HEADER_ROOM,
+    )?;
+    parse_instance(output.exit_status, &output.tail)
+}
+
 /// The pane report [`instance`] runs, for a caller that appends its own
 /// steps after it in the same command; they run only once the pane is read.
 pub(crate) fn instance_script(session: &str, pane: &str) -> String {
@@ -1175,9 +1205,15 @@ printf '@@pane\n'
             let address = shell_quote(&identity.terminal_id);
             let report = format!(
                 r#"record=$(python3 -c {get} {session} {address}{run} </dev/null) || exit {EXIT_NO_PANE}
-printf '%s' "$record" | python3 -c {checker} {pane} {address} {agent} {path} {id} {pid} {start} || exit {EXIT_NO_PANE}
+printf '%s' "$record" | python3 -c {checker} {pane} {address} {agent} {path} {id} {pid} {start}{resolved} || exit {EXIT_NO_PANE}
 "#,
                 checker = shell_quote(CORE_REPORT),
+                resolved = core.resolved.as_ref().map_or_else(String::new, |resolved| {
+                    format!(
+                        " {}",
+                        shell_quote(&serde_json::to_string(resolved).unwrap_or_default())
+                    )
+                }),
                 get = shell_quote(CORE_GET),
                 session = shell_quote(&core.session),
                 run = core
@@ -1268,6 +1304,13 @@ printf '@@pane\n'
             session = shell_quote(session),
             path = shell_quote(path),
         ),
+        // A session the host proved by id (Claude, Codex) is found by that id;
+        // a hook's file is confined and its header checked.
+        BackendSource::Core(core) if core.resolved.is_some() => format!(
+            r#"python3 - --core-id {agent} {id} "$home""#,
+            agent = shell_quote(core.identity.agent.name()),
+            id = shell_quote(&core.session_id),
+        ),
         BackendSource::Core(core) => format!(
             r#"python3 - --core-verify {agent} {path} {id} {argv} "$home""#,
             agent = shell_quote(core.identity.agent.name()),
@@ -1329,6 +1372,8 @@ pub(crate) const RESOLVER: &str = crate::host_assets::TRANSCRIPT_RESOLVE_SESSION
 /// Checks a live herdr-core terminal record against a confirmed claim on
 /// the host, and only then reports it as Herdr would.
 const CORE_REPORT: &str = crate::host_assets::TRANSCRIPT_CORE_REPORT;
+/// The source a Herdline-launched Gemini's identity carries on either backend.
+pub(crate) const GEMINI_SOURCE: &str = gemini::binding::SOURCE;
 /// Names an OMH TUI pane's Hermes session from OMH's own live record, in
 /// Herdr's `agent_session` shape (`host/py/transcript/omh_bind.py`).
 const OMH_BIND: &str = crate::host_assets::TRANSCRIPT_OMH_BIND;
@@ -1562,7 +1607,7 @@ enum Reader {
     Store(StorePage),
 }
 
-type StorePage = fn(&Exec, &str, &str, &Identity, Read, bool) -> Result<Response>;
+type StorePage = fn(&Exec, BackendSource<'_>, &str, &Identity, Read, bool) -> Result<Response>;
 
 impl Agent {
     fn reader(self) -> Reader {
@@ -1583,7 +1628,7 @@ impl Agent {
 
     /// Whether `value` is a session id this agent can have written: the
     /// generic id syntax, and for some agents their own id format.
-    fn valid_id(self, value: &str) -> bool {
+    pub(crate) fn valid_id(self, value: &str) -> bool {
         session_id(value)
             && match self {
                 Self::Qwen => qwen::session_id(value),
@@ -1596,7 +1641,7 @@ impl Agent {
 
     /// The pane's foreground process that is this agent: its own name, or
     /// for some agents the other names they run as.
-    fn foreground_pid(self, process: &Value) -> Option<u32> {
+    pub(crate) fn foreground_pid(self, process: &Value) -> Option<u32> {
         match self {
             Self::Hermes => hermes::foreground_pid(process),
             Self::Kilo => foreground_pid(process, &kilo::PROCESS_NAMES, &[]),

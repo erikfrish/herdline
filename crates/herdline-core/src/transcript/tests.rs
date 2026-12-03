@@ -1434,6 +1434,7 @@ fn core_claim() -> Core {
         session: "lab".into(),
         run: None,
         host_state: None,
+        resolved: None,
     }
 }
 

@@ -7,7 +7,9 @@
 # `PermissionRequest` (tool approvals) and `PreToolUse` with matcher
 # `AskUserQuestion` (questions). It is fail-open: it exits 0 with no output,
 # so Claude's own prompt runs as usual, unless
-#   * the session runs in a Herdr pane (HERDR_ENV=1 and HERDR_PANE_ID), and
+#   * the session runs in a Herdr pane (HERDR_ENV=1 and HERDR_PANE_ID) or in a
+#     herdr-core terminal (HC_TERMINAL_ID, which names the terminal as
+#     `core:<address>`: the core exports no pane), and
 #   * a Herdline phone is attached: ~/.herdline-chat/claude/attached was
 #     touched in the last ATTACH_TTL seconds (the app touches it on every
 #     dialogs read).
@@ -34,6 +36,14 @@ MAX_QUESTIONS = 4
 
 def root(env):
     return os.path.join(env.get('HOME') or os.path.expanduser('~'), '.herdline-chat', 'claude')
+
+
+def pane_of(env):
+    """Where the request is filed: the Herdr pane, else the core terminal."""
+    if env.get('HERDR_ENV') == '1' and env.get('HERDR_PANE_ID'):
+        return env['HERDR_PANE_ID']
+    terminal = env.get('HC_TERMINAL_ID')
+    return 'core:' + terminal if terminal else None
 
 
 def pane_key(pane):
@@ -93,7 +103,7 @@ def request_of(event, env, now):
     tool_input = event.get('tool_input')
     base = {
         'v': 1,
-        'pane': env['HERDR_PANE_ID'],
+        'pane': pane_of(env),
         'session_id': clip(event.get('session_id'), 200),
         'cwd': clip(event.get('cwd'), 1000),
         'tool_name': clip(tool, 200),
@@ -176,7 +186,7 @@ def output(event_name, request, kept, answer):
 
 def run(event, env, wait=WAIT, clock=time.time, sleep=time.sleep):
     """The hook's stdout object, or None to leave the decision to Claude."""
-    if env.get('HERDR_ENV') != '1' or not env.get('HERDR_PANE_ID') or not isinstance(event, dict):
+    if pane_of(env) is None or not isinstance(event, dict):
         return None
     base = root(env)
     if not attached(base, clock()):
@@ -185,7 +195,7 @@ def run(event, env, wait=WAIT, clock=time.time, sleep=time.sleep):
     if made is None:
         return None
     request, kept = made
-    folder = os.path.join(base, 'panes', pane_key(env['HERDR_PANE_ID']))
+    folder = os.path.join(base, 'panes', pane_key(pane_of(env)))
     os.makedirs(folder, mode=0o700, exist_ok=True)
     request['expires'] = request['created'] + wait
     path = os.path.join(folder, request['id'] + '.json')

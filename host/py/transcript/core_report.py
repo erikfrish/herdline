@@ -9,6 +9,13 @@ process start (empty when unbound), as native confirmed them. stdin: the termina
 foreground process), prints nothing and exits 3, so the command stops
 before it reads any file or endpoint; an unreadable record exits 1.
 
+A terminal no hook labelled is held by a *resolved* claim (a ninth argument,
+JSON `{"fg", "kind", "process"}`): it holds only while the live foreground is
+that very process (pid and start), and the session the host proves for it now
+(`core_agent.resolve`) is still the one confirmed. It is reported with the
+foreground record itself, or the descendant the proof names (OMH's TUI), so
+Herdr's own per-agent process rules read it unchanged.
+
 The foreground is the labelled pid, or a wrapper that runs the agent as its
 child (identity.rs `of`): Herdr's session-restore `flock`, on exactly the
 labelled file or with the hook's `herdline.parent` naming flock itself (for an
@@ -57,16 +64,72 @@ def wraps(argv, agent, path):
     )
 
 
+def resolved(record, claim, pane, address, agent, path, start):
+    """Report a resolved claim, or exit 3 when the record no longer is it."""
+    foreground = mapping(record.get("foreground"))
+    live_start = record.pop("_phone_start", None)
+    fg = claim.get("fg")
+    argv = foreground.get("argv")
+    cwd = foreground.get("cwd")
+    held = (
+        record.get("address") == address
+        and record.get("state") == "live"
+        and type(fg) is int
+        and foreground.get("pid") == fg
+        and start.isdecimal()
+        and type(live_start) is int
+        and str(live_start) == start
+        and isinstance(argv, list)
+        and all(isinstance(arg, str) for arg in argv)
+        and isinstance(cwd, str)
+    )
+    if not held:
+        return 3
+    try:
+        again = resolve(agent, fg, argv, cwd, record.get("pid") if type(record.get("pid")) is int else None, address)
+    except Refused:
+        return 3
+    moved = again.get("process") or {}
+    if again["kind"] != claim.get("kind") or again["value"] != path or moved.get("pid") != claim.get("process"):
+        return 3
+    state = mapping(record.get("status")).get("state")
+    process = dict(moved) if moved else {"name": foreground.get("name"), "pid": fg, "argv": argv, "cwd": cwd}
+    process["start"] = live_start
+    report = {
+        "pane_id": pane,
+        "terminal_id": address,
+        "agent": agent,
+        "agent_status": state if state in STATES else "unknown",
+        "agent_session": {"agent": agent, "kind": again["kind"], "value": path, "source": "herdline-core:" + agent},
+    }
+    if agent == "gemini":
+        # As Herdr shows a Herdline-launched Gemini: its binding tokens, and
+        # where its sidecar lives (the reader proves it again before and after).
+        report["tokens"] = {"hl_gemini_id": path, "hl_gemini_pid": str(fg), "hl_gemini_gen": again.get("gen")}
+        report["sidecar"] = again.get("sidecar")
+    sys.stdout.write(json.dumps({"result": {"pane": report}}))
+    sys.stdout.write("\n@@proc\n")
+    info = {"pane_id": pane, "shell_pid": record.get("pid"), "foreground_processes": [process]}
+    sys.stdout.write(json.dumps({"result": {"process_info": info}}))
+    return 0
+
+
 def main():
-    if len(sys.argv) != 8:
+    if len(sys.argv) not in (8, 9):
         return 1
-    pane, address, agent, path, session_id, pid, start = sys.argv[1:]
+    pane, address, agent, path, session_id, pid, start = sys.argv[1:8]
     try:
         record = json.load(sys.stdin)
     except ValueError:
         return 1
     if not isinstance(record, dict):
         return 1
+    if len(sys.argv) == 9:
+        try:
+            claim = json.loads(sys.argv[8])
+        except ValueError:
+            return 1
+        return resolved(record, claim, pane, address, agent, path, start) if isinstance(claim, dict) else 1
     labels = mapping(record.get("labels"))
     foreground = mapping(record.get("foreground"))
     state = mapping(record.get("status")).get("state")

@@ -15,7 +15,14 @@ fn options(read: Read) -> Value {
 }
 
 fn query_script(session: &str, pane: &str, expect: &Identity, options: &Value) -> String {
-    host_page::script(Hermes::TAG, Hermes::PYTHON, session, pane, expect, options)
+    host_page::script(
+        Hermes::TAG,
+        Hermes::PYTHON,
+        crate::transcript::BackendSource::Herdr(session),
+        pane,
+        expect,
+        options,
+    )
 }
 
 fn response(reply: &Value, expect: &Identity, reset: bool) -> Result<Response> {

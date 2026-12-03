@@ -92,6 +92,30 @@ class GuardTests(unittest.TestCase):
         os.utime(os.path.join(home.base, 'attached'), (old, old))
         self.assertIsNone(hook.run(PERMISSION, home.env, wait=0.5))
 
+    def test_a_core_terminal_is_filed_under_its_address_and_answered_there(self):
+        # herdr-core exports no pane: the terminal address names it.
+        home = Home(self)
+        env = {'HOME': home.path, 'HC_TERMINAL_ID': 't41'}
+        result = {}
+        thread = threading.Thread(target=lambda: result.update(out=hook.run(PERMISSION, env, wait=10)))
+        thread.start()
+        try:
+            deadline = time.time() + 5
+            dialogs = []
+            while time.time() < deadline and not dialogs:
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    line = ctl.main(['dialogs', 'core:t41', '{}'], home.path, time.time())
+                dialogs = json.loads(line.partition('\t')[2])
+                time.sleep(0.05)
+            self.assertEqual(1, len(dialogs))
+            with redirect_stdout(io.StringIO()):
+                ctl.main(['submit', 'core:t41', json.dumps({'dialogId': dialogs[0]['dialogId'], 'decision': 'once'})],
+                         home.path, time.time())
+        finally:
+            thread.join(15)
+        self.assertEqual({'behavior': 'allow'}, result['out']['hookSpecificOutput']['decision'])
+
     def test_other_events_and_tools_are_left_alone(self):
         home = Home(self)
         self.assertIsNone(hook.run({**PERMISSION, 'tool_name': 'AskUserQuestion'}, home.env, wait=0.5))

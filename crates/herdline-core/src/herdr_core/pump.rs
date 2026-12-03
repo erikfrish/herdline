@@ -4,6 +4,7 @@
 use super::docindex::DocIndex;
 use super::{
     Command, Shared,
+    detect::{Outcome, Target, Why},
     doc::{self, Edit},
     identity::{Claim, Verdict},
     link::{self, Incoming, Link},
@@ -133,9 +134,17 @@ pub(super) struct Claims {
     pub verdicts: HashMap<String, Verdict>,
     pub inflight: HashSet<String>,
     pub again: HashSet<String>,
+    /// The agent process of each terminal no hook labelled, as last proved,
+    /// and why the host refused its session (None while it proved one).
+    pub targets: HashMap<String, (Target, Option<Why>)>,
 }
 
-pub(super) type Verified = (String, Claim, Option<Verdict>);
+/// What a host check came back with, by terminal: a hook's claim and its
+/// verdict, or the session the host proved for an agent process.
+pub(super) enum Verified {
+    Hook(String, Claim, Option<Verdict>),
+    Proved(String, Target, Outcome),
+}
 
 pub(super) struct Pump {
     pub shared: Arc<Shared>,

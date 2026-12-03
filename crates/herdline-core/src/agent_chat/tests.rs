@@ -612,7 +612,7 @@ fn a_step_gets_the_pane_root_from_the_report_the_gate_verified()
     let gate = |shell: Value, pid: u32, pane: &str| -> Result<String> {
         let process = json!({"result": {"process_info": {"foreground_processes": [{"name": "codex", "pid": pid}], "pane_id": pane, "shell_pid": shell}}});
         std::fs::write(home.path().join("proc.json"), process.to_string())?;
-        host_gate(&exec, "lab", &instance, &step, None)
+        host_gate(&exec, BackendSource::Herdr("lab"), &instance, &step, None)
     };
     assert_eq!(gate(json!(7), 42, "w1:p1")?, "root=7");
     assert_eq!(gate(Value::Null, 42, "w1:p1")?, "root=0");
@@ -622,7 +622,7 @@ fn a_step_gets_the_pane_root_from_the_report_the_gate_verified()
     let process = json!({"result": {"process_info": {"foreground_processes": [{"name": "codex", "pid": 42}], "shell_pid": 7}}});
     std::fs::write(home.path().join("proc.json"), process.to_string())?;
     assert_eq!(
-        host_gate(&exec, "lab", &instance, &step, None)?,
+        host_gate(&exec, BackendSource::Herdr("lab"), &instance, &step, None)?,
         "refused_changed"
     );
     Ok(())
@@ -739,4 +739,18 @@ fn claude_dialogs_come_from_the_hooks_sidecar_in_the_words_kotlin_reads() {
 fn claude_dialog_ids_are_the_ones_the_hook_makes() {
     assert!(valid_permission_id("per_0123456789abcdef01234567"));
     assert!(valid_form_id("que_0123456789abcdef01234567"));
+}
+
+#[test]
+fn claudes_hook_files_a_core_terminal_under_its_address_and_a_herdr_pane_under_its_id() {
+    let mut identity = Identity {
+        pane_id: "w1:p3".into(),
+        terminal_id: "t41".into(),
+        source: "herdr:claude".into(),
+        agent: Agent::Claude,
+        ..Identity::default()
+    };
+    assert_eq!(hook_pane(&identity), "w1:p3");
+    identity.source = "herdline-core:claude".into();
+    assert_eq!(hook_pane(&identity), "core:t41");
 }
