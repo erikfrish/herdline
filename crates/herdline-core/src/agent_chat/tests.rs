@@ -325,11 +325,18 @@ fn the_unsupported_answers_name_what_is_missing() {
 
 #[test]
 fn codex_daemon_words_say_nothing_sent_only_before_any_change() {
-    // No daemon, no CLI, or a thread the daemon has not loaded: no endpoint,
-    // so the validated PTY route takes the send.
+    // No shared server, no CLI, or a thread the server has not loaded (a
+    // TUI started by hand): no endpoint, so the validated PTY route takes
+    // the send and the Stop. What only the server can do is unusable.
     for word in ["nodaemon", "cli", "notloaded"] {
-        for op in [Op::Send, Op::Status, Op::State, Op::Withdraw] {
-            assert_eq!(absent(), codex_reply(word, "null", op, ID).unwrap());
+        for op in [Op::Send, Op::Status, Op::State, Op::Withdraw, Op::Abort] {
+            assert_eq!(absent(), codex_reply(word, "null", op, ID, "").unwrap());
+        }
+        for op in [Op::Dialogs, Op::DialogSubmit, Op::DialogCancel, Op::Promote] {
+            assert_eq!(
+                unavailable("codex_not_attached"),
+                codex_reply(word, "null", op, ID, "").unwrap()
+            );
         }
     }
     // A daemon that would not speak or cannot serve the thread: the client
@@ -338,56 +345,57 @@ fn codex_daemon_words_say_nothing_sent_only_before_any_change() {
         for op in [Op::Send, Op::Status, Op::State, Op::Withdraw] {
             assert_eq!(
                 unavailable(reason),
-                codex_reply(word, "null", op, ID).unwrap()
+                codex_reply(word, "null", op, ID, "").unwrap()
             );
         }
     }
     assert_eq!(
         refused(composer::Refusal::AgentBlocked),
-        codex_reply("blocked", "null", Op::Send, ID).unwrap()
+        codex_reply("blocked", "null", Op::Send, ID, "").unwrap()
     );
     assert_eq!(
         refused(composer::Refusal::AgentIdle),
-        codex_reply("not_working", "null", Op::Send, ID).unwrap()
+        codex_reply("not_working", "null", Op::Send, ID, "").unwrap()
     );
     // Past a change asked of the thread, an unreadable answer is a doubt:
     // a send stays uncertain and is never sent again; a check fails.
     for word in ["doubt", "", "queued", "gone", "withdrawn", "state"] {
         assert_eq!(
             uncertain(ID),
-            codex_reply(word, "null", Op::Send, ID).unwrap(),
+            codex_reply(word, "null", Op::Send, ID, "").unwrap(),
             "{word:?}"
         );
     }
-    assert!(codex_reply("doubt", "null", Op::Withdraw, ID).is_err());
-    assert!(codex_reply("accepted", "null", Op::Withdraw, ID).is_err());
-    assert!(codex_reply("accepted", "not json", Op::Send, ID).is_err());
+    assert!(codex_reply("doubt", "null", Op::Withdraw, ID, "").is_err());
+    assert!(codex_reply("accepted", "null", Op::Withdraw, ID, "").is_err());
+    assert!(codex_reply("accepted", "not json", Op::Send, ID, "").is_err());
 }
 
 #[test]
 fn codex_daemon_answers_read_as_the_live_endpoint_kotlin_parses() {
     let state = r#"{"idle":false,"queued":[{"requestId":"r","text":"next","queue":"followUp"}]}"#;
-    let sent = codex_reply("accepted", state, Op::Send, ID).unwrap();
+    let sent = codex_reply("accepted", state, Op::Send, ID, "").unwrap();
     assert_eq!("live", sent["endpoint"]);
     assert_eq!("accepted", sent["outcome"]);
     assert_eq!(ID, sent["id"]);
     assert_eq!("followUp", sent["state"]["queued"][0]["queue"]);
-    let probe = codex_reply("state", state, Op::State, ID).unwrap();
+    let probe = codex_reply("state", state, Op::State, ID, "").unwrap();
     assert_eq!(
         json!({"endpoint": "live", "state": serde_json::from_str::<Value>(state).unwrap()}),
         probe
     );
     // A state that is not an object is no probe.
-    assert!(codex_reply("state", "null", Op::State, ID).is_err());
+    assert!(codex_reply("state", "null", Op::State, ID, "").is_err());
     // Status with no trace of the id is unknown, which Kotlin keeps as is.
-    let checked = codex_reply("unknown", state, Op::Status, ID).unwrap();
+    let checked = codex_reply("unknown", state, Op::Status, ID, "").unwrap();
     assert_eq!("unknown", checked["outcome"]);
-    assert!(codex_reply("unknown", state, Op::Send, ID).unwrap() == uncertain(ID));
+    assert!(codex_reply("unknown", state, Op::Send, ID, "").unwrap() == uncertain(ID));
     let gone = codex_reply(
         "withdrawn",
         r#"{"withdrawn":false,"state":null}"#,
         Op::Withdraw,
         ID,
+        "",
     )
     .unwrap();
     assert_eq!(
@@ -395,7 +403,96 @@ fn codex_daemon_answers_read_as_the_live_endpoint_kotlin_parses() {
         gone
     );
     // Withdrawn needs the daemon's own boolean.
-    assert!(codex_reply("withdrawn", r#"{"withdrawn":"yes"}"#, Op::Withdraw, ID).is_err());
+    assert!(codex_reply("withdrawn", r#"{"withdrawn":"yes"}"#, Op::Withdraw, ID, "").is_err());
+}
+
+#[test]
+fn codex_control_answers_read_in_the_shapes_kotlin_parses_for_the_other_servers() {
+    let dialog = r#"[{"dialogId":"percx_call_1","kind":"permission"},{"dialogId":"quecx_call_2","kind":"form"}]"#;
+    assert_eq!(
+        codex_reply("dialogs", dialog, Op::Dialogs, ID, "").unwrap()["dialogs"][1]["dialogId"],
+        "quecx_call_2"
+    );
+    // A dialog id that is not one of ours by shape is no snapshot.
+    assert!(
+        codex_reply(
+            "dialogs",
+            r#"[{"dialogId":"../x","kind":"permission"}]"#,
+            Op::Dialogs,
+            ID,
+            ""
+        )
+        .is_err()
+    );
+    for (word, op) in [
+        ("submitted", Op::DialogSubmit),
+        ("not_open", Op::DialogSubmit),
+        ("invalid", Op::DialogSubmit),
+        ("cancelled", Op::DialogCancel),
+        ("not_open", Op::DialogCancel),
+    ] {
+        assert_eq!(
+            codex_reply(word, "null", op, ID, "percx_call_1").unwrap(),
+            json!({"endpoint": "live", "dialogId": "percx_call_1", "result": word})
+        );
+    }
+    // Declining is a question's only: an approval is answered by a decision.
+    assert!(codex_reply("invalid", "null", Op::DialogCancel, ID, "").is_err());
+    assert!(codex_reply("doubt", "null", Op::DialogSubmit, ID, "").is_err());
+    assert_eq!(
+        codex_reply("aborted", "true", Op::Abort, ID, "").unwrap(),
+        json!({"endpoint": "live", "aborted": true})
+    );
+    assert!(codex_reply("aborted", "null", Op::Abort, ID, "").is_err());
+    assert_eq!(
+        codex_reply("promoted", "false", Op::Promote, ID, "").unwrap(),
+        json!({"endpoint": "live", "id": ID, "promoted": false})
+    );
+}
+
+#[test]
+fn codex_control_ops_reach_the_client_with_their_payload_and_a_queue_is_one_verb() {
+    let request = |op: &str, extra: Value| -> Request {
+        let mut value = json!({
+            "op": op, "node": "n", "session": "s", "boot": "b", "pane": "w1:p1",
+            "instance": codex(), "id": ID, "text": "",
+        });
+        for (key, field) in extra.as_object().unwrap() {
+            value[key] = field.clone();
+        }
+        serde_json::from_value(value).unwrap()
+    };
+    let payload = r#"{"dialogId":"percx_call_1","decision":"once"}"#;
+    for (op, word) in [
+        ("abort", "abort"),
+        ("dialogs", "dialogs"),
+        ("promote", "promote"),
+        ("dialog_submit", "submit"),
+        ("dialog_cancel", "cancel"),
+    ] {
+        let step = codex_step(&request(op, json!({})), "", payload);
+        assert!(
+            step.contains(&format!(
+                "python3 - \"$codex\" {word} {} {} auto {} {} {} <<'HERDLINE_CODEX_CTL'",
+                shell_quote(&codex().path),
+                shell_quote(ID),
+                shell_quote(""),
+                shell_quote("[]"),
+                shell_quote(payload),
+            )),
+            "{op}: {step}"
+        );
+    }
+    let step = codex_step(
+        &request("send", json!({"deliverAs": "queue", "text": "later"})),
+        "later",
+        "{}",
+    );
+    assert!(step.contains(&format!(
+        "send {} {} queue",
+        shell_quote(&codex().path),
+        shell_quote(ID)
+    )));
 }
 
 #[test]
@@ -412,17 +509,17 @@ fn the_codex_step_runs_the_daemon_client_with_quoted_arguments() {
         "deliverAs": "steer",
     }))
     .unwrap();
-    let step = codex_step(&request, &request.text);
-    // The proxy only, never a daemon start or a resume.
+    let step = codex_step(&request, &request.text, "{}");
+    // The proxy only, never a server start or a second agent on the session.
     assert!(step.contains(r#"[codex, "app-server", "proxy"]"#));
-    assert!(!step.contains("daemon start"));
-    assert!(!step.contains("thread/resume") && !step.contains("exec resume"));
+    assert!(!step.contains("daemon start") && !step.contains("exec resume"));
     assert!(step.contains(&format!(
-        r#"python3 - "$codex" send {} {} steer {} {} <<'HERDLINE_CODEX_CTL'"#,
+        r#"python3 - "$codex" send {} {} steer {} {} {} <<'HERDLINE_CODEX_CTL'"#,
         shell_quote(&codex().path),
         shell_quote(ID),
         shell_quote("it's $(rm -rf ~)"),
         shell_quote("[]"),
+        shell_quote("{}"),
     )));
 }
 

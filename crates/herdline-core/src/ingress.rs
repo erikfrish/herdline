@@ -343,8 +343,25 @@ fn run_json(
             request.dialog_id.as_deref(),
             &answer,
         )
+        .map(|reply| {
+            if basic && request.op == Op::State {
+                with_basic(reply, &endpoint)
+            } else {
+                reply
+            }
+        })
         .ok_or(Error::BadReply),
     }
+}
+
+/// A state `reply` from an endpoint on the basic profile, naming what that
+/// endpoint takes: the app offers Steer and Stop from this, never by guess.
+fn with_basic(reply: String, endpoint: &Endpoint) -> String {
+    let Ok(mut reply) = serde_json::from_str::<Value>(&reply) else {
+        return reply;
+    };
+    reply["basic"] = json!({"caps": endpoint.caps, "ops": endpoint.ops});
+    reply.to_string()
 }
 
 /// Whether `request` can go to an endpoint whose agent lacks the queue and
@@ -987,8 +1004,8 @@ fn rsplit<'a>(bytes: &'a [u8], marker: &[u8]) -> Option<(&'a [u8], &'a [u8])> {
 }
 
 mod control;
-pub(crate) use control::failed as control_failed;
 pub(crate) use control::ControlOp;
+pub(crate) use control::failed as control_failed;
 pub use control::{Control, control};
 
 #[cfg(test)]

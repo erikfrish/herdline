@@ -1,6 +1,7 @@
 package io.github.erikfrish.herdline.ui.session
 
 import io.github.erikfrish.herdline.R
+import io.github.erikfrish.herdline.core.BasicEndpoint
 import io.github.erikfrish.herdline.core.ComposerCheck
 import io.github.erikfrish.herdline.core.Connection
 import io.github.erikfrish.herdline.data.Node
@@ -50,9 +51,9 @@ class IngressRouteTest {
         // OpenCode's inbox is its running server's own; only it queues on Send.
         assertTrue(agentNamed("OpenCode", Harness.endpointAgents))
         assertTrue(agentNamed("OpenCode", Harness.queueAgents))
-        // Codex's queue is its running app-server daemon's own.
+        // Codex's queue is its shared app-server's own (thread/queue).
         assertTrue(agentNamed("CODEX", Harness.endpointAgents))
-        assertFalse(agentNamed("codex", Harness.queueAgents))
+        assertTrue(agentNamed("codex", Harness.queueAgents))
         assertFalse(agentNamed("claude", Harness.endpointAgents))
         assertFalse(agentNamed(null, Harness.endpointAgents))
         assertFalse(agentNamed(null, Harness.queueAgents))
@@ -70,9 +71,38 @@ class IngressRouteTest {
         assertFalse(sendQueues(reading = true, instance = opencode, probe = null))
         assertFalse(sendQueues(reading = true, instance = opencode, probe = IngressProbe.Unusable("needs_server")))
         assertFalse(sendQueues(reading = false, instance = opencode, probe = working))
-        // A runtime without a queue verb never shows it.
-        assertFalse(sendQueues(reading = true, instance = instance.copy(agent = "codex"), probe = working))
+        // Codex queues on its shared server too; a runtime without a queue verb never shows it.
+        assertTrue(sendQueues(reading = true, instance = instance.copy(agent = "codex"), probe = working))
         assertFalse(sendQueues(reading = true, instance = instance, probe = working))
+    }
+
+    @Test
+    fun aBasicOmpEndpointSteersOnlyWorkingAndOnlyWhereItListsSteerBasic() {
+        val steers = BasicEndpoint(setOf("send_basic", "steer_basic", "commands"), emptySet())
+        val sendOnly = BasicEndpoint(setOf("send_basic"), emptySet())
+        val working = IngressState(idle = false, queued = emptyList())
+        val idle = IngressState(idle = true, queued = emptyList())
+        // Working with steer_basic: Steer is offered, and Send does not queue.
+        assertTrue(endpointSteerReady(true, instance, IngressProbe.Live(working, steers)))
+        assertFalse(sendQueues(true, instance, IngressProbe.Live(working, steers)))
+        // Idle sends; no steer_basic means no Steer, however it works.
+        assertFalse(endpointSteerReady(true, instance, IngressProbe.Live(idle, steers)))
+        assertFalse(endpointSteerReady(true, instance, IngressProbe.Live(working, sendOnly)))
+        // The queue list stays hidden: the basic profile has no queue hooks.
+        assertEquals(QueuePanel.Hidden, queuePanel(IngressProbe.Live(working, steers)))
+        // The slot wears Steer, enabled, on the endpoint route; idle it wears Send.
+        val gates = slotGates(
+            free = true, sendGate = ComposerCheck.Gate(true, null), check = null, paneWorking = true,
+            endpoint = true, endpointSteer = true, probe = IngressProbe.Live(working, steers), bound = true, staged = false, steers = true,
+        )
+        assertTrue(gates.steerRoute)
+        assertTrue(gates.steerEnabled)
+        val noSteer = slotGates(
+            free = true, sendGate = ComposerCheck.Gate(true, null), check = null, paneWorking = true,
+            endpoint = true, endpointSteer = false, probe = IngressProbe.Live(working, sendOnly), bound = true, staged = false, steers = true,
+        )
+        assertFalse(noSteer.steerRoute)
+        assertFalse(noSteer.steerEnabled)
     }
 
     @Test

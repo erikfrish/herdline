@@ -119,9 +119,12 @@ abstract class ModelControl(
     }
 }
 
+/** The native core's reason for a Codex that is not on the shared app-server (`codex_not_attached`). */
+private const val NOT_ATTACHED = "codex_not_attached"
+
 /**
- * OpenCode's and Kilo's model controls for one pane, over the control script of their own server
- * (`models`, `set_model`, `set_thinking`, `context`). Their asks and permissions are ordinary Chat
+ * OpenCode's, Kilo's and a shared-server Codex's model controls for one pane, over the control script of their own
+ * server (`models`, `set_model`, `set_thinking`, `context`). Their asks and permissions are ordinary Chat
  * dialogs, so there is nothing of OMP's slash commands or ask line here. The effort is the model's
  * variant; its first level, `default`, is none. Kilo keeps a pick on the host and sends it with the
  * next prompt, which the chip already shows.
@@ -130,10 +133,25 @@ class ServerAgentControl(
     send: suspend (op: String, extra: Map<String, Any>) -> String?,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) : ModelControl(send, scope) {
+    private val _notAttached = MutableStateFlow(false)
+
+    /**
+     * A Codex whose TUI is not attached to the shared app-server (started by hand, not `codex --remote`):
+     * nothing here reaches it, and Chat says once that Herdline's New tab starts one that is controllable.
+     */
+    val notAttached: StateFlow<Boolean> = _notAttached
+
+    override fun reset() {
+        super.reset()
+        _notAttached.value = false
+    }
+
     override suspend fun refresh(commands: Boolean) {
         lock.withLock {
             if (_supported.value == false) return@withLock
-            take(OmpControlJson.models(send("models", emptyMap()))) { _models.value = it }
+            val models = OmpControlJson.models(send("models", emptyMap()))
+            _notAttached.value = models is OmpReply.Refused && models.reason == NOT_ATTACHED
+            take(models) { _models.value = it }
             if (_supported.value != true) return@withLock
             take(OmpControlJson.context(send("context", emptyMap()))) { _context.value = it }
         }

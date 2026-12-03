@@ -17,14 +17,22 @@
 //! Both engines go through their own control path over the host's exec
 //! channel, pinned to the exact session id the request names.
 //!
-//! Codex: the running app-server daemon, through `codex app-server proxy`
-//! (`agent_chat/codex_ctl.py`). The proxy connects to the daemon's control
-//! socket and never starts one, and a thread the daemon has not loaded is
-//! never acted on, so nothing here resumes a session or runs a second agent.
-//! Send starts a turn on an idle thread and steers a working one, as OMP's
-//! endpoint does; nothing is queued behind the user's back. Steer goes into
-//! the running turn, named by its id. The
-//! queue reads and withdraws by the app's request id, which travels as
+//! Codex: the shared app-server, through `codex app-server proxy`
+//! (`agent_chat/codex_ctl.py`; the control socket speaks WebSocket, which the
+//! script frames itself). The proxy connects to the control socket and never
+//! starts a server, and a thread the server has not loaded is never acted on,
+//! so nothing here resumes a session or runs a second agent. Only a TUI
+//! attached to that server (`codex --remote unix://<socket>`, which
+//! Herdline's New tab starts after [`crate::launchers::ensure_codex_server`])
+//! has its thread there; one started by hand runs an embedded server and
+//! reports [`absent`], so its send and Stop take the PTY route. Send starts a
+//! turn on an idle thread and steers a working one, as OMP's endpoint does;
+//! Queue adds behind the turn (`thread/queue/add`) and Promote steers a
+//! queued entry into it. Stop is `turn/interrupt`. Approvals and questions
+//! are dialogs (`item/*/requestApproval`, `item/tool/requestUserInput`), read
+//! and answered by rejoining the loaded thread without overrides. The model
+//! list, the effort and the context meter are [`server_control`]'s. The queue
+//! reads and withdraws by the app's request id, which travels as
 //! `clientUserMessageId`, and Status finds that id in the queue or the turns.
 //!
 //! OpenCode (`agent_chat/opencode_ctl.py`, pinned to v2.2.7 fedc6f2): the
@@ -142,17 +150,10 @@ pub fn run(exec: &Exec, source: BackendSource<'_>, request: Request) -> Result<S
         Op::Dialogs | Op::DialogSubmit | Op::DialogCancel | Op::Abort
     );
     match engine {
-        // Dialogs, Stop, Promote and children have no Codex path here: a
-        // truthful absence of that op, not a request Kotlin may treat as done.
-        Engine::Codex if control || matches!(request.op, Op::Promote | Op::Children) => {
+        // Codex has no sessions of its own to list: a truthful absence of
+        // that op, not a request Kotlin may treat as done.
+        Engine::Codex if request.op == Op::Children => {
             return Ok(unsupported_op(request.op).to_string());
-        }
-        // Its daemon steers or starts a turn; it never queues behind one.
-        Engine::Codex if request.deliver_as == Some(DeliverAs::Queue) => {
-            return Ok(NoEndpoint::Unsupported {
-                missing: vec!["queue"],
-            }
-            .json());
         }
         // Kilo's v1 server (`kilo_ctl.py`) starts a turn on an idle session
         // or steers one at work; it has no queue behind the turn and nothing
@@ -268,7 +269,7 @@ pub fn run(exec: &Exec, source: BackendSource<'_>, request: Request) -> Result<S
     // past it the engine step (or `bound` when there is no step to run).
     let mut media = None;
     let step = match engine {
-        Engine::Codex => codex_step(&request, &text),
+        Engine::Codex => codex_step(&request, &text, submitted.as_deref().unwrap_or("{}")),
         Engine::Kilo if !control => {
             if request.op == Op::Send && !request.attachments.is_empty() {
                 media = Some(media_input(&request)?);
@@ -327,9 +328,13 @@ pub fn run(exec: &Exec, source: BackendSource<'_>, request: Request) -> Result<S
         }
     };
     let answer = match (engine, word.split_once('\t')) {
-        (Engine::Codex, Some((word, payload))) => {
-            codex_reply(word, payload, request.op, &request.id)?
-        }
+        (Engine::Codex, Some((word, payload))) => codex_reply(
+            word,
+            payload,
+            request.op,
+            &request.id,
+            request.dialog_id.as_deref().unwrap_or(""),
+        )?,
         // The verifier refused before the client ran, or nothing answered.
         (Engine::Codex, None) => {
             gate_reply(&word, request.op).map_or_else(|| unreadable(request.op, &request.id), Ok)?
@@ -348,18 +353,28 @@ pub fn run(exec: &Exec, source: BackendSource<'_>, request: Request) -> Result<S
 /// its word and its JSON payload. Only words said before any change was
 /// asked of the thread give a definite "nothing sent"; an admission is
 /// accepted only on the daemon's own answer naming our request.
-fn codex_reply(word: &str, payload: &str, op: Op, id: &str) -> Result<Value> {
+fn codex_reply(word: &str, payload: &str, op: Op, id: &str, dialog_id: &str) -> Result<Value> {
     let payload: Value = serde_json::from_str(payload).map_err(|_| Error::BadReply)?;
     let live = |mut value: Value| {
         value["endpoint"] = json!("live");
         value
     };
     Ok(match word {
-        // No daemon for this user, no CLI, or a thread the daemon has not
-        // loaded (the pane's TUI runs its own app server): this route does
-        // not reach the pane's agent, so the caller's validated PTY route
-        // takes the send, as for any agent without an endpoint.
-        "nodaemon" | "cli" | "notloaded" => absent(),
+        // No shared server for this user, no CLI, or a thread the server
+        // has not loaded (a TUI started by hand runs its own app server,
+        // not `codex --remote`): this route does not reach the pane's
+        // agent, so the caller's validated PTY route takes the send and the
+        // Stop, as for any agent without an endpoint. What only the server
+        // can do is said as unusable, never an absence that falls through.
+        "nodaemon" | "cli" | "notloaded"
+            if matches!(
+                op,
+                Op::Send | Op::Status | Op::State | Op::Withdraw | Op::Abort
+            ) =>
+        {
+            absent()
+        }
+        "nodaemon" | "cli" | "notloaded" => unavailable("codex_not_attached"),
         // The daemon is there and would not speak, or cannot serve the
         // thread: nothing reached the thread.
         "daemon" => unavailable("codex_daemon"),
@@ -379,6 +394,24 @@ fn codex_reply(word: &str, payload: &str, op: Op, id: &str) -> Result<Value> {
             "withdrawn": payload["withdrawn"],
             "state": payload["state"],
         })),
+        "aborted" if op == Op::Abort => match payload.as_bool() {
+            Some(aborted) => live(json!({"aborted": aborted})),
+            None => return Err(Error::BadReply),
+        },
+        "promoted" if op == Op::Promote => match payload.as_bool() {
+            Some(promoted) => live(json!({"id": id, "promoted": promoted})),
+            None => return Err(Error::BadReply),
+        },
+        "dialogs" if op == Op::Dialogs => {
+            live(json!({"dialogs": dialog_list_of(&payload, false)?}))
+        }
+        "dialogs_more" if op == Op::Dialogs => {
+            live(json!({"dialogs": dialog_list_of(&payload, true)?, "more": true}))
+        }
+        "submitted" | "not_open" | "invalid" if op == Op::DialogSubmit => {
+            submit_result(dialog_id, word)
+        }
+        "cancelled" | "not_open" if op == Op::DialogCancel => submit_result(dialog_id, word),
         _ => match op {
             Op::Send => uncertain(id),
             _ => return Err(Error::BadReply),
@@ -511,6 +544,10 @@ fn control_reply(line: &str, op: Op, id: &str, dialog_id: &str) -> Result<Value>
 /// a snapshot said to have more holds exactly [`MAX_DIALOGS`].
 fn dialog_list(payload: &str, more: bool) -> Result<Value> {
     let dialogs: Value = serde_json::from_str(payload).map_err(|_| Error::BadReply)?;
+    dialog_list_of(&dialogs, more)
+}
+
+fn dialog_list_of(dialogs: &Value, more: bool) -> Result<Value> {
     let named = dialogs.as_array().is_some_and(|all| {
         (!more || all.len() == MAX_DIALOGS)
             && all
@@ -522,7 +559,7 @@ fn dialog_list(payload: &str, more: bool) -> Result<Value> {
                 })
     });
     if named {
-        Ok(dialogs)
+        Ok(dialogs.clone())
     } else {
         Err(Error::BadReply)
     }
@@ -620,40 +657,63 @@ fn hook_pane(instance: &Identity) -> String {
 /// line, a word and a JSON payload ([`codex_reply`]). The client is found as
 /// the night route found the CLI, and speaks only to a daemon already
 /// running for this user.
-fn codex_step(request: &Request, text: &str) -> String {
+fn codex_step(request: &Request, text: &str, payload: &str) -> String {
     let op = match request.op {
         Op::Send => "send",
         Op::Status => "status",
         Op::State => "state",
         Op::Withdraw => "withdraw",
-        Op::Dialogs
-        | Op::DialogSubmit
-        | Op::DialogCancel
-        | Op::Abort
-        | Op::Promote
-        | Op::Children => unreachable!("answered as unsupported"),
+        Op::Promote => "promote",
+        Op::Abort => "abort",
+        Op::Dialogs => "dialogs",
+        Op::DialogSubmit => "submit",
+        Op::DialogCancel => "cancel",
+        Op::Children => unreachable!("answered as unsupported"),
     };
     let deliver = match request.deliver_as {
         Some(DeliverAs::Steer) => "steer",
+        Some(DeliverAs::Queue) => "queue",
         Some(DeliverAs::Auto) | None => "auto",
-        Some(DeliverAs::Queue) => unreachable!("answered as unsupported"),
     };
     let images: Vec<&str> = request
         .attachments
         .iter()
         .map(|a| a.path.as_str())
         .collect();
+    codex_command(
+        op,
+        &request.instance,
+        &request.id,
+        deliver,
+        text,
+        &images,
+        payload,
+    )
+}
+
+/// `codex_ctl.py` for one op of this exact thread, with the payload its op
+/// takes (a dialog's answer, a model or an effort).
+fn codex_command(
+    op: &str,
+    instance: &Identity,
+    id: &str,
+    deliver: &str,
+    text: &str,
+    images: &[&str],
+    payload: &str,
+) -> String {
     format!(
         r#"codex=$(command -v codex) || codex=$HOME/.codex/bin/codex
 [ -x "${{codex:-}}" ] || {{ printf 'cli\tnull\n'; exit 0; }}
 command -v python3 >/dev/null || {{ printf 'cli\tnull\n'; exit 0; }}
-python3 - "$codex" {op} {thread} {id} {deliver} {text} {images} <<'HERDLINE_CODEX_CTL'
+python3 - "$codex" {op} {thread} {id} {deliver} {text} {images} {payload} <<'HERDLINE_CODEX_CTL'
 {client}
 HERDLINE_CODEX_CTL"#,
-        thread = shell_quote(&request.instance.path),
-        id = shell_quote(&request.id),
+        thread = shell_quote(&instance.path),
+        id = shell_quote(id),
         text = shell_quote(text),
         images = shell_quote(&json!(images).to_string()),
+        payload = shell_quote(payload),
         client = crate::host_assets::AGENT_CHAT_CODEX_CTL,
     )
 }

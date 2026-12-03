@@ -19,6 +19,10 @@ pub(crate) const AGENT_CHAT_CODEX_CTL: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../host/py/agent_chat/codex_ctl.py"
 ));
+pub(crate) const AGENT_CHAT_CODEX_SERVER: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../host/py/agent_chat/codex_server.py"
+));
 pub(crate) const AGENT_CHAT_KILO_CTL: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../host/py/agent_chat/kilo_ctl.py"
@@ -81,6 +85,18 @@ pub(crate) const TRANSCRIPT_CORE_RESOLVE: &str = concat!(
     include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../host/py/transcript/core_resolve.py"
+    )),
+);
+/// The agent resolver, then the binder that names a shared-server Codex's thread.
+pub(crate) const TRANSCRIPT_CODEX_BIND: &str = concat!(
+    include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../host/py/transcript/core_agent.py"
+    )),
+    "\n",
+    include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../host/py/transcript/codex_bind.py"
     )),
 );
 pub(crate) const TRANSCRIPT_OMH_BIND: &str = include_str!(concat!(

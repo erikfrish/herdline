@@ -1173,16 +1173,24 @@ fn script(source: BackendSource<'_>, pane: &str, fetch: Option<Fetch>) -> String
             let session = shell_quote(session);
             // An OMH TUI pane names no session to Herdr (OMH keeps Herdr's
             // Hermes plugin from it): only there, [`OMH_BIND`] adds the
-            // session OMH's own live record holds for that TUI's pid.
+            // session OMH's own live record holds for that TUI's pid. A
+            // Codex on the shared app-server (`codex --remote`) likewise
+            // names none: [`CODEX_BIND`] asks the server.
             let report = format!(
                 r#"hl_pane=$("$herdr" --session {session} pane get {pane} </dev/null) || exit {EXIT_NO_PANE}
 hl_proc=$("$herdr" --session {session} pane process-info --pane {pane} </dev/null) || hl_proc='{{}}'
 case $hl_pane in *'"agent":"omh"'*)
     hl_bound=$(printf '%s\n@@proc\n%s\n' "$hl_pane" "$hl_proc" | python3 -c {omh}) && hl_pane=$hl_bound;;
 esac
+case $hl_pane in *'"agent":"codex"'*)
+    case $hl_pane in *'"agent_session"'*) ;; *)
+        hl_bound=$(printf '%s\n@@proc\n%s\n' "$hl_pane" "$hl_proc" | python3 -c {codex}) && hl_pane=$hl_bound;;
+    esac;;
+esac
 printf '%s\n\n@@proc\n%s\n' "$hl_pane" "$hl_proc"
 "#,
                 omh = shell_quote(OMH_BIND),
+                codex = shell_quote(CODEX_BIND),
             );
             let script = format!(
                 r#"exec 2>/dev/null
@@ -1377,6 +1385,9 @@ pub(crate) const GEMINI_SOURCE: &str = gemini::binding::SOURCE;
 /// Names an OMH TUI pane's Hermes session from OMH's own live record, in
 /// Herdr's `agent_session` shape (`host/py/transcript/omh_bind.py`).
 const OMH_BIND: &str = crate::host_assets::TRANSCRIPT_OMH_BIND;
+/// Names the thread of a Codex attached to the shared app-server, in Herdr's
+/// `agent_session` shape (`host/py/transcript/codex_bind.py`).
+const CODEX_BIND: &str = crate::host_assets::TRANSCRIPT_CODEX_BIND;
 const CORE_GET: &str = crate::host_assets::TRANSCRIPT_CORE_GET;
 
 /// The linked core's incarnation, obtained from its local socket peer and Linux procfs.

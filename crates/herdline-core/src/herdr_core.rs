@@ -1286,6 +1286,22 @@ impl Core {
                 return Ok(json!({"started": false, "reason": "The omp-native mod, bun or omp is not installed on this host."}).to_string());
             };
             params["native"] = json!({"bun": bun, "omp": omp, "home": home});
+        } else if kind == "codex" {
+            // A template of the name would start a Codex the phone cannot
+            // control: it runs attached to the shared app-server instead.
+            let host = self.core_host()?;
+            let Some((_, exe)) = host.agents.iter().find(|(k, _)| *k == kind) else {
+                return Ok(
+                    json!({"started": false, "reason": "This program was not found on the host."})
+                        .to_string(),
+                );
+            };
+            let socket = match launchers::ensure_codex_server(&self.exec()?)? {
+                Ok(socket) => socket,
+                Err(reason) => return Ok(json!({"started": false, "reason": reason}).to_string()),
+            };
+            params["exe"] = json!(exe);
+            params["args"] = json!(launchers::codex_remote_args(&socket));
         } else if Agent::parse(kind).is_some() && !self.templates()?.iter().any(|(n, _)| n == kind)
         {
             // A plain agent: its absolute path as the host's shell finds it.

@@ -30,6 +30,19 @@ class HarnessTest {
     }
 
     @Test
+    fun codex_on_the_shared_server_steers_queues_and_stops_by_its_server() {
+        val codex = Harness.of("codex")
+        assertEquals(SendRoute.Endpoint, codex.send)
+        assertEquals(StopRoute.Server, codex.stop)
+        assertTrue("codex" in Harness.queueAgents)
+        assertTrue("codex" in Harness.steerAgents)
+        assertEquals(Cell.Unverified(), codex.cell(HarnessKey.SteerQueue))
+        assertEquals(Cell.Unverified(), codex.cell(HarnessKey.Questions))
+        // The shared-server probe is OpenCode's and Kilo's: Codex's rows never turn into "needs a server".
+        assertEquals(Shown.Claim(codex.cell(HarnessKey.Send)), shown("codex", HarnessKey.Send, live = true, runtime = HarnessRuntime(server = ServerProbe.Missing)))
+    }
+
+    @Test
     fun an_unread_or_unknown_agent_never_offers_chat_only_its_terminal() {
         for (name in listOf("agy", "Droid", "not-an-agent", "")) {
             val other = Harness.of(name)

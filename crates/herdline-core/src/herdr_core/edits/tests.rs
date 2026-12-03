@@ -144,3 +144,31 @@ fn the_native_panel_runs_the_mods_host_like_the_desktop_does() {
     assert_eq!(native_run(&spec, "x", "").unwrap().1["props"]["cwd"], "/h");
     assert!(native_run(&json!({"bun": "bun", "omp": "/o", "home": "/h"}), "x", "").is_none());
 }
+
+#[test]
+fn a_launch_argv_is_the_absolute_program_and_its_plain_arguments_only() {
+    let socket = "unix:///h/.codex/app-server-control/app-server-control.sock";
+    assert_eq!(
+        launch_argv(&json!("/usr/bin/codex"), &json!(["--remote", socket])),
+        Some(Some(json!(["/usr/bin/codex", "--remote", socket])))
+    );
+    // No arguments: the program alone, as before.
+    assert_eq!(
+        launch_argv(&json!("/usr/bin/pi"), &Value::Null),
+        Some(Some(json!(["/usr/bin/pi"])))
+    );
+    // No program named: the launch keeps its template argv.
+    assert_eq!(launch_argv(&Value::Null, &json!(["--remote"])), None);
+    // Refused, never trimmed to something else.
+    let nine: Vec<Value> = (0..9).map(|n| json!(n.to_string())).collect();
+    for (exe, args) in [
+        (json!("codex"), json!([])),
+        (json!("/a\0b"), json!([])),
+        (json!("/usr/bin/codex"), json!("--remote")),
+        (json!("/usr/bin/codex"), json!(["--remote", 1])),
+        (json!("/usr/bin/codex"), json!(["a\0b"])),
+        (json!("/usr/bin/codex"), Value::Array(nine)),
+    ] {
+        assert_eq!(launch_argv(&exe, &args), Some(None), "{exe} {args}");
+    }
+}

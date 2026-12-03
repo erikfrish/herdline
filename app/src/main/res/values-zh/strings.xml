@@ -532,4 +532,5 @@
     <string name="chat_edit_message">编辑后重新发送</string>
     <string name="chat_claude_hook_hint">在手机上回答 Claude 的权限提示</string>
     <string name="chat_claude_hook_install">安装</string>
+    <string name="chat_codex_attach_hint">这个 Codex 不是由 Herdline 启动的，这里只能查看。从“新建”标签页启动的 Codex 可以在手机上控制。</string>
 </resources>

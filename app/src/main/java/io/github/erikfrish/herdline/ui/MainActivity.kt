@@ -95,7 +95,8 @@ import io.github.erikfrish.herdline.ui.theme.palette
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
-    private val opened = mutableStateOf<Pair<String, String?>?>(null)
+    private val opened = mutableStateOf<OpenTarget?>(null)
+    private val agentsRequested = mutableStateOf(false)
 
     override fun attachBaseContext(base: Context) = super.attachBaseContext(AppLanguages.wrap(base))
 
@@ -133,7 +134,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalDensity provides Density(base.density * settings.uiScale, base.fontScale)) {
                     // Test tags double as resource ids, so UiAutomator end-to-end tests can find them.
                     Box(Modifier.semantics { testTagsAsResourceId = true }) {
-                        Root(app, dark, opened)
+                        Root(app, dark, opened, agentsRequested)
                     }
                 }
             }
@@ -146,8 +147,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handle(intent: Intent?) {
-        val node = intent?.getStringExtra(EXTRA_NODE) ?: return
-        opened.value = node to intent.getStringExtra(EXTRA_PANE)
+        intent ?: return
+        when (val target = launchTarget(
+            intent.getStringExtra(EXTRA_NODE), intent.getStringExtra(EXTRA_PANE),
+            intent.getBooleanExtra(EXTRA_CHAT, false), intent.getBooleanExtra(EXTRA_AGENTS, false),
+        )) {
+            is LaunchTarget.Session -> opened.value = OpenTarget(target.node, target.pane, target.chat)
+            LaunchTarget.Agents -> {
+                opened.value = null
+                agentsRequested.value = true
+            }
+            null -> Unit
+        }
     }
 
     override fun onStart() {
@@ -168,15 +179,44 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val EXTRA_NODE = "node"
         private const val EXTRA_PANE = "pane"
+        private const val EXTRA_CHAT = "chat"
+        private const val EXTRA_AGENTS = "agents"
 
+        /** Opens [pane] of [nodeId] (the session alone when [pane] is null) and, for a pane, Chat if it has Chat. */
         fun intent(context: Context, nodeId: String, pane: String?) = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             .putExtra(EXTRA_NODE, nodeId)
             .putExtra(EXTRA_PANE, pane)
+            .putExtra(EXTRA_CHAT, pane != null)
+
+        /** Opens the Agents list. */
+        fun agentsIntent(context: Context) = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .putExtra(EXTRA_AGENTS, true)
     }
 }
 
 private const val START = "hosts"
+
+/** A session to open: [pane] focused in it, and Chat on that pane when [chat] and the pane has Chat. */
+internal data class OpenTarget(val node: String, val pane: String?, val chat: Boolean = false)
+
+/** Where a launching intent's extras lead. */
+internal sealed interface LaunchTarget {
+    data class Session(val node: String, val pane: String?, val chat: Boolean) : LaunchTarget
+    data object Agents : LaunchTarget
+}
+
+/**
+ * The destination the extras of a launching intent name: a node's session
+ * (Chat only with a pane), else the Agents list, else none (a plain launch
+ * keeps whatever was open).
+ */
+internal fun launchTarget(node: String?, pane: String?, chat: Boolean, agents: Boolean): LaunchTarget? = when {
+    node != null -> LaunchTarget.Session(node, pane, chat && pane != null)
+    agents -> LaunchTarget.Agents
+    else -> null
+}
 
 /** The form routes: the node editor and import. */
 internal fun isForm(route: String): Boolean = route == "import" || route.startsWith("edit:")
@@ -204,7 +244,7 @@ internal fun formsLeaving(old: List<String>, next: List<String>): Set<String> =
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<Pair<String, String?>?>) {
+private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarget?>, agentsRequested: MutableState<Boolean>) {
     var stack by rememberSaveable(
         stateSaver = Saver(
             save = { routes -> routes.joinToString(" ") },
@@ -239,7 +279,7 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<Pair<Stri
     }
 
     fun openSession(nodeId: String, pane: String?) {
-        opened.value = pane?.let { nodeId to it }
+        opened.value = pane?.let { OpenTarget(nodeId, it) }
         replace(listOf(START, "session:$nodeId"))
     }
 
@@ -254,13 +294,21 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<Pair<Stri
         ),
     ) { mutableStateOf<Pair<String, String?>?>(null) }
 
+    // A summary notification opens the Agents list, once.
+    LaunchedEffect(agentsRequested.value) {
+        if (agentsRequested.value) {
+            agentsRequested.value = false
+            replace(listOf(START, "inbox"))
+        }
+    }
+
     // A notification or deep link opens the pane as a session pushed on Hosts.
     // Once its session has left the stack, the same notification opens it again.
     // A pair that arrives while its session already shows is applied too (the
     // session focuses the pane itself); left pending, the next push would
     // rebuild the stack under it.
     LaunchedEffect(opened.value, connections, stack, appliedOpened) {
-        opened.value?.let { (nodeId, pane) ->
+        opened.value?.let { (nodeId, pane, _) ->
             val pair = nodeId to pane
             val inStack = "session:$nodeId" in stack
             if (connections.containsKey(nodeId) && (!inStack || appliedOpened != pair)) {
@@ -341,11 +389,12 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<Pair<Stri
                     LaunchedEffect(target) { pop() }
                 } else {
                     androidx.compose.runtime.key(connection.node.session) {
-                        val requested = opened.value?.takeIf { it.first == nodeId }
+                        val requested = opened.value?.takeIf { it.node == nodeId }
                         SessionScreen(
                             app = app,
                             connection = connection,
-                            focusPane = requested?.second,
+                            focusPane = requested?.pane,
+                            focusChat = requested?.chat == true,
                             onFocusPaneRead = { if (opened.value == requested) opened.value = null },
                             dark = dark,
                             onLeave = {

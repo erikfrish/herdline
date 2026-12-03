@@ -68,4 +68,21 @@ class AgentControlTest {
         assertEquals("opus", c.models.value?.current?.id)
         c.close()
     }
+
+    @Test
+    fun `a Codex off the shared server says so until it is attached, and is no verdict on the pane`() = runBlocking {
+        var reply = """{"ok":false,"reason":"codex_not_attached"}"""
+        val c = control(mutableListOf()) { if (it == "models") reply else contextReply }
+        c.refresh()
+        assertTrue(c.notAttached.value)
+        assertNull(c.supported.value)
+        reply = modelsReply
+        c.refresh()
+        assertFalse(c.notAttached.value)
+        assertEquals(true, c.supported.value)
+        // Any other refusal is not that hint.
+        reply = """{"ok":false,"reason":"unavailable"}"""
+        c.refresh()
+        assertFalse(c.notAttached.value)
+    }
 }

@@ -534,7 +534,7 @@ private fun ChatContent(
         identity?.let { id -> ChatImages(kept.media, id) { connection.media(mediaRequest(pane, id, it)) } }
     }
     // OpenCode and Kilo ask through their own server: read it only while the agent waits on the user.
-    val serverAgent = identity?.agent == "opencode" || identity?.agent == "kilo"
+    val serverAgent = identity?.agent == "opencode" || identity?.agent == "kilo" || identity?.agent == "codex"
     val asked = status == AgentStatus.Blocked
     // An OMP read only through the host's probe has no control endpoint: no dialogs to answer, no Stop.
     val readOnlyProbe = identity?.readOnlyProbe == true
@@ -1099,5 +1099,5 @@ private const val ASK_POLL_MS = 2_000L
 /** Agents running Herdline's own hook, whose endpoint carries models, thinking, context and dialogs. */
 private val ENDPOINT_AGENTS = setOf("omp", "pi")
 
-/** Agents whose own server answers models, effort and context (opencode_ctl.py). */
-private val SERVER_CONTROL_AGENTS = setOf("opencode", "kilo")
+/** Agents whose own server answers models, effort and context (opencode_ctl.py, codex_ctl.py). */
+private val SERVER_CONTROL_AGENTS = setOf("opencode", "kilo", "codex")

@@ -407,7 +407,7 @@ class ConnectionService : Service() {
             summary.working > 0 -> LiveGlyph.Working
             else -> LiveGlyph.Done
         }
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val open = notes.openAgents()
         // Promoted the whole time it is current, idle included, so the Now Bar always holds it.
         val promote = summary.available
         notes.promotionRequested = promote

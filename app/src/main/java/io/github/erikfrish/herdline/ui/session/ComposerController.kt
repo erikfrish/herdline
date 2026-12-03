@@ -544,7 +544,7 @@ internal class ComposerController(
                 // the server lists nowhere waits by this record and the server's word only.
                 val kept = draft.copy(sent = sent, attachments = draft.attachments.filterNot { it.id in carried })
                 save(if (deliverAs == "steer" && agentNamed(instance.agent, Harness.unlistedSteerAgents)) kept.waitingSteer(id, instance.path) else kept)
-                outcome.state?.let { probeEpoch++; probeRead = ProbeRead(instance, IngressProbe.Live(it)) }
+                outcome.state?.let { probeEpoch++; probeRead = ProbeRead(instance, IngressProbe.Live(it, (probe as? IngressProbe.Live)?.basic)) }
                 // Waiting in the agent's queue, it is shown there (with Withdraw); a pale bubble would say it twice.
                 if (outcome.state?.queued?.any { it.requestId == id } == true) posted?.let { outbox?.unsend(key.pane, it) }
             } else {

@@ -175,6 +175,61 @@ fn found(text: &str) -> Vec<(&'static str, &'static str)> {
         .collect()
 }
 
+/// The command that makes sure the user's shared Codex app-server runs (see
+/// `codex_server.py`): the host's own `codex`, found as the probe found it.
+/// Its last line is [`parse_codex_server`]'s input.
+pub fn codex_server_command() -> String {
+    format!(
+        r#"PATH="$HOME/.bun/bin:$HOME/.local/bin:$PATH"
+codex=$(command -v codex 2>/dev/null) || {{ printf 'FAIL missing\n'; exit 0; }}
+case $codex in /*) ;; *) printf 'FAIL missing\n'; exit 0;; esac
+command -v python3 >/dev/null 2>&1 || {{ printf 'FAIL python\n'; exit 0; }}
+python3 - "$codex" <<'HERDLINE_CODEX_SERVER'
+{}
+HERDLINE_CODEX_SERVER
+"#,
+        crate::host_assets::AGENT_CHAT_CODEX_SERVER
+    )
+}
+
+/// The control socket a Codex must attach to (`codex --remote unix://…`),
+/// or why the shared server is not there, in words for the launcher.
+pub fn parse_codex_server(output: &ssh::Output) -> std::result::Result<String, String> {
+    let text = String::from_utf8_lossy(&output.tail);
+    let line = text.lines().rev().find(|line| !line.trim().is_empty());
+    match line.map(str::trim_end) {
+        Some(line)
+            if output.exit_status == Some(0)
+                && line.strip_prefix("SOCK /").is_some_and(|path| {
+                    !path.is_empty() && !path.chars().any(char::is_control)
+                }) =>
+        {
+            Ok(line["SOCK ".len()..].to_owned())
+        }
+        Some("FAIL missing") => Err("Codex was not found on the host.".to_owned()),
+        _ => Err(
+            "Codex's shared app-server could not be started, so a Codex started here could not be controlled from Chat."
+                .to_owned(),
+        ),
+    }
+}
+
+/// Makes sure the shared app-server runs and names its socket; `Err` holds
+/// the reason the launcher shows.
+pub fn ensure_codex_server(exec: &ssh::Exec) -> Result<std::result::Result<String, String>> {
+    let output = exec.run(
+        sh(&codex_server_command()),
+        Duration::from_secs(150),
+        OUTPUT_LIMIT,
+    )?;
+    Ok(parse_codex_server(&output))
+}
+
+/// The arguments that attach a Codex started here to the shared app-server.
+pub fn codex_remote_args(socket: &str) -> Vec<String> {
+    vec!["--remote".to_owned(), format!("unix://{socket}")]
+}
+
 /// Start only the newly created pane that the caller fenced, through Herdr's
 /// public CLI (agent.start is not offered on the mobile client endpoint).
 pub fn start(
@@ -195,22 +250,35 @@ pub fn start(
     {
         return Err(crate::Error::BadReply);
     }
+    let args = if kind == "codex" {
+        // Controllable from Chat only on the shared app-server: no
+        // override flag, just `--remote`.
+        match ensure_codex_server(exec)? {
+            Ok(socket) => codex_remote_args(&socket),
+            Err(reason) => return Ok(json!({"started": false, "reason": reason}).to_string()),
+        }
+    } else {
+        Vec::new()
+    };
     let script = format!(
         r#"herdr=
 {candidates}
     if [ -n "$path" ] && [ -x "$path" ]; then herdr=$path; break; fi
 done
 [ -n "$herdr" ] || exit 127
-python3 - "$herdr" {session} {pane} {tab} {terminal} {kind} {name} <<'HERDLINE_START'
+python3 - "$herdr" {session} {pane} {tab} {terminal} {kind} {name} {args} <<'HERDLINE_START'
 import json, subprocess, sys
-herdr, session, pane, tab, terminal, kind, name = sys.argv[1:]
+herdr, session, pane, tab, terminal, kind, name, args = sys.argv[1:]
 before = subprocess.run([herdr, '--session', session, 'pane', 'get', pane], stdin=subprocess.DEVNULL, capture_output=True, timeout=15)
 if before.returncode:
     sys.exit(20)
 reported = json.loads(before.stdout)['result']['pane']
 if reported.get('terminal_id') != terminal or reported.get('tab_id') != tab or reported.get('agent'):
     sys.exit(21)
-result = subprocess.run([herdr, '--session', session, 'agent', 'start', name, '--kind', kind, '--pane', pane, '--timeout', '45000'], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=50)
+command = [herdr, '--session', session, 'agent', 'start', name, '--kind', kind, '--pane', pane, '--timeout', '45000']
+if json.loads(args):
+    command += ['--'] + json.loads(args)
+result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=50)
 data = result.stdout if result.stdout else result.stderr
 sys.stdout.buffer.write(data)
 sys.exit(result.returncode)
@@ -223,6 +291,7 @@ HERDLINE_START
         terminal = herdr_client::shell_quote(terminal),
         kind = herdr_client::shell_quote(kind),
         name = herdr_client::shell_quote(name),
+        args = herdr_client::shell_quote(&json!(args).to_string()),
     );
     let output = exec.run(sh(&script), Duration::from_secs(65), 32 * 1024)?;
     let envelope: Value = serde_json::from_slice(&output.tail)?;

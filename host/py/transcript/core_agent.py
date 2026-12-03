@@ -12,7 +12,12 @@ names a session decides, and a proof that names two sessions refuses:
 3. an explicit session id in the process's own argv;
 4. only for Claude and Codex: the one session of this working directory
    written since the process started, when no other process of that agent
-   runs there (a bare `claude` or `codex`).
+   runs there (a bare `claude` or `codex`);
+5. only for a Codex attached to the shared app-server (`codex --remote
+   unix://`), which holds no rollout open: the one thread that server has
+   loaded for this working directory, created since the process started,
+   when no other Codex runs there. The server is asked over its own control
+   socket, the standard one under CODEX_HOME.
 
 Nothing is guessed: no proof, or two sessions, or another agent in the same
 folder is a refusal, never the newest file. Only HOME and the agent's own
@@ -20,10 +25,12 @@ home variables of THIS shell's environment pick roots; another process's
 environment is not read. Every file named here lies inside HOME.
 """
 
+import base64
 import glob
 import json
 import os
 import re
+import socket
 import stat
 import sys
 import time
@@ -235,6 +242,9 @@ def rivals(agent, mine, cwd):
         if pid in mine or cwd_of(pid) != cwd:
             continue
         argv = argv_of(pid)
+        if agent == "codex" and "app-server" in argv[1:3]:
+            # The shared server and its proxies are not a second TUI.
+            continue
         if launches(agent, argv) or (agent == "hermes" and omh_tui(argv)):
             # A child of one of ours (a Node wrapper's own binary) is ours.
             parent = stat_fields(pid)
@@ -386,6 +396,154 @@ def claude(subject):
     return "id", one(fresh)
 
 
+REMOTE_WAIT = 5.0
+
+
+class Ws:
+    """A minimal client of Codex's app-server control socket: WebSocket text
+    frames of JSON-RPC over a Unix socket, every wait bounded."""
+
+    def __init__(self, path):
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.settimeout(REMOTE_WAIT)
+        try:
+            self.sock.connect(path)
+            key = base64.b64encode(os.urandom(16)).decode()
+            self.sock.sendall(
+                (
+                    "GET / HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                    "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n" % key
+                ).encode()
+            )
+            self.buf = b""
+            while b"\r\n\r\n" not in self.buf:
+                self.buf += self.more()
+            head, self.buf = self.buf.split(b"\r\n\r\n", 1)
+            if not head.startswith(b"HTTP/1.1 101"):
+                raise OSError("handshake")
+        except (OSError, ValueError):
+            self.sock.close()
+            raise Refused(NOT_FOUND)
+        self.last = 0
+
+    def more(self):
+        chunk = self.sock.recv(65536)
+        if not chunk:
+            raise OSError("closed")
+        return chunk
+
+    def send(self, message):
+        data = json.dumps(message).encode()
+        mask = os.urandom(4)
+        if len(data) < 126:
+            head = bytes([0x81, 0x80 | len(data)])
+        elif len(data) < 65536:
+            head = bytes([0x81, 0xFE]) + len(data).to_bytes(2, "big")
+        else:
+            head = bytes([0x81, 0xFF]) + len(data).to_bytes(8, "big")
+        self.sock.sendall(head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+
+    def frame(self):
+        while True:
+            buf = self.buf
+            if len(buf) >= 2:
+                size, at = buf[1] & 0x7F, 2
+                if size == 126 and len(buf) >= 4:
+                    size, at = int.from_bytes(buf[2:4], "big"), 4
+                elif size == 127 and len(buf) >= 10:
+                    size, at = int.from_bytes(buf[2:10], "big"), 10
+                elif size >= 126:
+                    size = None
+                if size is not None and len(buf) >= at + size:
+                    self.buf = buf[at + size :]
+                    return buf[0] & 0x0F, buf[at : at + size]
+            self.buf += self.more()
+
+    def call(self, method, params=None):
+        """The result of one request, or None on an error answer."""
+        self.last += 1
+        self.send({"id": self.last, "method": method, "params": params or {}})
+        for _ in range(200):
+            opcode, data = self.frame()
+            if opcode == 8:
+                raise OSError("closed")
+            if opcode != 1:
+                continue
+            msg = json.loads(data)
+            if isinstance(msg, dict) and msg.get("id") == self.last and "method" not in msg:
+                result = msg.get("result")
+                return result if isinstance(result, dict) else None
+        raise OSError("no answer")
+
+    def close(self):
+        self.sock.close()
+
+
+def remote_socket(argv):
+    """The standard control socket when `argv` attaches to it (`--remote
+    unix://` or `unix://<that path>`), else None: no other endpoint is spoken to."""
+    value = option(argv, ["--remote"])
+    if value is None or not value.startswith("unix://"):
+        return None
+    # The socket itself is a link to a runtime folder outside HOME: only the
+    # folder holding the link is checked to lie inside it.
+    standard = os.path.join(own_dir("CODEX_HOME", ".codex", "app-server-control"), "app-server-control.sock")
+    named = value[len("unix://") :]
+    if named and named != standard and os.path.realpath(named) != os.path.realpath(standard):
+        raise Refused(OUTSIDE)
+    return standard
+
+
+def thread_time(tid):
+    """Seconds a thread was made, from its UUIDv7 id (Codex's own thread ids
+    carry their creation time), or None for any other id. The server's own
+    `createdAt` of a thread with no turn yet is the time it is read, so it
+    proves nothing."""
+    digits = tid.replace("-", "")
+    if len(digits) != 32 or digits[12] != "7":
+        return None
+    return int(digits[:12], 16) / 1000.0
+
+
+def remote_thread(subject, path):
+    """The one thread the shared server has loaded for this TUI: this working
+    directory, a TUI's own (not a subagent's or a fork), made since the
+    process started. Nothing else says which loaded thread a TUI holds, so
+    none or two is a refusal."""
+    begin = started(subject.start)
+    found = set()
+    ws = Ws(path)
+    try:
+        info = {"clientInfo": {"name": "herdline", "version": "1"}, "capabilities": {"experimentalApi": True}}
+        if ws.call("initialize", info) is None:
+            raise Refused(NOT_FOUND)
+        ws.send({"method": "initialized"})
+        loaded = ws.call("thread/loaded/list", {})
+        ids = loaded.get("data") if isinstance(loaded, dict) else None
+        if not isinstance(ids, list):
+            raise Refused(NOT_FOUND)
+        for tid in ids[:64]:
+            if not isinstance(tid, str) or not re.fullmatch(UUID, tid):
+                continue
+            made = thread_time(tid)
+            if made is None or made < begin - 2:
+                continue
+            got = ws.call("thread/read", {"threadId": tid})
+            thread = got.get("thread") if isinstance(got, dict) else None
+            if (
+                isinstance(thread, dict)
+                and thread.get("cwd") == subject.cwd
+                and not thread.get("parentThreadId")
+                and not thread.get("forkedFromId")
+            ):
+                found.add(tid)
+    except (OSError, ValueError):
+        raise Refused(NOT_FOUND)
+    finally:
+        ws.close()
+    return one(found)
+
+
 def codex(subject):
     root = own_dir("CODEX_HOME", ".codex", "sessions")
     rollout = re.compile(r"^(?:[0-9]+/)*rollout-[^/]*?(%s)\.jsonl$" % UUID)
@@ -402,6 +560,11 @@ def codex(subject):
             return "id", following[0]
     if rivals("codex", set(subject.tree), subject.cwd):
         raise Refused(AMBIGUOUS)
+    remote = remote_socket(args)
+    if remote is not None:
+        # A TUI on the shared server holds no rollout open: the server names its thread.
+        subject.proof = "server"
+        return "id", remote_thread(subject, remote)
     begin = started(subject.start)
     fresh = set()
     for directory, _, files in os.walk(root):

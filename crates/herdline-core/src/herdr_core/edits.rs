@@ -179,6 +179,30 @@ fn launch_env(env: &Value) -> std::result::Result<Vec<(String, String)>, (String
     Ok(normalized)
 }
 
+/// The argv of a launch that names its own program: `None` when no `exe` is
+/// given, `Some(None)` when it or its `args` are not acceptable. `exe` must
+/// be an absolute path; `args` are at most eight plain strings (a Codex's
+/// `--remote unix://<socket>`).
+fn launch_argv(exe: &Value, args: &Value) -> Option<Option<Value>> {
+    let exe = exe.as_str()?;
+    if !exe.starts_with('/') || exe.contains('\0') {
+        return Some(None);
+    }
+    let mut argv = vec![json!(exe)];
+    if !args.is_null() {
+        let Some(args) = args.as_array().filter(|args| args.len() <= 8) else {
+            return Some(None);
+        };
+        for arg in args {
+            match arg.as_str().filter(|arg| !arg.contains('\0')) {
+                Some(arg) => argv.push(json!(arg)),
+                None => return Some(None),
+            }
+        }
+    }
+    Some(Some(Value::Array(argv)))
+}
+
 /// A create's `terminal.run`. The launch env goes on over the base env, so
 /// it wins on a shared key, as in Herdr 0.9.5, whose pane spawn applies its
 /// terminal env and then the launch env (`pane.rs:2393-2394`, `:105-107`,
@@ -578,13 +602,12 @@ impl Pump {
                 run["env"]["XDG_RUNTIME_DIR"] = json!(runtime);
             }
         }
-        let exe = &params["exe"];
-        if let Some(exe) = exe.as_str() {
-            if !exe.starts_with('/') || exe.contains('\0') {
+        if let Some(argv) = launch_argv(&params["exe"], &params["args"]) {
+            let Some(argv) = argv else {
                 self.refuse(&ui, "invalid", "invalid_params");
                 return Ok(());
-            }
-            run["argv"] = json!([exe]);
+            };
+            run["argv"] = argv;
         }
         let mut edit = edit;
         if kind == NATIVE_KIND {

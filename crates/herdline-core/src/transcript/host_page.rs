@@ -177,7 +177,8 @@ mod tests {
             &expect,
             &serde_json::json!({}),
         );
-        assert!(!script.contains("\"start\""), "{script}");
+        // The embedded resolvers name a `start` of their own; the identity's value is no part of it.
+        assert!(!script.contains("\"start\":77") && !script.contains("\"start\": 77"));
     }
 
     #[test]

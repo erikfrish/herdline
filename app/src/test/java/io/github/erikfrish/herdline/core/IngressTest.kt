@@ -1,6 +1,8 @@
 package io.github.erikfrish.herdline.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
@@ -117,6 +119,23 @@ class IngressTest {
             ingressProbe { """{"endpoint":"live","state":{"idle":true,"queued":[]}}""" }.getOrThrow(),
         )
         assertTrue(ingressProbe { """{"endpoint":"live"}""" }.isFailure)
+    }
+
+    @Test
+    fun aBasicEndpointsStateCarriesWhatItsSidecarLists() {
+        // The reply for OMP 19.4.1's sidecar: no queue or dialog hooks, no ops.
+        val caps = listOf("send_basic", "steer_basic", "commands", "models", "set_model", "set_thinking", "context", "ask_dialogs", "ask_answer", "ask_cancel")
+        val reply = """{"endpoint":"live","state":{"idle":false,"queued":[]},"basic":{"caps":${caps.joinToString(",", "[", "]") { "\"$it\"" }},"ops":[]}}"""
+        val probe = ingressProbe { reply }.getOrThrow() as IngressProbe.Live
+        assertFalse(probe.state.idle)
+        assertEquals(BasicEndpoint(caps.toSet(), emptySet()), probe.basic)
+        assertTrue(probe.basic!!.steers)
+        assertFalse(probe.basic!!.stops)
+        val stops = ingressProbe { """{"endpoint":"live","state":{"idle":true,"queued":[]},"basic":{"caps":["send_basic"],"ops":["abort"]}}""" }.getOrThrow() as IngressProbe.Live
+        assertFalse(stops.basic!!.steers)
+        assertTrue(stops.basic!!.stops)
+        // A full endpoint names no basic profile.
+        assertNull((ingressProbe { """{"endpoint":"live","state":{"idle":true,"queued":[]}}""" }.getOrThrow() as IngressProbe.Live).basic)
     }
 
     @Test

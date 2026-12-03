@@ -269,6 +269,8 @@ fun SessionScreen(
     app: HerdlineApp,
     connection: Connection,
     focusPane: String?,
+    /** The notification asked for Chat on [focusPane]; it opens there when the pane has Chat. */
+    focusChat: Boolean = false,
     onFocusPaneRead: () -> Unit,
     dark: Boolean,
     onLeave: () -> Unit,
@@ -923,13 +925,6 @@ fun SessionScreen(
             createdTab = null
         }
     }
-    // A later notification/deep link is also a one-shot local reading choice.
-    LaunchedEffect(connection, entered, focusPane, view?.boot) {
-        if (entered && live && focusPane != null) {
-            readHere(focusPane)
-            onFocusPaneRead()
-        }
-    }
     /** An explicit Chat or Terminal for [pane]: kept for the pane, and as the mode last tapped in this session. */
     fun showChat(on: Boolean, pane: String? = chatPane) {
         pane ?: return
@@ -937,6 +932,19 @@ fun SessionScreen(
         val agent = view?.agentIn(pane)?.agent ?: return
         modes.prefer(sessionKey, on)
         modes.set(ModeKey(node.id, node.session, pane), ModeChoice(boot, agent, on, sessionOf(pane)))
+    }
+
+    // A later notification/deep link is also a one-shot local reading choice. A notification
+    // opens Chat on its pane when the pane has Chat; a pane that is gone is simply not focused.
+    LaunchedEffect(connection, entered, focusPane, view?.boot) {
+        if (entered && live && focusPane != null) {
+            readHere(focusPane)
+            val shown = view
+            if (focusChat && shown != null && shown.panes.any { it.id == focusPane } && chatOpens(shown, focusPane, probeBound[focusPane])) {
+                showChat(true, focusPane)
+            }
+            onFocusPaneRead()
+        }
     }
 
     /** Terminal on screen for [pane], the desktop's already; with [keyboard], its keyboard too. */

@@ -1568,3 +1568,123 @@ fn an_omp_native_send_is_checked_for_its_attachments_like_every_route() {
     .unwrap_or_default();
     assert_eq!(reply, refused(Refusal::AttachmentTarget));
 }
+
+/// The sidecar a real OMP 19.4.1 publishes: every queue and dialog hook
+/// missing, the basic send and the control calls listed, no ops.
+fn real_basic_sidecar(caps: &[&str]) -> Value {
+    json!({
+        "v": 1, "ext": 1, "sessionId": "s1", "sessionFile": SESSION_FILE, "pid": PID, "nonce": NONCE,
+        "unsupported": ["getQueuedMessages", "withdrawQueuedMessage", "hasOpenDialog", "getOpenDialogs", "submitDialog"],
+        "caps": caps,
+    })
+}
+
+/// `run` on a host whose OMP publishes `sidecar` and whose socket answers
+/// one line with `answer`: the reply as the app reads it, and the line sent.
+#[allow(clippy::unwrap_used)]
+fn run_against(
+    sidecar: &Value,
+    op: Op,
+    deliver_as: Option<DeliverAs>,
+    answer: Value,
+) -> (Value, Option<Value>) {
+    let host = Host::new();
+    host.publish("s1", sidecar);
+    let socket = host.dir().join(format!("s1-{PID}.sock"));
+    let listener = UnixListener::bind(&socket).unwrap();
+    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let server = thread::spawn(move || {
+        listener.set_nonblocking(false).unwrap();
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut line = String::new();
+            BufReader::new(stream.try_clone().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            let Ok(sent) = serde_json::from_str::<Value>(&line) else {
+                return;
+            };
+            let mut reply = answer;
+            reply["id"] = sent["id"].clone();
+            writeln!(stream, "{reply}").unwrap();
+            tx.send(sent).unwrap();
+        }
+    });
+    let exec = Exec::local(host.env());
+    let asked = Request {
+        op,
+        ..request("steer me", Vec::new(), deliver_as)
+    };
+    let reply = run(&exec, transcript::BackendSource::Herdr("lab"), asked)
+        .unwrap()
+        .into_json();
+    if !reply.contains("\"live\"") {
+        // Nothing connected: release the waiting accept.
+        let _ = std::os::unix::net::UnixStream::connect(&socket);
+    }
+    server.join().unwrap();
+    (serde_json::from_str(&reply).unwrap(), rx.try_recv().ok())
+}
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn a_basic_endpoint_reads_its_working_state_and_steers_through_send_basic() {
+    let caps = [
+        "send_basic",
+        "steer_basic",
+        "commands",
+        "models",
+        "set_model",
+        "set_thinking",
+        "context",
+        "ask_dialogs",
+        "ask_answer",
+        "ask_cancel",
+    ];
+    let sidecar = real_basic_sidecar(&caps);
+    let working = json!({"outcome": "uncertain", "state": {"idle": false, "queued": []}});
+    let (reply, sent) = run_against(&sidecar, Op::State, None, working.clone());
+    assert_eq!(
+        reply,
+        json!({"endpoint": "live", "state": {"idle": false, "queued": []},
+            "basic": {"caps": caps, "ops": []}})
+    );
+    assert_eq!(sent.unwrap()["op"], "status");
+
+    let (reply, sent) = run_against(
+        &sidecar,
+        Op::Send,
+        Some(DeliverAs::Steer),
+        json!({"outcome": "admitted", "state": {"idle": false, "queued": []}}),
+    );
+    assert_eq!(
+        (reply["endpoint"].as_str(), reply["outcome"].as_str()),
+        (Some("live"), Some("admitted"))
+    );
+    let sent = sent.unwrap();
+    assert_eq!(
+        (
+            sent["op"].as_str(),
+            sent["deliverAs"].as_str(),
+            sent["text"].as_str()
+        ),
+        (Some("send_basic"), Some("steer"), Some("steer me"))
+    );
+
+    let (reply, _) = run_against(
+        &sidecar,
+        Op::State,
+        None,
+        json!({"outcome": "uncertain", "state": {"idle": true, "queued": []}}),
+    );
+    assert_eq!(reply["state"]["idle"], true);
+}
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn a_basic_endpoint_without_steer_basic_takes_no_steer() {
+    let sidecar = real_basic_sidecar(&["send_basic", "commands"]);
+    let (reply, sent) = run_against(&sidecar, Op::Send, Some(DeliverAs::Steer), json!({}));
+    assert_eq!(reply["endpoint"], "unsupported");
+    assert!(sent.is_none());
+}

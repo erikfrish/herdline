@@ -1,4 +1,6 @@
-//! Chat's model controls for OpenCode and Kilo, the ones OMP answers through
+//! Chat's model controls for OpenCode, Kilo and a Codex attached to the shared
+//! app-server (`codex_ctl.py`: model/list, thread/settings/update and the
+//! rollout's token counts), the ones OMP answers through
 //! its ingress control line: the model list and picker, the effort, and the
 //! context meter. They go through the same host gate and control script as
 //! the dialogs (`opencode_ctl.py`: `models`, `set_model`, `set_thinking`,
@@ -9,7 +11,9 @@
 //! on the host and rides the next prompt (`kilo_ctl.py`). OpenCode switches
 //! the session's model with its own route.
 
-use super::{Engine, control_step, engine, host_gate, sendable_session, valid_request_id};
+use super::{
+    Engine, codex_command, control_step, engine, host_gate, sendable_session, valid_request_id,
+};
 use crate::{
     Result,
     ingress::{Control, ControlOp, control_failed as failed},
@@ -26,7 +30,7 @@ const NAME_MAX: usize = 256;
 /// thread.
 pub fn control(exec: &Exec, source: BackendSource<'_>, request: Control) -> Result<String> {
     let engine = engine(&request.instance);
-    if !matches!(engine, Engine::OpenCode | Engine::Kilo) {
+    if !matches!(engine, Engine::OpenCode | Engine::Kilo | Engine::Codex) {
         return Ok(failed("unsupported"));
     }
     if !valid_request_id(&request.id) {
@@ -61,7 +65,20 @@ pub fn control(exec: &Exec, source: BackendSource<'_>, request: Control) -> Resu
         _ => return Ok(failed("unsupported")),
     };
     let changes = matches!(request.op, ControlOp::SetModel | ControlOp::SetThinking);
-    let step = control_step(engine, op, &request.instance, &payload.to_string(), false);
+    let payload = payload.to_string();
+    let step = if engine == Engine::Codex {
+        codex_command(
+            op,
+            &request.instance,
+            &request.id,
+            "auto",
+            "",
+            &[],
+            &payload,
+        )
+    } else {
+        control_step(engine, op, &request.instance, &payload, false)
+    };
     match host_gate(exec, source, &request.instance, &step, None) {
         Ok(line) => Ok(reply(&line, request.op).to_string()),
         Err(error) => {
@@ -111,6 +128,10 @@ fn reply(line: &str, op: ControlOp) -> String {
             _ => failed("bad_answer"),
         },
         ("no_server", _) => failed("needs_server"),
+        // A Codex whose TUI is not attached to the shared app-server
+        // (started by hand, not `codex --remote`): nothing here reaches it.
+        ("nodaemon" | "cli" | "notloaded", _) => failed("codex_not_attached"),
+        ("daemon" | "error", _) => failed("unavailable"),
         ("auth", _) => failed("server_auth"),
         ("discovery", _) => failed("server_discovery"),
         ("gone" | "refused_changed", _) => failed("instance_changed"),
@@ -171,5 +192,25 @@ mod tests {
             read("no_server", ControlOp::Models)["reason"],
             "needs_server"
         );
+    }
+
+    #[test]
+    fn a_codex_off_the_shared_server_says_so_and_the_server_words_read_as_the_others() {
+        for word in ["nodaemon", "cli", "notloaded"] {
+            for op in [ControlOp::Models, ControlOp::Context, ControlOp::SetModel] {
+                assert_eq!(read(word, op)["reason"], "codex_not_attached");
+            }
+        }
+        assert_eq!(read("daemon", ControlOp::Models)["reason"], "unavailable");
+        assert_eq!(
+            read("error", ControlOp::SetThinking)["reason"],
+            "unavailable"
+        );
+        // The effort is the server's own word, a model switch only says done.
+        assert_eq!(
+            read("thinking\t\"high\"", ControlOp::SetThinking)["thinking"],
+            "high"
+        );
+        assert_eq!(read("model_set", ControlOp::SetModel)["ok"], true);
     }
 }

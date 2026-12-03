@@ -82,6 +82,7 @@ class AgentNotifications(private val context: Context) {
         /** ID shared by every per-(node, pane) agent notification; the tag tells them apart. */
         private const val AGENT_ID = 2
         private const val SUMMARY_ID = 3
+        private const val AGENTS_REQUEST = 1
 
         /** How long after a burst of re-posts [reassert] checks what the shade shows. */
         private const val REASSERT_MS = 1_500L
@@ -184,8 +185,16 @@ class AgentNotifications(private val context: Context) {
      */
     internal fun open(nodeId: String, pane: String?, identity: String): PendingIntent = PendingIntent.getActivity(
         context,
-        0,
+        identity.hashCode(),
         MainActivity.intent(context, nodeId, pane).setIdentifier(identity),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    /** The tap target of a summary or group notification: the Agents list. */
+    internal fun openAgents(): PendingIntent = PendingIntent.getActivity(
+        context,
+        AGENTS_REQUEST,
+        MainActivity.agentsIntent(context),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
@@ -464,6 +473,7 @@ class AgentNotifications(private val context: Context) {
                 .setSmallIcon(R.drawable.ic_notification)
                 .setGroup(group(nodeId))
                 .setGroupSummary(true)
+                .setContentIntent(openAgents())
                 .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
                 .setSilent(true)
                 .setAutoCancel(true)

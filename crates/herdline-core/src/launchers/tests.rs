@@ -125,3 +125,50 @@ fn every_supported_agent_has_a_label_and_is_probed_once() {
         assert_eq!(command.matches(&format!(" {} ", agent.name())).count(), 1);
     }
 }
+
+#[test]
+fn a_codex_launch_attaches_to_the_shared_server_and_nothing_else() {
+    assert_eq!(
+        codex_remote_args("/h/.codex/app-server-control/app-server-control.sock"),
+        [
+            "--remote",
+            "unix:///h/.codex/app-server-control/app-server-control.sock"
+        ]
+    );
+    let command = codex_server_command();
+    // The host's own codex, found as the probe finds it; the script is the embedded one.
+    assert!(command.contains(r#"PATH="$HOME/.bun/bin:$HOME/.local/bin:$PATH""#));
+    assert!(command.contains("command -v codex"));
+    assert!(command.contains(r#""--listen", "unix://" + sock"#));
+    // Codex's own daemon is never started: it installs a managed copy and an updater.
+    assert!(!command.contains(r#""daemon", "start""#));
+}
+
+#[test]
+fn the_server_check_names_a_socket_or_says_why_not() {
+    let socket = "/h/.codex/app-server-control/app-server-control.sock";
+    assert_eq!(
+        parse_codex_server(&output(Some(0), &format!("noise\nSOCK {socket}\n"))).unwrap(),
+        socket
+    );
+    // Only a socket path counts: a relative one, an empty one or a failed
+    // script is the server not running, said in words, never a guessed path.
+    for text in [
+        "SOCK rel\n",
+        "SOCK /\n",
+        "FAIL slow\n",
+        "",
+        "SOCK /a\x07b\n",
+    ] {
+        assert!(
+            parse_codex_server(&output(Some(0), text)).is_err(),
+            "{text:?}"
+        );
+    }
+    assert!(parse_codex_server(&output(Some(1), &format!("SOCK {socket}\n"))).is_err());
+    assert!(
+        parse_codex_server(&output(Some(0), "FAIL missing\n"))
+            .unwrap_err()
+            .contains("not found")
+    );
+}

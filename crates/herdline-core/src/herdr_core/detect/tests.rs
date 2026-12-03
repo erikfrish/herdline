@@ -53,10 +53,13 @@ impl Host {
         path
     }
 
+    /// An executable named `name` that is `sleep`. A symlink, never a copy: a
+    /// copy is open for writing while a parallel test forks, and that child
+    /// keeps it open until its own exec, so this exec fails with ETXTBSY.
     fn program(&self, name: &str) -> PathBuf {
         let path = self.path(&format!("bin/{name}"));
         if !path.exists() {
-            fs::copy("/usr/bin/sleep", &path).unwrap();
+            std::os::unix::fs::symlink("/usr/bin/sleep", &path).unwrap();
         }
         path
     }
@@ -85,21 +88,20 @@ impl Host {
             .unwrap();
         let pid = child.id();
         self.children.push(child);
-        // Wait for the shell to exec (or fork) before anything reads /proc.
-        let named = |pid: u32| {
-            fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|comm| comm.trim() == program)
-        };
-        for _ in 0..100 {
-            let forked = fs::read_to_string(format!("/proc/{pid}/task/{pid}/children"))
-                .unwrap_or_default()
-                .split_whitespace()
-                .filter_map(|child| child.parse::<u32>().ok())
-                .any(named);
-            if (!wrapper && named(pid)) || (wrapper && forked) {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
+        // The program is running, and holds what it was started with.
+        wait_for(program, || {
+            let running = if wrapper {
+                child_named(pid, program).is_some_and(|child| is_running(child, program))
+            } else {
+                is_running(pid, program)
+            };
+            let holder = if wrapper {
+                child_named(pid, program).unwrap_or(pid)
+            } else {
+                pid
+            };
+            running && open.is_none_or(|file| holds(holder, file) || holds(pid, file))
+        });
         pid
     }
 
@@ -119,7 +121,7 @@ impl Host {
             .unwrap();
         let pid = child.id();
         self.children.push(child);
-        std::thread::sleep(Duration::from_millis(700));
+        wait_for("sleep", || child_named(pid, "sleep").is_some());
         pid
     }
 
@@ -137,8 +139,19 @@ impl Host {
             .unwrap();
         let pid = child.id();
         self.children.push(child);
-        std::thread::sleep(Duration::from_millis(700));
+        wait_for("python argv", || {
+            Self::argv_of(pid).iter().any(|arg| arg == code)
+        });
         pid
+    }
+
+    fn argv_of(pid: u32) -> Vec<String> {
+        fs::read(format!("/proc/{pid}/cmdline"))
+            .unwrap_or_default()
+            .split(|byte| *byte == 0)
+            .filter(|part| !part.is_empty())
+            .map(|part| String::from_utf8_lossy(part).into_owned())
+            .collect()
     }
 
     fn argv(pid: u32) -> Vec<String> {
@@ -234,6 +247,46 @@ impl Host {
             other => panic!("not proved: {other:?}"),
         }
     }
+}
+
+/// Waits for `condition`, which the process under test will make true; a
+/// process that never gets there is a test failure, not a quiet continue.
+fn wait_for(what: &str, condition: impl Fn() -> bool) {
+    for _ in 0..600 {
+        if condition() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    panic!("never became true: {what}");
+}
+
+/// Whether `pid` has finished `exec`ing `name`: its `comm` is set and its
+/// argv is readable. The kernel sets them at different points of `execve`,
+/// so a process can show the new name while its cmdline is still empty.
+fn is_running(pid: u32, name: &str) -> bool {
+    fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|comm| comm.trim().starts_with(name))
+        && fs::metadata(format!("/proc/{pid}/cmdline")).is_ok()
+        && !Host::argv_of(pid).is_empty()
+}
+
+/// Whether `pid` holds `file` open.
+fn holds(pid: u32, file: &Path) -> bool {
+    fs::read_dir(format!("/proc/{pid}/fd")).is_ok_and(|fds| {
+        fds.filter_map(|fd| fs::read_link(fd.ok()?.path()).ok())
+            .any(|target| target == file)
+    })
+}
+
+/// The process of `pid`'s children whose `comm` is `name`.
+fn child_named(pid: u32, name: &str) -> Option<u32> {
+    fs::read_to_string(format!("/proc/{pid}/task/{pid}/children"))
+        .unwrap_or_default()
+        .split_whitespace()
+        .filter_map(|child| child.parse::<u32>().ok())
+        .find(|child| {
+            fs::read_to_string(format!("/proc/{child}/comm")).is_ok_and(|comm| comm.trim() == name)
+        })
 }
 
 impl Drop for Host {
@@ -411,7 +464,9 @@ fn two_open_sessions_are_ambiguous_and_never_bound() {
         .unwrap();
     let pid = child.id();
     host.children.push(child);
-    std::thread::sleep(Duration::from_millis(700));
+    wait_for("claude holding both sessions", || {
+        is_running(pid, "claude") && holds(pid, &one) && holds(pid, &two)
+    });
     assert_eq!(
         host.prove(Agent::Claude, pid, &cwd),
         Outcome::Refused(Why::Ambiguous)
@@ -610,7 +665,18 @@ fn omh_names_its_hermes_session_by_the_tui_pid_in_its_live_record() {
             .unwrap();
         let pid = child.id();
         host.children.push(child);
-        std::thread::sleep(Duration::from_millis(500));
+        wait_for("the launcher's own program and its TUI", || {
+            child_named(pid, "omh").is_some()
+                && fs::read_to_string(format!("/proc/{pid}/task/{pid}/children"))
+                    .unwrap_or_default()
+                    .split_whitespace()
+                    .filter_map(|child| child.parse::<u32>().ok())
+                    .any(|child| {
+                        Host::argv_of(child)
+                            .iter()
+                            .any(|arg| arg.contains("omh.tui.app"))
+                    })
+        });
         pid
     };
     // Another process's TUI pid in the record does not name this terminal.
@@ -1004,13 +1070,8 @@ fn a_bare_opencode_or_kilo_takes_the_one_fresh_session_its_panes_own_server_has_
         let root = shell.id();
         host.children.push(shell);
         let registered = host.path(&format!(".local/state/{flavor}/{registration}"));
-        for _ in 0..100 {
-            if registered.exists() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        std::thread::sleep(Duration::from_millis(300));
+        wait_for("the server's registration", || registered.exists());
+        wait_for("the TUI", || child_named(root, flavor).is_some());
         let children = fs::read_to_string(format!("/proc/{root}/task/{root}/children")).unwrap();
         let tui = children
             .split_whitespace()
@@ -1087,7 +1148,7 @@ impl Host {
             .unwrap();
         let pid = child.id();
         self.children.push(child);
-        std::thread::sleep(Duration::from_millis(700));
+        wait_for("node", || is_running(pid, "node"));
         pid
     }
 

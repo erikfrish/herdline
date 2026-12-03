@@ -60,6 +60,18 @@ pub(crate) fn ingress(host: &impl ChatHost, request: ingress::Request) -> Result
         }
         return Ok(host.stop(&exec, &request));
     }
+    if request.op == ingress::Op::Abort && agent == Agent::Codex {
+        // A Codex attached to the shared app-server stops over its own
+        // `turn/interrupt`; one that is not (started by hand) is not reached
+        // there, and its pane's key stops it.
+        let reply = host.other_agent(&exec, request.clone())?;
+        if serde_json::from_str::<serde_json::Value>(&reply)
+            .is_ok_and(|reply| reply["endpoint"] == "live")
+        {
+            return Ok(reply);
+        }
+        return Ok(host.stop(&exec, &request));
+    }
     if !agent.has_endpoint() {
         return host.other_agent(&exec, request);
     }
@@ -83,9 +95,12 @@ pub(crate) fn omp_control(host: &impl ChatHost, request: ingress::Control) -> Re
     let Some(exec) = host.exec() else {
         return Ok(ingress::control_failed("not_connected"));
     };
-    // OpenCode and Kilo have no OMP endpoint: their model controls go through
-    // the control script of their own server.
-    if matches!(request.instance.agent, Agent::OpenCode | Agent::Kilo) {
+    // OpenCode, Kilo and a shared-server Codex have no OMP endpoint: their
+    // model controls go through the control script of their own server.
+    if matches!(
+        request.instance.agent,
+        Agent::OpenCode | Agent::Kilo | Agent::Codex
+    ) {
         let pane = request.pane.clone();
         return match host.with_omp(&pane, |source| {
             crate::agent_chat::control(&exec, source, request)

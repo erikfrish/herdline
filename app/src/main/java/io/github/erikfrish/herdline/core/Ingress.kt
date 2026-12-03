@@ -66,7 +66,18 @@ sealed interface IngressProbe {
     data object Absent : IngressProbe
     data class Unsupported(val missing: List<String>) : IngressProbe
     data class Unusable(val reason: String) : IngressProbe
-    data class Live(val state: IngressState) : IngressProbe
+
+    /** [basic] is set when the agent lacks the queue and dialog hooks: only what it lists is offered. */
+    data class Live(val state: IngressState, val basic: BasicEndpoint? = null) : IngressProbe
+}
+
+/** What an endpoint on the basic profile (no queue or dialog hooks) lists in its sidecar. */
+data class BasicEndpoint(val caps: Set<String>, val ops: Set<String>) {
+    /** It steers a running turn only where it says it does. */
+    val steers: Boolean get() = "steer_basic" in caps
+
+    /** It stops a turn only where it lists an abort. */
+    val stops: Boolean get() = "abort" in ops
 }
 
 const val QUEUE_STEERING = "steering"
@@ -128,7 +139,7 @@ internal fun ingressProbe(call: () -> String): Result<IngressProbe> {
         "unsupported" -> Result.success(IngressProbe.Unsupported(missing(reply)))
         "unusable" -> Result.success(IngressProbe.Unusable(reply.optString("reason").ifEmpty { "unknown" }))
         "live" -> parseIngressState(reply.optJSONObject("state"))
-            ?.let { Result.success(IngressProbe.Live(it)) }
+            ?.let { Result.success(IngressProbe.Live(it, parseBasic(reply.optJSONObject("basic")))) }
             ?: Result.failure(unreadable())
         else -> Result.failure(unreadable())
     }
@@ -270,6 +281,15 @@ internal fun parseIngressState(json: JSONObject?): IngressState? {
             IngressSubagent(entry.optString("parentCallId").takeIf { it.isNotBlank() }, child)
         },
     )
+}
+
+private fun parseBasic(json: JSONObject?): BasicEndpoint? {
+    json ?: return null
+    fun names(key: String): Set<String> {
+        val array = json.optJSONArray(key) ?: return emptySet()
+        return (0 until array.length()).mapNotNullTo(linkedSetOf()) { array.optString(it).ifEmpty { null } }
+    }
+    return BasicEndpoint(names("caps"), names("ops"))
 }
 
 private fun missing(reply: JSONObject): List<String> {

@@ -268,6 +268,8 @@ internal fun ChatSessionFooter(connection: Connection, pane: String, memory: Cha
     val controlOn = agent.controls is AgentControls.Control
     // The model bar and the meter also come from an OpenCode or Kilo server.
     val barControl = agent.barControl
+    // A Codex started by hand, not on the shared app-server: one quiet line, never a prompt.
+    val notAttached by agent.server.notAttached.collectAsState()
     // Claude Code: its permission prompts from the phone (hook), and the meter from its transcript's last turn.
     val claude = history?.identity?.agent == "claude"
     if (history == null && !tspView.available && barControl == null) return
@@ -277,6 +279,14 @@ internal fun ChatSessionFooter(connection: Connection, pane: String, memory: Cha
     val tspColors = rememberTspColors(colors.accent)
     Column(Modifier.fillMaxWidth()) {
         if (claude) ClaudeHookHint(connection, colors)
+        if (history?.identity?.agent == "codex" && notAttached) {
+            Text(
+                stringResource(R.string.chat_codex_attach_hint),
+                color = colors.muted,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("chat:codex_attach_hint"),
+            )
+        }
         if (tspView.available) TspCompletionOver(tspView, tsp, tspColors)
         if (controlOn) OmpSlashOver(control, tspColors)
         if (controlOn) {
