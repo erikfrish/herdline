@@ -14,7 +14,7 @@
 //! doubt is uncertain and nothing is ever sent twice.
 
 use crate::reply::NoEndpoint;
-use crate::util::{sh};
+use crate::util::sh;
 use crate::{
     Error, Result,
     attach::{self, Attachment, Bound, Kind},
@@ -196,8 +196,8 @@ impl Reply {
             #[serde(borrow)]
             endpoint: Option<&'a str>,
         }
-        let live = serde_json::from_str::<Probe>(&json)
-            .is_ok_and(|probe| probe.endpoint == Some("live"));
+        let live =
+            serde_json::from_str::<Probe>(&json).is_ok_and(|probe| probe.endpoint == Some("live"));
         Self { json, live }
     }
 
@@ -213,7 +213,11 @@ impl Reply {
     }
 }
 
-fn run_json(exec: &Exec, source: transcript::BackendSource<'_>, mut request: Request) -> Result<String> {
+fn run_json(
+    exec: &Exec,
+    source: transcript::BackendSource<'_>,
+    mut request: Request,
+) -> Result<String> {
     if !valid_id(&request.id) {
         return Err(Error::InvalidRequest("request id"));
     }
@@ -231,10 +235,7 @@ fn run_json(exec: &Exec, source: transcript::BackendSource<'_>, mut request: Req
     {
         return native_host(exec, core, state, request);
     }
-    if matches!(
-        request.op,
-        Op::Promote | Op::DialogCancel | Op::Children
-    ) {
+    if matches!(request.op, Op::Promote | Op::DialogCancel | Op::Children) {
         // The extension speaks no promote, decline or children list
         // (its children ride on the state): say so, nothing was sent.
         let missing = match request.op {
@@ -265,7 +266,9 @@ fn run_json(exec: &Exec, source: transcript::BackendSource<'_>, mut request: Req
             endpoint
         }
         Discovery::Unsupported(missing) | Discovery::Partial(_, missing) => {
-            return Ok(unsupported(missing.iter().map(|word| word.as_ref()).collect()));
+            return Ok(unsupported(
+                missing.iter().map(|word| word.as_ref()).collect(),
+            ));
         }
         Discovery::Unusable(reason) => return Ok(unusable(reason)),
         Discovery::Refused(reason) if send => return Ok(refused(reason)),
@@ -350,7 +353,10 @@ fn run_json(exec: &Exec, source: transcript::BackendSource<'_>, mut request: Req
 fn basic_route(request: &Request, endpoint: &Endpoint) -> bool {
     let has = |cap: &str| endpoint.caps.iter().any(|c| c == cap);
     match request.op {
-        Op::Send => has("send_basic") && (request.deliver_as != Some(DeliverAs::Steer) || has("steer_basic")),
+        Op::Send => {
+            has("send_basic")
+                && (request.deliver_as != Some(DeliverAs::Steer) || has("steer_basic"))
+        }
         Op::Status | Op::State => has("send_basic"),
         _ => false,
     }
@@ -398,9 +404,19 @@ pub enum HostAnswer {
 /// send to its live composer (a draft there is kept for recall, never
 /// merged); with `images`, which only OMP's paste attaches, the host pastes
 /// them and the text into an empty composer and presses Enter.
-pub fn host_call(exec: &Exec, state: &str, pid: u32, id: &str, op: &str, text: &str, images: &[String]) -> HostAnswer {
+pub fn host_call(
+    exec: &Exec,
+    state: &str,
+    pid: u32,
+    id: &str,
+    op: &str,
+    text: &str,
+    images: &[String],
+) -> HostAnswer {
     // The prompt rides on stdin: one argument may be at most 128 KiB.
-    let input = json!({"text": composer::clean(text), "images": images}).to_string().into_bytes();
+    let input = json!({"text": composer::clean(text), "images": images})
+        .to_string()
+        .into_bytes();
     let command = format!(
         "python3 -c {} {} {pid} {} {op}",
         shell_quote(NATIVE_HOST),
@@ -440,9 +456,16 @@ pub fn host_call(exec: &Exec, state: &str, pid: u32, id: &str, op: &str, text: &
 /// as path mentions, images through the host's paste), Stop and the state
 /// poll go through [`host_call`]; the host keeps no queue to list or
 /// withdraw, so every other op is unsupported there.
-fn native_host(exec: &Exec, core: &transcript::Core, state: &str, request: Request) -> Result<String> {
+fn native_host(
+    exec: &Exec,
+    core: &transcript::Core,
+    state: &str,
+    request: Request,
+) -> Result<String> {
     let (asked, held) = (&request.instance, &core.identity);
-    if (&asked.pane_id, &asked.terminal_id, asked.pid, &asked.path) != (&held.pane_id, &held.terminal_id, held.pid, &held.path) {
+    if (&asked.pane_id, &asked.terminal_id, asked.pid, &asked.path)
+        != (&held.pane_id, &held.terminal_id, held.pid, &held.path)
+    {
         return Ok(refused(Refusal::AgentRestarted));
     }
     let op = match request.op {
@@ -464,20 +487,37 @@ fn native_host(exec: &Exec, core: &transcript::Core, state: &str, request: Reque
             }
         }
     }
-    let images: Vec<String> = request.attachments.iter().filter(|a| a.kind == Kind::Image).map(|a| a.path.clone()).collect();
+    let images: Vec<String> = request
+        .attachments
+        .iter()
+        .filter(|a| a.kind == Kind::Image)
+        .map(|a| a.path.clone())
+        .collect();
     let text = attach::with_files(&request.text, &request.attachments);
-    Ok(match (op, host_call(exec, state, pid, &request.id, op, &text, &images)) {
-        (_, HostAnswer::Unusable) => unusable("native_host"),
-        ("prompt", HostAnswer::Done(_)) => json!({"endpoint": "live", "id": request.id, "outcome": "accepted"}).to_string(),
-        ("prompt", HostAnswer::Refused(reason)) => refused(reason),
-        ("prompt", HostAnswer::Unknown) => uncertain(&request.id),
-        ("state", HostAnswer::Done(answer)) => {
-            json!({"endpoint": "live", "state": {"idle": answer["idle"] == true, "queued": []}}).to_string()
-        }
-        ("stop", HostAnswer::Done(_)) => json!({"endpoint": "live", "aborted": true}).to_string(),
-        ("stop", HostAnswer::Refused(_)) => json!({"endpoint": "live", "aborted": false}).to_string(),
-        _ => return Err(Error::BadReply),
-    })
+    Ok(
+        match (
+            op,
+            host_call(exec, state, pid, &request.id, op, &text, &images),
+        ) {
+            (_, HostAnswer::Unusable) => unusable("native_host"),
+            ("prompt", HostAnswer::Done(_)) => {
+                json!({"endpoint": "live", "id": request.id, "outcome": "accepted"}).to_string()
+            }
+            ("prompt", HostAnswer::Refused(reason)) => refused(reason),
+            ("prompt", HostAnswer::Unknown) => uncertain(&request.id),
+            ("state", HostAnswer::Done(answer)) => {
+                json!({"endpoint": "live", "state": {"idle": answer["idle"] == true, "queued": []}})
+                    .to_string()
+            }
+            ("stop", HostAnswer::Done(_)) => {
+                json!({"endpoint": "live", "aborted": true}).to_string()
+            }
+            ("stop", HostAnswer::Refused(_)) => {
+                json!({"endpoint": "live", "aborted": false}).to_string()
+            }
+            _ => return Err(Error::BadReply),
+        },
+    )
 }
 
 fn absent() -> String {
@@ -754,7 +794,12 @@ fn exchange(exec: &Exec, endpoint: &Endpoint, line: &str, id: &str) -> Result<Ex
     let mut input = Vec::with_capacity(line.len() + 1);
     input.extend_from_slice(line.as_bytes());
     input.push(b'\n');
-    let output = exec.run_stdin(sh(&exchange_script(endpoint, id)), input, EXCHANGE_TIMEOUT, EXCHANGE_ROOM)?;
+    let output = exec.run_stdin(
+        sh(&exchange_script(endpoint, id)),
+        input,
+        EXCHANGE_TIMEOUT,
+        EXCHANGE_ROOM,
+    )?;
     Ok(parse_exchange(output.exit_status, &output.tail, id))
 }
 
@@ -908,7 +953,11 @@ pub(crate) fn state(state_in: &Value) -> Option<Value> {
 }
 
 fn state_rows(subagents: &Value) -> Option<Vec<Value>> {
-    let named = |entry: &Value, key: &str| entry[key].as_str().is_some_and(|id| id.chars().count() <= 256);
+    let named = |entry: &Value, key: &str| {
+        entry[key]
+            .as_str()
+            .is_some_and(|id| id.chars().count() <= 256)
+    };
     Some(
         subagents
             .as_array()?
@@ -935,11 +984,11 @@ fn rsplit<'a>(bytes: &'a [u8], marker: &[u8]) -> Option<(&'a [u8], &'a [u8])> {
 }
 
 mod control;
-pub use control::{Control, control};
 pub(crate) use control::failed as control_failed;
+pub use control::{Control, control};
 
-#[cfg(test)]
-mod tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod contract_tests;
+#[cfg(test)]
+mod tests;

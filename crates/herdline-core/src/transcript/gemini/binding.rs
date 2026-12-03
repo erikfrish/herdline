@@ -41,11 +41,11 @@
 //! An already-running Gemini started without the launcher has no tokens or
 //! no sidecar and is always refused.
 
-use crate::transcript::Stop;
-use crate::agent::Agent;
 use super::{MAX_RUNNING, fold};
-use crate::transcript::{HEADER_ROOM, Identity, MAX_WINDOW, Read, Response, read_timeout};
+use crate::agent::Agent;
+use crate::transcript::Stop;
 use crate::transcript::host_page;
+use crate::transcript::{HEADER_ROOM, Identity, MAX_WINDOW, Read, Response, read_timeout};
 use crate::{Error, Result, ssh::Exec};
 use serde_json::{Value, json};
 
@@ -265,7 +265,8 @@ fn answer(bytes: &[u8], expect: &Identity, reset: bool) -> Result<Response> {
         }
         // (e) again, on what Gemini itself would load: a `$set` may rewrite
         // the id after the header.
-        let conversation = fold(slices[0]).ok_or(Error::Transcript(Stop::UnsupportedFormat(FOREIGN)))?;
+        let conversation =
+            fold(slices[0]).ok_or(Error::Transcript(Stop::UnsupportedFormat(FOREIGN)))?;
         if conversation.session_id != expect.path {
             return Err(Error::Transcript(Stop::UnsupportedFormat(FOREIGN)));
         }
@@ -295,7 +296,10 @@ fn answer(bytes: &[u8], expect: &Identity, reset: bool) -> Result<Response> {
 /// and no `/proc`), and never prints them. The binding is proved by
 /// `bind()` before the file is opened and again after its bytes are read;
 /// any difference is a change or a refusal, never the data.
-const PYTHON: &str = concat!(include_str!("../host_prelude.py"), include_str!("binding/host.py"));
+const PYTHON: &str = concat!(
+    include_str!("../host_prelude.py"),
+    include_str!("binding/host.py")
+);
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]

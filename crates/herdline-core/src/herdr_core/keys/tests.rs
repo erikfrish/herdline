@@ -44,7 +44,10 @@ fn arrows_follow_the_cursor_key_mode_and_modifiers() {
         app_cursor: true,
         ..Modes::default()
     };
-    assert_eq!(bytes(&press(ClientKeyCode::Up, 0), Modes::default()), b"\x1b[A");
+    assert_eq!(
+        bytes(&press(ClientKeyCode::Up, 0), Modes::default()),
+        b"\x1b[A"
+    );
     assert_eq!(bytes(&press(ClientKeyCode::Up, 0), app), b"\x1bOA");
     assert_eq!(bytes(&press(ClientKeyCode::Left, CTRL), app), b"\x1b[1;5D");
 }
@@ -53,7 +56,10 @@ fn arrows_follow_the_cursor_key_mode_and_modifiers() {
 fn ctrl_and_alt_chords_send_xterm_bytes() {
     let modes = Modes::default();
     assert_eq!(bytes(&press(ClientKeyCode::Char('c'), CTRL), modes), [3]);
-    assert_eq!(bytes(&press(ClientKeyCode::Char('x'), ALT), modes), b"\x1bx");
+    assert_eq!(
+        bytes(&press(ClientKeyCode::Char('x'), ALT), modes),
+        b"\x1bx"
+    );
     assert_eq!(bytes(&press(ClientKeyCode::Enter, 0), modes), b"\r");
     assert_eq!(bytes(&press(ClientKeyCode::F(5), 0), modes), b"\x1b[15~");
 }
@@ -85,7 +91,13 @@ fn win32_input_mode_sends_key_records_not_xterm_bytes() {
     // A paste keeps its text, as records, with no xterm brackets.
     let paste = ClientPaneInputEvent::Paste("A\n".into());
     assert_eq!(
-        bytes(&paste, Modes { bracketed: true, ..modes }),
+        bytes(
+            &paste,
+            Modes {
+                bracketed: true,
+                ..modes
+            }
+        ),
         b"\x1b[65;0;65;1;16;1_\x1b[65;0;65;0;16;1_\x1b[13;0;13;1;0;1_\x1b[13;0;13;0;0;1_"
     );
 }
@@ -111,7 +123,10 @@ fn mouse_reports_follow_the_format_mode() {
     // No X10 byte past column 222.
     let far = mouse_event(ClientMouseKind::Down(ClientMouseButton::Left), 300, 2);
     assert!(bytes(&far, x10).is_empty());
-    assert_eq!(bytes(&far, tracking(Tracking::Normal, Encoding::Utf8)), "\x1b[M\u{20}\u{14d}\u{23}".as_bytes());
+    assert_eq!(
+        bytes(&far, tracking(Tracking::Normal, Encoding::Utf8)),
+        "\x1b[M\u{20}\u{14d}\u{23}".as_bytes()
+    );
 }
 
 #[test]
@@ -120,8 +135,14 @@ fn tracking_modes_report_only_their_events() {
     let moved = mouse_event(ClientMouseKind::Moved, 0, 0);
     let up = mouse_event(ClientMouseKind::Up(ClientMouseButton::Left), 0, 0);
     assert!(bytes(&drag, tracking(Tracking::Normal, Encoding::Sgr)).is_empty());
-    assert_eq!(bytes(&drag, tracking(Tracking::Button, Encoding::Sgr)), b"\x1b[<32;1;1M");
+    assert_eq!(
+        bytes(&drag, tracking(Tracking::Button, Encoding::Sgr)),
+        b"\x1b[<32;1;1M"
+    );
     assert!(bytes(&moved, tracking(Tracking::Button, Encoding::Sgr)).is_empty());
-    assert_eq!(bytes(&moved, tracking(Tracking::Any, Encoding::Sgr)), b"\x1b[<35;1;1M");
+    assert_eq!(
+        bytes(&moved, tracking(Tracking::Any, Encoding::Sgr)),
+        b"\x1b[<35;1;1M"
+    );
     assert!(bytes(&up, tracking(Tracking::X10, Encoding::X10)).is_empty());
 }

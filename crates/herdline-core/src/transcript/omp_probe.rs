@@ -26,8 +26,8 @@ mod xxh64;
 #[allow(clippy::unwrap_used)]
 mod tests;
 
-use crate::agent::Agent;
 use super::Identity;
+use crate::agent::Agent;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -43,13 +43,18 @@ pub(super) const EXIT_OTHER_FILE: u32 = 14;
 
 /// Profile variables that move OMP's folders away from the defaults
 /// (`pi-utils/src/dirs.ts:333,401-437` of 19.1.1).
-const PROFILE_ENV: [&str; 6] = [
+const PROFILE_ENV: [&str; 4] = [
     "OMP_PROFILE",
     "PI_PROFILE",
     "PI_CODING_AGENT_DIR",
     "PI_CONFIG_DIR",
-    "XDG_STATE_HOME",
-    "XDG_DATA_HOME",
+];
+
+/// XDG folders OMP follows, each with its default under `$HOME`: set to
+/// that default (as sandboxes and some desktops do) they move nothing.
+const XDG_ENV: [(&str, &str); 2] = [
+    ("XDG_STATE_HOME", ".local/state"),
+    ("XDG_DATA_HOME", ".local/share"),
 ];
 
 /// Herdr's status words; anything else reads as `unknown`.
@@ -172,6 +177,10 @@ pub fn bind(facts: &Value, pane: &str, address: &str) -> Result<(Identity, Strin
     if !home.starts_with('/')
         || process["home_real"].as_str() != Some(home)
         || facts["home"].as_str() != Some(home)
+        || XDG_ENV.iter().any(|(key, default)| {
+            env.get(*key)
+                .is_some_and(|value| value.as_str() != Some(format!("{home}/{default}").as_str()))
+        })
     {
         return Err(ProfileMismatch);
     }

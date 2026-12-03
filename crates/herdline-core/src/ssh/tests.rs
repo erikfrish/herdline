@@ -28,7 +28,9 @@ fn shouting_host() -> u16 {
 }
 
 fn round_trip(mut stream: UnixStream, text: &[u8]) -> Vec<u8> {
-    stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
     stream.write_all(text).unwrap();
     let mut answer = vec![0u8; text.len()];
     stream.read_exact(&mut answer).unwrap();
@@ -40,7 +42,9 @@ fn the_relay_script_copies_both_ways_and_ends_with_either_side() {
     let port = shouting_host();
     let exec = Exec::local(env());
     let mut stream = exec.relay(port).unwrap();
-    stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
     // Several writes, one of them bigger than a pipe buffer's atomic write.
     for text in [b"hello".to_vec(), vec![b'x'; 200_000]] {
         stream.write_all(&text).unwrap();
@@ -55,9 +59,15 @@ fn the_relay_script_copies_both_ways_and_ends_with_either_side() {
     assert!(rest.is_empty());
 
     // A port nobody listens on ends the relay at once, with nothing relayed.
-    let closed = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let closed = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
     let mut stream = exec.relay(closed).unwrap();
-    stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
     let mut rest = Vec::new();
     stream.read_to_end(&mut rest).unwrap();
     assert!(rest.is_empty());
@@ -83,7 +93,7 @@ fn a_refused_forward_falls_back_to_the_relay_and_is_remembered() {
 fn only_a_refused_channel_is_a_refused_forward() {
     assert!(!forwarding_refused(&Error::SshClosed));
     assert!(!forwarding_refused(&Error::CommandTimeout));
-    assert!(forwarding_refused(&Error::Ssh(russh::Error::ChannelOpenFailure(
-        russh::ChannelOpenFailure::ConnectFailed
-    ))));
+    assert!(forwarding_refused(&Error::Ssh(
+        russh::Error::ChannelOpenFailure(russh::ChannelOpenFailure::ConnectFailed)
+    )));
 }

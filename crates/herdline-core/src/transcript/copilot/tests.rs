@@ -3,19 +3,26 @@
 //! events, not captured from a real Copilot CLI. Nothing here claims how a
 //! live Copilot writes; it pins what the reader does with such a log.
 
-use crate::transcript::Stop;
-use crate::agent::Agent;
+use super::super::{Identity, Read, Response, host_page};
 use super::*;
+use crate::agent::Agent;
+use crate::transcript::Stop;
 use crate::{Error, Result};
 use serde_json::json;
-use super::super::{Identity, Read, Response, host_page};
 
 fn options(read: Read) -> Value {
     <Copilot as HostReader>::options(read)
 }
 
 fn query_script(session: &str, pane: &str, expect: &Identity, options: &Value) -> String {
-    host_page::script(Copilot::TAG, Copilot::PYTHON, session, pane, expect, options)
+    host_page::script(
+        Copilot::TAG,
+        Copilot::PYTHON,
+        session,
+        pane,
+        expect,
+        options,
+    )
 }
 
 fn response(reply: &Value, expect: &Identity, reset: bool) -> Result<Response> {

@@ -1,5 +1,5 @@
-use crate::agent::Agent;
 use super::*;
+use crate::agent::Agent;
 
 const ID: &str = "0b5d3c1e-8f2a-4c6d-9e7b-1a2b3c4d5e6f";
 

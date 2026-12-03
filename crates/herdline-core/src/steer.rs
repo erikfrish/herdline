@@ -11,10 +11,10 @@
 //! Verified once, on the lab's OMP: paste and Enter while it works became a
 //! steer of the running turn ("Steering · 1"). Nothing here assumes more.
 
-use crate::util::lock;
 use crate::composer::Refusal;
 use crate::hold::Target;
 use crate::transcript::Identity;
+use crate::util::lock;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, MutexGuard};
 

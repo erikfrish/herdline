@@ -4,7 +4,7 @@
 //! none gets Herdr's own installer, which puts it in `~/.local/bin`, where the
 //! bridge looks.
 
-use crate::util::{sh};
+use crate::util::sh;
 use crate::{
     Result,
     ssh::{self, Route},

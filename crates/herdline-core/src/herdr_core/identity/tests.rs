@@ -47,13 +47,24 @@ fn a_wrapper_with_another_foreground_pid_stays_unknown() {
 fn herdrs_flock_restore_names_the_labelled_instance() {
     // As Herdr restores a session: flock forks, so the foreground is flock and the label is omp's pid.
     let file = "/home/u/.omp/agent/sessions/x/a.jsonl";
-    let restored = record(json!({"pid": 4241, "name": "flock", "argv": ["flock", "-n", file, "omp", format!("--resume={file}")]}));
+    let restored = record(
+        json!({"pid": 4241, "name": "flock", "argv": ["flock", "-n", file, "omp", format!("--resume={file}")]}),
+    );
     assert_eq!(of(&restored, "p1").unwrap().pid, Some(4242));
     // The host check reads omp's own arguments for its profile, not flock's.
-    assert_eq!(claim(&restored, "p1").unwrap().argv, vec!["omp".to_owned(), format!("--resume={file}")]);
+    assert_eq!(
+        claim(&restored, "p1").unwrap().argv,
+        vec!["omp".to_owned(), format!("--resume={file}")]
+    );
     // Another session's file, another program, or no flock at all stays unknown.
     for argv in [
-        json!(["flock", "-n", "/home/u/.omp/agent/sessions/x/b.jsonl", "omp", "--resume=/home/u/.omp/agent/sessions/x/b.jsonl"]),
+        json!([
+            "flock",
+            "-n",
+            "/home/u/.omp/agent/sessions/x/b.jsonl",
+            "omp",
+            "--resume=/home/u/.omp/agent/sessions/x/b.jsonl"
+        ]),
         json!(["flock", "-n", file, "bash"]),
         json!(["sudo", "omp", format!("--resume={file}")]),
     ] {
@@ -72,7 +83,10 @@ fn a_flocked_omp_that_switched_session_is_named_by_its_parent_label() {
     assert_eq!(of(&switched, "p1"), Err(Unknown::OtherProcess));
     // The hook says flock is its parent: the claim stands, for the session it names now.
     switched["labels"]["herdline.parent"] = json!("4241");
-    assert_eq!(of(&switched, "p1").unwrap().path, "/home/u/.omp/agent/sessions/x/b.jsonl");
+    assert_eq!(
+        of(&switched, "p1").unwrap().path,
+        "/home/u/.omp/agent/sessions/x/b.jsonl"
+    );
     // A parent that is not the foreground, or a foreground that is not a flock running omp, proves nothing.
     switched["labels"]["herdline.parent"] = json!("999");
     assert_eq!(of(&switched, "p1"), Err(Unknown::OtherProcess));
@@ -84,7 +98,14 @@ fn a_flocked_omp_that_switched_session_is_named_by_its_parent_label() {
 #[test]
 fn the_omp_native_host_names_the_omp_it_runs() {
     // The desktop mod's host runs omp on its own pty: the foreground is bun, the label is omp's pid.
-    let argv = json!(["/usr/sbin/bun", "/home/u/.config/herdr-app/mods/omp-native/host.ts", "--state", "/s.json", "--", "/home/u/.bun/bin/omp"]);
+    let argv = json!([
+        "/usr/sbin/bun",
+        "/home/u/.config/herdr-app/mods/omp-native/host.ts",
+        "--state",
+        "/s.json",
+        "--",
+        "/home/u/.bun/bin/omp"
+    ]);
     let mut host = record(json!({"pid": 4241, "name": "bun", "argv": argv}));
     assert_eq!(of(&host, "p1"), Err(Unknown::OtherProcess));
     host["labels"]["herdline.parent"] = json!("4241");
@@ -93,11 +114,21 @@ fn the_omp_native_host_names_the_omp_it_runs() {
     assert_eq!(claimed.argv, vec!["/home/u/.bun/bin/omp".to_owned()]);
     // Its state file is the way to its composer; a flock or a plain OMP has none.
     assert_eq!(claimed.host_state.as_deref(), Some("/s.json"));
-    assert_eq!(claim(&record(json!({"pid": 4242, "name": "omp"})), "p1").unwrap().host_state, None);
+    assert_eq!(
+        claim(&record(json!({"pid": 4242, "name": "omp"})), "p1")
+            .unwrap()
+            .host_state,
+        None
+    );
     // Another script, or another program after `--`, proves nothing.
     for argv in [
         json!(["bun", "/tmp/host.ts", "--", "omp"]),
-        json!(["bun", "/home/u/.config/herdr-app/mods/omp-native/host.ts", "--", "bash"]),
+        json!([
+            "bun",
+            "/home/u/.config/herdr-app/mods/omp-native/host.ts",
+            "--",
+            "bash"
+        ]),
     ] {
         let mut other = record(json!({"pid": 4241, "argv": argv}));
         other["labels"]["herdline.parent"] = json!("4241");
@@ -147,7 +178,12 @@ fn verify_in(home: &std::path::Path, claim: &Claim) -> Verdict {
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .output()
         .unwrap();
-    verdict(output.status.code().map(|code| u32::try_from(code).unwrap()))
+    verdict(
+        output
+            .status
+            .code()
+            .map(|code| u32::try_from(code).unwrap()),
+    )
 }
 
 #[test]
@@ -167,12 +203,21 @@ fn the_host_confirms_only_a_confined_file_whose_header_names_the_session() {
     assert_eq!(verify_in(&home, &claim), Verdict::Unconfined);
     std::fs::write(&file, "{\"type\":\"session\",\"id\":\"abc-1\"}\n").unwrap();
     assert_eq!(verify_in(&home, &claim), Verdict::Confirmed);
-    let slot = "{\"type\":\"title\",\"v\":1,\"title\":\"\",\"updatedAt\":\"2026-11-16\",\"pad\":\" \"}\n";
-    std::fs::write(&file, format!("{slot}{{\"type\":\"session\",\"id\":\"abc-1\"}}\n")).unwrap();
+    let slot =
+        "{\"type\":\"title\",\"v\":1,\"title\":\"\",\"updatedAt\":\"2026-11-16\",\"pad\":\" \"}\n";
+    std::fs::write(
+        &file,
+        format!("{slot}{{\"type\":\"session\",\"id\":\"abc-1\"}}\n"),
+    )
+    .unwrap();
     assert_eq!(verify_in(&home, &claim), Verdict::Confirmed);
     std::fs::write(&file, format!("{slot}{slot}")).unwrap();
     assert_eq!(verify_in(&home, &claim), Verdict::Mismatch);
-    std::fs::write(&file, format!("{slot}{{\"type\":\"session\",\"id\":\"other\"}}\n")).unwrap();
+    std::fs::write(
+        &file,
+        format!("{slot}{{\"type\":\"session\",\"id\":\"other\"}}\n"),
+    )
+    .unwrap();
     assert_eq!(verify_in(&home, &claim), Verdict::Mismatch);
     std::fs::write(&file, "{\"type\":\"session\",\"id\":\"other\"}\n").unwrap();
     assert_eq!(verify_in(&home, &claim), Verdict::Mismatch);

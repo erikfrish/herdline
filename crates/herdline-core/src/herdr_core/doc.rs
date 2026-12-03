@@ -235,11 +235,13 @@ fn find_tab(doc: &Value, tab: &str) -> Option<(usize, usize)> {
 /// The tab holding block `pane`.
 pub fn tab_of(doc: &Value, pane: &str) -> Option<(usize, usize)> {
     spaces(doc).iter().enumerate().find_map(|(s, space)| {
-        tabs(space).iter().position(|tab| {
-            tab.get("root")
-                .is_some_and(|root| blocks(root).iter().any(|block| id(block) == pane))
-        })
-        .map(|t| (s, t))
+        tabs(space)
+            .iter()
+            .position(|tab| {
+                tab.get("root")
+                    .is_some_and(|root| blocks(root).iter().any(|block| id(block) == pane))
+            })
+            .map(|t| (s, t))
     })
 }
 

@@ -1,6 +1,6 @@
-use crate::transcript::Stop;
-use crate::agent::Agent;
 use super::*;
+use crate::agent::Agent;
+use crate::transcript::Stop;
 use crate::transcript::{BackendSource, Fetch, Probe, Read, Target, parse_reply, reported, script};
 use serde_json::json;
 use std::fs;
@@ -105,6 +105,20 @@ fn a_reused_pid_is_another_instance() {
 }
 
 #[test]
+fn xdg_folders_set_to_their_defaults_still_bind() {
+    let facts = with(
+        with(
+            facts(),
+            "/proc/env/XDG_STATE_HOME",
+            json!(format!("{HOME}/.local/state")),
+        ),
+        "/proc/env/XDG_DATA_HOME",
+        json!(format!("{HOME}/.local/share")),
+    );
+    assert!(bind(&facts, "w1:p1", "t9").is_ok());
+}
+
+#[test]
 fn every_unproved_binding_is_refused_by_its_reason() {
     use Unbound::*;
     let other = format!("{HOME}/.omp/agent/sessions/-work/2026-11-24T11-00-00-000Z_{ID}.jsonl");
@@ -135,6 +149,22 @@ fn every_unproved_binding_is_refused_by_its_reason() {
         ),
         (
             with(facts(), "/proc/env/PI_CODING_AGENT_DIR", json!("/x")),
+            ProfileMismatch,
+        ),
+        (
+            with(
+                facts(),
+                "/proc/env/XDG_STATE_HOME",
+                json!("/elsewhere/state"),
+            ),
+            ProfileMismatch,
+        ),
+        (
+            with(
+                facts(),
+                "/proc/env/XDG_DATA_HOME",
+                json!(format!("{HOME}/data")),
+            ),
             ProfileMismatch,
         ),
         (
@@ -511,7 +541,9 @@ fn a_probe_read_after_the_session_moved_returns_no_entries_of_either_file() {
             &reply.pane,
             &reply.process
         ),
-        Err(crate::Error::Transcript(Stop::Unbound(Unbound::TtyMismatch)))
+        Err(crate::Error::Transcript(Stop::Unbound(
+            Unbound::TtyMismatch
+        )))
     ));
     let pane = with(reply.pane.clone(), "/proc/tty", json!("/dev/pts/7"));
     let pane = with(pane, "/proc/shell_tty", json!("/dev/pts/7"));

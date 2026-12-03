@@ -13,8 +13,8 @@
 #[cfg(test)]
 mod tests;
 
-use crate::util::{lock, sh};
 use crate::agent::Agent;
+use crate::util::{lock, sh};
 use crate::{
     Result,
     composer::Refusal as SendRefusal,
@@ -112,7 +112,9 @@ impl Begin {
     /// target's own server takes less.
     pub fn limit(&self) -> u64 {
         match &self.instance {
-            Some(instance) if instance.agent == Agent::OpenCode => self.kind.limit().min(OPENCODE_LIMIT),
+            Some(instance) if instance.agent == Agent::OpenCode => {
+                self.kind.limit().min(OPENCODE_LIMIT)
+            }
             _ => self.kind.limit(),
         }
     }

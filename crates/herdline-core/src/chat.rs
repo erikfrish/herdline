@@ -5,13 +5,8 @@
 //! what it does for an agent without an endpoint, and how it presses a key.
 
 use crate::{
-    Error, Result,
-    agent::Agent,
-    composer::Refusal,
-    delivery, hold, ingress,
-    reply::NoEndpoint,
-    ssh::Exec,
-    transcript::BackendSource,
+    Error, Result, agent::Agent, composer::Refusal, delivery, hold, ingress, reply::NoEndpoint,
+    ssh::Exec, transcript::BackendSource,
 };
 
 pub(crate) trait ChatHost {

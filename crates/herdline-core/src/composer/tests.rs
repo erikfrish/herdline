@@ -1,5 +1,5 @@
-use crate::agent::Agent;
 use super::*;
+use crate::agent::Agent;
 use crate::render::{Cursor, Pane, Rect, Run, flags};
 use crate::theme::Theme;
 use crate::vt::tests::cell;
@@ -16,20 +16,39 @@ pub(crate) fn rows(screen: &str) -> Vec<String> {
 #[test]
 fn default_omp_band_reads_empty_hint_and_exact_staged_text() {
     let status = " π-qa-core > 📁 …work ▶─4%───────────────────┃───200K─";
-    let empty = vec![status.to_owned(), "╰─                        ⇧⇥ to change thinking effort".to_owned()];
+    let empty = vec![
+        status.to_owned(),
+        "╰─                        ⇧⇥ to change thinking effort".to_owned(),
+    ];
     assert_eq!(omp_editor(&empty), Ok(Editor::Empty));
     assert_eq!(omp_box_text(&empty), Some(String::new()));
-    let draft = vec![status.to_owned(), "╰─ first staged line".to_owned(), "   second line".to_owned()];
+    let draft = vec![
+        status.to_owned(),
+        "╰─ first staged line".to_owned(),
+        "   second line".to_owned(),
+    ];
     assert_eq!(omp_editor(&draft), Ok(Editor::Draft));
-    assert_eq!(omp_box_text(&draft), Some("first staged line second line".to_owned()));
-    let working = draft.iter().map(|line| line.replace('π', "⠙")).collect::<Vec<_>>();
+    assert_eq!(
+        omp_box_text(&draft),
+        Some("first staged line second line".to_owned())
+    );
+    let working = draft
+        .iter()
+        .map(|line| line.replace('π', "⠙"))
+        .collect::<Vec<_>>();
     assert_eq!(omp_editor(&working), Ok(Editor::Draft));
-    assert_eq!(omp_box_text(&working), Some("first staged line second line".to_owned()));
-    let covered = vec![status.to_owned(), "╰─".to_owned(), "╭─ Question ─╮".to_owned()];
+    assert_eq!(
+        omp_box_text(&working),
+        Some("first staged line second line".to_owned())
+    );
+    let covered = vec![
+        status.to_owned(),
+        "╰─".to_owned(),
+        "╭─ Question ─╮".to_owned(),
+    ];
     assert!(omp_editor(&covered).is_err());
     assert!(omp_editor(&["unrelated output".to_owned(), "╰─".to_owned()]).is_err());
 }
-
 
 // Rows read from OMP 18.18.3 in an isolated Herdr session.
 pub(crate) const EMPTY: &str = "\
@@ -550,7 +569,11 @@ fn omps_dim_predicted_prompt_in_an_empty_box_is_not_a_draft() {
 ╰─ давай удали мёртвые поды                    ─╯
 ";
     let mut ghost = frame("p1", screen);
-    let row = ghost.runs.iter().position(|run| run.text.starts_with("╰─")).unwrap();
+    let row = ghost
+        .runs
+        .iter()
+        .position(|run| run.text.starts_with("╰─"))
+        .unwrap();
     let line = ghost.runs.remove(row);
     let prompt = "╰─ ";
     let guess = "давай удали мёртвые поды";
@@ -565,10 +588,20 @@ fn omps_dim_predicted_prompt_in_an_empty_box_is_not_a_draft() {
         bg: 0,
         text: text.to_owned(),
     };
-    ghost.runs.extend([run(0, prompt, false), run(width(prompt), guess, true), run(width(prompt) + width(guess), tail, false)]);
-    assert_eq!(omp_editor(&lit_pane_rows(&ghost, "p1").unwrap()), Ok(Editor::Empty));
+    ghost.runs.extend([
+        run(0, prompt, false),
+        run(width(prompt), guess, true),
+        run(width(prompt) + width(guess), tail, false),
+    ]);
+    assert_eq!(
+        omp_editor(&lit_pane_rows(&ghost, "p1").unwrap()),
+        Ok(Editor::Empty)
+    );
     // The same words typed, not faint, are the user's draft.
-    assert_eq!(omp_editor(&pane_rows(&frame("p1", screen), "p1").unwrap()), Ok(Editor::Draft));
+    assert_eq!(
+        omp_editor(&pane_rows(&frame("p1", screen), "p1").unwrap()),
+        Ok(Editor::Draft)
+    );
 }
 
 #[test]
@@ -579,16 +612,32 @@ fn omps_predicted_prompt_in_its_theme_colour_after_the_cursor_is_not_a_draft() {
 ╰─ давай проверь запросом и поставь на паузу  ─╯
 ";
     let base = frame("p1", screen);
-    let row = base.runs.iter().position(|run| run.text.starts_with("╰─")).unwrap();
+    let row = base
+        .runs
+        .iter()
+        .position(|run| run.text.starts_with("╰─"))
+        .unwrap();
     let line = base.runs[row].clone();
     let prompt = "╰─ ";
     let guess = "давай проверь запросом и поставь на паузу";
     let width = |text: &str| u16::try_from(text.chars().count()).unwrap();
-    let tail = line.text.chars().skip(prompt.chars().count() + guess.chars().count()).collect::<String>();
+    let tail = line
+        .text
+        .chars()
+        .skip(prompt.chars().count() + guess.chars().count())
+        .collect::<String>();
     let with = |guess_fg: u32, border_fg: u32, cursor: Option<(u16, u16)>| {
         let mut drawn = base.clone();
         drawn.runs.remove(row);
-        let run = |col: u16, text: &str, fg: u32| Run { row: line.row, col, cells: width(text), flags: 0, fg, bg: 0, text: text.to_owned() };
+        let run = |col: u16, text: &str, fg: u32| Run {
+            row: line.row,
+            col,
+            cells: width(text),
+            flags: 0,
+            fg,
+            bg: 0,
+            text: text.to_owned(),
+        };
         drawn.runs.extend([
             run(0, prompt, border_fg),
             run(width(prompt), guess, guess_fg),
@@ -604,7 +653,10 @@ fn omps_predicted_prompt_in_its_theme_colour_after_the_cursor_is_not_a_draft() {
     // With no cursor known for the pane, a coloured tail is not assumed to be a guess.
     assert_eq!(with(0x0090_89b1, 0x00d0_67ec, None), Ok(Editor::Draft));
     // Text before the cursor is the user's, whatever follows it.
-    assert_eq!(with(0x0090_89b1, 0x00d0_67ec, Some((10, line.row))), Ok(Editor::Draft));
+    assert_eq!(
+        with(0x0090_89b1, 0x00d0_67ec, Some((10, line.row))),
+        Ok(Editor::Draft)
+    );
 }
 
 pub(crate) fn registry(agent: Option<&str>, status: Option<AgentStatus>) -> Registry {

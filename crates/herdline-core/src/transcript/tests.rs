@@ -1,5 +1,5 @@
-use crate::agent::Agent;
 use super::*;
+use crate::agent::Agent;
 use serde_json::json;
 use std::{fs, os::unix::fs::PermissionsExt, process::Command};
 
@@ -184,7 +184,9 @@ fn a_gemini_pane_is_named_only_by_its_binding_never_by_a_reported_ref() {
     pane["result"]["pane"]["agent"] = "gemini".into();
     assert!(matches!(
         identity(&pane, &Value::Null),
-        Err(Error::Transcript(Stop::UnsupportedFormat("gemini_session_unbound")))
+        Err(Error::Transcript(Stop::UnsupportedFormat(
+            "gemini_session_unbound"
+        )))
     ));
     let id = "0b9c6f1e-1a2b-4c3d-8e9f-0123456789ab";
     pane["result"]["pane"]["tokens"] = serde_json::json!({
@@ -245,7 +247,9 @@ fn a_letta_pane_is_named_only_by_herdrs_letta_ref_beside_its_one_foreground_lett
     pane["result"]["pane"]["agent_session"]["source"] = "hook".into();
     assert!(matches!(
         identity_of(&pane, &letta(&[42])),
-        Err(Error::Transcript(Stop::UnsupportedFormat("letta_local_format")))
+        Err(Error::Transcript(Stop::UnsupportedFormat(
+            "letta_local_format"
+        )))
     ));
 }
 
@@ -320,7 +324,10 @@ fn pages_cover_every_line_once_and_never_a_partial_one() {
     let Plan::Lines { lines, .. } = read(&content, Read::After { offset: end }, window) else {
         panic!("after found nothing");
     };
-    assert_eq!(entries(Agent::Omp, lines, end)[0].id.as_deref(), Some("half"));
+    assert_eq!(
+        entries(Agent::Omp, lines, end)[0].id.as_deref(),
+        Some("half")
+    );
 }
 
 #[test]
@@ -439,9 +446,18 @@ fn messages_keep_their_time_usage_stop_reason_and_exit_code() {
         (None, None)
     );
     assert_eq!(entries[1].stop_reason.as_deref(), Some("toolUse"));
-    assert_eq!((entries[0].model.as_deref(), entries[0].provider.as_deref()), (None, None));
-    assert_eq!((entries[1].model.as_deref(), entries[1].provider.as_deref()), (Some("recorded-model"), Some("recorded-provider")));
-    assert_eq!((entries[3].model.as_deref(), entries[3].provider.as_deref()), (None, None));
+    assert_eq!(
+        (entries[0].model.as_deref(), entries[0].provider.as_deref()),
+        (None, None)
+    );
+    assert_eq!(
+        (entries[1].model.as_deref(), entries[1].provider.as_deref()),
+        (Some("recorded-model"), Some("recorded-provider"))
+    );
+    assert_eq!(
+        (entries[3].model.as_deref(), entries[3].provider.as_deref()),
+        (None, None)
+    );
     assert_eq!(
         entries[1].usage,
         Some(Usage {
@@ -461,7 +477,12 @@ fn messages_keep_their_time_usage_stop_reason_and_exit_code() {
     assert_eq!(*exit_code, Some(-1));
     assert_eq!(entries[2].timestamp, None);
     assert_eq!(entries[3].usage, None);
-    assert_eq!(entries[4].usage.map(|usage| (usage.cost, usage.duration_ms)), Some((None, None)));
+    assert_eq!(
+        entries[4]
+            .usage
+            .map(|usage| (usage.cost, usage.duration_ms)),
+        Some((None, None))
+    );
     assert_eq!((entries[5].kind, entries[5].timestamp), (Kind::Other, None));
 
     let json = serde_json::to_value(&entries[1]).unwrap();
@@ -1340,12 +1361,19 @@ fn an_agent_dir_derived_from_the_environment_profile_is_dropped_under_profile_de
 fn allocated_omp_history_is_empty_until_first_write_without_losing_identity() {
     let host = Host::new("unused");
     let path = host.sessions().join("fresh.jsonl");
-    fs::write(host.home.path().join("pane.json"), pane_json(path.to_str().unwrap())).unwrap();
+    fs::write(
+        host.home.path().join("pane.json"),
+        pane_json(path.to_str().unwrap()),
+    )
+    .unwrap();
     let (status, bytes) = host.run(tail(path.to_str().unwrap()));
     let reply = parse_reply(status, &bytes).unwrap();
     let (before, _) = identity(&reply.pane, &reply.process).unwrap();
     let empty = reply.file.unwrap();
-    assert_eq!((empty.size, empty.start, empty.data), (0, 0, b"".as_slice()));
+    assert_eq!(
+        (empty.size, empty.start, empty.data),
+        (0, 0, b"".as_slice())
+    );
     assert_eq!(before.pid, Some(42));
     fs::write(&path, "{\"type\":\"session\",\"id\":\"new\"}\n").unwrap();
     let (status, bytes) = host.run(tail(path.to_str().unwrap()));
@@ -1355,10 +1383,16 @@ fn allocated_omp_history_is_empty_until_first_write_without_losing_identity() {
     fs::remove_file(&path).unwrap();
     fs::write(host.home.path().join("proc.json"), "{}").unwrap();
     let (status, bytes) = host.run(tail(path.to_str().unwrap()));
-    assert!(matches!(parse_reply(status, &bytes), Err(Error::TranscriptUnconfined)));
+    assert!(matches!(
+        parse_reply(status, &bytes),
+        Err(Error::TranscriptUnconfined)
+    ));
     std::os::unix::fs::symlink(host.home.path().join("missing.jsonl"), &path).unwrap();
     let (status, bytes) = host.run(tail(path.to_str().unwrap()));
-    assert!(matches!(parse_reply(status, &bytes), Err(Error::TranscriptUnconfined)));
+    assert!(matches!(
+        parse_reply(status, &bytes),
+        Err(Error::TranscriptUnconfined)
+    ));
 }
 
 #[test]
@@ -1366,10 +1400,19 @@ fn only_a_verified_foreground_omp_without_a_reference_is_pending() {
     let mut pane: Value = serde_json::from_str(&pane_json("unused")).unwrap();
     pane["result"]["pane"]["agent_session"] = Value::Null;
     let process: Value = serde_json::from_str(PROCESS).unwrap();
-    assert!(matches!(identity(&pane, &process), Err(Error::Transcript(Stop::Pending))));
-    assert!(matches!(identity(&pane, &Value::Null), Err(Error::NoTranscript)));
+    assert!(matches!(
+        identity(&pane, &process),
+        Err(Error::Transcript(Stop::Pending))
+    ));
+    assert!(matches!(
+        identity(&pane, &Value::Null),
+        Err(Error::NoTranscript)
+    ));
     pane["result"]["pane"]["agent"] = "zsh".into();
-    assert!(matches!(identity(&pane, &process), Err(Error::NoTranscript)));
+    assert!(matches!(
+        identity(&pane, &process),
+        Err(Error::NoTranscript)
+    ));
 }
 
 /// A confirmed core claim on terminal `t7` of session `lab`, OMP pid 42.
@@ -1425,18 +1468,27 @@ fn core_query(record: Option<&Value>, run: impl FnOnce(&Exec)) -> String {
         loop {
             match listener.accept() {
                 Ok((mut stream, _)) => {
-                    stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+                    stream
+                        .set_read_timeout(Some(Duration::from_secs(2)))
+                        .unwrap();
                     let mut line = String::new();
-                    BufReader::new(stream.try_clone().unwrap()).read_line(&mut line).unwrap();
+                    BufReader::new(stream.try_clone().unwrap())
+                        .read_line(&mut line)
+                        .unwrap();
                     let request: Value = serde_json::from_str(&line).unwrap();
                     let reply = match record {
                         Some(record) => json!({"jsonrpc":"2.0","id":request["id"],"result":record}),
-                        None => json!({"jsonrpc":"2.0","id":request["id"],"error":{"code":-32000,"message":"not found"}}),
+                        None => {
+                            json!({"jsonrpc":"2.0","id":request["id"],"error":{"code":-32000,"message":"not found"}})
+                        }
                     };
                     writeln!(stream, "{reply}").unwrap();
                     return request.to_string();
                 }
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock && std::time::Instant::now() < until => {
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::WouldBlock
+                        && std::time::Instant::now() < until =>
+                {
                     std::thread::sleep(Duration::from_millis(5));
                 }
                 Err(error) => panic!("core report did not connect: {error}"),
@@ -1473,7 +1525,10 @@ fn core_report_rejects_the_old_claim_once_the_terminal_is_replaced() {
         ("/foreground/pid", 43.into()),
         ("/labels/herdline.pid", "43".into()),
         // The agent moved to another session.
-        ("/labels/herdline.session_file", "/home/u/.omp/agent/sessions/-work/t.jsonl".into()),
+        (
+            "/labels/herdline.session_file",
+            "/home/u/.omp/agent/sessions/-work/t.jsonl".into(),
+        ),
         ("/labels/herdline.session_id", "s2".into()),
         // The terminal ended, or the address now names another one.
         ("/state", "finished".into()),
@@ -1508,13 +1563,28 @@ fn core_report_reads_an_agent_herdrs_restore_runs_under_flock() {
 
     // A flock around another program, or around the agent on another file, is not the claim.
     for argv in [
-        json!(["flock", "-n", file, "/usr/bin/bash", format!("--resume={file}")]),
-        json!(["flock", "-n", "/tmp/other.lock", "/usr/bin/omp", "--resume=/home/u/.omp/agent/sessions/-work/t.jsonl"]),
+        json!([
+            "flock",
+            "-n",
+            file,
+            "/usr/bin/bash",
+            format!("--resume={file}")
+        ]),
+        json!([
+            "flock",
+            "-n",
+            "/tmp/other.lock",
+            "/usr/bin/omp",
+            "--resume=/home/u/.omp/agent/sessions/-work/t.jsonl"
+        ]),
         json!(["sh", "-c", file, "omp"]),
     ] {
         record["foreground"]["argv"] = argv.clone();
         let (instance, _) = core_report(&core_claim(), Some(&record));
-        assert!(matches!(instance, Err(Error::PaneGone)), "{argv} held: {instance:?}");
+        assert!(
+            matches!(instance, Err(Error::PaneGone)),
+            "{argv} held: {instance:?}"
+        );
     }
 }
 
@@ -1525,7 +1595,10 @@ fn core_report_reads_a_flocked_agent_that_switched_session_by_its_parent_label()
     let mut record = core_record();
     record["foreground"] = json!({"pid": 41, "argv": ["flock", "-n", restored, "/usr/bin/omp", format!("--resume={restored}")]});
     let (instance, _) = core_report(&core_claim(), Some(&record));
-    assert!(matches!(instance, Err(Error::PaneGone)), "no parent label yet held: {instance:?}");
+    assert!(
+        matches!(instance, Err(Error::PaneGone)),
+        "no parent label yet held: {instance:?}"
+    );
     record["labels"]["herdline.parent"] = json!("41");
     let (instance, _) = core_report(&core_claim(), Some(&record));
     assert_eq!(instance.unwrap(), Some(core_claim().identity));
@@ -1538,7 +1611,14 @@ fn core_report_reads_a_flocked_agent_that_switched_session_by_its_parent_label()
 #[test]
 fn core_report_reads_the_omp_the_omp_native_host_runs_by_its_parent_label() {
     let mut record = core_record();
-    let host = json!(["/usr/bin/bun", "/home/u/.config/herdr-app/mods/omp-native/host.ts", "--state", "/s.json", "--", "/home/u/.bun/bin/omp"]);
+    let host = json!([
+        "/usr/bin/bun",
+        "/home/u/.config/herdr-app/mods/omp-native/host.ts",
+        "--state",
+        "/s.json",
+        "--",
+        "/home/u/.bun/bin/omp"
+    ]);
     record["foreground"] = json!({"pid": 41, "argv": host});
     record["labels"]["herdline.parent"] = json!("41");
     let (instance, _) = core_report(&core_claim(), Some(&record));
@@ -1550,11 +1630,19 @@ fn core_report_reads_the_omp_the_omp_native_host_runs_by_its_parent_label() {
     record["labels"]["herdline.parent"] = json!("41");
     for argv in [
         json!(["/usr/bin/bun", "/tmp/host.ts", "--", "/home/u/.bun/bin/omp"]),
-        json!(["/usr/bin/bun", "/home/u/.config/herdr-app/mods/omp-native/host.ts", "--", "/usr/bin/bash"]),
+        json!([
+            "/usr/bin/bun",
+            "/home/u/.config/herdr-app/mods/omp-native/host.ts",
+            "--",
+            "/usr/bin/bash"
+        ]),
     ] {
         record["foreground"]["argv"] = argv.clone();
         let (instance, _) = core_report(&core_claim(), Some(&record));
-        assert!(matches!(instance, Err(Error::PaneGone)), "{argv} held: {instance:?}");
+        assert!(
+            matches!(instance, Err(Error::PaneGone)),
+            "{argv} held: {instance:?}"
+        );
     }
 }
 
@@ -1564,13 +1652,23 @@ fn core_report_fences_the_socket_peer_and_the_foreground_birth() {
     let pid = std::process::id();
     let ns = std::os::unix::fs::MetadataExt::ino(&fs::metadata("/proc/self/ns/pid").unwrap());
     let stat = fs::read_to_string("/proc/self/stat").unwrap();
-    let start: u64 = stat.rsplit_once(')').unwrap().1
-        .split_whitespace().nth(19).unwrap().parse().unwrap();
+    let start: u64 = stat
+        .rsplit_once(')')
+        .unwrap()
+        .1
+        .split_whitespace()
+        .nth(19)
+        .unwrap()
+        .parse()
+        .unwrap();
     let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap();
     let run = format!("{}:{ns}:{start}", boot.trim().replace('-', ""));
     let status = json!({"core": {"id": "lab"}, "pid": pid});
     core_query(Some(&status), |exec| {
-        assert_eq!(core_run(exec, "lab", "lab", u64::from(pid)), Some(run.clone()));
+        assert_eq!(
+            core_run(exec, "lab", "lab", u64::from(pid)),
+            Some(run.clone())
+        );
     });
     let reported_other = json!({"core": {"id": "lab"}, "pid": i32::MAX});
     core_query(Some(&reported_other), |exec| {

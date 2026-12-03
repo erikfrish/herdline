@@ -6,12 +6,12 @@
 //! a link. The tree, the active chain and the message fold are rebuilt here.
 //! Never sends, resumes, queues or opens a subagent's journal or a media file.
 
-use crate::transcript::Stop;
+use super::host_page;
 use super::{
     ARGS_LIMIT, Block, Entry, HEADER_ROOM, Identity, Image, Kind, MAX_WINDOW, RESULT_LIMIT, Read,
     Response, Source, Usage, cap, text_block,
 };
-use super::host_page;
+use crate::transcript::Stop;
 use crate::{Error, Result, ssh::Exec};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -1319,19 +1319,23 @@ fn entry(
     timestamp: Option<u64>,
     usage: Option<Usage>,
 ) -> Entry {
-    Entry { id,
-    // The chain is already the branch: no parent for the app to walk.
-    parent_id: None,
-    offset: 0,
-    end: 0,
-    kind,
-    role: role.map(str::to_owned),
-    blocks,
-    timestamp,
-    usage,
-    stop_reason: None,
-    steer: None,
-    subagent_ends: Vec::new(), model: None, provider: None }
+    Entry {
+        id,
+        // The chain is already the branch: no parent for the app to walk.
+        parent_id: None,
+        offset: 0,
+        end: 0,
+        kind,
+        role: role.map(str::to_owned),
+        blocks,
+        timestamp,
+        usage,
+        stop_reason: None,
+        steer: None,
+        subagent_ends: Vec::new(),
+        model: None,
+        provider: None,
+    }
 }
 
 /// The host side. The store comes from this shell's own HOME and
@@ -1340,7 +1344,10 @@ fn entry(
 /// started with a KIMI_CODE_HOME this shell lacks is not found there, never
 /// guessed. Only the session's `state.json` and its main agent's
 /// `wire.jsonl` are opened, each without following a link.
-const PYTHON: &str = concat!(include_str!("host_prelude.py"), include_str!("kimi/host.py"));
+const PYTHON: &str = concat!(
+    include_str!("host_prelude.py"),
+    include_str!("kimi/host.py")
+);
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]

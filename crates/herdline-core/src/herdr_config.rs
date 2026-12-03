@@ -7,7 +7,7 @@
 //! the server reload it, unless the config already sets `pane_scrollbars`.
 //! Ported from Bellterm #39.
 
-use crate::util::{sh};
+use crate::util::sh;
 use crate::{Result, ssh::Exec};
 use herdr_client::{HERDR_CANDIDATES, shell_quote};
 use std::{thread, time::Duration};

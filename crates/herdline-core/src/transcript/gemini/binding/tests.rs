@@ -5,8 +5,8 @@
 //! `wrapper.js`, `hook.js` and `sidecar.js` under node with a stand-in bundle and a stand-in
 //! `herdr`; no Gemini runs.
 
-use crate::transcript::Stop;
 use super::*;
+use crate::transcript::Stop;
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};

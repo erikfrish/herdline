@@ -1,7 +1,7 @@
 //! FIXTURE-ONLY: pinned Letta local-store schema, no Letta runtime or provider.
-use crate::transcript::Stop;
-use crate::agent::Agent;
 use super::*;
+use crate::agent::Agent;
+use crate::transcript::Stop;
 use serde_json::json;
 use std::{
     fs,
@@ -163,7 +163,9 @@ fn replacements_rewind_and_foreign_metadata_do_not_mix_conversations() {
     host.messages(&[foreign]);
     assert!(matches!(
         host.read(Read::Tail),
-        Err(Error::Transcript(Stop::UnsupportedFormat("letta_local_format")))
+        Err(Error::Transcript(Stop::UnsupportedFormat(
+            "letta_local_format"
+        )))
     ));
 }
 
@@ -175,7 +177,9 @@ fn default_sessions_are_scoped_to_the_reported_agent() {
     host.record("agent-b", &[]);
     assert!(matches!(
         host.read(Read::Tail),
-        Err(Error::Transcript(Stop::UnsupportedFormat("letta_local_format")))
+        Err(Error::Transcript(Stop::UnsupportedFormat(
+            "letta_local_format"
+        )))
     ));
 }
 
@@ -207,7 +211,9 @@ fn file_links_loose_permissions_and_unsupported_manifests_refuse() {
     .unwrap();
     assert!(matches!(
         host.read(Read::Tail),
-        Err(Error::Transcript(Stop::UnsupportedFormat("letta_local_format")))
+        Err(Error::Transcript(Stop::UnsupportedFormat(
+            "letta_local_format"
+        )))
     ));
 }
 

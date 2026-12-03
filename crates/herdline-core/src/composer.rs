@@ -407,7 +407,9 @@ pub fn check(registry: &Registry, surface: &Surface<'_>, pane: &str, phone: &Pho
     let agent = facts.and_then(|facts| facts.agent.clone());
     let status = facts.and_then(|facts| facts.status);
     let program = Program::of(agent.as_deref());
-    let rows = surface.frame.and_then(|frame| editor_rows(program, frame, pane));
+    let rows = surface
+        .frame
+        .and_then(|frame| editor_rows(program, frame, pane));
     let scroll = surface.scroll.and_then(|scroll| scroll.get(pane)).copied();
     let scrolled = scroll.is_some_and(|scroll| scroll.scrolled);
     let reading = match program {
@@ -622,7 +624,9 @@ fn insert_gate(
     // screen.
     let program = Program::of(facts.agent.as_deref());
     if program.holds_box() {
-        let rows = surface.frame.and_then(|frame| editor_rows(program, frame, pane));
+        let rows = surface
+            .frame
+            .and_then(|frame| editor_rows(program, frame, pane));
         let scroll = surface.scroll.and_then(|scroll| scroll.get(pane)).copied();
         live_box(program, rows.as_deref(), scroll, sized_here(surface))?;
     }
@@ -868,18 +872,29 @@ fn rows_of(frame: &RenderFrame, pane: &str, lit: bool) -> Option<Vec<String>> {
     }
     let last_col = rect.x.saturating_add(rect.width - 1);
     let cursor = area.cursor.filter(|&(x, y)| {
-        (rect.x..=last_col).contains(&x) && (rect.y..rect.y.saturating_add(rect.height)).contains(&y)
+        (rect.x..=last_col).contains(&x)
+            && (rect.y..rect.y.saturating_add(rect.height)).contains(&y)
     });
     Some(
         (rect.y..rect.y.saturating_add(rect.height))
-            .map(|row| if lit { frame.lit_text((rect.x, row), (last_col, row), cursor) } else { frame.text((rect.x, row), (last_col, row)) })
+            .map(|row| {
+                if lit {
+                    frame.lit_text((rect.x, row), (last_col, row), cursor)
+                } else {
+                    frame.text((rect.x, row), (last_col, row))
+                }
+            })
             .collect(),
     )
 }
 
 /// The rows a boxed `program`'s editor is read from: OMP's without its ghost text.
 fn editor_rows(program: Program, frame: &RenderFrame, pane: &str) -> Option<Vec<String>> {
-    if program == Program::Omp { lit_pane_rows(frame, pane) } else { pane_rows(frame, pane) }
+    if program == Program::Omp {
+        lit_pane_rows(frame, pane)
+    } else {
+        pane_rows(frame, pane)
+    }
 }
 
 /// How far into its row OMP right-aligns a hint in an empty box when the
@@ -939,7 +954,11 @@ impl Unseen {
 /// below it; anything else is a draft or unseen, never empty.
 pub fn omp_editor(rows: &[String]) -> Result<Editor, Unseen> {
     if let Some((top, last)) = omp_band(rows) {
-        return Ok(if band_text(rows, top, last).is_empty() { Editor::Empty } else { Editor::Draft });
+        return Ok(if band_text(rows, top, last).is_empty() {
+            Editor::Empty
+        } else {
+            Editor::Draft
+        });
     }
     let (top, last, bottom) = omp_box(rows)?;
     if top + 1 < last {
@@ -991,16 +1010,33 @@ pub fn omp_box_text(rows: &[String]) -> Option<String> {
 fn omp_band(rows: &[String]) -> Option<(usize, usize)> {
     let last = rows.iter().rposition(|row| !row.trim().is_empty())?;
     for prompt in (1..=last).rev() {
-        if !rows[prompt].starts_with("╰─ ") && rows[prompt] != "╰─" { continue; }
+        if !rows[prompt].starts_with("╰─ ") && rows[prompt] != "╰─" {
+            continue;
+        }
         let top = prompt - 1;
         let status = rows[top].trim_start();
-        let branded = status.chars().next().is_some_and(|ch| ch == 'π' || ('\u{2800}'..='\u{28ff}').contains(&ch));
-        if !branded || !status.contains(" > ") ||
-            !status.contains('%') || !status.contains('─') || !status.contains('┃') { continue; }
+        let branded = status
+            .chars()
+            .next()
+            .is_some_and(|ch| ch == 'π' || ('\u{2800}'..='\u{28ff}').contains(&ch));
+        if !branded
+            || !status.contains(" > ")
+            || !status.contains('%')
+            || !status.contains('─')
+            || !status.contains('┃')
+        {
+            continue;
+        }
         if rows[prompt + 1..].iter().any(|row| {
-            !row.trim().is_empty() && (!row.starts_with("   ") || row.trim_start().starts_with(['╭', '╰', '│', '├', '└', '┌']))
-        }) { return None; }
-        if (0..top).any(|i| dialog_ending_at(rows, i)) { return None; }
+            !row.trim().is_empty()
+                && (!row.starts_with("   ")
+                    || row.trim_start().starts_with(['╭', '╰', '│', '├', '└', '┌']))
+        }) {
+            return None;
+        }
+        if (0..top).any(|i| dialog_ending_at(rows, i)) {
+            return None;
+        }
         return Some((top, last));
     }
     None
@@ -1008,10 +1044,17 @@ fn omp_band(rows: &[String]) -> Option<(usize, usize)> {
 
 fn band_text(rows: &[String], top: usize, last: usize) -> String {
     let prompt = rows[top + 1].strip_prefix("╰─").unwrap_or_default();
-    let first = if last == top + 1 { box_tail(&rows[top], prompt) } else { prompt };
+    let first = if last == top + 1 {
+        box_tail(&rows[top], prompt)
+    } else {
+        prompt
+    };
     let rest = rows.get(top + 2..=last).unwrap_or_default();
-    std::iter::once(first).chain(rest.iter().map(String::as_str))
-        .flat_map(str::split_whitespace).collect::<Vec<_>>().join(" ")
+    std::iter::once(first)
+        .chain(rest.iter().map(String::as_str))
+        .flat_map(str::split_whitespace)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// OMP's box at the bottom of the rows: its top border row, its last row,

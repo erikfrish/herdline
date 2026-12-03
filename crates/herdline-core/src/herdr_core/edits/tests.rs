@@ -7,21 +7,32 @@ fn spaces() -> HashMap<&'static str, &'static str> {
 
 fn ask(params: Value) -> std::result::Result<SpaceAsk, (String, String)> {
     let spaces = spaces();
-    space_ask(&params, |source| spaces.get(source).map(|folder| (*folder).to_owned()))
+    space_ask(&params, |source| {
+        spaces.get(source).map(|folder| (*folder).to_owned())
+    })
 }
 
 #[test]
 fn a_label_and_a_cwd_are_taken_verbatim_and_the_cwd_wins_over_the_source() {
-    let asked = ask(json!({"label": "  qa ws ", "cwd": " /tmp/x ", "source_workspace_id": "s1"})).unwrap();
+    let asked =
+        ask(json!({"label": "  qa ws ", "cwd": " /tmp/x ", "source_workspace_id": "s1"})).unwrap();
     assert_eq!(asked.name, "  qa ws ");
     assert_eq!(asked.folder, " /tmp/x ");
 }
 
 #[test]
 fn with_no_cwd_the_folder_is_the_sources_and_a_cwd_skips_an_unknown_source() {
-    assert_eq!(ask(json!({"source_workspace_id": "s1"})).unwrap().folder, "/src");
+    assert_eq!(
+        ask(json!({"source_workspace_id": "s1"})).unwrap().folder,
+        "/src"
+    );
     // As in Herdr: with a cwd the source is never looked up.
-    assert_eq!(ask(json!({"cwd": "/w", "source_workspace_id": "gone"})).unwrap().folder, "/w");
+    assert_eq!(
+        ask(json!({"cwd": "/w", "source_workspace_id": "gone"}))
+            .unwrap()
+            .folder,
+        "/w"
+    );
     assert_eq!(ask(json!({})).unwrap().folder, "");
 }
 
@@ -29,20 +40,41 @@ fn with_no_cwd_the_folder_is_the_sources_and_a_cwd_skips_an_unknown_source() {
 fn an_unknown_source_is_refused_before_any_terminal() {
     assert_eq!(
         ask(json!({"source_workspace_id": "gone"})),
-        Err(("workspace_not_found".to_owned(), "workspace gone not found".to_owned()))
+        Err((
+            "workspace_not_found".to_owned(),
+            "workspace gone not found".to_owned()
+        ))
     );
 }
 
 #[test]
 fn a_bad_env_is_refused_as_herdr_refuses_it() {
     let refused = |env: Value| ask(json!({"env": env})).unwrap_err();
-    assert_eq!(refused(json!({"": "x"})), ("invalid_env".to_owned(), "env key must not be empty".to_owned()));
-    assert_eq!(refused(json!({"A=B": "x"})), ("invalid_env".to_owned(), "env key A=B must not contain '='".to_owned()));
+    assert_eq!(
+        refused(json!({"": "x"})),
+        (
+            "invalid_env".to_owned(),
+            "env key must not be empty".to_owned()
+        )
+    );
+    assert_eq!(
+        refused(json!({"A=B": "x"})),
+        (
+            "invalid_env".to_owned(),
+            "env key A=B must not contain '='".to_owned()
+        )
+    );
     assert_eq!(
         refused(json!({"A": "x\u{0}y"})),
-        ("invalid_env".to_owned(), "env value for A must not contain NUL bytes".to_owned())
+        (
+            "invalid_env".to_owned(),
+            "env value for A must not contain NUL bytes".to_owned()
+        )
     );
-    assert_eq!(refused(json!({"A": 1})), ("invalid".to_owned(), "invalid_params".to_owned()));
+    assert_eq!(
+        refused(json!({"A": 1})),
+        ("invalid".to_owned(), "invalid_params".to_owned())
+    );
 }
 
 #[test]

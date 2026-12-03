@@ -3,9 +3,9 @@
 //! this module turns into a [`Response`]. A reader supplies only its
 //! script, the refusals it names and how one row becomes an [`Entry`].
 
-use crate::transcript::Stop;
-use crate::util::{sh};
 use super::{Entry, Identity, Read, Response};
+use crate::transcript::Stop;
+use crate::util::sh;
 use crate::{Error, Result, ssh::Exec};
 use herdr_client::shell_quote;
 use serde_json::{Value, json};
@@ -118,7 +118,11 @@ pub(super) fn page<R: HostReader>(
 }
 
 /// The host's answer as a page, or the typed reason there is none.
-pub(super) fn response<R: HostReader>(reply: &Value, expect: &Identity, reset: bool) -> Result<Response> {
+pub(super) fn response<R: HostReader>(
+    reply: &Value,
+    expect: &Identity,
+    reset: bool,
+) -> Result<Response> {
     if reply["changed"] == true {
         return Err(Error::NoTranscript);
     }

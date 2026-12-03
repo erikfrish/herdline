@@ -19,6 +19,8 @@ data class AskQuestion(
     val required: Boolean,
     /** Labels OMP recommends. */
     val recommended: Set<String>,
+    /** What the question starts with: a form's checked options or a text field's value. */
+    val initial: AskDraft = AskDraft(),
 ) {
     val isText: Boolean get() = options.isEmpty() && text != null
 }
@@ -70,6 +72,13 @@ object OmpAsk {
                     text = q.nonEmptyOrNull("text"),
                     required = q.optBoolean("required"),
                     recommended = recommended(q, opts),
+                    initial = q.optJSONObject("initial")?.let { init ->
+                        val picked = init.optJSONArray("selected")
+                        AskDraft(
+                            selected = (0 until (picked?.length() ?: 0)).mapNotNull { n -> picked?.optString(n)?.takeIf { l -> opts.any { it.label == l } } },
+                            text = init.optString("text"),
+                        )
+                    } ?: AskDraft(),
                 )
             }
             AskDialog(id, d.longOrNull("at"), questions)
@@ -97,14 +106,14 @@ object OmpAsk {
     }
 
     fun ready(dialog: AskDialog, drafts: Map<String, AskDraft>): Boolean =
-        dialog.questions.isNotEmpty() && dialog.questions.all { problem(it, drafts[it.id] ?: AskDraft()) == null }
+        dialog.questions.isNotEmpty() && dialog.questions.all { problem(it, drafts[it.id] ?: it.initial) == null }
 
     /** The `answers` for [dialog], or null while any question has a [problem]. Labels keep the options' order. */
     fun answers(dialog: AskDialog, drafts: Map<String, AskDraft>): JSONArray? {
         if (!ready(dialog, drafts)) return null
         val out = JSONArray()
         for (q in dialog.questions) {
-            val d = drafts[q.id] ?: AskDraft()
+            val d = drafts[q.id] ?: q.initial
             val o = JSONObject().put("id", q.id)
             if (q.isText) {
                 o.put("selected", JSONArray()).put("other", d.text.trim())

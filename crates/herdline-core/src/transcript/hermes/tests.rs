@@ -3,12 +3,12 @@
 //! reader touches), not captured from a real Hermes. Nothing here claims how
 //! a live Hermes writes; it pins what the reader does with such rows.
 
-use crate::transcript::Stop;
-use crate::agent::Agent;
+use super::super::{Identity, Read, Response, host_page};
 use super::*;
+use crate::agent::Agent;
+use crate::transcript::Stop;
 use crate::{Error, Result};
 use serde_json::json;
-use super::super::{Identity, Read, Response, host_page};
 
 fn options(read: Read) -> Value {
     <Hermes as HostReader>::options(read)
@@ -267,7 +267,7 @@ fn another_schema_format_is_refused_with_both_formats() {
             json!({"version": [found], "sessions": [session(SID)], "messages": [message(SID, "user", "hidden")]}),
         );
         match host.page(SID, Read::Tail) {
-            Err(Error::Transcript(Stop::UnsupportedHermes{
+            Err(Error::Transcript(Stop::UnsupportedHermes {
                 found: got,
                 supported,
             })) => {
@@ -288,7 +288,7 @@ fn a_store_naming_no_single_format_is_refused_without_one() {
             json!({"version": version, "sessions": [session(SID)], "messages": [message(SID, "user", "hidden")]}),
         );
         match host.page(SID, Read::Tail) {
-            Err(Error::Transcript(Stop::UnsupportedHermes{ found, supported })) => {
+            Err(Error::Transcript(Stop::UnsupportedHermes { found, supported })) => {
                 assert_eq!(found, None);
                 assert_eq!(supported, SCHEMA_VERSION);
             }

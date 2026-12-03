@@ -69,5 +69,7 @@ class AgentSummaryTest {
         )
         assertEquals(AgentSummary(working = 0, waiting = 0, idle = 0, done = 2, unknown = 1, connected = 1, unavailable = 0), summary)
         assertFalse(summary.active)
+        // The card's Idle count holds the finished ones: an agent done with its turn is at rest.
+        assertEquals(2, summary.atRest)
     }
 }

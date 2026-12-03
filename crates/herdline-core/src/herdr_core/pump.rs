@@ -83,7 +83,9 @@ pub(super) struct Flow {
 
 pub(super) enum Pending {
     Subscribe,
-    Status { startup: bool },
+    Status {
+        startup: bool,
+    },
     Doc(Option<Flow>),
     Run(Flow),
     Set {
@@ -97,12 +99,18 @@ pub(super) enum Pending {
         /// Interactive attaches are fenced to the pane and process they asked for.
         target: Option<(String, u64)>,
     },
-    Send { receipt: String },
+    Send {
+        receipt: String,
+    },
     /// Composer DATA written before this call: any answer means the core
     /// took it, not that the program read it.
-    Typed { receipt: String },
+    Typed {
+        receipt: String,
+    },
     /// A core call answered as is under the UI's `id`.
-    Plain { ui: String },
+    Plain {
+        ui: String,
+    },
     Kill,
 }
 
@@ -194,7 +202,8 @@ fn open(
     shared: &Shared,
     route: Route,
 ) -> Result<(Link, std::os::unix::net::UnixStream, ssh::Exec, link::Hello)> {
-    let (mut stream, exec) = ssh::open_command(route, link::command(&shared.session), &shared.stop)?;
+    let (mut stream, exec) =
+        ssh::open_command(route, link::command(&shared.session), &shared.stop)?;
     let hello = link::hello(&mut stream)?;
     let reader = stream.try_clone()?;
     *lock(&shared.closer) = Some(stream.try_clone()?);
@@ -355,8 +364,7 @@ impl Pump {
     }
 
     pub(super) fn answer(&self, id: &str, result: Value) {
-        self.shared
-            .respond(id, json!({"id": id, "result": result}));
+        self.shared.respond(id, json!({"id": id, "result": result}));
     }
 
     pub(super) fn refuse(&self, id: &str, kind: &str, message: &str) {
@@ -438,7 +446,12 @@ impl Pump {
                     }
                 }
                 // Programs read their colours from the core: report the new ones on every stream we drive.
-                let driven: Vec<u32> = self.terms.values().filter(|term| !term.observe).filter_map(|term| term.channel).collect();
+                let driven: Vec<u32> = self
+                    .terms
+                    .values()
+                    .filter(|term| !term.observe)
+                    .filter_map(|term| term.channel)
+                    .collect();
                 for channel in driven {
                     self.send_facts(channel)?;
                 }
@@ -684,7 +697,8 @@ impl Pump {
         if self.cell.0 > 0 && self.cell.1 > 0 {
             facts["cell"] = json!([self.cell.0, self.cell.1]);
         }
-        self.link.frame(channel, Kind::Facts, facts.to_string().as_bytes())
+        self.link
+            .frame(channel, Kind::Facts, facts.to_string().as_bytes())
     }
 
     fn attached(
@@ -699,7 +713,11 @@ impl Pump {
         let current = target.as_ref().is_none_or(|(pane, pid)| {
             self.visible_terminal.as_ref() == Some(pane)
                 && self.docs.terminal_of.get(pane) == Some(&terminal)
-                && self.records.get(&terminal).and_then(|record| record["pid"].as_u64()) == Some(*pid)
+                && self
+                    .records
+                    .get(&terminal)
+                    .and_then(|record| record["pid"].as_u64())
+                    == Some(*pid)
                 && self.placed().iter().any(|part| part.pane == *pane)
         });
         let result = match reply {
@@ -708,7 +726,10 @@ impl Pump {
                 tracing::warn!(%kind, %message, "attach refused");
                 if target.is_some() {
                     if current {
-                        self.emit(UiEvent::Rejected { request_id: None, reason: message });
+                        self.emit(UiEvent::Rejected {
+                            request_id: None,
+                            reason: message,
+                        });
                     }
                     return Ok(());
                 }
@@ -816,10 +837,7 @@ impl Pump {
         };
         let reply = match message.get("error") {
             Some(error) => Err((
-                error["data"]["kind"]
-                    .as_str()
-                    .unwrap_or("error")
-                    .to_owned(),
+                error["data"]["kind"].as_str().unwrap_or("error").to_owned(),
                 error["message"].as_str().unwrap_or_default().to_owned(),
             )),
             None => Ok(message.get("result").cloned().unwrap_or(Value::Null)),
@@ -843,7 +861,11 @@ impl Pump {
                     return Err(Error::CoreProtocol("events.subscribe opened no stream"));
                 }
                 self.replace_records(&result["terminals"]);
-                self.call("server.status", json!({}), Pending::Status { startup: true })
+                self.call(
+                    "server.status",
+                    json!({}),
+                    Pending::Status { startup: true },
+                )
             }
             Pending::Status { startup } => self.status(startup, reply),
             Pending::Doc(flow) => self.doc_fetched(flow, reply),
@@ -1010,7 +1032,9 @@ impl Pump {
     /// session, as records and the document change.
     pub(super) fn index_hosts(&mut self) {
         self.docs.pair_hosts(&self.records);
-        lock(&self.shared.index).hosts.clone_from(&self.docs.host_of);
+        lock(&self.shared.index)
+            .hosts
+            .clone_from(&self.docs.host_of);
     }
 
     fn replace_records(&mut self, terminals: &Value) {
@@ -1064,7 +1088,9 @@ impl Pump {
         let data = &params["data"];
         // Terminals and documents of other machines are not herdr-app's here.
         if params["machine"].is_string()
-            || params["terminal"].as_str().is_some_and(|address| address.contains('/'))
+            || params["terminal"]
+                .as_str()
+                .is_some_and(|address| address.contains('/'))
         {
             return Ok(());
         }
@@ -1079,7 +1105,10 @@ impl Pump {
         let Some(terminal) = params["terminal"].as_str().map(str::to_owned) else {
             return Ok(());
         };
-        let before = self.records.get(&terminal).and_then(|record| state(record).map(str::to_owned));
+        let before = self
+            .records
+            .get(&terminal)
+            .and_then(|record| state(record).map(str::to_owned));
         match kind {
             "created" | "restarted" => {
                 self.records.insert(terminal.clone(), data.clone());
@@ -1120,7 +1149,8 @@ impl Pump {
                 Some(record) => record["labels"] = data["labels"].clone(),
                 None => {
                     if data.get("record").is_some_and(Value::is_object) {
-                        self.records.insert(terminal.clone(), data["record"].clone());
+                        self.records
+                            .insert(terminal.clone(), data["record"].clone());
                     }
                 }
             },
@@ -1145,18 +1175,34 @@ impl Pump {
             }
             _ => return Ok(()),
         }
-        let after = self.records.get(&terminal).and_then(|record| state(record).map(str::to_owned));
+        let after = self
+            .records
+            .get(&terminal)
+            .and_then(|record| state(record).map(str::to_owned));
         if kind == "status" && before != after {
             self.status_changed(&terminal, after.as_deref());
         }
         if matches!(
             kind,
-            "created" | "restarted" | "lost" | "finished" | "removed" | "foreground" | "labels" | "status"
+            "created"
+                | "restarted"
+                | "lost"
+                | "finished"
+                | "removed"
+                | "foreground"
+                | "labels"
+                | "status"
         ) {
-            if matches!(kind, "created" | "restarted" | "finished" | "removed" | "labels") {
+            if matches!(
+                kind,
+                "created" | "restarted" | "finished" | "removed" | "labels"
+            ) {
                 self.index_hosts();
             }
-            self.reclaim(&terminal, matches!(kind, "status" | "labels" | "foreground"));
+            self.reclaim(
+                &terminal,
+                matches!(kind, "status" | "labels" | "foreground"),
+            );
         }
         self.dirty_view = true;
         Ok(())
@@ -1189,7 +1235,11 @@ impl Pump {
 
     /// Ask the core to end `terminal`'s program.
     pub(super) fn kill(&mut self, terminal: &str) -> Result<()> {
-        self.call("terminal.kill", json!({"terminal": terminal}), Pending::Kill)
+        self.call(
+            "terminal.kill",
+            json!({"terminal": terminal}),
+            Pending::Kill,
+        )
     }
 
     /// Attach what the focused tab shows, close what it no longer shows,
@@ -1225,14 +1275,22 @@ impl Pump {
             })
             .collect();
         let target = placed.iter().find_map(|part| {
-            let pane = self.visible_terminal.as_ref().filter(|pane| pane.as_str() == part.pane)?;
+            let pane = self
+                .visible_terminal
+                .as_ref()
+                .filter(|pane| pane.as_str() == part.pane)?;
             let terminal = part.terminal.as_ref()?;
             let record = self.records.get(terminal)?;
-            let pid = record["pid"].as_u64().filter(|_| record["state"] == "live")?;
+            let pid = record["pid"]
+                .as_u64()
+                .filter(|_| record["state"] == "live")?;
             Some((pane.clone(), terminal.clone(), pid))
         });
         let stale = self.interactive.iter().find_map(|(pane, terminal)| {
-            (!target.as_ref().is_some_and(|(p, t, _)| p == pane && t == terminal)).then(|| terminal.clone())
+            (!target
+                .as_ref()
+                .is_some_and(|(p, t, _)| p == pane && t == terminal))
+            .then(|| terminal.clone())
         });
         if let Some(terminal) = stale {
             self.close_term(&terminal)?;
@@ -1260,10 +1318,9 @@ impl Pump {
             if self.terms.contains_key(&terminal) || self.attaching.contains(&terminal) {
                 continue;
             }
-            let attachable = self
-                .records
-                .get(&terminal)
-                .is_some_and(|record| record["state"].as_str() == Some("live") && !record["pid"].is_null());
+            let attachable = self.records.get(&terminal).is_some_and(|record| {
+                record["state"].as_str() == Some("live") && !record["pid"].is_null()
+            });
             if attachable {
                 self.attach(&terminal, true, size, None)?;
             }

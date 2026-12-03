@@ -5,10 +5,9 @@
 //! into mailboxes the UI takes from, so a slow view coalesces frames instead
 //! of queueing them. Rarer events go through a small bounded queue.
 
-use crate::util::{lock};
 use crate::chat::{self, ChatHost};
 use crate::reply::Stop;
-use outbox::Outbox;
+use crate::util::lock;
 use crate::{
     Error, Result, attach, clipboard,
     composer::{self, Refusal, Registry},
@@ -32,6 +31,7 @@ use herdr_client::{
     VersionMismatch,
     protocol::{ClientPaneInputEvent, ClientSurfaceSize, PaneSurfaceFrame, ServerMessage},
 };
+use outbox::Outbox;
 use serde_json::{Value, json};
 use std::{
     io,
@@ -495,7 +495,11 @@ impl Herdr {
                 read,
                 media: None,
             };
-            match transcript::fetch(exec, transcript::BackendSource::Herdr(&self.shared.session), &request) {
+            match transcript::fetch(
+                exec,
+                transcript::BackendSource::Herdr(&self.shared.session),
+                &request,
+            ) {
                 Ok(transcript::Answer::Page(page)) if page.identity == *instance => Some(page),
                 Ok(_) => None,
                 Err(error) => {
@@ -1043,9 +1047,22 @@ impl Herdr {
         if value["boot"].as_str() != Some(self.boot()?.as_str()) {
             return Err(Error::BadReply);
         }
-        let text = |key: &str| value[key].as_str().filter(|s| !s.is_empty()).ok_or(Error::BadReply);
+        let text = |key: &str| {
+            value[key]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .ok_or(Error::BadReply)
+        };
         let exec = lock(&self.shared.exec).clone().ok_or(Error::NotReady)?;
-        launchers::start(&exec, &self.shared.session, text("pane")?, text("tab")?, text("terminal")?, text("kind")?, text("name")?)
+        launchers::start(
+            &exec,
+            &self.shared.session,
+            text("pane")?,
+            text("tab")?,
+            text("terminal")?,
+            text("kind")?,
+            text("name")?,
+        )
     }
 
     /// Have the host prove the link alive within a few seconds, as after the
@@ -1267,7 +1284,14 @@ impl Session {
         self.conn()?.composer_instance(pane)
     }
 
-    pub fn key(&self, pane: Option<&str>, code: i32, meta: i32, unicode: Option<char>, repeat: bool) -> Result<bool> {
+    pub fn key(
+        &self,
+        pane: Option<&str>,
+        code: i32,
+        meta: i32,
+        unicode: Option<char>,
+        repeat: bool,
+    ) -> Result<bool> {
         self.conn()?.key(pane, code, meta, unicode, repeat)
     }
 
@@ -1303,7 +1327,12 @@ impl Session {
         self.conn()?.composer_steer(request)
     }
 
-    pub fn composer_steer_enter(&self, target: &str, receipt: &str, viewport: Option<&str>) -> Result<String> {
+    pub fn composer_steer_enter(
+        &self,
+        target: &str,
+        receipt: &str,
+        viewport: Option<&str>,
+    ) -> Result<String> {
         self.conn()?.composer_steer_enter(target, receipt, viewport)
     }
 

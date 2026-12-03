@@ -14,10 +14,10 @@
 //! cloud history are not read or migrated. Inline media is normalized but
 //! this reader supplies no media-fetch route or prompt/control channel.
 
-use crate::transcript::Stop;
-use crate::agent::Agent;
-use super::{Identity, Read, Response, pi};
 use super::host_page;
+use super::{Identity, Read, Response, pi};
+use crate::agent::Agent;
+use crate::transcript::Stop;
 use crate::{Error, Result, ssh::Exec};
 use herdr_client::shell_quote;
 use serde_json::Value;
@@ -34,7 +34,9 @@ pub(super) fn identity(pane: &Value, process: &Value) -> Result<Option<Identity>
         return Ok(None);
     }
     if reference["kind"] != "id" || reference["source"] != "herdr:letta" {
-        return Err(Error::Transcript(Stop::UnsupportedFormat("letta_local_format")));
+        return Err(Error::Transcript(Stop::UnsupportedFormat(
+            "letta_local_format",
+        )));
     }
     let text = |value: &Value| {
         value
@@ -98,7 +100,11 @@ fn response(reply: &Value, expect: &Identity, read: Read, reset: bool) -> Result
         Some("changed") => return Err(Error::NoTranscript),
         Some("outside_home") => return Err(Error::Transcript(Stop::OutsideHome)),
         Some("unconfined") => return Err(Error::TranscriptUnconfined),
-        Some("format") => return Err(Error::Transcript(Stop::UnsupportedFormat("letta_local_format"))),
+        Some("format") => {
+            return Err(Error::Transcript(Stop::UnsupportedFormat(
+                "letta_local_format",
+            )));
+        }
         Some("too_large") => return Err(Error::EntryTooLarge),
         Some(_) => return Err(Error::NoTranscript),
         None => {}

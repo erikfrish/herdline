@@ -29,8 +29,8 @@ mod codex;
 mod copilot;
 mod gemini;
 mod grok;
-mod host_page;
 mod hermes;
+mod host_page;
 mod kilo;
 mod kimi;
 mod letta;
@@ -44,12 +44,12 @@ mod todos;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
-mod tests;
+mod contract_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
-mod contract_tests;
+mod tests;
 
-use crate::util::{sh};
+use crate::util::sh;
 use crate::{Error, Result, agent::Agent, herdr_setup::plain_text, ssh::Exec};
 use base64::{
     Engine,
@@ -646,11 +646,7 @@ fn page(exec: &Exec, source: BackendSource<'_>, request: &Request) -> Result<Res
             // Nothing is known yet: only the pane report runs.
             None => (script(source, &request.pane, None), HEADER_ROOM),
         };
-        let output = exec.run(
-            sh(&script),
-            read_timeout(window),
-            limit,
-        )?;
+        let output = exec.run(sh(&script), read_timeout(window), limit)?;
         let reply = match parse_reply(output.exit_status, &output.tail) {
             Ok(reply) => reply,
             Err(error) => {
@@ -660,7 +656,9 @@ fn page(exec: &Exec, source: BackendSource<'_>, request: &Request) -> Result<Res
                     if let Ok(reply) = parse_reply(Some(0), &output.tail) {
                         match reported(source, &request.pane, &reply.pane, &reply.process) {
                             Err(Error::Transcript(Stop::Unbound(reason))) => {
-                                return Err(Error::Transcript(Stop::Detached(Detached::Refused { reason })));
+                                return Err(Error::Transcript(Stop::Detached(Detached::Refused {
+                                    reason,
+                                })));
                             }
                             Ok((current, _)) if expect.as_ref() != Some(&current) => {
                                 return Err(Error::Transcript(Stop::Detached(Detached::Rebound)));
@@ -695,7 +693,9 @@ fn page(exec: &Exec, source: BackendSource<'_>, request: &Request) -> Result<Res
         {
             Ok(reported) => reported,
             Err(Error::Transcript(Stop::Unbound(reason))) if bound => {
-                return Err(Error::Transcript(Stop::Detached(Detached::Refused { reason })));
+                return Err(Error::Transcript(Stop::Detached(Detached::Refused {
+                    reason,
+                })));
             }
             Err(error) => return Err(error),
         };
@@ -714,7 +714,11 @@ fn page(exec: &Exec, source: BackendSource<'_>, request: &Request) -> Result<Res
             Plan::Lines { start, end, lines } => {
                 // Computed before `identity` is moved into the response.
                 let entries = entries(identity.agent, lines, start);
-                let todos = if identity.agent == Agent::Omp { todos::latest(lines) } else { None };
+                let todos = if identity.agent == Agent::Omp {
+                    todos::latest(lines)
+                } else {
+                    None
+                };
                 return Ok(Response {
                     identity,
                     status,
@@ -901,7 +905,9 @@ fn same_instance(
 ) -> Result<bool> {
     match reported(source, pane_id, pane, process) {
         Ok((identity, _)) => Ok(identity == *expect),
-        Err(Error::NoTranscript | Error::TranscriptUnconfined | Error::Transcript(Stop::Unbound(_))) => Ok(false),
+        Err(
+            Error::NoTranscript | Error::TranscriptUnconfined | Error::Transcript(Stop::Unbound(_)),
+        ) => Ok(false),
         Err(error) => Err(error),
     }
 }
@@ -917,9 +923,8 @@ fn reported(
     process: &Value,
 ) -> Result<(Identity, String)> {
     match source {
-        BackendSource::Probe(probe) => {
-            omp_probe::bind(pane, pane_id, &probe.terminal).map_err(|reason| Error::Transcript(Stop::Unbound(reason)))
-        }
+        BackendSource::Probe(probe) => omp_probe::bind(pane, pane_id, &probe.terminal)
+            .map_err(|reason| Error::Transcript(Stop::Unbound(reason))),
         BackendSource::Herdr(_) | BackendSource::Core(_) => identity(pane, process),
     }
 }
@@ -1157,12 +1162,20 @@ printf '%s' "$record" | python3 -c {checker} {pane} {address} {agent} {path} {id
                 checker = shell_quote(CORE_REPORT),
                 get = shell_quote(CORE_GET),
                 session = shell_quote(&core.session),
-                run = core.run.as_ref().map_or_else(String::new, |run| format!(" {}", shell_quote(run))),
+                run = core
+                    .run
+                    .as_ref()
+                    .map_or_else(String::new, |run| format!(" {}", shell_quote(run))),
                 agent = shell_quote(identity.agent.name()),
                 path = shell_quote(&identity.path),
                 id = shell_quote(&core.session_id),
                 pid = shell_quote(&identity.pid.map(|pid| pid.to_string()).unwrap_or_default()),
-                start = shell_quote(&identity.start.map(|start| start.to_string()).unwrap_or_default()),
+                start = shell_quote(
+                    &identity
+                        .start
+                        .map(|start| start.to_string())
+                        .unwrap_or_default()
+                ),
             );
             let script = format!(
                 r#"exec 2>/dev/null
@@ -1307,7 +1320,9 @@ pub(crate) fn core_run(exec: &Exec, session: &str, id: &str, pid: u64) -> Option
     }
     let command = format!(
         "python3 -c {} {} --run {} {pid}",
-        shell_quote(CORE_GET), shell_quote(session), shell_quote(id),
+        shell_quote(CORE_GET),
+        shell_quote(session),
+        shell_quote(id),
     );
     let output = exec.run(command, Duration::from_secs(3), 128).ok()?;
     if output.exit_status != Some(0) {
@@ -1328,7 +1343,10 @@ pub(crate) fn core_instance(exec: &Exec, core: &Core) -> Result<Option<Identity>
     let output = exec.run(
         format!(
             "/bin/sh -c {}",
-            shell_quote(&report_script(BackendSource::Core(core), &core.identity.pane_id)),
+            shell_quote(&report_script(
+                BackendSource::Core(core),
+                &core.identity.pane_id
+            )),
         ),
         TIMEOUT,
         HEADER_ROOM,
@@ -1443,7 +1461,9 @@ fn identity(pane: &Value, process: &Value) -> Result<(Identity, String)> {
     if pane["agent"] == "omp" && session.is_null() {
         let processes = &process["result"]["process_info"]["foreground_processes"];
         if processes.as_array().is_some_and(|items| {
-            items.len() == 1 && items[0]["name"] == "omp" && items[0]["pid"].as_u64().is_some_and(|pid| pid > 0)
+            items.len() == 1
+                && items[0]["name"] == "omp"
+                && items[0]["pid"].as_u64().is_some_and(|pid| pid > 0)
         }) {
             return Err(Error::Transcript(Stop::Pending));
         }
@@ -1476,7 +1496,10 @@ fn identity(pane: &Value, process: &Value) -> Result<(Identity, String)> {
         agent,
         source: text(&session["source"]).unwrap_or_else(|_| format!("herdr:{}", agent.name())),
         kind: kind.to_owned(),
-        start: if session["source"].as_str().is_some_and(|source| source.starts_with("herdline-core:")) {
+        start: if session["source"]
+            .as_str()
+            .is_some_and(|source| source.starts_with("herdline-core:"))
+        {
             process["result"]["process_info"]["foreground_processes"][0]["start"].as_u64()
         } else {
             None
@@ -1762,33 +1785,39 @@ pub(super) fn entry(value: &Value, offset: u64, end: u64) -> Entry {
     } else {
         None
     };
-    Entry { id,
-    parent_id,
-    offset,
-    end,
-    kind,
-    role,
-    blocks,
-    timestamp: message["timestamp"].as_u64(),
-    usage: message_usage(message),
-    stop_reason: message["stopReason"]
-        .as_str()
-        .map(|reason| cap(reason, 32).0),
-    steer,
-    subagent_ends: subagents::completions(if value["type"] == "custom_message" {
-        value
-    } else {
-        message
-    }),
-    model: recorded_metadata(message, "model"),
-    provider: recorded_metadata(message, "provider"),
+    Entry {
+        id,
+        parent_id,
+        offset,
+        end,
+        kind,
+        role,
+        blocks,
+        timestamp: message["timestamp"].as_u64(),
+        usage: message_usage(message),
+        stop_reason: message["stopReason"]
+            .as_str()
+            .map(|reason| cap(reason, 32).0),
+        steer,
+        subagent_ends: subagents::completions(if value["type"] == "custom_message" {
+            value
+        } else {
+            message
+        }),
+        model: recorded_metadata(message, "model"),
+        provider: recorded_metadata(message, "provider"),
     }
 }
 
 /// No provider inference or live settings lookup: only an assistant's own recorded field.
 fn recorded_metadata(message: &Value, field: &str) -> Option<String> {
-    if message["role"] != "assistant" { return None; }
-    message[field].as_str().filter(|text| !text.trim().is_empty()).map(|text| cap(text, 256).0)
+    if message["role"] != "assistant" {
+        return None;
+    }
+    message[field]
+        .as_str()
+        .filter(|text| !text.trim().is_empty())
+        .map(|text| cap(text, 256).0)
 }
 
 /// The content parts of a line, where [`content`] and [`tool_result`] read

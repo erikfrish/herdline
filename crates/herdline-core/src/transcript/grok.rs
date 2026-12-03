@@ -13,8 +13,8 @@
 //! refuse then: the pane's process must have exactly one entry there, naming
 //! Herdr's ref. Its entry never chooses, binds or shows a session.
 
-use super::{Block, Entry, Image, Kind, Marker, Source, cap, text_block};
 use super::host_page::HostReader;
+use super::{Block, Entry, Image, Kind, Marker, Source, cap, text_block};
 use serde_json::Value;
 
 /// Typed refusals, each one Chat says with its general text, except the
@@ -43,7 +43,14 @@ pub(super) struct Grok;
 impl HostReader for Grok {
     const TAG: &'static str = "HERDLINE_GROK_PY";
     const PYTHON: &'static str = PYTHON;
-    const FORMATS: &'static [&'static str] = &[OUTSIDE_HOME, AMBIGUOUS, STALE, UNREGISTERED, UNREADABLE, TOO_LARGE];
+    const FORMATS: &'static [&'static str] = &[
+        OUTSIDE_HOME,
+        AMBIGUOUS,
+        STALE,
+        UNREGISTERED,
+        UNREADABLE,
+        TOO_LARGE,
+    ];
 
     fn entry(row: &Value) -> Option<Entry> {
         entry(row)
@@ -149,18 +156,22 @@ fn entry(row: &Value) -> Option<Entry> {
     if row["cut"] == true {
         blocks.push(cut());
     }
-    Some(Entry { id: None,
-    parent_id: None,
-    offset,
-    end: offset.checked_add(1)?,
-    kind: Kind::Message,
-    role: Some(role.to_owned()),
-    blocks,
-    timestamp: row["ts"].as_u64(),
-    usage: None,
-    stop_reason: None,
-    steer: None,
-    subagent_ends: Vec::new(), model: None, provider: None })
+    Some(Entry {
+        id: None,
+        parent_id: None,
+        offset,
+        end: offset.checked_add(1)?,
+        kind: Kind::Message,
+        role: Some(role.to_owned()),
+        blocks,
+        timestamp: row["ts"].as_u64(),
+        usage: None,
+        stop_reason: None,
+        steer: None,
+        subagent_ends: Vec::new(),
+        model: None,
+        provider: None,
+    })
 }
 
 fn cut() -> Block {
@@ -196,7 +207,10 @@ fn result(result: &Value, image: &mut impl FnMut() -> Image) -> Block {
 /// no other process's environment is read. An agent started with a
 /// GROK_HOME this shell lacks is not found there (missing), never guessed.
 /// Image data and resource contents are never returned.
-const PYTHON: &str = concat!(include_str!("host_prelude.py"), include_str!("grok/host.py"));
+const PYTHON: &str = concat!(
+    include_str!("host_prelude.py"),
+    include_str!("grok/host.py")
+);
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]

@@ -65,7 +65,10 @@ fn snapshot_gives_the_composer_dock_and_an_open_surface() {
 #[test]
 fn model_picker_arrives_in_the_layer() {
     let view = replay(C1, |_, _| {}).view();
-    let picker = nodes(&view["layer"]).into_iter().find(|(id, _, _)| id == "layer/0").unwrap();
+    let picker = nodes(&view["layer"])
+        .into_iter()
+        .find(|(id, _, _)| id == "layer/0")
+        .unwrap();
     assert_eq!(picker.1, "picker");
     assert!(!picker.2["items"].as_array().unwrap().is_empty());
 }
@@ -92,7 +95,10 @@ fn slash_opens_autocomplete_and_the_dock_follows_the_text() {
     assert_eq!(input.2["text"], "/");
     // The moved list items and the typed "/mo" of the last frame.
     let last = state.view();
-    assert!(has(&last["layer"], "dock/composer/0/^complete/0/list/queue"));
+    assert!(has(
+        &last["layer"],
+        "dock/composer/0/^complete/0/list/queue"
+    ));
     let input = nodes(&last["dock"])
         .into_iter()
         .find(|(id, _, _)| id == "dock/composer/0/line/input")
@@ -105,16 +111,28 @@ fn slash_opens_autocomplete_and_the_dock_follows_the_text() {
 fn ask_card_is_live_until_it_is_answered() {
     let mut asked = None;
     replay(C3, |_, view| {
-        if has(&json!({"id": "x", "k": "col", "c": view["cards"]}), "main/6") {
+        if has(
+            &json!({"id": "x", "k": "col", "c": view["cards"]}),
+            "main/6",
+        ) {
             asked = Some(view.clone());
         }
     });
     let asked = asked.unwrap();
-    let card = &asked["cards"].as_array().unwrap().iter().find(|c| c["id"] == "main/6").unwrap().clone();
+    let card = &asked["cards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "main/6")
+        .unwrap()
+        .clone();
     assert_eq!(card["p"]["role"], "omp.ask.card");
     assert!(asked["status"].as_str().unwrap().contains("blocked"));
     let answered = replay(C4, |_, _| {}).view();
-    assert!(!has(&json!({"id": "x", "k": "col", "c": answered["cards"]}), "main/6"));
+    assert!(!has(
+        &json!({"id": "x", "k": "col", "c": answered["cards"]}),
+        "main/6"
+    ));
     assert_eq!(answered["status"], "state=done:app=omp");
 }
 
@@ -127,7 +145,10 @@ fn merge_props_null_deletes_and_patches_picker_items() {
         "itemsDel": ["x"],
     });
     doc::merge_props(p.as_object_mut().unwrap(), patch.as_object().unwrap());
-    assert_eq!(p, json!({"b": 2, "c": 3, "items": [{"id": "y", "n": 20}, {"id": "z", "n": 3}]}));
+    assert_eq!(
+        p,
+        json!({"b": 2, "c": 3, "items": [{"id": "y", "n": 20}, {"id": "z", "n": 3}]})
+    );
 }
 
 #[test]
@@ -150,7 +171,11 @@ fn doc_ops_follow_the_host() {
     assert_eq!(doc.wire("a").unwrap()["p"]["text"], "héllo !");
     assert!(!doc.contains("q"));
     assert_eq!(doc.focus.as_deref(), Some("b1"));
-    doc.apply_ops(&json!([["move", "b", "b", null], ["del", "b1"], ["del", "s"]]));
+    doc.apply_ops(&json!([
+        ["move", "b", "b", null],
+        ["del", "b1"],
+        ["del", "s"]
+    ]));
     assert_eq!(doc.children("s"), ["b", "a"]);
     assert_eq!(doc.focus, None);
     assert!(doc.contains("s"));
@@ -159,7 +184,10 @@ fn doc_ops_follow_the_host() {
 #[test]
 fn state_file_refuses_what_is_not_a_loopback_host() {
     let good = r#"{"port": 42849, "token": "c4f626e157a4db7dc8694fcd1d68dcfa", "pid": 1, "session": "/x"}"#;
-    assert_eq!(parse_state(good), Ok((42849, "c4f626e157a4db7dc8694fcd1d68dcfa".to_owned())));
+    assert_eq!(
+        parse_state(good),
+        Ok((42849, "c4f626e157a4db7dc8694fcd1d68dcfa".to_owned()))
+    );
     assert!(parse_state(r#"{"port": 1, "token": "t", "host": "127.0.0.1"}"#).is_ok());
     for bad in [
         "",
@@ -181,7 +209,10 @@ fn state_file_refuses_what_is_not_a_loopback_host() {
 
 /// A host on this machine that answers `capture` after a good token, and
 /// forwards the first line a client sends to `got`.
-fn fake_host(capture: &'static str, token: &'static str) -> (u16, std::sync::mpsc::Receiver<Value>) {
+fn fake_host(
+    capture: &'static str,
+    token: &'static str,
+) -> (u16, std::sync::mpsc::Receiver<Value>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let (got, received) = std::sync::mpsc::channel();
@@ -220,7 +251,11 @@ fn link_reads_the_state_file_tunnels_authenticates_and_answers() {
     let dir = tempfile::tempdir().unwrap();
     let state = dir.path().join("it's state.json");
     let (port, got) = fake_host(C3, "tok-1");
-    std::fs::write(&state, json!({"port": port, "token": "tok-1", "pid": 1}).to_string()).unwrap();
+    std::fs::write(
+        &state,
+        json!({"port": port, "token": "tok-1", "pid": 1}).to_string(),
+    )
+    .unwrap();
     // A host that forbids forwarding: the link goes over the relay command.
     let exec = Exec::local_forwarding(vec![("PATH".to_owned(), "/usr/bin:/bin".to_owned())], false);
     let core = core_with(&state);
@@ -239,7 +274,9 @@ fn link_reads_the_state_file_tunnels_authenticates_and_answers() {
     // An event without a surface goes to the open one; junk is refused.
     assert!(!link.send("not json"));
     assert!(!link.send(r#"{"t":"ev"}"#));
-    assert!(link.send(r#"{"t":"ev","ev":{"ev":"action","id":"main/6/actions/submit","act":"submit"}}"#));
+    assert!(
+        link.send(r#"{"t":"ev","ev":{"ev":"action","id":"main/6/actions/submit","act":"submit"}}"#)
+    );
     assert_eq!(
         got.recv_timeout(Duration::from_secs(5)).unwrap(),
         json!({"t": "ev", "ev": {"ev": "action", "sf": "s:1", "id": "main/6/actions/submit", "act": "submit"}})
@@ -258,7 +295,10 @@ fn link_reads_the_state_file_tunnels_authenticates_and_answers() {
 fn link_refuses_a_missing_or_bad_state_file() {
     let dir = tempfile::tempdir().unwrap();
     let exec = Exec::local(vec![("PATH".to_owned(), "/usr/bin:/bin".to_owned())]);
-    assert_eq!(open(&exec, &core_with(&dir.path().join("absent.json")), 0).err(), Some("state"));
+    assert_eq!(
+        open(&exec, &core_with(&dir.path().join("absent.json")), 0).err(),
+        Some("state")
+    );
     let bad = dir.path().join("bad.json");
     std::fs::write(&bad, r#"{"port": 80, "token": "t", "host": "10.1.1.1"}"#).unwrap();
     assert_eq!(open(&exec, &core_with(&bad), 0).err(), Some("bad_state"));
@@ -282,7 +322,12 @@ fn link_over_the_capture_host() {
 #[test]
 fn notices_show_as_toasts_by_id() {
     let toast_ids = |view: &Value| -> Vec<String> {
-        view["toasts"].as_array().unwrap().iter().map(|t| t["id"].as_str().unwrap().to_owned()).collect()
+        view["toasts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["id"].as_str().unwrap().to_owned())
+            .collect()
     };
     let mut before = None;
     let state = replay(C5, |i, view| {
@@ -313,12 +358,24 @@ fn an_ask_that_replaces_the_composer_is_a_card() {
     ]}}}]});
     state.apply(&snap);
     let view = state.view();
-    let ids: Vec<&str> = view["cards"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
+    let ids: Vec<&str> = view["cards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].as_str().unwrap())
+        .collect();
     assert_eq!(ids, ["dock/ask"]);
     assert!(has(&view["cards"][0], "dock/ask/submit"));
     // Main's live cards come first.
-    state.apply(&json!({"t": "f", "sf": "s:1", "s": 1, "ops": [["add", "main/0", "main", null,
-        {"id": "main/0", "k": "button", "p": {"actions": {"click": "x"}}}]]}));
-    let ids: Vec<String> = state.view()["cards"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap().to_owned()).collect();
+    state.apply(
+        &json!({"t": "f", "sf": "s:1", "s": 1, "ops": [["add", "main/0", "main", null,
+        {"id": "main/0", "k": "button", "p": {"actions": {"click": "x"}}}]]}),
+    );
+    let ids: Vec<String> = state.view()["cards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].as_str().unwrap().to_owned())
+        .collect();
     assert_eq!(ids, ["main/0", "dock/ask"]);
 }

@@ -376,7 +376,7 @@ class ConnectionService : Service() {
         val working = local.getString(R.string.live_summary_working)
         val waiting = local.getString(R.string.live_summary_waiting)
         val idle = local.getString(R.string.live_summary_idle)
-        val counts = local.getString(R.string.live_summary_counts, summary.working, summary.waiting, summary.idle)
+        val counts = local.getString(R.string.live_summary_counts, summary.working, summary.waiting, summary.atRest)
         val scope = buildList {
             if (summary.unavailable > 0) add(local.resources.getQuantityString(R.plurals.live_summary_unavailable, summary.unavailable, summary.unavailable))
             add(local.getString(when {
@@ -398,7 +398,7 @@ class ConnectionService : Service() {
             summary.partial -> local.getString(R.string.live_summary_chip_partial)
             summary.waiting > 0 -> local.getString(R.string.live_summary_chip_waiting, summary.waiting)
             summary.working > 0 -> local.getString(R.string.live_summary_chip_working, summary.working)
-            else -> local.getString(R.string.live_summary_chip_idle, summary.idle)
+            else -> local.getString(R.string.live_summary_chip_idle, summary.atRest)
         }
         val spoken = "$title, $detail"
         val glyph = when {

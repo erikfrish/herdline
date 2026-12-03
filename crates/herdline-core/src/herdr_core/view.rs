@@ -119,7 +119,10 @@ pub fn aggregate<'a>(statuses: impl IntoIterator<Item = &'a str>) -> &'static st
         "idle" => 1,
         _ => 0,
     };
-    let best = statuses.into_iter().max_by_key(|s| rank(s)).unwrap_or("unknown");
+    let best = statuses
+        .into_iter()
+        .max_by_key(|s| rank(s))
+        .unwrap_or("unknown");
     status(Some(best))
 }
 

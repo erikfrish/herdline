@@ -3,8 +3,8 @@
 //! framed mode, the writer every thread shares, and the reader thread that
 //! forwards frames to the pump.
 
-use crate::util::lock;
 use super::wire::{self, Frame, Kind};
+use crate::util::lock;
 use crate::{Error, Result};
 use crossbeam_channel::Sender;
 use herdr_client::shell_quote;
@@ -186,7 +186,13 @@ pub fn hello(stream: &mut UnixStream) -> Result<Hello> {
     let strings = |key: &str| -> Vec<String> {
         result[key]
             .as_array()
-            .map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
             .unwrap_or_default()
     };
     let methods = strings("methods");

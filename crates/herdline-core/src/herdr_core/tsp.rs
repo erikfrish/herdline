@@ -8,7 +8,7 @@
 
 mod doc;
 
-use crate::util::{lock};
+use crate::util::lock;
 use crate::{ssh::Exec, transcript};
 use doc::Doc;
 use herdr_client::shell_quote;
@@ -70,7 +70,8 @@ pub fn parse_state(text: &str) -> Result<(u16, String), &'static str> {
         .ok_or("bad_state")?;
     match state.get("host") {
         None | Some(Value::Null) => {}
-        Some(Value::String(host)) if matches!(host.as_str(), "127.0.0.1" | "localhost" | "::1") => {}
+        Some(Value::String(host)) if matches!(host.as_str(), "127.0.0.1" | "localhost" | "::1") => {
+        }
         Some(_) => return Err("bad_state"),
     }
     Ok((port, token.to_owned()))
@@ -377,7 +378,9 @@ impl Link {
         let mut line = Value::Object(message).to_string();
         line.push('\n');
         let mut writer = lock(&self.writer);
-        let written = writer.write_all(line.as_bytes()).and_then(|()| writer.flush());
+        let written = writer
+            .write_all(line.as_bytes())
+            .and_then(|()| writer.flush());
         if written.is_err() {
             drop(writer);
             self.close();
@@ -427,7 +430,11 @@ fn read_host(read: impl Read, shared: &Shared) {
 pub fn open(exec: &Exec, core: &transcript::Core, floor: u64) -> Result<Link, &'static str> {
     let path = core.host_state.as_deref().ok_or("no_host")?;
     let output = exec
-        .run(format!("cat -- {}", shell_quote(path)), STATE_WAIT, STATE_LIMIT)
+        .run(
+            format!("cat -- {}", shell_quote(path)),
+            STATE_WAIT,
+            STATE_LIMIT,
+        )
         .map_err(|error| {
             tracing::warn!(%error, "tsp state file not read");
             "state"

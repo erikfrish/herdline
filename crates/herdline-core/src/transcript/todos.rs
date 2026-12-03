@@ -37,7 +37,8 @@ pub(super) fn latest(lines: &[u8]) -> Option<Vec<Phase>> {
             if value["customType"] != "todo_hud_state" {
                 return None;
             }
-            let fingerprint: Value = serde_json::from_str(value["data"]["fingerprint"].as_str()?).ok()?;
+            let fingerprint: Value =
+                serde_json::from_str(value["data"]["fingerprint"].as_str()?).ok()?;
             return Some(phases(&fingerprint));
         }
         let message = &value["message"];
@@ -49,7 +50,9 @@ pub(super) fn latest(lines: &[u8]) -> Option<Vec<Phase>> {
 }
 
 fn contains(haystack: &[u8], needle: &[u8]) -> bool {
-    haystack.windows(needle.len()).any(|window| window == needle)
+    haystack
+        .windows(needle.len())
+        .any(|window| window == needle)
 }
 
 fn phases(value: &Value) -> Vec<Phase> {
@@ -109,8 +112,12 @@ mod tests {
 
     #[test]
     fn bounds_phases_and_tasks() {
-        let tasks: Vec<_> = (0..100).map(|i| serde_json::json!({"content": format!("t{i}"), "status": "pending"})).collect();
-        let phases: Vec<_> = (0..40).map(|i| serde_json::json!({"name": format!("p{i}"), "tasks": tasks})).collect();
+        let tasks: Vec<_> = (0..100)
+            .map(|i| serde_json::json!({"content": format!("t{i}"), "status": "pending"}))
+            .collect();
+        let phases: Vec<_> = (0..40)
+            .map(|i| serde_json::json!({"name": format!("p{i}"), "tasks": tasks}))
+            .collect();
         let line = serde_json::json!({"type":"message","message":{"role":"toolResult","toolName":"todo","details":{"phases":phases}}});
         let got = latest(format!("{line}\n").as_bytes()).expect("todo list");
         assert_eq!(got.len(), MAX_PHASES);

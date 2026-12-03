@@ -9,9 +9,9 @@
 //! (commit 3b421578588243f920886e6fe79a6faa87ea026e). Another schema version is
 //! refused rather than read with guessed columns.
 
-use crate::transcript::Stop;
-use super::{Block, Entry, Image, Kind, Read, Source, cap, text_block};
 use super::host_page::{self, HostReader};
+use super::{Block, Entry, Image, Kind, Read, Source, cap, text_block};
+use crate::transcript::Stop;
 use crate::{Error, Result};
 use serde_json::{Value, json};
 
@@ -43,7 +43,7 @@ impl HostReader for Hermes {
         if let Some(found) = reply.get("version") {
             // A missing table, several rows or a value no format can be: no
             // single format to name, so None rather than a guess.
-            return Err(Error::Transcript(Stop::UnsupportedHermes{
+            return Err(Error::Transcript(Stop::UnsupportedHermes {
                 found: found.as_u64().and_then(|n| u32::try_from(n).ok()),
                 supported: SCHEMA_VERSION,
             }));
@@ -70,18 +70,22 @@ impl HostReader for Hermes {
 /// turns as this one's. It has no text: Chat draws its own. Offset 0 is never
 /// a message, since `messages.id` is AUTOINCREMENT from 1.
 fn boundary() -> Entry {
-    Entry { id: None,
-    parent_id: None,
-    offset: 0,
-    end: 0,
-    kind: Kind::Boundary,
-    role: None,
-    blocks: Vec::new(),
-    timestamp: None,
-    usage: None,
-    stop_reason: None,
-    steer: None,
-    subagent_ends: Vec::new(), model: None, provider: None }
+    Entry {
+        id: None,
+        parent_id: None,
+        offset: 0,
+        end: 0,
+        kind: Kind::Boundary,
+        role: None,
+        blocks: Vec::new(),
+        timestamp: None,
+        usage: None,
+        stop_reason: None,
+        steer: None,
+        subagent_ends: Vec::new(),
+        model: None,
+        provider: None,
+    }
 }
 
 /// One projected `messages` row. Roles Hermes writes map to chat messages and
@@ -160,21 +164,25 @@ fn entry(row: &Value) -> Option<Entry> {
     if row["tool_calls_unreadable"] == true {
         blocks.push(text_block("[unreadable tool calls]", false));
     }
-    Some(Entry { id: None,
-    parent_id: None,
-    offset: id,
-    end: id.checked_add(1)?,
-    kind,
-    role,
-    blocks,
-    timestamp: row["ts"]
-        .as_f64()
-        .filter(|seconds| seconds.is_finite() && *seconds >= 0.0)
-        .map(|seconds| (seconds * 1000.0) as u64),
-    usage: None,
-    stop_reason: row["finish"].as_str().map(|reason| cap(reason, 32).0),
-    steer: None,
-    subagent_ends: Vec::new(), model: None, provider: None })
+    Some(Entry {
+        id: None,
+        parent_id: None,
+        offset: id,
+        end: id.checked_add(1)?,
+        kind,
+        role,
+        blocks,
+        timestamp: row["ts"]
+            .as_f64()
+            .filter(|seconds| seconds.is_finite() && *seconds >= 0.0)
+            .map(|seconds| (seconds * 1000.0) as u64),
+        usage: None,
+        stop_reason: row["finish"].as_str().map(|reason| cap(reason, 32).0),
+        steer: None,
+        subagent_ends: Vec::new(),
+        model: None,
+        provider: None,
+    })
 }
 
 fn parts_text(parts: &Value) -> String {
@@ -195,7 +203,10 @@ fn parts_text(parts: &Value) -> String {
 /// and HERMES_DATA_DIR_SUFFIX; no other process's environment is read. An
 /// agent started with values this shell lacks is not found there, never
 /// guessed.
-const PYTHON: &str = concat!(include_str!("host_prelude.py"), include_str!("hermes/host.py"));
+const PYTHON: &str = concat!(
+    include_str!("host_prelude.py"),
+    include_str!("hermes/host.py")
+);
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]

@@ -23,9 +23,9 @@ pub(crate) mod tsp;
 pub(crate) mod view;
 pub(crate) mod wire;
 
-use crate::util::lock;
 use crate::chat::{self, ChatHost};
 use crate::reply::{NoEndpoint, Stop};
+use crate::util::lock;
 use crate::{
     Error, Result, attach,
     composer::{self, Refusal, Registry},
@@ -182,7 +182,9 @@ enum Command {
     },
     /// A delivery `receipt` already done off the core (the omp-native
     /// host took it): answered as delivered, in order with every other.
-    Answered { receipt: String },
+    Answered {
+        receipt: String,
+    },
     Liveness,
     Disconnect,
 }
@@ -475,7 +477,10 @@ impl Core {
             }
             None => {
                 let terminal = match &request.expect {
-                    None => lock(&self.shared.index).hookless.get(&request.pane).cloned(),
+                    None => lock(&self.shared.index)
+                        .hookless
+                        .get(&request.pane)
+                        .cloned(),
                     Some(expect) if expect.source == transcript::omp_probe::SOURCE => {
                         Some(expect.terminal_id.clone())
                     }
@@ -498,9 +503,8 @@ impl Core {
     /// changed. Blocks: Kotlin calls it off the main thread.
     pub fn tsp_poll(&self, pane: &str, since: u64, wait_ms: u64) -> Result<String> {
         let wait = Duration::from_millis(wait_ms.min(60_000));
-        let unavailable = |error: Option<&str>| {
-            json!({"rev": 0, "available": false, "error": error}).to_string()
-        };
+        let unavailable =
+            |error: Option<&str>| json!({"rev": 0, "available": false, "error": error}).to_string();
         let Some(core) = self.instance(pane).filter(|core| core.host_state.is_some()) else {
             self.tsp_close(pane);
             return Ok(unavailable(None));
@@ -508,7 +512,9 @@ impl Core {
         let wanted = tsp::Instance::of(&core);
         let held = lock(&self.shared.tsp).get(pane).cloned();
         let link = match held {
-            Some(link) if link.instance() == &wanted && !(link.dead() && since >= link.rev()) => link,
+            Some(link) if link.instance() == &wanted && !(link.dead() && since >= link.rev()) => {
+                link
+            }
             held => {
                 let floor = held.as_ref().map_or(0, |link| link.rev()).max(since);
                 if let Some(link) = held {
@@ -520,7 +526,9 @@ impl Core {
                 match tsp::open(&exec, &core, floor) {
                     Ok(link) => {
                         let link = Arc::new(link);
-                        if let Some(old) = lock(&self.shared.tsp).insert(pane.to_owned(), link.clone()) {
+                        if let Some(old) =
+                            lock(&self.shared.tsp).insert(pane.to_owned(), link.clone())
+                        {
                             old.close();
                         }
                         link
@@ -772,8 +780,15 @@ impl Core {
         });
         // An OMP the omp-native host runs takes its prompt through the host, at rest or working
         // (OMP queues it): no box on screen gates it.
-        if check.pane_exists && self.instance(pane).is_some_and(|core| core.host_state.is_some()) {
-            let ok = composer::Gate { ok: true, reason: None };
+        if check.pane_exists
+            && self
+                .instance(pane)
+                .is_some_and(|core| core.host_state.is_some())
+        {
+            let ok = composer::Gate {
+                ok: true,
+                reason: None,
+            };
             check.send = ok.clone();
             check.chat_send = ok;
         }
@@ -799,8 +814,16 @@ impl Core {
         // terminal.send has one text paste; it cannot send the separate
         // image pastes OMP needs. Do not submit an incomplete draft. An
         // omp-native host pastes them itself (below).
-        let hosted = self.instance(&request.pane).is_some_and(|core| core.host_state.is_some());
-        if request.submit && !hosted && request.attachments.iter().any(|file| file.kind == attach::Kind::Image) {
+        let hosted = self
+            .instance(&request.pane)
+            .is_some_and(|core| core.host_state.is_some());
+        if request.submit
+            && !hosted
+            && request
+                .attachments
+                .iter()
+                .any(|file| file.kind == attach::Kind::Image)
+        {
             return Ok(delivery::refused(Refusal::CoreImageNeedsIngress));
         }
         if !request.attachments.is_empty() {
@@ -841,16 +864,24 @@ impl Core {
                 .filter(|file| file.kind == attach::Kind::Image)
                 .map(|file| file.path.clone())
                 .collect();
-            return Ok(match ingress::host_call(&exec, &state, pid, &receipt, "prompt", &text, &images) {
-                ingress::HostAnswer::Done(_) => match self.commands.try_send(Command::Answered { receipt: receipt.clone() }) {
-                    Ok(()) => json!({"outcome": "queued", "receipt": receipt}).to_string(),
-                    // It went, but its answer cannot come: unconfirmed, never refused.
-                    Err(_) => json!({"outcome": "queued", "receipt": ""}).to_string(),
+            return Ok(
+                match ingress::host_call(&exec, &state, pid, &receipt, "prompt", &text, &images) {
+                    ingress::HostAnswer::Done(_) => {
+                        match self.commands.try_send(Command::Answered {
+                            receipt: receipt.clone(),
+                        }) {
+                            Ok(()) => json!({"outcome": "queued", "receipt": receipt}).to_string(),
+                            // It went, but its answer cannot come: unconfirmed, never refused.
+                            Err(_) => json!({"outcome": "queued", "receipt": ""}).to_string(),
+                        }
+                    }
+                    ingress::HostAnswer::Refused(reason) => delivery::refused(reason),
+                    ingress::HostAnswer::Unusable => delivery::refused(Refusal::InstanceUnknown),
+                    ingress::HostAnswer::Unknown => {
+                        json!({"outcome": "queued", "receipt": ""}).to_string()
+                    }
                 },
-                ingress::HostAnswer::Refused(reason) => delivery::refused(reason),
-                ingress::HostAnswer::Unusable => delivery::refused(Refusal::InstanceUnknown),
-                ingress::HostAnswer::Unknown => json!({"outcome": "queued", "receipt": ""}).to_string(),
-            });
+            );
         }
         let mut holds = hold::holds();
         if holds.is_held(&target) || steer::steers().takes(&target, self.shared.link) {
@@ -891,11 +922,14 @@ impl Core {
         let begin: attach::Begin = serde_json::from_str(request)?;
         let boot = lock(&self.shared.registry).boot.clone();
         if begin.session != self.shared.session || boot.as_deref() != Some(begin.boot.as_str()) {
-            return Ok(json!({"outcome": "refused", "reason": attach::Refusal::TargetChanged})
-                .to_string());
+            return Ok(
+                json!({"outcome": "refused", "reason": attach::Refusal::TargetChanged}).to_string(),
+            );
         }
         let Ok(exec) = self.exec() else {
-            return Ok(json!({"outcome": "refused", "reason": attach::Refusal::NoExec}).to_string());
+            return Ok(
+                json!({"outcome": "refused", "reason": attach::Refusal::NoExec}).to_string(),
+            );
         };
         attach::start(exec, begin)
     }

@@ -46,3 +46,11 @@ test("askDialog answers need one choice or text per question, only the question'
 	expect(askResult(q, [{ id: "a", selected: [] }])).toBeUndefined();
 	expect(askResult(q, [])).toBeUndefined();
 });
+
+test("a form's checked options and field values reach the phone as each question's starting answer", () => {
+	const [store, days] = questions('<form><fieldset><legend>Store</legend><label><input type="radio" name="store" value="sqlite" checked> SQLite</label><label><input type="radio" name="store" value="redis"> Redis</label></fieldset><label>Days <input type="number" name="ttl" value="30"></label></form>');
+	expect(store?.initial).toEqual({ selected: ["SQLite"] });
+	expect(days?.initial).toEqual({ selected: [], text: "30" });
+	const [blank] = questions('<form><label>Name <input name="n"></label></form>');
+	expect(blank?.initial).toBeUndefined();
+});

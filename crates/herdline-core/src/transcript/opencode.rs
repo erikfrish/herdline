@@ -2,11 +2,11 @@
 //! Reads only this session, in a read-only SQLite transaction; never exports,
 //! resumes or starts an agent. Sequence cursors also reread a streaming row.
 
-use super::{
-    Block, Entry, Identity, Image, Kind, Media, MediaOutcome, Refusal, Source,
-    Usage, cap, text_block,
-};
 use super::host_page::{self, HostReader};
+use super::{
+    Block, Entry, Identity, Image, Kind, Media, MediaOutcome, Refusal, Source, Usage, cap,
+    text_block,
+};
 use crate::{Error, Result, ssh::Exec};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
@@ -280,28 +280,35 @@ pub(super) fn entry(row: &Value) -> Option<Entry> {
             ..Default::default()
         }
     });
-    Some(Entry { id: row["id"].as_str().map(str::to_owned),
-    parent_id: None,
-    offset: seq,
-    end,
-    kind,
-    role,
-    blocks,
-    timestamp: row["time_created"].as_u64(),
-    usage,
-    stop_reason: data["finish"].as_str().map(|reason| cap(reason, 32).0),
-    steer: None,
-    subagent_ends: Vec::new(), model: None, provider: None })
+    Some(Entry {
+        id: row["id"].as_str().map(str::to_owned),
+        parent_id: None,
+        offset: seq,
+        end,
+        kind,
+        role,
+        blocks,
+        timestamp: row["time_created"].as_u64(),
+        usage,
+        stop_reason: data["finish"].as_str().map(|reason| cap(reason, 32).0),
+        steer: None,
+        subagent_ends: Vec::new(),
+        model: None,
+        provider: None,
+    })
 }
 
-const PYTHON: &str = concat!(include_str!("host_prelude.py"), include_str!("opencode/host.py"));
+const PYTHON: &str = concat!(
+    include_str!("host_prelude.py"),
+    include_str!("opencode/host.py")
+);
 
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
+    use super::super::{Read, Response};
     use super::*;
     use crate::agent::Agent;
-    use super::super::{Read, Response};
     #[test]
     fn running_tool_has_no_result_and_two_images_have_distinct_ordinals() {
         let row = json!({"id":"msg_1","type":"assistant","seq":1,"data":{},"parts":[

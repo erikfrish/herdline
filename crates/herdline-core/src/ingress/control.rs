@@ -12,11 +12,13 @@
 //! version, or an OMP lacking the public call; `uncertain` a change that may
 //! have reached OMP without an answer.
 
+use super::{Discovery, Endpoint, Exchange, discover, exchange, token, valid_id};
 use crate::agent::Agent;
-use super::{
-    Discovery, Endpoint, Exchange, discover, exchange, token, valid_id,
+use crate::{
+    Error, Result,
+    ssh::Exec,
+    transcript::{self, Identity},
 };
-use crate::{Error, Result, ssh::Exec, transcript::{self, Identity}};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -91,7 +93,9 @@ pub(crate) fn failed(reason: &str) -> String {
 }
 
 fn name(value: &Option<String>) -> Option<&str> {
-    value.as_deref().filter(|value| !value.is_empty() && value.len() <= NAME_MAX)
+    value
+        .as_deref()
+        .filter(|value| !value.is_empty() && value.len() <= NAME_MAX)
 }
 
 /// The extension's request line, or `None` for a request that names
@@ -124,7 +128,10 @@ pub(super) fn line(request: &Control, endpoint: &Endpoint) -> Option<String> {
         ControlOp::Answer => {
             line.insert("dialog".into(), json!(name(&request.dialog)?));
             let answers = request.answers.as_ref().and_then(Value::as_array)?;
-            if answers.is_empty() || answers.len() > MAX_ANSWERS || !answers.iter().all(Value::is_object) {
+            if answers.is_empty()
+                || answers.len() > MAX_ANSWERS
+                || !answers.iter().all(Value::is_object)
+            {
                 return None;
             }
             line.insert("answers".into(), Value::Array(answers.clone()));
@@ -185,7 +192,11 @@ pub(super) fn answer_reply(op: ControlOp, answer: &Value) -> String {
 /// Run one control call on the host; the JSON of the module docs.
 /// `source` reports the pane's instance as for [`super::run`]. Blocks on
 /// the host: call it from a background thread.
-pub fn control(exec: &Exec, source: transcript::BackendSource<'_>, request: Control) -> Result<String> {
+pub fn control(
+    exec: &Exec,
+    source: transcript::BackendSource<'_>,
+    request: Control,
+) -> Result<String> {
     if !valid_id(&request.id) {
         return Err(Error::BadReply);
     }
@@ -194,7 +205,11 @@ pub fn control(exec: &Exec, source: transcript::BackendSource<'_>, request: Cont
     {
         return Ok(failed("tsp"));
     }
-    let Some(pid) = request.instance.pid.filter(|_| request.instance.agent == Agent::Omp) else {
+    let Some(pid) = request
+        .instance
+        .pid
+        .filter(|_| request.instance.agent == Agent::Omp)
+    else {
         return Ok(failed("unsupported"));
     };
     let endpoint = match discover(exec, source, &request.pane, pid, &request.instance) {
@@ -209,7 +224,11 @@ pub fn control(exec: &Exec, source: transcript::BackendSource<'_>, request: Cont
     let Some(line) = line(&request, &endpoint) else {
         return Ok(failed("bad_request"));
     };
-    let silent = if request.op.changes() { "uncertain" } else { "no_answer" };
+    let silent = if request.op.changes() {
+        "uncertain"
+    } else {
+        "no_answer"
+    };
     let exchange = match exchange(exec, &endpoint, &line, &request.id) {
         Ok(exchange) => exchange,
         Err(error) => {

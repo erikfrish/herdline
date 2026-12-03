@@ -180,12 +180,22 @@ pub fn compose(cols: u16, rows: u16, colors: (u32, u32, u32), parts: &[Part<'_>]
                 });
             }
         }
-        let cursor = (screen.cursor.y >= top && screen.cursor.y < top + height && screen.cursor.x < width)
-            .then(|| (screen.cursor.x + part.rect.x, screen.cursor.y - top + part.rect.y));
+        let cursor =
+            (screen.cursor.y >= top && screen.cursor.y < top + height && screen.cursor.x < width)
+                .then(|| {
+                    (
+                        screen.cursor.x + part.rect.x,
+                        screen.cursor.y - top + part.rect.y,
+                    )
+                });
         if part.focused
             && let Some((x, y)) = cursor
         {
-            frame.cursor = Cursor { x, y, ..screen.cursor };
+            frame.cursor = Cursor {
+                x,
+                y,
+                ..screen.cursor
+            };
         }
         frame.panes.push(pane(
             part,

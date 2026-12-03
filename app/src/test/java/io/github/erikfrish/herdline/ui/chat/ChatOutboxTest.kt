@@ -47,6 +47,13 @@ class ChatOutboxTest {
         assertEquals(emptyList<Long>(), again.map { it.id })
     }
 
+    @Test fun aNewUserMessageSettlesTheSendWithItsTextNotAnOlderOne() {
+        val outbox = mutableListOf(sent(1), sent(2))
+        settleOutbox(outbox, newestUser = "u0", now = 0)
+        settleOutbox(outbox, newestUser = "u1", now = 1, newestText = "m2")
+        assertEquals(listOf(1L), outbox.map { it.id })
+    }
+
     @Test fun aQuoteMarksEveryLineAndLeavesRoomToReply() {
         assertEquals("> a\n> \n> b\n\n", quoted("a\n\nb\n"))
     }

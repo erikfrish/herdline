@@ -10,11 +10,19 @@ use serde_json::Value;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub(crate) enum Delivery<'a> {
-    Refused { reason: Refusal },
+    Refused {
+        reason: Refusal,
+    },
     /// The input may have reached the pane and nothing confirmed it.
-    Uncertain { reason: Refusal },
-    Queued { receipt: &'a str },
-    Staged { receipt: &'a str },
+    Uncertain {
+        reason: Refusal,
+    },
+    Queued {
+        receipt: &'a str,
+    },
+    Staged {
+        receipt: &'a str,
+    },
 }
 
 /// What the agent's own endpoint answered when it is not live.
@@ -30,9 +38,15 @@ pub(crate) enum NoEndpoint<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub(crate) enum Stop {
-    Refused { reason: crate::control::pty::Refusal },
-    Uncertain { reason: Refusal },
-    Stopped { key: crate::control::pty::Key },
+    Refused {
+        reason: crate::control::pty::Refusal,
+    },
+    Uncertain {
+        reason: Refusal,
+    },
+    Stopped {
+        key: crate::control::pty::Key,
+    },
 }
 
 #[derive(Serialize)]
@@ -44,7 +58,10 @@ struct PtyStop {
 
 impl Stop {
     pub(crate) fn json(self) -> String {
-        to_json(&PtyStop { route: "pty", stop: self })
+        to_json(&PtyStop {
+            route: "pty",
+            stop: self,
+        })
     }
 }
 

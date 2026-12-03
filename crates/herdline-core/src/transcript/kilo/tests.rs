@@ -4,12 +4,12 @@
 //! Nothing here claims how a live Kilo writes; it pins what the reader does
 //! with such rows.
 
-use crate::transcript::Stop;
-use crate::agent::Agent;
+use super::super::{Identity, Read, Response, host_page};
 use super::*;
+use crate::agent::Agent;
+use crate::transcript::Stop;
 use crate::{Error, Result};
 use serde_json::json;
-use super::super::{Identity, Read, Response, host_page};
 
 fn options(read: Read) -> Value {
     <Kilo as HostReader>::options(read)

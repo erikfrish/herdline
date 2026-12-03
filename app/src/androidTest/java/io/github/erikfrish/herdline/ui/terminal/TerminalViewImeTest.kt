@@ -125,11 +125,18 @@ class TerminalViewImeTest {
     }
 
     @Test
-    fun aVerticalDragHidesTheShownKeyboard() {
+    fun aDragBackIntoHistoryHidesTheShownKeyboard() {
         openKeyboard()
         val start = at(0.5f, 0.35f)
-        drag(start, dx = slop / 2, dy = -6 * slop)
+        drag(start, dx = slop / 2, dy = 6 * slop)
         compose.waitUntil(TIMEOUT) { !keyboardShown() }
+    }
+
+    @Test
+    fun aDragTowardTheNewestKeepsTheKeyboard() {
+        openKeyboard()
+        drag(at(0.5f, 0.6f), dx = slop / 2, dy = -6 * slop)
+        assertKeyboardStays()
     }
 
     @Test

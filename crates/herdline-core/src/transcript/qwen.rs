@@ -5,12 +5,12 @@
 //! A managed journal is refused by type, never shown as an empty chat. Never
 //! sends, resumes, queues or talks to `qwen serve`.
 
-use crate::transcript::Stop;
+use super::host_page;
 use super::{
     ARGS_LIMIT, Block, Entry, HEADER_ROOM, Identity, Image, Kind, MAX_WINDOW, RESULT_LIMIT, Read,
     Response, Source, Usage, cap, inline_bytes, iso_timestamp, text_block,
 };
-use super::host_page;
+use crate::transcript::Stop;
 use crate::{Error, Result, ssh::Exec};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -227,18 +227,22 @@ fn project(record: &Value) -> Option<Entry> {
     if blocks.is_empty() {
         return None;
     }
-    Some(Entry { id: record["uuid"].as_str().map(str::to_owned),
-    parent_id: None,
-    offset: 0,
-    end: 0,
-    kind: Kind::Message,
-    role: Some(role.to_owned()),
-    blocks,
-    timestamp: record["timestamp"].as_str().and_then(iso_timestamp),
-    usage,
-    stop_reason: None,
-    steer: None,
-    subagent_ends: Vec::new(), model: None, provider: None })
+    Some(Entry {
+        id: record["uuid"].as_str().map(str::to_owned),
+        parent_id: None,
+        offset: 0,
+        end: 0,
+        kind: Kind::Message,
+        role: Some(role.to_owned()),
+        blocks,
+        timestamp: record["timestamp"].as_str().and_then(iso_timestamp),
+        usage,
+        stop_reason: None,
+        steer: None,
+        subagent_ends: Vec::new(),
+        model: None,
+        provider: None,
+    })
 }
 
 /// The text the user typed (`systemPayload.displayText`, without the
@@ -409,7 +413,10 @@ pub(super) fn session_id(value: &str) -> bool {
 /// outside it is refused as outside home, and never followed. The
 /// stamp hashes the open file's device, inode, size and mtime: equal, the
 /// reply says so and carries no records.
-const PYTHON: &str = concat!(include_str!("host_prelude.py"), include_str!("qwen/host.py"));
+const PYTHON: &str = concat!(
+    include_str!("host_prelude.py"),
+    include_str!("qwen/host.py")
+);
 
 /// FIXTURE-ONLY: hand-written records after the facts sheet (§8 A–C), not
 /// files a real Qwen Code wrote.

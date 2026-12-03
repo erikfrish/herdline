@@ -6,7 +6,7 @@
 //! PATH, and no more: nothing here starts, installs or reconfigures an
 //! agent, and no credential, environment file or foreign process is read.
 
-use crate::util::{sh};
+use crate::util::sh;
 use crate::{Result, ssh};
 use serde_json::Value;
 use serde_json::json;
@@ -87,18 +87,31 @@ fn found(text: &str) -> Vec<(&'static str, &'static str)> {
         .iter()
         .copied()
         .filter(|(kind, _)| {
-            text.lines()
-                .any(|line| line.strip_prefix("HIT ").is_some_and(|hit| hit.trim_end() == *kind))
+            text.lines().any(|line| {
+                line.strip_prefix("HIT ")
+                    .is_some_and(|hit| hit.trim_end() == *kind)
+            })
         })
         .collect()
 }
 
 /// Start only the newly created pane that the caller fenced, through Herdr's
 /// public CLI (agent.start is not offered on the mobile client endpoint).
-pub fn start(exec: &ssh::Exec, session: &str, pane: &str, tab: &str, terminal: &str, kind: &str, name: &str) -> Result<String> {
+pub fn start(
+    exec: &ssh::Exec,
+    session: &str,
+    pane: &str,
+    tab: &str,
+    terminal: &str,
+    kind: &str,
+    name: &str,
+) -> Result<String> {
     if !CATALOGUE.iter().any(|(known, _)| *known == kind)
-        || name.is_empty() || name.len() > 32
-        || !name.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-' || c == b'_')
+        || name.is_empty()
+        || name.len() > 32
+        || !name
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-' || c == b'_')
     {
         return Err(crate::Error::BadReply);
     }
@@ -124,9 +137,12 @@ sys.exit(result.returncode)
 HERDLINE_START
 "#,
         candidates = herdr_client::HERDR_CANDIDATES,
-        session = herdr_client::shell_quote(session), pane = herdr_client::shell_quote(pane),
-        tab = herdr_client::shell_quote(tab), terminal = herdr_client::shell_quote(terminal),
-        kind = herdr_client::shell_quote(kind), name = herdr_client::shell_quote(name),
+        session = herdr_client::shell_quote(session),
+        pane = herdr_client::shell_quote(pane),
+        tab = herdr_client::shell_quote(tab),
+        terminal = herdr_client::shell_quote(terminal),
+        kind = herdr_client::shell_quote(kind),
+        name = herdr_client::shell_quote(name),
     );
     let output = exec.run(sh(&script), Duration::from_secs(65), 32 * 1024)?;
     let envelope: Value = serde_json::from_slice(&output.tail)?;

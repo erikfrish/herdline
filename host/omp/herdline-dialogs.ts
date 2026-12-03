@@ -32,6 +32,8 @@ export interface DialogQuestion {
 	text?: string;
 	required?: boolean;
 	recommended?: number;
+	/** A form's own starting answer, as OMP's dialog opens on it: the labels checked, or a text field's value. */
+	initial?: { selected: string[]; text?: string };
 }
 
 /** One question's answer as Herdline sends it. */
@@ -387,10 +389,12 @@ export function formQuestions(form: FormModel): DialogQuestion[] {
 				text: field.type ?? "text",
 				other: true,
 				...(field.required ? { required: true } : {}),
+				...(field.value ? { initial: { selected: [], text: field.value } } : {}),
 			};
 		}
 		const options = field.options.filter(o => !o.disabled).map(o => ({ label: o.label }));
 		const checked = field.options.findIndex(o => o.checked && !o.disabled);
+		const selected = field.options.filter(o => o.checked && !o.disabled).map(o => o.label);
 		return {
 			id: field.name,
 			question: field.label,
@@ -399,6 +403,7 @@ export function formQuestions(form: FormModel): DialogQuestion[] {
 			...(field.other ? { other: true } : {}),
 			...(field.required ? { required: true } : {}),
 			...(checked >= 0 && !multiList(field) ? { recommended: options.findIndex(o => o.label === field.options[checked]?.label) } : {}),
+			...(selected.length > 0 ? { initial: { selected } } : {}),
 		};
 	});
 }

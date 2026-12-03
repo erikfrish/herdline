@@ -780,7 +780,10 @@ internal class ComposerController(
             val answer = done.getOrNull()
             // A request this draft has no record of (sent before 10064) has no known text:
             // nothing is guessed from the queue, and the user is told.
-            if (answer == true && draft.queued[requestId]?.text == null) withdrawNote = R.string.ingress_withdraw_text_unknown
+            val withdrawnText = draft.queued[requestId]?.text
+            if (answer == true && withdrawnText == null) withdrawNote = R.string.ingress_withdraw_text_unknown
+            // Taken back from the queue, so its pale bubble in Chat goes with it.
+            if (answer == true && withdrawnText != null) inputs.outbox?.withdrawn(key.pane, withdrawnText)
             val back = draft.afterWithdraw(requestId, answer, value.text)
             if (answer == true || (requestId in draft.queued && requestId !in back.queued)) {
                 value = TextFieldValue(back.text, TextRange(back.text.length))

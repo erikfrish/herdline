@@ -401,6 +401,7 @@ describe("the ask dialogs of a plain omp", () => {
 						options: [{ label: "Red" }, { label: "Green" }, { label: "Blue" }],
 						other: true,
 						recommended: 1,
+						initial: { selected: ["Green"] },
 					},
 				],
 			},
@@ -461,11 +462,11 @@ describe("the ask dialogs of a plain omp", () => {
 		await Promise.resolve();
 		const [dialog] = await pending(s);
 		expect(dialog?.questions).toEqual([
-			{ id: "tags", question: "Tags", options: [{ label: "A" }, { label: "B" }, { label: "C" }], multi: true, other: true, recommended: undefined },
-			{ id: "size", question: "Pick a size", options: [{ label: "Small" }, { label: "Large" }], recommended: 0 },
+			{ id: "tags", question: "Tags", options: [{ label: "A" }, { label: "B" }, { label: "C" }], multi: true, other: true, recommended: undefined, initial: { selected: ["B"] } },
+			{ id: "size", question: "Pick a size", options: [{ label: "Small" }, { label: "Large" }], recommended: 0, initial: { selected: ["Small"] } },
 			{ id: "who", question: "Your name", options: [], text: "text", other: true, required: true },
-			{ id: "n", question: "How many", options: [], text: "number", other: true },
-			{ id: "why", question: "Why", options: [], text: "textarea", other: true },
+			{ id: "n", question: "How many", options: [], text: "number", other: true, initial: { selected: [], text: "2" } },
+			{ id: "why", question: "Why", options: [], text: "textarea", other: true, initial: { selected: [], text: "because" } },
 		].map(q => JSON.parse(JSON.stringify(q))));
 		// A required text field with no answer, and a number out of range, are not answers.
 		expect(await answer(s, [{ id: "tags", selected: ["A"] }])).toMatchObject({ reason: "bad_answer" });

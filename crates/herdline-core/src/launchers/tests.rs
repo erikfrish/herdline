@@ -44,7 +44,6 @@ fn a_line_naming_an_unlisted_kind_is_not_a_launcher() {
     assert_eq!(launchers[0]["kind"], "claude");
 }
 
-
 #[test]
 fn cli_start_targets_only_the_created_terminal_and_never_retries() {
     use std::{fs, os::unix::fs::PermissionsExt};
@@ -59,13 +58,34 @@ case "$*" in
 esac
 "#).unwrap();
     fs::set_permissions(&herdr, fs::Permissions::from_mode(0o755)).unwrap();
-    fs::write(home.path().join("pane.json"), r#"{"result":{"pane":{"pane_id":"w1:p4","tab_id":"w1:t3","terminal_id":"term-new"}}}"#).unwrap();
+    fs::write(
+        home.path().join("pane.json"),
+        r#"{"result":{"pane":{"pane_id":"w1:p4","tab_id":"w1:t3","terminal_id":"term-new"}}}"#,
+    )
+    .unwrap();
     let exec = ssh::Exec::local(vec![
         ("HOME".into(), home.path().display().to_string()),
         ("PATH".into(), format!("{}:/usr/bin:/bin", bin.display())),
     ]);
-    assert_eq!(serde_json::from_str::<Value>(&start(&exec, "qa", "w1:p4", "w1:t3", "term-new", "omp", "omp-1234").unwrap()).unwrap()["started"], true);
-    assert!(start(&exec, "qa", "w1:p4", "w1:t3", "term-replaced", "omp", "omp-5678").is_err());
+    assert_eq!(
+        serde_json::from_str::<Value>(
+            &start(&exec, "qa", "w1:p4", "w1:t3", "term-new", "omp", "omp-1234").unwrap()
+        )
+        .unwrap()["started"],
+        true
+    );
+    assert!(
+        start(
+            &exec,
+            "qa",
+            "w1:p4",
+            "w1:t3",
+            "term-replaced",
+            "omp",
+            "omp-5678"
+        )
+        .is_err()
+    );
     let calls = fs::read_to_string(home.path().join("starts")).unwrap();
     assert_eq!(calls.lines().count(), 1);
     assert!(calls.contains("agent start omp-1234 --kind omp --pane w1:p4"));

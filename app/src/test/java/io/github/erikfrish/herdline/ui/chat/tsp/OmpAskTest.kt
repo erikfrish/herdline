@@ -40,6 +40,19 @@ class OmpAskTest {
     }
 
     @Test
+    fun aFormsStartingAnswerIsWhatSubmitSendsUntouched() {
+        val form = """{"ok":true,"dialogs":[{"id":"f","questions":[
+            {"id":"store","question":"Store","options":[{"label":"SQLite"},{"label":"Redis"}],"other":true,"recommended":0,"initial":{"selected":["SQLite","Gone"]}},
+            {"id":"ttl","question":"Days","options":[],"text":"number","other":true,"initial":{"selected":[],"text":"30"}}]}]}"""
+        val d = ((OmpAsk.dialogs(form)) as OmpReply.Ok).value.single()
+        assertEquals(listOf("SQLite"), d.questions[0].initial.selected)
+        assertEquals("30", d.questions[1].initial.text)
+        val sent = OmpAsk.answers(d, emptyMap())!!
+        assertEquals("SQLite", sent.getJSONObject(0).getJSONArray("selected").getString(0))
+        assertEquals("30", sent.getJSONObject(1).getString("other"))
+    }
+
+    @Test
     fun refusalsAndEmpty() {
         assertEquals(OmpReply.Refused("unsupported"), OmpAsk.dialogs("""{"ok":false,"reason":"unsupported"}"""))
         assertEquals(emptyList<AskDialog>(), (OmpAsk.dialogs("""{"ok":true,"dialogs":[]}""") as OmpReply.Ok).value)

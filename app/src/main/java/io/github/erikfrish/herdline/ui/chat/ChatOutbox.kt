@@ -41,7 +41,9 @@ internal fun settleOutbox(outbox: MutableList<Outgoing>, newestUser: String?, no
     }
     val first = outbox.firstOrNull() ?: return
     if (first.baseline != newestUser) {
-        outbox.removeAt(0)
+        // The new user message is the send with its text, wherever it waits; else the oldest.
+        val match = newestText?.trim()?.let { text -> outbox.indexOfFirst { it.baseline != newestUser && it.text.trim() == text } } ?: -1
+        outbox.removeAt(if (match >= 0) match else 0)
         outbox.forEach { it.baseline = newestUser }
     }
 }

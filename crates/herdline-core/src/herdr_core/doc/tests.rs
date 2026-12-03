@@ -19,7 +19,14 @@ fn doc() -> Value {
 #[test]
 fn a_rename_keeps_every_field_it_does_not_own() {
     let mut value = doc();
-    apply(&mut value, &Edit::RenameTab { tab: "tb1".into(), name: "build".into() }).unwrap();
+    apply(
+        &mut value,
+        &Edit::RenameTab {
+            tab: "tb1".into(),
+            name: "build".into(),
+        },
+    )
+    .unwrap();
     let mut expected = doc();
     expected["spaces"][0]["tabs"][0]["name"] = json!("build");
     assert_eq!(value, expected);
@@ -87,7 +94,12 @@ fn closing_the_last_pane_closes_its_tab_and_then_its_space() {
 fn an_edit_on_a_missing_target_is_refused() {
     let mut value = doc();
     assert_eq!(
-        apply(&mut value, &Edit::ClosePane { pane: "nope".into() }),
+        apply(
+            &mut value,
+            &Edit::ClosePane {
+                pane: "nope".into()
+            }
+        ),
         Err(Refusal::Missing)
     );
     assert_eq!(value, doc());
@@ -108,14 +120,24 @@ fn a_space_is_created_in_an_unwritten_document() {
     assert_eq!(value["spaces"][0]["tabs"][0]["root"]["id"], "tb2");
     assert_eq!(value["spaces"][0]["name"], " qa ");
     assert_eq!(value["spaces"][0]["folder"], "/w");
-    assert_eq!(terminals(&value["spaces"][0]["tabs"][0]["root"]), vec!["t9".to_owned()]);
+    assert_eq!(
+        terminals(&value["spaces"][0]["tabs"][0]["root"]),
+        vec!["t9".to_owned()]
+    );
 }
 
 #[test]
 fn the_target_changes_when_its_tab_changes() {
     let before = target(&doc(), &Edit::ClosePane { pane: "p1".into() }).unwrap();
     let mut value = doc();
-    apply(&mut value, &Edit::RenameTab { tab: "tb1".into(), name: "x".into() }).unwrap();
+    apply(
+        &mut value,
+        &Edit::RenameTab {
+            tab: "tb1".into(),
+            name: "x".into(),
+        },
+    )
+    .unwrap();
     let after = target(&value, &Edit::ClosePane { pane: "p1".into() }).unwrap();
     assert_ne!(before, after);
 }

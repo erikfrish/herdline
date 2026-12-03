@@ -15,13 +15,14 @@
 //! runtime whose history this core cannot read for a stop is answered as
 //! unconfirmed, never as stopped.
 
-use crate::util::{sh};
 use crate::agent::Agent;
 use crate::composer::{
-    Editor, Registry, Surface, claude_blocker, claude_editor, omp_editor, lit_pane_rows, pane_rows, pi_editor,
+    Editor, Registry, Surface, claude_blocker, claude_editor, lit_pane_rows, omp_editor, pane_rows,
+    pi_editor,
 };
 use crate::ssh::Exec;
 use crate::transcript::Entry;
+use crate::util::sh;
 use herdr_client::{HERDR_CANDIDATES, protocol::AgentStatus, shell_quote};
 use serde::Serialize;
 use std::time::Duration;
@@ -235,7 +236,13 @@ pub fn admit(
         return Err(Refusal::PopupOpen);
     }
     // OMP's dim predicted prompt behind an empty box is not a draft.
-    let shown = surface.frame.and_then(|frame| if agent == Agent::Omp { lit_pane_rows(frame, pane) } else { pane_rows(frame, pane) });
+    let shown = surface.frame.and_then(|frame| {
+        if agent == Agent::Omp {
+            lit_pane_rows(frame, pane)
+        } else {
+            pane_rows(frame, pane)
+        }
+    });
     let rows = shown.as_deref().or(read).ok_or(Refusal::NotVisible)?;
     if surface
         .scroll
@@ -274,11 +281,7 @@ exec "$herdr" --session {session} pane read {pane} --source visible --format tex
         pane = shell_quote(pane),
     );
     let output = exec
-        .run(
-            sh(&script),
-            SCREEN_WAIT,
-            SCREEN_ROOM + 1,
-        )
+        .run(sh(&script), SCREEN_WAIT, SCREEN_ROOM + 1)
         .map_err(|error| {
             tracing::warn!(%error, "pane screen not read for stop");
             Refusal::ScreenUnread
@@ -321,11 +324,7 @@ exec "$herdr" --session {session} pane send-keys {pane} esc </dev/null"#,
 /// Press `key` once in `pane` off the surface; see [`press_script`].
 pub fn press(exec: &Exec, session: &str, pane: &str, key: Key) -> Press {
     let script = press_script(session, pane, key);
-    match exec.run(
-        sh(&script),
-        SCREEN_WAIT,
-        4096,
-    ) {
+    match exec.run(sh(&script), SCREEN_WAIT, 4096) {
         Ok(output) => {
             let pressed = press_outcome(output.exit_status);
             // The phone's own record of the send-keys answer (QA saw no Herdr log line for a press that worked).

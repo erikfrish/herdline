@@ -8,8 +8,8 @@
 //! d432f1e: `mastracode/sdk` for where the store is, `stores/libsql` and
 //! `packages/core` for the rows.
 
-use super::{Block, Entry, Image, Kind, Source, cap, text_block};
 use super::host_page::HostReader;
+use super::{Block, Entry, Image, Kind, Source, cap, text_block};
 use serde_json::Value;
 
 /// Typed refusals, each one Chat says with its general text except
@@ -68,7 +68,15 @@ pub(super) struct MastraCode;
 impl HostReader for MastraCode {
     const TAG: &'static str = "HERDLINE_MASTRACODE_PY";
     const PYTHON: &'static str = PYTHON;
-    const FORMATS: &'static [&'static str] = &[STORE_LAYOUT, OUTSIDE_HOME, REMOTE, IN_MEMORY, UNREADABLE, UNKNOWN, TOO_LARGE];
+    const FORMATS: &'static [&'static str] = &[
+        STORE_LAYOUT,
+        OUTSIDE_HOME,
+        REMOTE,
+        IN_MEMORY,
+        UNREADABLE,
+        UNKNOWN,
+        TOO_LARGE,
+    ];
 
     fn entry(row: &Value) -> Option<Entry> {
         entry(row)
@@ -187,18 +195,22 @@ fn entry(row: &Value) -> Option<Entry> {
     if blocks.is_empty() {
         return None;
     }
-    Some(Entry { id: row["mid"].as_str().map(str::to_owned),
-    parent_id: None,
-    offset,
-    end: offset.checked_add(1)?,
-    kind: Kind::Message,
-    role: Some(role.to_owned()),
-    blocks,
-    timestamp: row["ts"].as_u64(),
-    usage: None,
-    stop_reason: None,
-    steer: None,
-    subagent_ends: Vec::new(), model: None, provider: None })
+    Some(Entry {
+        id: row["mid"].as_str().map(str::to_owned),
+        parent_id: None,
+        offset,
+        end: offset.checked_add(1)?,
+        kind: Kind::Message,
+        role: Some(role.to_owned()),
+        blocks,
+        timestamp: row["ts"].as_u64(),
+        usage: None,
+        stop_reason: None,
+        steer: None,
+        subagent_ends: Vec::new(),
+        model: None,
+        provider: None,
+    })
 }
 
 fn named(what: &str, part: &Value) -> String {
@@ -212,7 +224,10 @@ fn named(what: &str, part: &Value) -> String {
 /// An agent started with storage variables this shell lacks is not found
 /// there, never guessed. A file part's `data` (inline base64 or a URL) is
 /// never returned and never opened.
-const PYTHON: &str = concat!(include_str!("host_prelude.py"), include_str!("mastracode/host.py"));
+const PYTHON: &str = concat!(
+    include_str!("host_prelude.py"),
+    include_str!("mastracode/host.py")
+);
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]

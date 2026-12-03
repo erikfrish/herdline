@@ -68,7 +68,9 @@ impl Pump {
     }
 
     pub(super) fn placed(&self) -> Vec<Placed> {
-        self.tab().map(|tab| self.placed_in(tab)).unwrap_or_default()
+        self.tab()
+            .map(|tab| self.placed_in(tab))
+            .unwrap_or_default()
     }
 
     /// The focused pane of `tab` among `placed`.
@@ -83,9 +85,7 @@ impl Pump {
 
     pub(super) fn render(&mut self) -> Result<()> {
         let placed = self.placed();
-        let focused = self
-            .tab()
-            .and_then(|tab| self.pane_in(tab, &placed));
+        let focused = self.tab().and_then(|tab| self.pane_in(tab, &placed));
         // An interactive terminal takes its pane's size.
         for part in &placed {
             let Some(terminal) = self.interactive.get(&part.pane) else {
@@ -159,9 +159,12 @@ impl Pump {
     }
 
     fn confirmed(&self, terminal: &str) -> Option<&Claim> {
-        matches!(self.claims.verdicts.get(terminal), Some(Verdict::Confirmed | Verdict::Pending))
-            .then(|| self.claims.current.get(terminal).map(|(_, claim)| claim))
-            .flatten()
+        matches!(
+            self.claims.verdicts.get(terminal),
+            Some(Verdict::Confirmed | Verdict::Pending)
+        )
+        .then(|| self.claims.current.get(terminal).map(|(_, claim)| claim))
+        .flatten()
     }
 
     /// The shell view and the composer registry, from the document, the
@@ -195,16 +198,22 @@ impl Pump {
                 let blocks = tab.get("root").map(doc::blocks).unwrap_or_default();
                 for block in blocks {
                     let pane_id = doc::id(block);
-                    let focused = Some(tab_id) == focused_tab
-                        && focused_pane.as_deref() == Some(pane_id);
+                    let focused =
+                        Some(tab_id) == focused_tab && focused_pane.as_deref() == Some(pane_id);
                     // An omp-native block is a mod panel here too, but its OMP's host
                     // terminal gives it an agent, a status and Chat.
                     let (kind, terminal) = match doc::content(block) {
                         // Herdr may also place the host terminal as a pane of its own: the
                         // block already shows that OMP, so the phone shows it once.
-                        doc::Content::Terminal(terminal) if self.docs.host_of.values().any(|host| host == terminal) => continue,
+                        doc::Content::Terminal(terminal)
+                            if self.docs.host_of.values().any(|host| host == terminal) =>
+                        {
+                            continue;
+                        }
                         doc::Content::Terminal(terminal) => ("terminal", Some(terminal)),
-                        doc::Content::Unsupported => ("mod", self.docs.host_of.get(pane_id).map(String::as_str)),
+                        doc::Content::Unsupported => {
+                            ("mod", self.docs.host_of.get(pane_id).map(String::as_str))
+                        }
                     };
                     let host = kind == "mod" && terminal.is_some();
                     let record = terminal.and_then(|terminal| self.records.get(terminal));
@@ -245,7 +254,8 @@ impl Pump {
                         } else {
                             Some("identity_unknown")
                         },
-                        chat_pending: claim.is_none() && terminal.is_some_and(|t| self.claims.inflight.contains(t)),
+                        chat_pending: claim.is_none()
+                            && terminal.is_some_and(|t| self.claims.inflight.contains(t)),
                         unsupported,
                         interactive: interactive.contains(pane_id),
                     });
@@ -290,8 +300,7 @@ impl Pump {
                     workspace: space_id,
                     number: t + 1,
                     label: name,
-                    zoomed: self.focus.zoomed.contains_key(tab_id)
-                        && tab_focus.is_some(),
+                    zoomed: self.focus.zoomed.contains_key(tab_id) && tab_focus.is_some(),
                     focused: Some(tab_id) == focused_tab,
                     status: tab_status,
                 });
@@ -389,7 +398,9 @@ impl Pump {
     }
 
     fn unpublish(&self, terminal: &str) {
-        lock(&self.shared.index).instances.retain(|_, core| core.identity.terminal_id != terminal);
+        lock(&self.shared.index)
+            .instances
+            .retain(|_, core| core.identity.terminal_id != terminal);
     }
 
     /// Check `terminal`'s current claim on the host, off this thread.

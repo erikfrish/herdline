@@ -40,7 +40,8 @@ impl DocIndex {
                             .or_insert_with(|| pane.clone());
                         self.terminal_of.insert(pane, terminal.to_owned());
                     } else if let Some(session) = doc::native_session(block) {
-                        self.native_of.insert(session.to_owned(), doc::id(block).to_owned());
+                        self.native_of
+                            .insert(session.to_owned(), doc::id(block).to_owned());
                     }
                 }
             }
@@ -55,7 +56,9 @@ impl DocIndex {
             .iter()
             .filter(|(_, record)| record["state"] == "live")
             .filter_map(|(address, record)| {
-                let pane = self.native_of.get(record["labels"]["omp-native"].as_str()?)?;
+                let pane = self
+                    .native_of
+                    .get(record["labels"]["omp-native"].as_str()?)?;
                 Some((pane.clone(), address.clone()))
             })
             .collect();
@@ -65,7 +68,9 @@ impl DocIndex {
             }
         }
         for (pane, terminal) in &hosts {
-            self.pane_of.entry(terminal.clone()).or_insert_with(|| pane.clone());
+            self.pane_of
+                .entry(terminal.clone())
+                .or_insert_with(|| pane.clone());
         }
         self.host_of = hosts;
     }

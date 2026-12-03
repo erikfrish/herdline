@@ -11,8 +11,8 @@
 //! Copilot rewrites the head of its log on `/rewind` and when it rotates the
 //! journal, so every cursor is checked against the event it last named.
 
-use super::{Block, Entry, Image, Kind, Marker, Source, cap, text_block};
 use super::host_page::HostReader;
+use super::{Block, Entry, Image, Kind, Marker, Source, cap, text_block};
 use serde_json::Value;
 
 // The pane foreground is the native binary npm's loader starts, named
@@ -61,18 +61,22 @@ impl HostReader for Copilot {
 /// Offset 0 sorts it first; the head's first record, at byte 0, is never an
 /// entry.
 fn boundary() -> Entry {
-    Entry { id: None,
-    parent_id: None,
-    offset: 0,
-    end: 0,
-    kind: Kind::Boundary,
-    role: None,
-    blocks: Vec::new(),
-    timestamp: None,
-    usage: None,
-    stop_reason: None,
-    steer: None,
-    subagent_ends: Vec::new(), model: None, provider: None }
+    Entry {
+        id: None,
+        parent_id: None,
+        offset: 0,
+        end: 0,
+        kind: Kind::Boundary,
+        role: None,
+        blocks: Vec::new(),
+        timestamp: None,
+        usage: None,
+        stop_reason: None,
+        steer: None,
+        subagent_ends: Vec::new(),
+        model: None,
+        provider: None,
+    }
 }
 
 /// One event as the host projected it, keyed by its line's byte range and
@@ -189,19 +193,23 @@ fn entry(row: &Value) -> Option<Entry> {
             )
         }
     };
-    Some(Entry { id: row["id"].as_str().map(str::to_owned),
-    // One flat log: Chat walks no branch through it.
-    parent_id: None,
-    offset,
-    end,
-    kind,
-    role: (kind == Kind::Message).then(|| role.to_owned()),
-    blocks,
-    timestamp: row["ts"].as_u64(),
-    usage: None,
-    stop_reason: None,
-    steer: None,
-    subagent_ends: Vec::new(), model: None, provider: None })
+    Some(Entry {
+        id: row["id"].as_str().map(str::to_owned),
+        // One flat log: Chat walks no branch through it.
+        parent_id: None,
+        offset,
+        end,
+        kind,
+        role: (kind == Kind::Message).then(|| role.to_owned()),
+        blocks,
+        timestamp: row["ts"].as_u64(),
+        usage: None,
+        stop_reason: None,
+        steer: None,
+        subagent_ends: Vec::new(),
+        model: None,
+        provider: None,
+    })
 }
 
 /// The host side. The store comes from this shell's own HOME and
@@ -209,7 +217,10 @@ fn entry(row: &Value) -> Option<Entry> {
 /// with a COPILOT_HOME this shell lacks is not found there (missing), never
 /// guessed. An attachment's `path`, a blob's `data` and a
 /// `session.binary_asset` are never returned, and no other file is opened.
-const PYTHON: &str = concat!(include_str!("host_prelude.py"), include_str!("copilot/host.py"));
+const PYTHON: &str = concat!(
+    include_str!("host_prelude.py"),
+    include_str!("copilot/host.py")
+);
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]

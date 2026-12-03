@@ -20,6 +20,8 @@ internal data class AgentSummary(
     val available: Boolean get() = connected > 0
     val partial: Boolean get() = unavailable > 0
     val active: Boolean get() = working > 0 || waiting > 0
+    /** Agents at rest: idle, and done with a turn not yet looked at, which is idle too. */
+    val atRest: Int get() = idle + done
 }
 
 /**

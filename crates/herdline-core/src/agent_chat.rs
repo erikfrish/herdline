@@ -69,9 +69,9 @@
 //! [`attach::OPENCODE_LIMIT`] for OpenCode and its kind's limit for Kilo,
 //! whose pinned v7.8.27 source caps no data: file part.
 
-use crate::reply::{Delivery, NoEndpoint};
-use crate::util::{sh};
 use crate::agent::Agent;
+use crate::reply::{Delivery, NoEndpoint};
+use crate::util::sh;
 use crate::{
     Error, Result, attach, composer,
     ingress::{DeliverAs, Op, Request},
@@ -132,7 +132,10 @@ pub fn run(exec: &Exec, herdr_session: &str, request: Request) -> Result<String>
         }
         // Its daemon steers or starts a turn; it never queues behind one.
         Engine::Codex if request.deliver_as == Some(DeliverAs::Queue) => {
-            return Ok(NoEndpoint::Unsupported { missing: vec!["queue"] }.json());
+            return Ok(NoEndpoint::Unsupported {
+                missing: vec!["queue"],
+            }
+            .json());
         }
         // Kilo's v1 server (`kilo_ctl.py`) starts a turn on an idle session
         // or steers one at work; it has no queue behind the turn and nothing
@@ -143,7 +146,10 @@ pub fn run(exec: &Exec, herdr_session: &str, request: Request) -> Result<String>
             return Ok(unsupported_op(request.op).to_string());
         }
         Engine::Kilo if request.deliver_as == Some(DeliverAs::Queue) => {
-            return Ok(NoEndpoint::Unsupported { missing: vec!["queue"] }.json());
+            return Ok(NoEndpoint::Unsupported {
+                missing: vec!["queue"],
+            }
+            .json());
         }
         _ => {}
     }
@@ -866,7 +872,10 @@ fn unsupported_op(op: Op) -> Value {
 }
 
 fn unsupported_type() -> Value {
-    NoEndpoint::Unsupported { missing: vec!["attachments"] }.value()
+    NoEndpoint::Unsupported {
+        missing: vec!["attachments"],
+    }
+    .value()
 }
 
 /// A session ref the engines name with, and one this request may speak to:

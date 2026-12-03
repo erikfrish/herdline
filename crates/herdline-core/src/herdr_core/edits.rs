@@ -30,9 +30,9 @@ fn word(params: &Value, key: &str) -> String {
 /// A core template or terminal name: 1-32 of a-z 0-9 - _ . as core takes.
 fn core_name(name: &str) -> bool {
     (1..=32).contains(&name.len())
-        && name
-            .bytes()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'-' | b'_' | b'.'))
+        && name.bytes().all(|c| {
+            c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'-' | b'_' | b'.')
+        })
 }
 
 /// What Kotlin's `parseCreated` / `parseCreatedWorkspace` read from a
@@ -53,7 +53,10 @@ fn created_reply(edit: &Edit, focus: bool) -> Value {
             "root_pane": {"pane_id": pane, "terminal_id": terminal},
         }),
         Edit::CreateTab {
-            tab, pane, terminal, ..
+            tab,
+            pane,
+            terminal,
+            ..
         } => json!({
             "tab": {"tab_id": tab},
             "root_pane": {"pane_id": pane, "terminal_id": terminal},
@@ -85,10 +88,16 @@ fn space_ask(
     params: &Value,
     folder_of: impl Fn(&str) -> Option<String>,
 ) -> std::result::Result<SpaceAsk, (String, String)> {
-    let folder = match (params["cwd"].as_str(), params["source_workspace_id"].as_str()) {
+    let folder = match (
+        params["cwd"].as_str(),
+        params["source_workspace_id"].as_str(),
+    ) {
         (Some(cwd), _) => cwd.to_owned(),
         (None, Some(source)) => folder_of(source).ok_or_else(|| {
-            ("workspace_not_found".to_owned(), format!("workspace {source} not found"))
+            (
+                "workspace_not_found".to_owned(),
+                format!("workspace {source} not found"),
+            )
         })?,
         (None, None) => String::new(),
     };
@@ -163,7 +172,11 @@ impl Pump {
     fn space_of_tab(&self, tab: &str) -> Option<String> {
         doc::space_list(&self.doc)
             .iter()
-            .find(|space| doc::tabs(space).iter().any(|candidate| doc::id(candidate) == tab))
+            .find(|space| {
+                doc::tabs(space)
+                    .iter()
+                    .any(|candidate| doc::id(candidate) == tab)
+            })
             .map(|space| doc::id(space).to_owned())
     }
 
@@ -229,7 +242,12 @@ impl Pump {
                     return Ok(());
                 };
                 // A pane hidden behind another's zoom shows once focused.
-                if self.focus.zoomed.get(&tab).is_some_and(|zoomed| *zoomed != pane) {
+                if self
+                    .focus
+                    .zoomed
+                    .get(&tab)
+                    .is_some_and(|zoomed| *zoomed != pane)
+                {
                     self.focus.zoomed.remove(&tab);
                 }
                 self.focus_pane(space, tab, pane);
@@ -312,8 +330,7 @@ impl Pump {
             }
             "pane.split" => {
                 let pane = word(params, "target_pane_id");
-                let Some(axis) = params["direction"].as_str().and_then(Axis::from_direction)
-                else {
+                let Some(axis) = params["direction"].as_str().and_then(Axis::from_direction) else {
                     self.refuse(&id, "invalid", "direction");
                     return Ok(());
                 };
@@ -417,7 +434,8 @@ impl Pump {
                     return Ok(());
                 };
                 let cwd = self
-                    .docs.terminal_of
+                    .docs
+                    .terminal_of
                     .get(pane)
                     .and_then(|terminal| self.cwd_of(terminal));
                 (space, tab, cwd)
@@ -453,7 +471,11 @@ impl Pump {
     /// moves to it once the document write is confirmed. The shell is
     /// killed only after that; a refused write kills the agent instead.
     fn launch(&mut self, ui: String, params: &Value) -> Result<()> {
-        let (pane, tab, shell) = (word(params, "pane"), word(params, "tab"), word(params, "terminal"));
+        let (pane, tab, shell) = (
+            word(params, "pane"),
+            word(params, "tab"),
+            word(params, "terminal"),
+        );
         let (kind, name) = (word(params, "kind"), word(params, "name"));
         if !core_name(&kind) || !name.is_empty() && !core_name(&name) {
             self.refuse(&ui, "invalid", "invalid_params");
@@ -500,8 +522,14 @@ impl Pump {
         });
         if kind == "herdline-omp" {
             let spec = &params["managed_omp"];
-            let path = |key: &str| spec[key].as_str().filter(|path| path.starts_with('/') && !path.contains('\0'));
-            let (Some(exe), Some(entry), Some(ingress)) = (path("exe"), path("entry"), path("ingress")) else {
+            let path = |key: &str| {
+                spec[key]
+                    .as_str()
+                    .filter(|path| path.starts_with('/') && !path.contains('\0'))
+            };
+            let (Some(exe), Some(entry), Some(ingress)) =
+                (path("exe"), path("entry"), path("ingress"))
+            else {
                 self.refuse(&ui, "invalid", "invalid_params");
                 return Ok(());
             };
@@ -542,7 +570,9 @@ impl Pump {
                 return Ok(());
             }
         };
-        let Some(address) = result["address"].as_str().filter(|address| !address.is_empty())
+        let Some(address) = result["address"]
+            .as_str()
+            .filter(|address| !address.is_empty())
         else {
             self.refuse(&flow.ui, "error", "no_terminal");
             return Ok(());
@@ -643,9 +673,7 @@ impl Pump {
         let Some((kind, message)) = flow.refusal.take() else {
             return Ok(());
         };
-        if kind == "conflict"
-            && !flow.retried
-            && doc::target(&self.doc, &flow.edit) == flow.target
+        if kind == "conflict" && !flow.retried && doc::target(&self.doc, &flow.edit) == flow.target
         {
             flow.retried = true;
             return self.commit(flow);
@@ -675,7 +703,6 @@ impl Pump {
             _ => {}
         }
     }
-
 
     /// The pane input goes to: the one named, else the focused one.
     fn target_pane(&self, pane: Option<String>) -> Option<String> {
@@ -813,8 +840,9 @@ impl Pump {
         term.offset = offset;
         term.vt.scroll_viewport(ScrollViewport::Bottom);
         if offset > 0 {
-            term.vt
-                .scroll_viewport(ScrollViewport::Delta(-isize::try_from(offset).unwrap_or(isize::MAX)));
+            term.vt.scroll_viewport(ScrollViewport::Delta(
+                -isize::try_from(offset).unwrap_or(isize::MAX),
+            ));
         }
         self.dirty_frame = true;
     }

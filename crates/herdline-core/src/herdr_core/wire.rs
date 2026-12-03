@@ -103,7 +103,10 @@ pub fn size(cols: u16, rows: u16) -> [u8; 4] {
 
 pub fn parse_size(payload: &[u8]) -> Option<(u16, u16)> {
     match payload {
-        [c0, c1, r0, r1] => Some((u16::from_le_bytes([*c0, *c1]), u16::from_le_bytes([*r0, *r1]))),
+        [c0, c1, r0, r1] => Some((
+            u16::from_le_bytes([*c0, *c1]),
+            u16::from_le_bytes([*r0, *r1]),
+        )),
         _ => None,
     }
 }

@@ -70,7 +70,7 @@ fun OmpAskCard(dialog: AskDialog, control: OmpControl, c: TspColors, modifier: M
     ) {
         Text(stringResource(R.string.ask_title), color = c.accent, style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold))
         for (q in dialog.questions) {
-            val draft = drafts[q.id] ?: AskDraft()
+            val draft = drafts[q.id] ?: q.initial
             QuestionView(q, draft, c) { drafts[q.id] = it; if (!uncertain) refused = null }
         }
         val ready = OmpAsk.ready(dialog, drafts)

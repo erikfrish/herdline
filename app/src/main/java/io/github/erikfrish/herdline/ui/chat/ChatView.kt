@@ -189,6 +189,12 @@ class ChatMemory {
         panes[pane]?.outbox?.removeAll { it.id == id }
     }
 
+    /** A send to [pane] the agent's queue gave back (withdrawn): its oldest bubble with [text] goes. */
+    fun withdrawn(pane: String, text: String) {
+        val outbox = panes[pane]?.outbox ?: return
+        outbox.indexOfFirst { it.text == text }.takeIf { it >= 0 }?.let(outbox::removeAt)
+    }
+
     private var posted = 0L
 }
 

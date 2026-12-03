@@ -381,13 +381,18 @@ pub fn merge_props(p: &mut Map<String, Value>, patch: &Map<String, Value>) {
         .map(Value::to_string)
         .collect();
     if !gone.is_empty() {
-        items.retain(|item| !gone.contains(&item.get("id").map(Value::to_string).unwrap_or_default()));
+        items.retain(|item| {
+            !gone.contains(&item.get("id").map(Value::to_string).unwrap_or_default())
+        });
     }
     p.insert("items".to_owned(), Value::Array(items));
 }
 
 fn str_arg(value: &Value) -> String {
-    value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string())
+    value
+        .as_str()
+        .map(str::to_owned)
+        .unwrap_or_else(|| value.to_string())
 }
 
 /// JS `String(value ?? "")`.

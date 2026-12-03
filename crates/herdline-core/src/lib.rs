@@ -7,6 +7,7 @@
 pub(crate) mod agent;
 mod agent_chat;
 pub mod attach;
+mod chat;
 mod clipboard;
 pub(crate) mod composer;
 pub mod config;
@@ -19,7 +20,6 @@ pub mod herdr_core;
 pub mod herdr_setup;
 mod hold;
 mod host_assets;
-mod chat;
 mod ingress;
 pub mod input;
 pub mod keys;
@@ -35,9 +35,9 @@ pub mod ssh_config;
 pub(crate) mod steer;
 pub mod theme;
 pub(crate) mod transcript;
+mod util;
 pub(crate) mod view;
 pub(crate) mod visible;
-mod util;
 pub(crate) mod vt;
 
 pub use error::{Error, Result};

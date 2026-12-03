@@ -103,15 +103,23 @@ impl RenderFrame {
     /// foreground, box borders aside. OMP paints its predicted next prompt
     /// there in its theme's dim colour, while what a person types is drawn in
     /// the default foreground.
-    pub fn lit_text(&self, start: (u16, u16), end: (u16, u16), cursor: Option<(u16, u16)>) -> String {
-        let border = |text: &str| text.chars().all(|c| c == ' ' || ('\u{2500}'..='\u{257f}').contains(&c));
+    pub fn lit_text(
+        &self,
+        start: (u16, u16),
+        end: (u16, u16),
+        cursor: Option<(u16, u16)>,
+    ) -> String {
+        let border = |text: &str| {
+            text.chars()
+                .all(|c| c == ' ' || ('\u{2500}'..='\u{257f}').contains(&c))
+        };
         let ghost = cursor.and_then(|(x, y)| {
-            let mut tail = self
-                .runs
-                .iter()
-                .filter(|run| run.row == y && run.col + run.cells > x && run.col <= end.0 && !border(&run.text));
+            let mut tail = self.runs.iter().filter(|run| {
+                run.row == y && run.col + run.cells > x && run.col <= end.0 && !border(&run.text)
+            });
             let first = tail.next()?;
-            (first.col >= x && first.fg != self.foreground && tail.all(|run| run.fg == first.fg)).then_some((x, y, first.fg))
+            (first.col >= x && first.fg != self.foreground && tail.all(|run| run.fg == first.fg))
+                .then_some((x, y, first.fg))
         });
         self.text_of(start, end, |run| {
             run.flags & flags::FAINT == 0

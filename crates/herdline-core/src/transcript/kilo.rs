@@ -10,10 +10,8 @@
 //! Every rule below names the pinned source it mirrors, Kilo-Org/kilocode tag
 //! v7.8.27 (commit 03a6f07d053cd7e6aa88fa1e258e93510335259f).
 
-use super::{
-    Block, Entry, Image, Kind, Marker, Source, Usage, cap, text_block,
-};
 use super::host_page::HostReader;
+use super::{Block, Entry, Image, Kind, Marker, Source, Usage, cap, text_block};
 use serde_json::Value;
 
 /// The pane foreground names Herdr detects as Kilo (`src/detect/mod.rs:219`).
@@ -46,7 +44,13 @@ pub(super) struct Kilo;
 impl HostReader for Kilo {
     const TAG: &'static str = "HERDLINE_KILO_PY";
     const PYTHON: &'static str = PYTHON;
-    const FORMATS: &'static [&'static str] = &[STORE_LAYOUT, EVENT_STORE, OUTSIDE_HOME, IN_MEMORY, UNREADABLE];
+    const FORMATS: &'static [&'static str] = &[
+        STORE_LAYOUT,
+        EVENT_STORE,
+        OUTSIDE_HOME,
+        IN_MEMORY,
+        UNREADABLE,
+    ];
 
     fn entry(row: &Value) -> Option<Entry> {
         entry(row)
@@ -188,18 +192,22 @@ fn entry(row: &Value) -> Option<Entry> {
             ..Default::default()
         }
     });
-    Some(Entry { id: row["mid"].as_str().map(str::to_owned),
-    parent_id: None,
-    offset,
-    end: offset.checked_add(1)?,
-    kind,
-    role: (kind == Kind::Message).then_some(role).flatten(),
-    blocks,
-    timestamp: row["ts"].as_u64(),
-    usage,
-    stop_reason: info["finish"].as_str().map(|reason| cap(reason, 32).0),
-    steer: None,
-    subagent_ends: Vec::new(), model: None, provider: None })
+    Some(Entry {
+        id: row["mid"].as_str().map(str::to_owned),
+        parent_id: None,
+        offset,
+        end: offset.checked_add(1)?,
+        kind,
+        role: (kind == Kind::Message).then_some(role).flatten(),
+        blocks,
+        timestamp: row["ts"].as_u64(),
+        usage,
+        stop_reason: info["finish"].as_str().map(|reason| cap(reason, 32).0),
+        steer: None,
+        subagent_ends: Vec::new(),
+        model: None,
+        provider: None,
+    })
 }
 
 fn file_name(part: &Value) -> String {
@@ -215,7 +223,10 @@ fn file_name(part: &Value) -> String {
 /// with values this shell lacks is not found there, never guessed. A file
 /// part's `url` (inline base64 or a `file://` path) is never returned and
 /// never opened.
-const PYTHON: &str = concat!(include_str!("host_prelude.py"), include_str!("kilo/host.py"));
+const PYTHON: &str = concat!(
+    include_str!("host_prelude.py"),
+    include_str!("kilo/host.py")
+);
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]

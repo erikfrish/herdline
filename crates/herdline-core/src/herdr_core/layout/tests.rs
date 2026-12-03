@@ -31,7 +31,8 @@ fn a_row_shares_its_width_by_weight_with_one_cell_gaps() {
 fn a_stack_shows_its_active_child_and_hidden_nodes_take_no_room() {
     let mut hidden = block("h");
     hidden["hidden"] = json!(true);
-    let stack = json!({"id": "s", "type": "stack", "active": "b", "children": [block("a"), block("b")]});
+    let stack =
+        json!({"id": "s", "type": "stack", "active": "b", "children": [block("a"), block("b")]});
     let root = json!({"id": "r", "type": "column", "children": [stack, hidden]});
     let placed = place(&root, area(20, 9), None);
     assert_eq!(placed.len(), 1);
@@ -100,7 +101,11 @@ fn compose_clips_runs_and_follows_the_cursor_into_the_rect() {
     };
     let frame = compose(20, 5, (1, 2, 3), &[part]);
     // Rows 2 and 3 end at the cursor; row 0 is above the window.
-    let texts: Vec<_> = frame.runs.iter().map(|r| (r.row, r.col, r.text.as_str())).collect();
+    let texts: Vec<_> = frame
+        .runs
+        .iter()
+        .map(|r| (r.row, r.col, r.text.as_str()))
+        .collect();
     assert_eq!(texts, vec![(2, 5, "abcdef")]);
     assert_eq!((frame.cursor.x, frame.cursor.y), (7, 2));
     assert_eq!(frame.panes[0].rect.height, 2);

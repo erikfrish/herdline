@@ -1,5 +1,5 @@
-use crate::agent::Agent;
 use super::*;
+use crate::agent::Agent;
 use control::ControlOp;
 use std::{
     fs,
@@ -164,9 +164,17 @@ impl Host {
         let bin = self.home.path().join(".local/bin");
         let mut env = vec![
             ("HOME".to_owned(), self.home.path().display().to_string()),
-            ("PATH".to_owned(), format!("{}:/usr/bin:/bin", bin.display())),
+            (
+                "PATH".to_owned(),
+                format!("{}:/usr/bin:/bin", bin.display()),
+            ),
         ];
-        env.extend(self.xdg.borrow().iter().map(|dir| ("XDG_RUNTIME_DIR".to_owned(), dir.display().to_string())));
+        env.extend(
+            self.xdg
+                .borrow()
+                .iter()
+                .map(|dir| ("XDG_RUNTIME_DIR".to_owned(), dir.display().to_string())),
+        );
         env
     }
 
@@ -414,11 +422,15 @@ fn an_extension_on_an_omp_without_its_hooks_says_so() {
 
 #[test]
 fn a_stop_goes_to_the_endpoint_only_where_its_sidecar_offers_abort() {
-    let Discovery::Found(older) = sidecar_at("s1", &sidecar_json("s1")) else { panic!("an older sidecar is still usable") };
+    let Discovery::Found(older) = sidecar_at("s1", &sidecar_json("s1")) else {
+        panic!("an older sidecar is still usable")
+    };
     assert!(older.ops.is_empty());
     let mut newer = sidecar_json("s1");
     newer["ops"] = json!(["abort", "bad op\n"]);
-    let Discovery::Found(offers) = sidecar_at("s1", &newer) else { panic!("a sidecar with ops is usable") };
+    let Discovery::Found(offers) = sidecar_at("s1", &newer) else {
+        panic!("a sidecar with ops is usable")
+    };
     assert_eq!(offers.ops, vec!["abort".to_owned()]);
     // The endpoint's word, kept as Chat reads it: whether a turn was running.
     assert_eq!(
@@ -513,7 +525,8 @@ fn endpoint(sidecar: &Path, socket: &Path) -> Endpoint {
 
 fn exchange(host: &Host, endpoint: &Endpoint, line: &str) -> Exchange {
     let exec = Exec::local(host.env());
-    super::exchange(&exec, endpoint, line, ID).unwrap_or_else(|error| panic!("exchange ran: {error}"))
+    super::exchange(&exec, endpoint, line, ID)
+        .unwrap_or_else(|error| panic!("exchange ran: {error}"))
 }
 
 #[test]
@@ -884,13 +897,25 @@ fn python_with_stdin(args: &[&str], input: &str) -> std::process::Output {
         .stdout(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
     child.wait_with_output().unwrap()
 }
 
 /// Run [`NATIVE_HOST`] for `op` against `state` and answer it as a host at `port` would.
 #[allow(clippy::unwrap_used)]
-fn native_host_run(state: &Path, pid: &str, op: &str, text: &str, listener: std::net::TcpListener, answer: Value) -> (Option<i32>, String, Vec<Value>) {
+fn native_host_run(
+    state: &Path,
+    pid: &str,
+    op: &str,
+    text: &str,
+    listener: std::net::TcpListener,
+    answer: Value,
+) -> (Option<i32>, String, Vec<Value>) {
     let server = thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();
         let mut reader = BufReader::new(stream.try_clone().unwrap());
@@ -907,9 +932,14 @@ fn native_host_run(state: &Path, pid: &str, op: &str, text: &str, listener: std:
         writeln!(stream, "{answer}").unwrap();
         got
     });
-    let input = json!({"text": text, "images": ["/home/u/.cache/herdline/attachments/x/a.png"]}).to_string();
+    let input = json!({"text": text, "images": ["/home/u/.cache/herdline/attachments/x/a.png"]})
+        .to_string();
     let output = python_with_stdin(&[&state.to_string_lossy(), pid, ID, op], &input);
-    (output.status.code(), String::from_utf8_lossy(&output.stdout).into_owned(), server.join().unwrap())
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        server.join().unwrap(),
+    )
 }
 
 #[test]
@@ -919,9 +949,20 @@ fn the_omp_native_host_takes_a_prompt_only_for_the_omp_it_runs() {
     let state = dir.path().join("lab1.json");
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
-    fs::write(&state, json!({"port": port, "token": "tok", "pid": 7, "omp": PID}).to_string()).unwrap();
+    fs::write(
+        &state,
+        json!({"port": port, "token": "tok", "pid": 7, "omp": PID}).to_string(),
+    )
+    .unwrap();
     let answer = json!({"t": "prompt", "id": ID, "ok": true});
-    let (code, out, got) = native_host_run(&state, &PID.to_string(), "prompt", "привет\nмир", listener, answer.clone());
+    let (code, out, got) = native_host_run(
+        &state,
+        &PID.to_string(),
+        "prompt",
+        "привет\nмир",
+        listener,
+        answer.clone(),
+    );
     assert_eq!(code, Some(0));
     assert_eq!(serde_json::from_str::<Value>(&out).unwrap(), answer);
     // The token first, then the prompt with its text whole and its images.
@@ -932,7 +973,10 @@ fn the_omp_native_host_takes_a_prompt_only_for_the_omp_it_runs() {
     );
 
     // A state file naming another OMP: nothing is sent, and the caller hears it went nowhere.
-    let output = python_with_stdin(&[&state.to_string_lossy(), "43", ID, "prompt"], r#"{"text":"x","images":[]}"#);
+    let output = python_with_stdin(
+        &[&state.to_string_lossy(), "43", ID, "prompt"],
+        r#"{"text":"x","images":[]}"#,
+    );
     assert_eq!(output.status.code(), Some(3));
     assert!(output.stdout.is_empty());
 }
@@ -942,9 +986,10 @@ fn control_request(op: &str, extra: Value) -> Control {
         "op": op, "node": "n", "session": "lab", "boot": "b", "pane": "p1",
         "instance": expected(), "id": ID,
     });
-    request.as_object_mut().unwrap_or_else(|| panic!("an object")).extend(
-        extra.as_object().cloned().unwrap_or_default(),
-    );
+    request
+        .as_object_mut()
+        .unwrap_or_else(|| panic!("an object"))
+        .extend(extra.as_object().cloned().unwrap_or_default());
     serde_json::from_value(request).unwrap_or_else(|error| panic!("a control request: {error}"))
 }
 
@@ -966,7 +1011,10 @@ fn a_sidecar_with_control_caps_serves_them_even_without_the_send_hooks() {
     let Discovery::Partial(found, missing) = sidecar_at("s1", &sidecar) else {
         panic!("partial");
     };
-    assert_eq!((found.caps.len(), missing), (2, vec!["getQueuedMessages".to_owned()]));
+    assert_eq!(
+        (found.caps.len(), missing),
+        (2, vec!["getQueuedMessages".to_owned()])
+    );
 
     // A broken nonce only matters where there is something to serve.
     sidecar["nonce"] = json!("short");
@@ -984,19 +1032,30 @@ fn control_lines_name_the_instance_and_only_what_they_can_act_on() {
         json!({"v": 1, "id": ID, "op": "models", "instance": {
             "sessionId": "s1", "sessionFile": SESSION_FILE, "pid": PID, "nonce": NONCE}})
     );
-    let set = control_line(&control_request("set_model", json!({"provider": "anthropic", "model": "opus"})))
+    let set = control_line(&control_request(
+        "set_model",
+        json!({"provider": "anthropic", "model": "opus"}),
+    ))
+    .unwrap_or_default();
+    assert_eq!(
+        (&set["provider"], &set["model"], &set["op"]),
+        (&json!("anthropic"), &json!("opus"), &json!("set_model"))
+    );
+    let level = control_line(&control_request("set_thinking", json!({"level": "high"})))
         .unwrap_or_default();
-    assert_eq!((&set["provider"], &set["model"], &set["op"]), (&json!("anthropic"), &json!("opus"), &json!("set_model")));
-    let level = control_line(&control_request("set_thinking", json!({"level": "high"}))).unwrap_or_default();
     assert_eq!(level["level"], "high");
     // A level OMP adds later goes through: the extension judges it.
-    let newer = control_line(&control_request("set_thinking", json!({"level": "ultra"}))).unwrap_or_default();
+    let newer = control_line(&control_request("set_thinking", json!({"level": "ultra"})))
+        .unwrap_or_default();
     assert_eq!(newer["level"], "ultra");
 
     for bad in [
         control_request("set_model", json!({"provider": "anthropic"})),
         control_request("set_model", json!({"provider": "", "model": "x"})),
-        control_request("set_model", json!({"provider": "p", "model": "x".repeat(300)})),
+        control_request(
+            "set_model",
+            json!({"provider": "p", "model": "x".repeat(300)}),
+        ),
         control_request("set_thinking", json!({})),
         control_request("set_thinking", json!({"level": ""})),
         control_request("set_thinking", json!({"level": "high\nx"})),
@@ -1013,24 +1072,66 @@ fn control_answers_pass_on_only_the_shape_each_op_defines() {
     };
     let commands = json!([{"name": "review", "description": "", "source": "prompt"}]);
     assert_eq!(
-        reply(ControlOp::Commands, json!({"id": ID, "ok": true, "commands": commands, "extra": 1})),
+        reply(
+            ControlOp::Commands,
+            json!({"id": ID, "ok": true, "commands": commands, "extra": 1})
+        ),
         json!({"ok": true, "commands": commands})
     );
     assert_eq!(
-        reply(ControlOp::Models, json!({"ok": true, "items": [], "levels": ["off"], "current": null, "thinking": "low", "total": 3, "x": 1})),
+        reply(
+            ControlOp::Models,
+            json!({"ok": true, "items": [], "levels": ["off"], "current": null, "thinking": "low", "total": 3, "x": 1})
+        ),
         json!({"ok": true, "items": [], "levels": ["off"], "current": null, "thinking": "low", "total": 3})
     );
-    assert_eq!(reply(ControlOp::Context, json!({"ok": true, "context": null})), json!({"ok": true, "context": null}));
-    assert_eq!(reply(ControlOp::SetModel, json!({"ok": true, "junk": 1})), json!({"ok": true}));
-    assert_eq!(reply(ControlOp::SetThinking, json!({"ok": true, "thinking": "high"})), json!({"ok": true, "thinking": "high"}));
+    assert_eq!(
+        reply(ControlOp::Context, json!({"ok": true, "context": null})),
+        json!({"ok": true, "context": null})
+    );
+    assert_eq!(
+        reply(ControlOp::SetModel, json!({"ok": true, "junk": 1})),
+        json!({"ok": true})
+    );
+    assert_eq!(
+        reply(
+            ControlOp::SetThinking,
+            json!({"ok": true, "thinking": "high"})
+        ),
+        json!({"ok": true, "thinking": "high"})
+    );
     // An answer that says ok without what it was asked for is not ok.
-    assert_eq!(reply(ControlOp::Commands, json!({"ok": true})), json!({"ok": false, "reason": "bad_answer"}));
-    assert_eq!(reply(ControlOp::Commands, json!({"ok": true, "commands": "x"})), json!({"ok": false, "reason": "bad_answer"}));
-    assert_eq!(reply(ControlOp::Context, json!({"ok": true, "context": 5})), json!({"ok": false, "reason": "bad_answer"}));
+    assert_eq!(
+        reply(ControlOp::Commands, json!({"ok": true})),
+        json!({"ok": false, "reason": "bad_answer"})
+    );
+    assert_eq!(
+        reply(ControlOp::Commands, json!({"ok": true, "commands": "x"})),
+        json!({"ok": false, "reason": "bad_answer"})
+    );
+    assert_eq!(
+        reply(ControlOp::Context, json!({"ok": true, "context": 5})),
+        json!({"ok": false, "reason": "bad_answer"})
+    );
     // A refusal keeps its word when it is a plain one.
-    assert_eq!(reply(ControlOp::SetModel, json!({"ok": false, "reason": "no_key"})), json!({"ok": false, "reason": "no_key"}));
-    assert_eq!(reply(ControlOp::SetModel, json!({"ok": false, "reason": "no key!"})), json!({"ok": false, "reason": "refused"}));
-    assert_eq!(reply(ControlOp::SetModel, json!({"id": ID})), json!({"ok": false, "reason": "refused"}));
+    assert_eq!(
+        reply(
+            ControlOp::SetModel,
+            json!({"ok": false, "reason": "no_key"})
+        ),
+        json!({"ok": false, "reason": "no_key"})
+    );
+    assert_eq!(
+        reply(
+            ControlOp::SetModel,
+            json!({"ok": false, "reason": "no key!"})
+        ),
+        json!({"ok": false, "reason": "refused"})
+    );
+    assert_eq!(
+        reply(ControlOp::SetModel, json!({"id": ID})),
+        json!({"ok": false, "reason": "refused"})
+    );
 }
 
 #[test]
@@ -1038,20 +1139,28 @@ fn a_control_request_reaches_the_socket_and_its_answer_comes_back() {
     let host = Host::new();
     let (tx, rx) = std::sync::mpsc::channel();
     let (endpoint, server) = served(&host, move |line, stream| {
-        tx.send(line).unwrap_or_else(|error| panic!("send: {error}"));
+        tx.send(line)
+            .unwrap_or_else(|error| panic!("send: {error}"));
         writeln!(stream, r#"{{"id":"{ID}","ok":true,"commands":[{{"name":"review","description":"","source":"prompt"}}]}}"#)
             .unwrap_or_else(|error| panic!("answer: {error}"));
     });
     let request = control_request("commands", json!({}));
-    let line = control::line(&request, &Endpoint { nonce: NONCE.into(), ..endpoint.clone() })
-        .unwrap_or_else(|| panic!("a line"));
+    let line = control::line(
+        &request,
+        &Endpoint {
+            nonce: NONCE.into(),
+            ..endpoint.clone()
+        },
+    )
+    .unwrap_or_else(|| panic!("a line"));
     let Exchange::Answer(answer) = exchange(&host, &endpoint, &line) else {
         panic!("no answer");
     };
     server.join().unwrap_or_else(|_| panic!("server"));
     let sent: Value = serde_json::from_str(&rx.recv().unwrap_or_default()).unwrap_or_default();
     assert_eq!(sent["op"], "commands");
-    let reply: Value = serde_json::from_str(&control::answer_reply(ControlOp::Commands, &answer)).unwrap_or_default();
+    let reply: Value = serde_json::from_str(&control::answer_reply(ControlOp::Commands, &answer))
+        .unwrap_or_default();
     assert_eq!(reply["commands"][0]["name"], "review");
 }
 
@@ -1062,13 +1171,18 @@ fn only_an_omp_with_the_extension_and_the_capability_is_controlled() {
     other.instance.agent = Agent::Claude;
     let exec = Exec::local(Vec::new());
     let reply = |request: Control| -> Value {
-        serde_json::from_str(&control(&exec, transcript::BackendSource::Herdr("lab"), request).unwrap_or_default())
-            .unwrap_or_default()
+        serde_json::from_str(
+            &control(&exec, transcript::BackendSource::Herdr("lab"), request).unwrap_or_default(),
+        )
+        .unwrap_or_default()
     };
     assert_eq!(reply(other), json!({"ok": false, "reason": "unsupported"}));
     let mut pidless = control_request("models", json!({}));
     pidless.instance.pid = None;
-    assert_eq!(reply(pidless), json!({"ok": false, "reason": "unsupported"}));
+    assert_eq!(
+        reply(pidless),
+        json!({"ok": false, "reason": "unsupported"})
+    );
     let mut bad_id = control_request("models", json!({}));
     bad_id.id = "x".into();
     assert!(control(&exec, transcript::BackendSource::Herdr("lab"), bad_id).is_err());
@@ -1086,9 +1200,16 @@ fn an_omp_native_pane_is_controlled_through_tsp() {
         host_state: Some("/state.json".into()),
     };
     let exec = Exec::local(Vec::new());
-    let reply = control(&exec, transcript::BackendSource::Core(&core), control_request("models", json!({})))
-        .unwrap_or_default();
-    assert_eq!(serde_json::from_str::<Value>(&reply).unwrap_or_default(), json!({"ok": false, "reason": "tsp"}));
+    let reply = control(
+        &exec,
+        transcript::BackendSource::Core(&core),
+        control_request("models", json!({})),
+    )
+    .unwrap_or_default();
+    assert_eq!(
+        serde_json::from_str::<Value>(&reply).unwrap_or_default(),
+        json!({"ok": false, "reason": "tsp"})
+    );
 }
 
 #[test]
@@ -1096,9 +1217,15 @@ fn ask_dialogs_and_answers_travel_under_their_own_ops() {
     let list = control_line(&control_request("dialogs", json!({}))).unwrap_or_default();
     assert_eq!(list["op"], "ask_dialogs");
     let answers = json!([{"id": "colour", "selected": ["Blue"]}, {"id": "t", "selected": [], "other": "x", "note": "n"}]);
-    let line = control_line(&control_request("answer", json!({"dialog": "tc-1", "answers": answers})))
-        .unwrap_or_default();
-    assert_eq!((&line["op"], &line["dialog"], &line["answers"]), (&json!("ask_answer"), &json!("tc-1"), &answers));
+    let line = control_line(&control_request(
+        "answer",
+        json!({"dialog": "tc-1", "answers": answers}),
+    ))
+    .unwrap_or_default();
+    assert_eq!(
+        (&line["op"], &line["dialog"], &line["answers"]),
+        (&json!("ask_answer"), &json!("tc-1"), &answers)
+    );
     for bad in [
         json!({}),
         json!({"dialog": "tc-1"}),
@@ -1107,7 +1234,11 @@ fn ask_dialogs_and_answers_travel_under_their_own_ops() {
         json!({"dialog": "tc-1", "answers": "x"}),
         json!({"dialog": "tc-1", "answers": [1]}),
     ] {
-        assert_eq!(control_line(&control_request("answer", bad.clone())), None, "{bad}");
+        assert_eq!(
+            control_line(&control_request("answer", bad.clone())),
+            None,
+            "{bad}"
+        );
     }
 }
 
@@ -1118,13 +1249,31 @@ fn ask_dialog_answers_keep_their_shape_and_an_answer_may_be_refused() {
     };
     let dialogs = json!([{"id": "tc-1", "questions": [], "at": 1}]);
     assert_eq!(
-        reply(ControlOp::Dialogs, json!({"ok": true, "dialogs": dialogs, "x": 1})),
+        reply(
+            ControlOp::Dialogs,
+            json!({"ok": true, "dialogs": dialogs, "x": 1})
+        ),
         json!({"ok": true, "dialogs": dialogs})
     );
-    assert_eq!(reply(ControlOp::Dialogs, json!({"ok": true})), json!({"ok": false, "reason": "bad_answer"}));
-    assert_eq!(reply(ControlOp::Answer, json!({"ok": true})), json!({"ok": true}));
-    assert_eq!(reply(ControlOp::Answer, json!({"ok": false, "reason": "gone"})), json!({"ok": false, "reason": "gone"}));
-    assert_eq!(reply(ControlOp::Answer, json!({"ok": false, "reason": "bad_answer"})), json!({"ok": false, "reason": "bad_answer"}));
+    assert_eq!(
+        reply(ControlOp::Dialogs, json!({"ok": true})),
+        json!({"ok": false, "reason": "bad_answer"})
+    );
+    assert_eq!(
+        reply(ControlOp::Answer, json!({"ok": true})),
+        json!({"ok": true})
+    );
+    assert_eq!(
+        reply(ControlOp::Answer, json!({"ok": false, "reason": "gone"})),
+        json!({"ok": false, "reason": "gone"})
+    );
+    assert_eq!(
+        reply(
+            ControlOp::Answer,
+            json!({"ok": false, "reason": "bad_answer"})
+        ),
+        json!({"ok": false, "reason": "bad_answer"})
+    );
 }
 
 #[test]
@@ -1145,8 +1294,14 @@ fn an_omp_without_the_hooks_takes_a_basic_send_status_and_state_and_nothing_more
     assert!(basic_route(&asked(Op::State, None), &both));
     // A steer needs the cap that says it steers.
     let send_only = with(&["send_basic"]);
-    assert!(basic_route(&asked(Op::Send, Some(DeliverAs::Auto)), &send_only));
-    assert!(!basic_route(&asked(Op::Send, Some(DeliverAs::Steer)), &send_only));
+    assert!(basic_route(
+        &asked(Op::Send, Some(DeliverAs::Auto)),
+        &send_only
+    ));
+    assert!(!basic_route(
+        &asked(Op::Send, Some(DeliverAs::Steer)),
+        &send_only
+    ));
     // Without the cap the pane route stays what the app falls back to.
     assert!(!basic_route(&asked(Op::Send, None), &with(&["commands"])));
     // Everything that needs a missing hook is still unsupported.
@@ -1158,24 +1313,59 @@ fn an_omp_without_the_hooks_takes_a_basic_send_status_and_state_and_nothing_more
 #[test]
 fn a_basic_send_line_is_the_send_wire_under_its_own_op() {
     let line = |basic| -> Value {
-        serde_json::from_str(&send_line(&request("hi", Vec::new(), Some(DeliverAs::Steer)), &endpoint_for_line(), basic))
-            .unwrap_or_default()
+        serde_json::from_str(&send_line(
+            &request("hi", Vec::new(), Some(DeliverAs::Steer)),
+            &endpoint_for_line(),
+            basic,
+        ))
+        .unwrap_or_default()
     };
     assert_eq!(line(false).get("op"), None);
     let basic = line(true);
-    assert_eq!((&basic["op"], &basic["deliverAs"], &basic["text"], &basic["id"]), (&json!("send_basic"), &json!("steer"), &json!("hi"), &json!(ID)));
+    assert_eq!(
+        (
+            &basic["op"],
+            &basic["deliverAs"],
+            &basic["text"],
+            &basic["id"]
+        ),
+        (
+            &json!("send_basic"),
+            &json!("steer"),
+            &json!("hi"),
+            &json!(ID)
+        )
+    );
     assert_eq!(basic["instance"]["nonce"], NONCE);
     // The extension's answer is read as any send's: no queue to report is fine.
     let reply: Value = serde_json::from_str(
-        &answer_reply(Op::Send, ID, None, &json!({"id": ID, "outcome": "admitted", "state": {"idle": false, "queued": []}})).unwrap_or_default(),
+        &answer_reply(
+            Op::Send,
+            ID,
+            None,
+            &json!({"id": ID, "outcome": "admitted", "state": {"idle": false, "queued": []}}),
+        )
+        .unwrap_or_default(),
     )
     .unwrap_or_default();
-    assert_eq!((&reply["endpoint"], &reply["outcome"]), (&json!("live"), &json!("admitted")));
+    assert_eq!(
+        (&reply["endpoint"], &reply["outcome"]),
+        (&json!("live"), &json!("admitted"))
+    );
     let reply: Value = serde_json::from_str(
-        &answer_reply(Op::Send, ID, None, &json!({"id": ID, "outcome": "refused", "reason": "agent_working"})).unwrap_or_default(),
+        &answer_reply(
+            Op::Send,
+            ID,
+            None,
+            &json!({"id": ID, "outcome": "refused", "reason": "agent_working"}),
+        )
+        .unwrap_or_default(),
     )
     .unwrap_or_default();
-    assert_eq!((&reply["outcome"], &reply["reason"]), (&json!("refused"), &json!("agent_working")));
+    assert_eq!(
+        (&reply["outcome"], &reply["reason"]),
+        (&json!("refused"), &json!("agent_working"))
+    );
 }
 
 /// Between 128 KiB (one argument's cap on Linux) and `LINE_MAX`: the line
@@ -1187,8 +1377,10 @@ fn a_line_over_one_arguments_cap_reaches_the_socket_through_stdin() {
     assert!(big.len() > 200 * 1024 && big.len() <= LINE_MAX);
     let (tx, rx) = std::sync::mpsc::channel();
     let (endpoint, server) = served(&host, move |line, stream| {
-        tx.send(line).unwrap_or_else(|error| panic!("send: {error}"));
-        writeln!(stream, r#"{{"id":"{ID}","outcome":"accepted"}}"#).unwrap_or_else(|error| panic!("answer: {error}"));
+        tx.send(line)
+            .unwrap_or_else(|error| panic!("send: {error}"));
+        writeln!(stream, r#"{{"id":"{ID}","outcome":"accepted"}}"#)
+            .unwrap_or_else(|error| panic!("answer: {error}"));
     });
     let script = sh(&exchange_script(&endpoint, ID));
     assert!(script.len() < 4096, "the line is never part of the command");
@@ -1209,7 +1401,11 @@ fn a_prompt_over_one_arguments_cap_reaches_the_omp_native_host() {
     let state = dir.path().join("lab1.json");
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
-    fs::write(&state, json!({"port": port, "token": "tok", "pid": 7, "omp": PID}).to_string()).unwrap();
+    fs::write(
+        &state,
+        json!({"port": port, "token": "tok", "pid": 7, "omp": PID}).to_string(),
+    )
+    .unwrap();
     let text = "x".repeat(200 * 1024);
     let server = thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
@@ -1225,32 +1421,70 @@ fn a_prompt_over_one_arguments_cap_reaches_the_omp_native_host() {
     });
     let exec = Exec::local(vec![("PATH".to_owned(), "/usr/bin:/bin".to_owned())]);
     let images = vec!["/home/u/.cache/herdline/attachments/x/a.png".to_owned()];
-    let answer = host_call(&exec, &state.to_string_lossy(), PID, ID, "prompt", &text, &images);
+    let answer = host_call(
+        &exec,
+        &state.to_string_lossy(),
+        PID,
+        ID,
+        "prompt",
+        &text,
+        &images,
+    );
     assert!(matches!(answer, HostAnswer::Done(_)), "{answer:?}");
     let got = server.join().unwrap();
     assert_eq!(got[1]["text"], text.as_str());
     assert_eq!(got[1]["images"], json!(images));
     // Past the extension's own limit nothing is sent.
     let huge = "x".repeat(LINE_MAX + 1);
-    assert_eq!(host_call(&exec, &state.to_string_lossy(), PID, ID, "prompt", &huge, &[]), HostAnswer::Refused(Refusal::TooLarge));
+    assert_eq!(
+        host_call(
+            &exec,
+            &state.to_string_lossy(),
+            PID,
+            ID,
+            "prompt",
+            &huge,
+            &[]
+        ),
+        HostAnswer::Refused(Refusal::TooLarge)
+    );
 }
 
 #[test]
 fn the_state_keeps_the_live_subagents_in_their_documented_shape() {
     let row = |id: &str| json!({"id": id, "parentCallId": "call-1", "agent": id, "status": "running", "task": "t"});
-    let mut subagents = vec![row("a"), json!({"id": "x"}), json!("s"), json!({"id": 1, "parentCallId": "c"}),
-        json!({"id": "y".repeat(257), "parentCallId": "c"}), row("b")];
+    let mut subagents = vec![
+        row("a"),
+        json!({"id": "x"}),
+        json!("s"),
+        json!({"id": 1, "parentCallId": "c"}),
+        json!({"id": "y".repeat(257), "parentCallId": "c"}),
+        row("b"),
+    ];
     subagents.extend((0..70).map(|n| row(&format!("c{n}"))));
     let answer = json!({"id": ID, "outcome": "accepted", "state": {"idle": true, "queued": [], "subagents": subagents}});
-    let reply: Value = serde_json::from_str(&answer_reply(Op::State, ID, None, &answer).unwrap_or_default()).unwrap_or_default();
-    let rows = reply["state"]["subagents"].as_array().cloned().unwrap_or_default();
+    let reply: Value =
+        serde_json::from_str(&answer_reply(Op::State, ID, None, &answer).unwrap_or_default())
+            .unwrap_or_default();
+    let rows = reply["state"]["subagents"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     assert_eq!(rows.len(), 64);
     assert_eq!((&rows[0], &rows[1]), (&row("a"), &row("b")));
     // A send's answer carries them as well; an extension with none sends none.
     let sent = json!({"id": ID, "outcome": "accepted", "state": answer["state"].clone()});
-    let reply: Value = serde_json::from_str(&answer_reply(Op::Send, ID, None, &sent).unwrap_or_default()).unwrap_or_default();
-    assert_eq!(reply["state"]["subagents"].as_array().map(Vec::len), Some(64));
-    assert_eq!(state(&json!({"idle": false, "queued": []})), Some(json!({"idle": false, "queued": []})));
+    let reply: Value =
+        serde_json::from_str(&answer_reply(Op::Send, ID, None, &sent).unwrap_or_default())
+            .unwrap_or_default();
+    assert_eq!(
+        reply["state"]["subagents"].as_array().map(Vec::len),
+        Some(64)
+    );
+    assert_eq!(
+        state(&json!({"idle": false, "queued": []})),
+        Some(json!({"idle": false, "queued": []}))
+    );
 }
 
 #[test]
@@ -1268,6 +1502,12 @@ fn an_omp_native_send_is_checked_for_its_attachments_like_every_route() {
     let mut stray = attachment(Kind::Image, "a.png");
     stray.node = "other".into();
     let exec = Exec::local(Vec::new());
-    let reply = run(&exec, transcript::BackendSource::Core(&core), request("hi", vec![stray], None)).map(Reply::into_json).unwrap_or_default();
+    let reply = run(
+        &exec,
+        transcript::BackendSource::Core(&core),
+        request("hi", vec![stray], None),
+    )
+    .map(Reply::into_json)
+    .unwrap_or_default();
     assert_eq!(reply, refused(Refusal::AttachmentTarget));
 }

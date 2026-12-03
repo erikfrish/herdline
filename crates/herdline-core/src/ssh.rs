@@ -172,7 +172,10 @@ impl Exec {
     /// [`Exec::connect`] through a relay command on an exec channel, for
     /// hosts that forbid forwarding. Needs `python3` on the host.
     pub fn relay(&self, port: u16) -> Result<UnixStream> {
-        let command = format!("python3 -c {} {port}", herdr_client::shell_quote(crate::host_assets::SSH_RELAY));
+        let command = format!(
+            "python3 -c {} {port}",
+            herdr_client::shell_quote(crate::host_assets::SSH_RELAY)
+        );
         self.stream(Forward::Relay(command))
     }
 
@@ -235,11 +238,11 @@ impl Exec {
             while let Some(mut job) = queue.blocking_recv() {
                 if let Some((how, socket)) = job.forward {
                     let _ = job.reply.send(match how {
-                        Forward::Direct(_) if !forwarding => Err(Error::Ssh(
-                            russh::Error::ChannelOpenFailure(
+                        Forward::Direct(_) if !forwarding => {
+                            Err(Error::Ssh(russh::Error::ChannelOpenFailure(
                                 russh::ChannelOpenFailure::AdministrativelyProhibited,
-                            ),
-                        )),
+                            )))
+                        }
                         how => local_stream(how, socket, &env),
                     });
                     continue;
@@ -292,7 +295,10 @@ impl Exec {
                 let _ = job.reply.send(output);
             }
         });
-        Self { jobs, relay_only: Arc::default() }
+        Self {
+            jobs,
+            relay_only: Arc::default(),
+        }
     }
 
     #[cfg(test)]
@@ -305,7 +311,10 @@ impl Exec {
 /// (direct), or run the relay command with `env`, and pump both ways.
 #[cfg(test)]
 fn local_stream(how: Forward, socket: UnixStream, env: &[(String, String)]) -> Result<Output> {
-    let done = Output { exit_status: None, tail: Vec::new() };
+    let done = Output {
+        exit_status: None,
+        tail: Vec::new(),
+    };
     let (mut from_socket, mut from_remote, mut to_remote);
     let to_socket = socket.try_clone()?;
     match how {
@@ -428,7 +437,13 @@ pub fn open_command(route: Route, command: String, stop: &AtomicBool) -> Result<
     }
     ours.set_read_timeout(Some(POLL))?;
     ours.set_write_timeout(Some(Duration::from_secs(1)))?;
-    Ok((ours, Exec { jobs, relay_only: Arc::default() }))
+    Ok((
+        ours,
+        Exec {
+            jobs,
+            relay_only: Arc::default(),
+        },
+    ))
 }
 
 /// What a command run with [`run`] left behind.
@@ -610,7 +625,10 @@ async fn forward(
         socket.set_nonblocking(true)?;
         let mut socket = tokio::net::UnixStream::from_std(socket)?;
         let mut channel = channel.into_stream();
-        let _ = reply.send(Ok(Output { exit_status: None, tail: Vec::new() }));
+        let _ = reply.send(Ok(Output {
+            exit_status: None,
+            tail: Vec::new(),
+        }));
         tokio::io::copy_bidirectional(&mut channel, &mut socket).await
     };
     if let Err(error) = pumped.await {

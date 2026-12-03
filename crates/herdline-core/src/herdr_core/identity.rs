@@ -20,9 +20,9 @@
 //! be the wrapper itself; a flock may instead name the labelled session file
 //! ([`wraps`]).
 
-use crate::util::{sh};
 use crate::agent::Agent;
 use crate::transcript::{self, Identity};
+use crate::util::sh;
 use herdr_client::shell_quote;
 use serde_json::Value;
 
@@ -60,7 +60,10 @@ fn pid(text: &str) -> Option<u32> {
 /// block `pane`, or why it names none. The host still has to confirm it
 /// before Chat uses it.
 pub fn of(record: &Value, pane: &str) -> Result<Identity, Unknown> {
-    let address = record.get("address").and_then(Value::as_str).unwrap_or_default();
+    let address = record
+        .get("address")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     let live = record.get("state").and_then(Value::as_str) == Some("live");
     let foreground = record
         .get("foreground")
@@ -91,7 +94,8 @@ pub fn of(record: &Value, pane: &str) -> Result<Identity, Unknown> {
             .map(|argv| argv.iter().filter_map(Value::as_str).collect())
             .unwrap_or_default();
         // The agent a wrapper runs, named by its own parent: it may have switched session since.
-        (parent == Some(foreground) && after_wrapper(&argv, agent.name()).is_some()) || wraps(record, agent.name(), file)
+        (parent == Some(foreground) && after_wrapper(&argv, agent.name()).is_some())
+            || wraps(record, agent.name(), file)
     };
     if foreground != labelled && !wrapped() {
         return Err(Unknown::OtherProcess);
@@ -133,7 +137,8 @@ fn after_wrapper<S: AsRef<str>>(argv: &[S], agent: &str) -> Option<usize> {
 /// its clients use; None for any other foreground.
 fn native_host<S: AsRef<str>>(argv: &[S], agent: &str) -> Option<(usize, Option<String>)> {
     let arg = |i: usize| argv.get(i).map(AsRef::as_ref);
-    let host = arg(0).map(base) == Some("bun") && arg(1).is_some_and(|script| script.ends_with("/omp-native/host.ts"));
+    let host = arg(0).map(base) == Some("bun")
+        && arg(1).is_some_and(|script| script.ends_with("/omp-native/host.ts"));
     let at = argv.iter().rposition(|arg| arg.as_ref() == "--")? + 1;
     if !host || arg(at).map(base) != Some(agent) {
         return None;
@@ -161,7 +166,11 @@ fn wraps(record: &Value, agent: &str, file: &str) -> bool {
         return false;
     };
     argv.iter().enumerate().any(|(i, arg)| {
-        i != 0 && i != at && (*arg == file || arg.strip_prefix("--resume=") == Some(file) || arg.strip_prefix("--session=") == Some(file))
+        i != 0
+            && i != at
+            && (*arg == file
+                || arg.strip_prefix("--resume=") == Some(file)
+                || arg.strip_prefix("--session=") == Some(file))
     })
 }
 

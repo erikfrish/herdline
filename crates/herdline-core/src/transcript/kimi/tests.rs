@@ -4,9 +4,9 @@
 //! claims how a live Kimi writes; it pins what the reader does with such a
 //! journal.
 
-use crate::transcript::Stop;
-use crate::agent::Agent;
 use super::*;
+use crate::agent::Agent;
+use crate::transcript::Stop;
 use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command};
 
 const SID: &str = "session_0b8f9c1e-2d3a-4b5c-8d6e-7f8091a2b3c4";

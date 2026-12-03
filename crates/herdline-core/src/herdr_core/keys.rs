@@ -232,7 +232,9 @@ fn mouse(
     match modes.encoding {
         Encoding::Sgr => {
             let end = if release { 'm' } else { 'M' };
-            report.extend_from_slice(format!("\x1b[<{code};{};{}{end}", column + 1, row + 1).as_bytes());
+            report.extend_from_slice(
+                format!("\x1b[<{code};{};{}{end}", column + 1, row + 1).as_bytes(),
+            );
         }
         Encoding::SgrPixels => {
             // Pixel reports need pixel positions; a cell-only event has none.
@@ -241,12 +243,18 @@ fn mouse(
             report.extend_from_slice(format!("\x1b[<{code};{};{}{end}", x + 1, y + 1).as_bytes());
         }
         Encoding::Urxvt => {
-            report.extend_from_slice(format!("\x1b[{};{};{}M", plain + 32, column + 1, row + 1).as_bytes());
+            report.extend_from_slice(
+                format!("\x1b[{};{};{}M", plain + 32, column + 1, row + 1).as_bytes(),
+            );
         }
         Encoding::X10 => {
             let values = [plain + 32, column + 33, row + 33];
             // A cell past 223 has no X10 byte: no report rather than a wrong one.
-            let Ok(bytes) = values.map(u8::try_from).into_iter().collect::<Result<Vec<u8>, _>>() else {
+            let Ok(bytes) = values
+                .map(u8::try_from)
+                .into_iter()
+                .collect::<Result<Vec<u8>, _>>()
+            else {
                 return;
             };
             report.extend_from_slice(b"\x1b[M");
