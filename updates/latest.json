@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10214,
-    "versionName": "0.6.160",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.160/herdline-0.6.160.apk",
-    "sha256": "8f27845c1822aa0f7d5d5cd2f47d29f755423af65aae00bf9ef5ca78e67e62a9",
-    "size": 28345042,
+    "versionCode": 10215,
+    "versionName": "0.6.161",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.161/herdline-0.6.161.apk",
+    "sha256": "30879765040cf28214ed757d21d71ed2d4e2c86441bf8eb45a3e778c40e149c0",
+    "size": 28464618,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against a sandboxed herdr-core and a mock agent; no live-host QA"
+      "reason": "Emulator-checked against sandboxed herdr-core and classic Herdr labs with mock agents; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- A question form in Chat starts with the answers the agent pre-filled, so Submit without changes sends its defaults.\n- A queued message you withdraw no longer stays in Chat as a pale bubble.\n- Chat can read an OMP without the Herdline hook when its folders are set to the usual places.\n- The status card counts agents that finished their turn as idle.",
-      "zh": "- 聊天中的问题表单会带上智能体预填的答案，不改直接提交即发送默认值。\n- 撤回的排队消息不再以浅色气泡留在聊天中。\n- 未安装 Herdline 钩子的 OMP，只要其目录为默认位置，聊天也能读取。\n- 状态卡片把已完成回合的智能体计为空闲。"
+      "en": "- Chat questions look and work like omp-native ones: one question per step with Review, a description line, the form's own defaults, Note, Hide and Cancel.\n- The composer names the model the short way, shows model and cost for every agent, opens context and cost on a tap, and completes @files from the pane's folder.\n- Diffs are coloured, your images sit inside your message, and the tool rows and agent label no longer repeat themselves.\n- An OMP session started before the Herdline hook was updated offers \"Restart session\": OMP quits and resumes the same session, and Chat then sends without the terminal.\n- No banner over a question already open in Chat; a queued message shows once; a cancelled question reads as declined, not failed.\n- Chat reads Qwen, Copilot, Letta and other agents run through Node; read-only agents show one quiet line.",
+      "zh": "- 聊天中的提问与 omp-native 一致：逐题作答并可复查，显示说明、表单默认值，支持备注、隐藏和取消。\n- 输入栏显示简短的模型名，所有智能体都显示模型和费用，点按可查看上下文与费用，并可从窗格目录补全 @文件。\n- 差异着色显示，你的图片在消息内，工具行和智能体标签不再重复。\n- 在 Herdline 钩子更新前启动的 OMP 会话会提供“重启会话”：OMP 退出并恢复同一会话，之后聊天无需终端即可发送。\n- 聊天中已打开的问题不再弹横幅；排队消息只显示一次；取消的问题显示为已拒绝而非失败。\n- 聊天可读取经 Node 运行的 Qwen、Copilot、Letta 等智能体；只读智能体只显示一行简短提示。"
     }
   }
 }
