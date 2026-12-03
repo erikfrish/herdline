@@ -32,6 +32,7 @@ class OlderHookRestartTest {
         assertFalse(olderHookOffer(true, "omp", unsupported, AgentStatus.Blocked))
         assertFalse(olderHookOffer(true, "omp", unsupported, null))
         assertFalse(olderHookOffer(false, "omp", unsupported, AgentStatus.Idle))
+        assertTrue(olderHookOffer(true, "pi", unsupported, AgentStatus.Idle))
         assertFalse(olderHookOffer(true, "claude", unsupported, AgentStatus.Idle))
         assertFalse(olderHookOffer(true, "omp", IngressProbe.Absent, AgentStatus.Idle))
         assertFalse(olderHookOffer(true, "omp", null, AgentStatus.Idle))

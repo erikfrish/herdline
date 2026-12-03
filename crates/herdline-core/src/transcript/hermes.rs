@@ -20,6 +20,37 @@ use serde_json::{Value, json};
 /// Hermes: without its process the store cannot be told, so the read refuses.
 pub(super) const PROCESS_NAMES: [&str; 2] = ["hermes", "hermes-agent"];
 
+/// Hermes' foreground process in `process` (Herdr's process-info reply): one
+/// of [`PROCESS_NAMES`], a Node launch of it, or the OMH TUI ([`omh_tui`]).
+/// `host.py` applies the same rule.
+pub(super) fn foreground_pid(process: &Value) -> Option<u32> {
+    super::foreground_pid(process, &PROCESS_NAMES, &[]).or_else(|| {
+        process["result"]["process_info"]["foreground_processes"]
+            .as_array()?
+            .iter()
+            .find(|process| omh_tui(process))?["pid"]
+            .as_u64()
+            .and_then(|pid| u32::try_from(pid).ok())
+    })
+}
+
+/// Whether `process` is the OMH TUI ("Oh My Hermes" 5.x), which runs Hermes
+/// behind its own terminal UI: a Python whose `-c` program imports
+/// `omh.tui.app`. Proven by argv alone; a Python running anything else, or
+/// `omh` itself, is not Hermes.
+pub(super) fn omh_tui(process: &Value) -> bool {
+    let Some(argv) = process["argv"].as_array() else {
+        return false;
+    };
+    let argv: Vec<&str> = argv.iter().filter_map(Value::as_str).collect();
+    argv.first()
+        .is_some_and(|arg| arg.rsplit('/').next().unwrap_or(arg).starts_with("python"))
+        && argv
+            .windows(2)
+            .skip(1)
+            .any(|pair| pair[0] == "-c" && pair[1].contains("from omh.tui.app import main"))
+}
+
 /// The schema this reader was written against (`hermes_state_common.py:295`).
 /// The host script gets it from here, and Chat's refusal names it.
 pub(crate) const SCHEMA_VERSION: u32 = 33;

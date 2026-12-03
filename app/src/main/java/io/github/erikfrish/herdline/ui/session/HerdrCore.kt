@@ -193,10 +193,17 @@ internal suspend fun askChatSetup(install: Boolean, call: suspend (OmpChatIntegr
 }
 
 /** The one way forward a Chat hint offers, if any. */
-internal enum class ChatHintAction { NewTab, Install }
+internal enum class ChatHintAction { NewTab, Install, Restart }
+
+/** The session restart the hint of an installed Chat offers: not asked, under way, or refused with the core's reason code. */
+internal sealed interface HintRestart {
+    data object Idle : HintRestart
+    data object Running : HintRestart
+    data class Refused(val code: String) : HintRestart
+}
 
 /** A Chat hint's text, as a string resource or the host's literal words, and its action. */
-internal data class ChatHintContent(@StringRes val text: Int?, val literal: String?, val action: ChatHintAction?)
+internal data class ChatHintContent(@StringRes val text: Int?, val literal: String?, val action: ChatHintAction?, @StringRes val note: Int? = null)
 
 /**
  * What the hint says for [reason] on an OMP pane ([omp]), a Pi pane ([pi]) or another agent, given [setup]. Only
@@ -204,13 +211,13 @@ internal data class ChatHintContent(@StringRes val text: Int?, val literal: Stri
  * step once it is installed, and for OMP New tab whenever the state is unknown or failed, so there is always a
  * way forward (a new tab starts OMP; Pi has no launcher with the hook, so its hint has the host's words only).
  */
-internal fun chatHintContent(reason: String, omp: Boolean, setup: ChatSetup, pi: Boolean = false): ChatHintContent = when {
+internal fun chatHintContent(reason: String, omp: Boolean, setup: ChatSetup, pi: Boolean = false, restart: HintRestart = HintRestart.Idle): ChatHintContent = when {
     reason != ReasonCode.IDENTITY_UNKNOWN -> ChatHintContent(coreReasonRes(reason), reason.takeIf { coreReasonRes(it) == null }, null)
     pi -> when (setup) {
         ChatSetup.Unknown -> ChatHintContent(R.string.hc_chat_hint_pi, null, null)
         ChatSetup.Absent, ChatSetup.Outdated -> ChatHintContent(R.string.hc_chat_hint_pi, null, ChatHintAction.Install)
         ChatSetup.Installing -> ChatHintContent(R.string.hc_chat_hint_installing_pi, null, null)
-        ChatSetup.Installed -> ChatHintContent(R.string.hc_chat_hint_restart_pi, null, null)
+        ChatSetup.Installed -> installedHint(R.string.hc_chat_hint_restart_pi, restart)
         is ChatSetup.Failed -> ChatHintContent(null, setup.message, null)
     }
     !omp -> ChatHintContent(R.string.hc_chat_hint_other, null, null)
@@ -218,9 +225,19 @@ internal fun chatHintContent(reason: String, omp: Boolean, setup: ChatSetup, pi:
         ChatSetup.Unknown -> ChatHintContent(R.string.hc_chat_hint_omp, null, ChatHintAction.NewTab)
         ChatSetup.Absent, ChatSetup.Outdated -> ChatHintContent(R.string.hc_chat_hint_omp_install, null, ChatHintAction.Install)
         ChatSetup.Installing -> ChatHintContent(R.string.hc_chat_hint_installing, null, null)
-        ChatSetup.Installed -> ChatHintContent(R.string.hc_chat_hint_restart, null, null)
+        ChatSetup.Installed -> installedHint(R.string.hc_chat_hint_restart, restart)
         is ChatSetup.Failed -> ChatHintContent(null, setup.message, ChatHintAction.NewTab)
     }
+}
+
+/**
+ * Chat installed: the Restart session action loads it; the by-hand steps ([manual]) stay only once the core
+ * refused the restart, under the refusal's own words.
+ */
+private fun installedHint(@StringRes manual: Int, restart: HintRestart): ChatHintContent = when (restart) {
+    HintRestart.Idle -> ChatHintContent(R.string.hc_chat_hint_installed, null, ChatHintAction.Restart)
+    HintRestart.Running -> ChatHintContent(R.string.restart_running, null, null)
+    is HintRestart.Refused -> ChatHintContent(manual, null, null, note = restartReasonRes(restart.code))
 }
 
 /**
@@ -251,6 +268,14 @@ internal fun BoxScope.ChatHint(content: ChatHintContent, onAction: (ChatHintActi
                     .padding(top = 12.dp, bottom = if (content.action == null) 12.dp else 0.dp)
                     .semantics { liveRegion = LiveRegionMode.Polite },
             )
+            content.note?.let {
+                Text(
+                    stringResource(it),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp).testTag("session:chat_hint_note"),
+                )
+            }
             content.action?.let { action ->
                 TextButton(
                     onClick = { onAction(action) },
@@ -261,6 +286,7 @@ internal fun BoxScope.ChatHint(content: ChatHintContent, onAction: (ChatHintActi
                             when (action) {
                                 ChatHintAction.NewTab -> R.string.hc_chat_hint_setup
                                 ChatHintAction.Install -> R.string.hc_chat_hint_install
+                                ChatHintAction.Restart -> R.string.restart_session
                             },
                         ),
                     )

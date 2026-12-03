@@ -71,8 +71,23 @@ class ChatHintContentTest {
 
     @Test
     fun installedOrInstallingOffersNoActionOnlyTheNextStep() {
-        assertEquals(ChatHintContent(R.string.hc_chat_hint_restart, null, null), omp(ChatSetup.Installed))
+        assertEquals(ChatHintContent(R.string.hc_chat_hint_installed, null, ChatHintAction.Restart), omp(ChatSetup.Installed))
         assertEquals(ChatHintContent(R.string.hc_chat_hint_installing, null, null), omp(ChatSetup.Installing))
+    }
+
+    @Test
+    fun anInstalledChatOffersRestartAndKeepsTheManualStepsOnlyWhenRefused() {
+        fun hint(pi: Boolean, restart: HintRestart) =
+            chatHintContent(ReasonCode.IDENTITY_UNKNOWN, omp = !pi, setup = ChatSetup.Installed, pi = pi, restart = restart)
+        for (pi in listOf(false, true)) {
+            assertEquals(ChatHintContent(R.string.hc_chat_hint_installed, null, ChatHintAction.Restart), hint(pi, HintRestart.Idle))
+            assertEquals(ChatHintContent(R.string.restart_running, null, null), hint(pi, HintRestart.Running))
+            val manual = if (pi) R.string.hc_chat_hint_restart_pi else R.string.hc_chat_hint_restart
+            assertEquals(
+                ChatHintContent(manual, null, null, note = R.string.restart_reason_launcher_started),
+                hint(pi, HintRestart.Refused("launcher_started")),
+            )
+        }
     }
 
     @Test
@@ -95,7 +110,7 @@ class ChatHintContentTest {
         assertEquals(ChatHintContent(R.string.hc_chat_hint_pi, null, null), pi(ChatSetup.Unknown))
         assertEquals(ChatHintContent(R.string.hc_chat_hint_pi, null, ChatHintAction.Install), pi(ChatSetup.Absent))
         assertEquals(ChatHintContent(R.string.hc_chat_hint_pi, null, ChatHintAction.Install), pi(ChatSetup.Outdated))
-        assertEquals(ChatHintContent(R.string.hc_chat_hint_restart_pi, null, null), pi(ChatSetup.Installed))
+        assertEquals(ChatHintContent(R.string.hc_chat_hint_installed, null, ChatHintAction.Restart), pi(ChatSetup.Installed))
         assertEquals(ChatHintContent(null, "no ~/.pi", null), pi(ChatSetup.Failed("no ~/.pi")))
     }
 }

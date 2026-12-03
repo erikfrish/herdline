@@ -8,14 +8,29 @@ ID=re.compile(r'^[A-Za-z0-9_-][A-Za-z0-9._-]{0,511}$')
 PROFILE=re.compile(r'^[a-z0-9][a-z0-9_-]{0,63}$')
 SUFFIX=re.compile(r'^[A-Za-z0-9._-]{0,64}$')
 
+# hermes.rs omh_tui: the OMH TUI, a Python whose -c program imports omh.tui.app.
+def omh_tui(p):
+    argv=p.get('argv')
+    if not isinstance(argv,list) or not argv or not all(isinstance(a,str) for a in argv): return False
+    if not argv[0].rsplit('/',1)[-1].startswith('python'): return False
+    return any(argv[i]=='-c' and 'from omh.tui.app import main' in argv[i+1] for i in range(1,len(argv)-1))
+
+# The Hermes home an OMH TUI runs in, from OMH's own live record (omh_bind.py).
+OMH_STORE=[None]
+
 def identity():
     pane,process=read_pane(report,True)
     fg=process.get('foreground_processes',[])
     pid=foreground_pid(fg,NAMES)
+    if pid is None:
+        omh=next((p for p in fg if omh_tui(p)),None)
+        pid=omh.get('pid') if omh else None
     got=herdr_identity(pane,pid,'hermes')
+    OMH_STORE[0]=pane['agent_session'].get('hermes_home') if got['source']=='omh:live-sessions' else None
     return got,pane.get('agent_status','unknown')
 
 def environment():
+    if OMH_STORE[0]: return {'HERMES_HOME':OMH_STORE[0]}
     return {key:os.environ[key] for key in ('HERMES_HOME','HERMES_DATA_DIR_SUFFIX') if key in os.environ}
 
 # hermes_constants.py get_hermes_home(): HERMES_HOME, else ~/.hermes<suffix>

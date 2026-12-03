@@ -1141,11 +1141,18 @@ fn script(source: BackendSource<'_>, pane: &str, fetch: Option<Fetch>) -> String
     let (report, mut script) = match source {
         BackendSource::Herdr(session) => {
             let session = shell_quote(session);
+            // An OMH TUI pane names no session to Herdr (OMH keeps Herdr's
+            // Hermes plugin from it): only there, [`OMH_BIND`] adds the
+            // session OMH's own live record holds for that TUI's pid.
             let report = format!(
-                r#""$herdr" --session {session} pane get {pane} </dev/null || exit {EXIT_NO_PANE}
-printf '\n@@proc\n'
-"$herdr" --session {session} pane process-info --pane {pane} </dev/null || printf '{{}}'
-"#
+                r#"hl_pane=$("$herdr" --session {session} pane get {pane} </dev/null) || exit {EXIT_NO_PANE}
+hl_proc=$("$herdr" --session {session} pane process-info --pane {pane} </dev/null) || hl_proc='{{}}'
+case $hl_pane in *'"agent":"omh"'*)
+    hl_bound=$(printf '%s\n@@proc\n%s\n' "$hl_pane" "$hl_proc" | python3 -c {omh}) && hl_pane=$hl_bound;;
+esac
+printf '%s\n\n@@proc\n%s\n' "$hl_pane" "$hl_proc"
+"#,
+                omh = shell_quote(OMH_BIND),
             );
             let script = format!(
                 r#"exec 2>/dev/null
@@ -1322,6 +1329,9 @@ pub(crate) const RESOLVER: &str = crate::host_assets::TRANSCRIPT_RESOLVE_SESSION
 /// Checks a live herdr-core terminal record against a confirmed claim on
 /// the host, and only then reports it as Herdr would.
 const CORE_REPORT: &str = crate::host_assets::TRANSCRIPT_CORE_REPORT;
+/// Names an OMH TUI pane's Hermes session from OMH's own live record, in
+/// Herdr's `agent_session` shape (`host/py/transcript/omh_bind.py`).
+const OMH_BIND: &str = crate::host_assets::TRANSCRIPT_OMH_BIND;
 const CORE_GET: &str = crate::host_assets::TRANSCRIPT_CORE_GET;
 
 /// The linked core's incarnation, obtained from its local socket peer and Linux procfs.
@@ -1588,7 +1598,7 @@ impl Agent {
     /// for some agents the other names they run as.
     fn foreground_pid(self, process: &Value) -> Option<u32> {
         match self {
-            Self::Hermes => foreground_pid(process, &hermes::PROCESS_NAMES, &[]),
+            Self::Hermes => hermes::foreground_pid(process),
             Self::Kilo => foreground_pid(process, &kilo::PROCESS_NAMES, &[]),
             Self::MastraCode => mastracode::pid(process),
             Self::Kimi => kimi::foreground_pid(process),

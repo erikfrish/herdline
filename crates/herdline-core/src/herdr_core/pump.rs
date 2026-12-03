@@ -412,6 +412,7 @@ impl Pump {
             let mut index = lock(&self.shared.index);
             index.instances.clear();
             index.hookless.clear();
+            index.terminals.clear();
             index.interactive.clear();
         }
         self.shared.emit(UiEvent::Disconnected { reason });

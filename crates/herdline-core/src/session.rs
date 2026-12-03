@@ -45,6 +45,7 @@ use std::{
 };
 
 pub(crate) mod outbox;
+mod restart;
 
 /// Rare events waiting for the UI; frames and snapshots never queue here.
 const EVENT_CAPACITY: usize = 64;
@@ -1055,12 +1056,12 @@ impl Herdr {
         claude_hook::run(&exec, claude_hook::Action::parse(action)?)
     }
 
-    /// Restarting an agent needs the core's terminal calls.
-    pub fn restart_agent(&self, _pane: &str) -> Result<String> {
-        Ok(crate::herdr_core::restart::Reply::Refused {
-            reason: crate::herdr_core::restart::Reason::Unsupported,
-        }
-        .json())
+    /// Restart the OMP or Pi in `pane` so it loads the current hook; see
+    /// [`restart`]. Blocks on the host for up to about 30 s: call it from a
+    /// background thread.
+    pub fn restart_agent(&self, pane: &str) -> Result<String> {
+        let exec = lock(&self.shared.exec).clone().ok_or(Error::NotReady)?;
+        restart::run(&exec, &self.shared.session, pane)
     }
 
     pub fn start_agent(&self, request: &str) -> Result<String> {

@@ -181,6 +181,7 @@ impl Pump {
         let mut panes = Vec::new();
         let mut agents = Vec::new();
         let mut hookless = HashMap::new();
+        let mut terminals = HashMap::new();
         let mut registry = HashMap::new();
         for (s, space) in doc::space_list(&self.doc).iter().enumerate() {
             let space_id = doc::id(space);
@@ -216,6 +217,9 @@ impl Pump {
                         }
                     };
                     let host = kind == "mod" && terminal.is_some();
+                    if let Some(terminal) = terminal {
+                        terminals.insert(pane_id.to_owned(), terminal.to_owned());
+                    }
                     let record = terminal.and_then(|terminal| self.records.get(terminal));
                     let claim = terminal.and_then(|terminal| self.confirmed(terminal));
                     let word = record.and_then(state);
@@ -341,7 +345,11 @@ impl Pump {
         let encoded = serde_json::to_string(&shell);
         drop(shell);
         lock(&self.shared.registry).panes = registry;
-        lock(&self.shared.index).hookless = hookless;
+        {
+            let mut index = lock(&self.shared.index);
+            index.hookless = hookless;
+            index.terminals = terminals;
+        }
         match encoded {
             Ok(json) => {
                 self.shared.out.publish_view(json);

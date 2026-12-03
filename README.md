@@ -154,8 +154,9 @@ file uploaded for another pane must be uploaded again before it can be sent.
 **Chat** shows existing agent conversations: Markdown, tool calls, recorded
 images and status. OMP, Pi, Claude Code, Codex and OpenCode have their own
 readers and input routes. Kimi Code, Kilo, Grok, GitHub Copilot CLI, Qwen
-legacy journals, Hermes and Mastra Code add read-only history, with differing
-version and integration requirements. Reading history alone is not full
+legacy journals, Hermes (also when started through OMH's TUI, on Herdr) and
+Mastra Code add read-only history, with differing version and integration
+requirements. Reading history alone is not full
 harness support.
 
 - Chat keeps the conversation chosen on the phone when desktop focus changes.

@@ -89,15 +89,15 @@
     <string name="ingress_details_title">聊天为何无法发送</string>
     <string name="restart_older_hook">此会话的 Herdline 钩子较旧</string>
     <string name="restart_session">重启会话</string>
-    <string name="restart_confirm">OMP 会退出，并用新钩子恢复同一会话。历史记录会保留。</string>
+    <string name="restart_confirm">智能体会退出，并用新钩子恢复同一会话。历史记录会保留。</string>
     <string name="restart_confirm_action">重启</string>
-    <string name="restart_running">正在重启 OMP…</string>
-    <string name="restart_reason_not_omp">未重启：此窗格没有运行 OMP。</string>
-    <string name="restart_reason_busy">未重启：OMP 正忙，请在空闲时重试。</string>
-    <string name="restart_reason_unknown_command">未重启：不知道 OMP 的启动命令。</string>
-    <string name="restart_reason_launcher_started">未重启：OMP 不是从 shell 启动的，退出会关闭窗格。</string>
-    <string name="restart_reason_did_not_exit">OMP 没有退出，未做任何重启。</string>
-    <string name="restart_reason_did_not_start">OMP 已退出但没有重新启动，请查看终端。</string>
-    <string name="restart_reason_unsupported">重启会话需要 herdr-core。</string>
+    <string name="restart_running">正在重启会话…</string>
+    <string name="restart_reason_not_omp">未重启：此窗格没有运行 OMP 或 Pi。</string>
+    <string name="restart_reason_busy">未重启：智能体正忙，请在空闲时重试。</string>
+    <string name="restart_reason_unknown_command">未重启：不知道智能体的启动命令。</string>
+    <string name="restart_reason_launcher_started">未重启：智能体不是从 shell 启动的，退出会关闭窗格。</string>
+    <string name="restart_reason_did_not_exit">智能体没有退出，未做任何重启。</string>
+    <string name="restart_reason_did_not_start">智能体已退出但没有重新启动，请查看终端。</string>
+    <string name="restart_reason_session_unknown">未重启：无法确定此处打开的是哪个会话，重启后可能回到别的会话。</string>
     <string name="restart_reason_failed">无法重启会话。</string>
 </resources>

@@ -62,6 +62,10 @@ pub(crate) const TRANSCRIPT_CORE_REPORT: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../host/py/transcript/core_report.py"
 ));
+pub(crate) const TRANSCRIPT_OMH_BIND: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../host/py/transcript/omh_bind.py"
+));
 pub(crate) const TRANSCRIPT_OMP_PROBE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../host/py/transcript/omp_probe.py"

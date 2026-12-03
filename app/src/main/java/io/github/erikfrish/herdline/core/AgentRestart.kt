@@ -4,10 +4,10 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /**
- * Quits the OMP in [pane] and starts it again with its own command line, so it loads the
- * current Herdline hook. The core refuses unless the agent is OMP, idle or done, started from
+ * Quits the OMP or Pi in [pane] and starts it again with its own command line, so it loads the
+ * current Herdline hook. The core refuses unless the agent is OMP or Pi, idle or done, started from
  * a shell; a refusal fails as [HostError.Refused] with its reason code (`not_omp`, `busy`,
- * `unknown_command`, `launcher_started`, `did_not_exit`, `did_not_start`, `unsupported`).
+ * `unknown_command`, `launcher_started`, `did_not_exit`, `did_not_start`, `session_unknown`).
  * Waits on the host for up to about 30 seconds, off the caller's thread.
  */
 suspend fun Connection.restartAgent(pane: String): Result<Unit> = withContext(io) {

@@ -315,6 +315,9 @@ private val KNOWN: Map<String, Harness> = (
         routed("copilot", SendRoute.None, card(V, V, NB, NB, NS, V, SM, NC, SS, NS, no(Reason.Rewind)), readOnlyHistory = true),
         routed("qwen", SendRoute.None, card(V, V, NB, NB, NB, V, SM, no(Reason.Lock), SS, NB, V), readOnlyHistory = true),
         routed("hermes", SendRoute.None, card(V, V, NC, NC, NC, V, SM, NC, SS, NB, V), readOnlyHistory = true),
+        // omh (Oh My Hermes): Hermes under OMH's TUI; the host binds the pane to the Hermes session its TUI
+        // holds (transcript/omh_bind.py), so it reads as hermes does.
+        routed("omh", SendRoute.None, card(V, V, NC, NC, NC, V, SM, NC, SS, NB, V), readOnlyHistory = true),
         // gemini: read only through the owned launcher binding (native transcript/gemini, v0.68.0); an
         // unwrapped Gemini is refused. Stop is Esc under its own working timer (native control/pty), never
         // confirmed by its history. Under Herdr with the kitty keyboard on, a paste and Enter in one write

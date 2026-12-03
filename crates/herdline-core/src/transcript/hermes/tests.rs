@@ -61,6 +61,9 @@ struct Host {
     home: tempfile::TempDir,
     /// The exec shell's own variables beyond HOME and PATH.
     env: std::cell::RefCell<Vec<(String, String)>>,
+    /// The foreground process and session source the pane's identity names.
+    pid: u32,
+    source: &'static str,
 }
 
 impl Host {
@@ -92,6 +95,8 @@ impl Host {
         Self {
             home,
             env: Default::default(),
+            pid: 42,
+            source: "herdr:hermes",
         }
     }
 
@@ -116,18 +121,18 @@ impl Host {
         Identity {
             pane_id: "w1:p1".into(),
             terminal_id: "term_1".into(),
-            pid: Some(42),
+            pid: Some(self.pid),
             path: sid.into(),
             agent: Agent::Hermes,
-            source: "herdr:hermes".into(),
+            source: self.source.into(),
             kind: "id".into(),
             start: None,
         }
     }
 
-    fn reply(&self, sid: &str, read: Read) -> Value {
+    fn run(&self, sid: &str, read: Read) -> std::process::Output {
         let bin = self.home.path().join(".local/bin");
-        let output = Command::new("/bin/sh")
+        Command::new("/bin/sh")
             .arg("-c")
             .arg(query_script(
                 "lab",
@@ -137,11 +142,16 @@ impl Host {
             ))
             .env_remove("HERMES_HOME")
             .env_remove("HERMES_DATA_DIR_SUFFIX")
+            .env_remove("OMH_HOME")
             .envs(self.env.borrow().iter().cloned())
             .env("HOME", self.home.path())
             .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
             .output()
-            .unwrap();
+            .unwrap()
+    }
+
+    fn reply(&self, sid: &str, read: Read) -> Value {
+        let output = self.run(sid, read);
         assert!(
             output.status.success(),
             "{}",
@@ -395,4 +405,204 @@ fn a_tool_call_only_turn_with_empty_content_has_no_empty_text_block() {
     );
     let page = host.page(SID, Read::Tail).unwrap();
     assert_eq!(texts(&page), ["run it", "done"]);
+}
+
+// OMH ("Oh My Hermes" 5.x) runs Hermes behind its own TUI. These shapes follow
+// a live OMH pane (anonymised): Herdr lists the pane's agent as `omh`, reported
+// by the TUI itself, with no session; OMH's `live-sessions.json` names the
+// session the TUI process holds, and OMH keeps its sessions in Hermes' own
+// `state.db`, under `local-<sha256>` ids.
+
+const OMH_SID: &str = "local-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const OMH_PID: u64 = 304;
+const OMH_TUI_CODE: &str = "\nimport os, sys\ntry:\n    site = os.environ.get(\"OMH_TUI_SITE\", \"\")\n    if site:\n        sys.path.insert(0, site)\n    from omh.tui.app import main\nexcept ImportError as error:\n    sys.exit(75)\nsys.exit(main(os.environ))\n";
+
+fn omh_processes(tui: Value) -> Value {
+    let omh = "/u/.local/share/omh/venv/bin/python";
+    let hermes = "/opt/hermes-agent/venv/bin/python";
+    json!({"result": {"process_info": {"foreground_processes": [
+        {"name": "omh", "pid": 300, "argv": [omh, "/u/.local/bin/omh"]},
+        {"name": "python", "pid": 301, "argv": [omh, "-P", "-m", "omh.cli", "--omh-home", "/u/.omh", "--hermes-home", "/u/.hermes"]},
+        {"name": "python", "pid": 302, "argv": [hermes, "-m", "hermes_cli.main", "--tui"]},
+        {"name": "node-MainThread", "pid": 303, "argv": ["/opt/node/bin/node", "--expose-gc", "/u/.local/share/omh/venv/lib/python3.14/site-packages/omh/tui/frontend/dist/entry.js"]},
+        tui,
+        {"name": "python", "pid": 305, "argv": [hermes, "/u/.local/share/omh/venv/lib/python3.14/site-packages/omh/tui/attach/gateway_attach.py"]},
+    ], "pane_id": "w1:p1", "shell_pid": 7}}})
+}
+
+fn omh_tui(pid: u64) -> Value {
+    json!({"name": "python", "pid": pid, "argv": ["/u/.local/share/omh/venv/bin/python", "-E", "-P", "-c", OMH_TUI_CODE]})
+}
+
+fn boot() -> String {
+    fs::read_to_string("/proc/sys/kernel/random/boot_id")
+        .unwrap_or_default()
+        .trim()
+        .to_owned()
+}
+
+fn live(sid: &str, home: &std::path::Path, state: &str, owner: u64) -> Value {
+    json!({"session_id": sid, "hermes_home": home, "cwd": "/u", "terminal_key": "HERDR_PANE_ID=w1:p1",
+        "state": state, "updated_at": "2026-12-03T08:26:09Z",
+        "owners": [{"pid": owner, "boot": boot(), "terminal_key": "HERDR_PANE_ID=w1:p1"}]})
+}
+
+impl Host {
+    /// A pane running the OMH TUI: Herdr names agent `omh` and no session.
+    fn omh(processes: Value, sessions: impl FnOnce(&std::path::Path) -> Value) -> Self {
+        let mut host = Self::new(OMH_SID);
+        host.pid = 304;
+        host.source = "omh:live-sessions";
+        let pane = json!({"id": "cli:pane:get", "result": {"pane": {
+            "agent": "omh", "agent_status": "idle", "pane_id": "w1:p1", "terminal_id": "term_1",
+        }, "type": "pane_info"}});
+        fs::write(host.home.path().join("pane.json"), pane.to_string()).unwrap();
+        fs::write(host.home.path().join("proc.json"), processes.to_string()).unwrap();
+        let dir = host.home.path().join(".omh/tui");
+        fs::create_dir_all(&dir).unwrap();
+        let record = json!({"schema_version": "omh_tui_live_sessions/v1", "sessions": sessions(host.home.path())});
+        fs::write(dir.join("live-sessions.json"), record.to_string()).unwrap();
+        host
+    }
+
+    fn omh_home(&self) -> PathBuf {
+        self.home.path().join(".hermes-omh")
+    }
+}
+
+#[test]
+fn an_omh_tui_pane_reads_the_session_its_live_record_names() {
+    let host = Host::omh(omh_processes(omh_tui(OMH_PID)), |root| {
+        let home = root.join(".hermes-omh");
+        json!([
+            live("local-other", &home, "live", 999),
+            live(OMH_SID, &home, "live", OMH_PID)
+        ])
+    });
+    // OMH's own Hermes home, which is not the shell's default one.
+    host.store(
+        &host.omh_home(),
+        json!({"version": [SCHEMA_VERSION], "sessions": [
+            {"id": OMH_SID, "source": "local", "started_at": 1.0}, session(OTHER)], "messages": [
+            message(OTHER, "user", "other"),
+            message(OMH_SID, "user", "omh question"),
+            message(OMH_SID, "assistant", "omh answer"),
+        ]}),
+    );
+    let page = host.page(OMH_SID, Read::Tail).unwrap();
+    assert_eq!(texts(&page), ["omh question", "omh answer"]);
+    assert_eq!(page.identity.source, "omh:live-sessions");
+    assert_eq!(page.identity.pid, Some(304));
+}
+
+#[test]
+fn an_omh_pane_without_proof_of_its_tui_names_no_session() {
+    let home = PathBuf::from("/h");
+    let other_python =
+        json!({"name": "python", "pid": OMH_PID, "argv": ["/usr/bin/python3", "-c", "print(1)"]});
+    let not_python = json!({"name": "node", "pid": OMH_PID, "argv": ["/usr/bin/node", "-c", "from omh.tui.app import main"]});
+    let mut moved = live(OMH_SID, &home, "live", OMH_PID);
+    moved["owners"][0]["boot"] = json!("another-boot-id");
+    let cases = [
+        (
+            "owner is another pid",
+            omh_tui(OMH_PID),
+            json!([live(OMH_SID, &home, "live", 77)]),
+        ),
+        (
+            "session ended",
+            omh_tui(OMH_PID),
+            json!([live(OMH_SID, &home, "closed", OMH_PID)]),
+        ),
+        ("another boot", omh_tui(OMH_PID), json!([moved])),
+        ("no entries", omh_tui(OMH_PID), json!([])),
+        (
+            "two sessions held",
+            omh_tui(OMH_PID),
+            json!([
+                live(OMH_SID, &home, "live", OMH_PID),
+                live("local-two", &home, "live", OMH_PID)
+            ]),
+        ),
+        (
+            "python without the TUI program",
+            other_python,
+            json!([live(OMH_SID, &home, "live", OMH_PID)]),
+        ),
+        (
+            "not python",
+            not_python,
+            json!([live(OMH_SID, &home, "live", OMH_PID)]),
+        ),
+        (
+            "relative home",
+            omh_tui(OMH_PID),
+            json!([live(OMH_SID, std::path::Path::new("rel"), "live", OMH_PID)]),
+        ),
+    ];
+    for (why, tui, sessions) in cases {
+        let host = Host::omh(omh_processes(tui), |_| sessions);
+        host.store(
+            &host.root(),
+            json!({"version": [SCHEMA_VERSION], "sessions": [session(OMH_SID)]}),
+        );
+        let output = host.run(OMH_SID, Read::Tail);
+        assert!(!output.status.success(), "{why}");
+    }
+}
+
+#[test]
+fn an_omh_home_outside_the_users_home_is_refused() {
+    let outside = tempfile::tempdir().unwrap();
+    let host = Host::omh(omh_processes(omh_tui(OMH_PID)), |_| {
+        json!([live(OMH_SID, outside.path(), "live", OMH_PID)])
+    });
+    host.store(
+        outside.path(),
+        json!({"version": [SCHEMA_VERSION], "sessions": [session(OMH_SID)]}),
+    );
+    assert!(matches!(
+        host.page(OMH_SID, Read::Tail),
+        Err(Error::TranscriptUnconfined)
+    ));
+}
+
+#[test]
+fn an_omh_tui_is_hermes_only_by_its_argv() {
+    let pane = |agent_session: Value| json!({"result": {"pane": {"agent": "omh", "agent_session": agent_session, "agent_status": "idle", "pane_id": "w1:p1", "terminal_id": "term_1"}}});
+    let bound = pane(
+        json!({"agent": "hermes", "kind": "id", "source": "omh:live-sessions", "value": OMH_SID, "hermes_home": "/u/.hermes"}),
+    );
+    let (identity, status) =
+        super::super::identity(&bound, &omh_processes(omh_tui(OMH_PID))).unwrap();
+    assert_eq!(
+        (
+            identity.agent,
+            identity.pid,
+            identity.path.as_str(),
+            identity.source.as_str()
+        ),
+        (Agent::Hermes, Some(304), OMH_SID, "omh:live-sessions")
+    );
+    assert_eq!(status, "idle");
+    // The wrapper, the Hermes launcher, the node frontend and the gateway client are no Hermes process.
+    let tree = omh_processes(omh_tui(OMH_PID));
+    for process in tree["result"]["process_info"]["foreground_processes"]
+        .as_array()
+        .unwrap()
+    {
+        assert_eq!(
+            omh_tui_proof(process),
+            process["pid"] == OMH_PID,
+            "{process}"
+        );
+    }
+    assert!(matches!(
+        super::super::identity(&pane(Value::Null), &tree),
+        Err(Error::NoTranscript)
+    ));
+}
+
+fn omh_tui_proof(process: &Value) -> bool {
+    super::omh_tui(process)
 }

@@ -65,13 +65,13 @@ internal sealed interface RestartPhase {
 }
 
 /**
- * Whether the quiet restart line is offered in ordinary Chat on OMP: an idle
+ * Whether the quiet restart line is offered in ordinary Chat on OMP or Pi: an idle
  * one whose endpoint lacks the hooks, or one whose hook stayed on the session
  * OMP rolled out of (hooks before that fix never followed it); a busy restart
  * is refused in its own words.
  */
 internal fun olderHookOffer(reading: Boolean, agent: String?, probe: IngressProbe?, status: AgentStatus?): Boolean =
-    reading && agent.equals("omp", ignoreCase = true) && when (probe) {
+    reading && (agent.equals("omp", ignoreCase = true) || agent.equals("pi", ignoreCase = true)) && when (probe) {
         is IngressProbe.Unsupported -> status == AgentStatus.Idle || status == AgentStatus.Done
         is IngressProbe.Unusable -> probe.reason == SESSION_MOVED
         else -> false
@@ -199,6 +199,6 @@ internal fun restartReasonRes(code: String): Int = when (code) {
     "launcher_started" -> R.string.restart_reason_launcher_started
     "did_not_exit" -> R.string.restart_reason_did_not_exit
     "did_not_start" -> R.string.restart_reason_did_not_start
-    "unsupported" -> R.string.restart_reason_unsupported
+    "session_unknown" -> R.string.restart_reason_session_unknown
     else -> R.string.restart_reason_failed
 }

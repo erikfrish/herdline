@@ -143,6 +143,7 @@ import io.github.erikfrish.herdline.core.paneTabTitle
 import io.github.erikfrish.herdline.core.paneTitle
 import io.github.erikfrish.herdline.core.readableTitle
 import io.github.erikfrish.herdline.core.refusal
+import io.github.erikfrish.herdline.core.restartAgent
 import io.github.erikfrish.herdline.core.startAgent
 import io.github.erikfrish.herdline.core.tabTitle
 import io.github.erikfrish.herdline.data.AttachConsent
@@ -766,6 +767,18 @@ fun SessionScreen(
     }
     fun installChat() {
         installAsked = true
+    }
+    // The hint's Restart session: the core quits and resumes the pane's agent; a refusal keeps the by-hand steps
+    // under its reason. Like the setup state, it lives with the hint.
+    var hintRestart by remember(connection, setupPane) { mutableStateOf<HintRestart>(HintRestart.Idle) }
+    fun restartForChat() {
+        val pane = setupPane ?: return
+        if (hintRestart == HintRestart.Running) return
+        hintRestart = HintRestart.Running
+        scope.launch {
+            val done = connection.restartAgent(pane)
+            if (done.isSuccess) chatHint = null else hintRestart = HintRestart.Refused(restartReason(done.exceptionOrNull()))
+        }
     }
     // An integration the user installed earlier is kept current on its own, once per connection: an OMP started
     // after that loads the new hook, where an old one keeps the fixes out until the user finds the Install tap.
@@ -1855,7 +1868,7 @@ fun SessionScreen(
                                 // A hookless OMP's line, while its pane is the one shown: checking, or why it stays here.
                                 val probed = probeHint?.takeIf { it.first == focusedPane && hooklessOmp(view, it.first) }
                                 val content = probed?.let { ChatHintContent(it.second, null, null) }
-                                    ?: chatHintContent(reason, currentProgram.equals("omp", ignoreCase = true), chatSetup, pi = setupPi)
+                                    ?: chatHintContent(reason, currentProgram.equals("omp", ignoreCase = true), chatSetup, pi = setupPi, restart = hintRestart)
                                 val target = workspace?.id
                                 ChatHint(
                                     content = content.takeIf { it.action != ChatHintAction.NewTab || target != null } ?: content.copy(action = null),
@@ -1863,6 +1876,7 @@ fun SessionScreen(
                                         when (action) {
                                             ChatHintAction.NewTab -> target?.let { id -> chatHint = null; prompt = Prompt.NewTab(id, kind = HERDLINE_OMP) }
                                             ChatHintAction.Install -> installChat()
+                                            ChatHintAction.Restart -> restartForChat()
                                         }
                                     },
                                     onClose = { chatHint = null },

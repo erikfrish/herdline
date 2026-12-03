@@ -29,7 +29,7 @@ use crate::agent::Agent;
 use crate::chat::{self, ChatHost};
 use crate::launchers;
 use crate::reply::{NoEndpoint, Stop};
-use crate::util::lock;
+use crate::util::{lock, sh};
 use crate::{
     Error, Result, attach,
     composer::{self, Refusal, Registry},
@@ -88,7 +88,8 @@ fn usable_templates(reply: &Value) -> Vec<(String, String)> {
 /// `terminal.run` of a template answers once its first message went.
 const START_WAIT: Duration = Duration::from_secs(90);
 /// How long a restart waits for the agent to quit, and then to be back.
-const RESTART_WAIT: Duration = Duration::from_secs(15);
+const RESTART_EXIT_WAIT: Duration = Duration::from_secs(10);
+const RESTART_START_WAIT: Duration = Duration::from_secs(20);
 const RESTART_POLL: Duration = Duration::from_millis(250);
 const READ_WAIT: Duration = Duration::from_secs(10);
 /// A failed TSP open is not retried sooner than this.
@@ -229,6 +230,8 @@ struct PaneIndex {
     /// Panes whose live terminal runs an OMP without hook labels, by pane:
     /// their terminal address. Chat only reads these, through the probe.
     hookless: HashMap<String, String>,
+    /// Every terminal pane, by pane: its terminal address.
+    terminals: HashMap<String, String>,
     /// Panes whose terminal this phone holds interactively.
     interactive: HashSet<String>,
 }
@@ -1219,11 +1222,9 @@ impl Core {
 
     /// One bounded probe of the host: agents, bun, home, the omp-native mod.
     fn core_host(&self) -> Result<launchers::CoreHost> {
-        let output = self.exec()?.run(
-            crate::util::sh(&launchers::core_probe_command()),
-            READ_WAIT,
-            4096,
-        )?;
+        let output = self
+            .exec()?
+            .run(sh(&launchers::core_probe_command()), READ_WAIT, 4096)?;
         launchers::parse_core_probe(&output)
     }
 
@@ -1310,22 +1311,25 @@ impl Core {
     }
 
     /// The live core record of `terminal`, read fresh from the core.
-    fn record(&self, terminal: &str) -> Option<Value> {
+    /// Every terminal's record, as the core lists them now.
+    fn records(&self) -> Option<Vec<Value>> {
         let reply = self
             .ask("terminal.list", json!({}), None, READ_WAIT)
             .ok()??;
-        reply["result"]["terminals"]
-            .as_array()?
-            .iter()
-            .find(|record| record["address"].as_str() == Some(terminal))
-            .cloned()
+        reply["result"]["terminals"].as_array().cloned()
     }
 
-    /// Wait up to [`RESTART_WAIT`] for `terminal`'s record to satisfy `done`.
-    fn await_record(&self, terminal: &str, done: impl Fn(&Value) -> bool) -> bool {
-        let deadline = std::time::Instant::now() + RESTART_WAIT;
+    /// Wait up to `wait` for `terminal`'s record to satisfy `done`.
+    fn await_record(&self, terminal: &str, wait: Duration, done: impl Fn(&Value) -> bool) -> bool {
+        let deadline = std::time::Instant::now() + wait;
         loop {
-            if self.record(terminal).is_some_and(|record| done(&record)) {
+            let seen = self.records().is_some_and(|records| {
+                records
+                    .iter()
+                    .find(|record| record["address"].as_str() == Some(terminal))
+                    .is_some_and(&done)
+            });
+            if seen {
                 return true;
             }
             if std::time::Instant::now() >= deadline || self.shared.stop.load(Ordering::Acquire) {
@@ -1347,35 +1351,82 @@ impl Core {
         matches!(sent, Ok(Some(reply)) if reply["error"].is_null())
     }
 
-    /// Restart the OMP in `pane` so it loads the current hook: `/exit`, then
-    /// its exact original command line typed into the shell it was started
-    /// from. Preconditions: see [`restart::plan`]. Blocks up to about 30 s.
+    /// Restart the OMP or Pi in `pane` so it loads the current hook: its quit
+    /// command (`/exit`, `/quit`), then its original command line typed into
+    /// the shell it was started from, resuming the session file open now.
+    /// That file is the hook's claim, else the one the command line names,
+    /// else Herdr's own `omp.session` label, else (alone in its folder) the
+    /// newest session file whose header names that folder.
+    /// Preconditions: see [`restart::plan`]. Blocks up to about 45 s.
     pub fn restart_agent(&self, pane: &str) -> Result<String> {
         use restart::{Reason, Reply};
         let refused = |reason| Ok(Reply::Refused { reason }.json());
-        let Some(core) = self.instance(pane) else {
+        let claim = self.instance(pane);
+        let terminal = match &claim {
+            Some(core) => Some(core.identity.terminal_id.clone()),
+            None => lock(&self.shared.index).terminals.get(pane).cloned(),
+        };
+        let Some(terminal) = terminal else {
             return refused(Reason::NotOmp);
         };
-        let terminal = core.identity.terminal_id;
-        let Some(record) = self.record(&terminal) else {
+        let Some(records) = self.records() else {
             return refused(Reason::UnknownCommand);
         };
-        let plan = match restart::plan(&record, core.identity.agent == Agent::Omp) {
+        let Some(record) = records
+            .iter()
+            .find(|record| record["address"].as_str() == Some(terminal.as_str()))
+        else {
+            return refused(Reason::UnknownCommand);
+        };
+        let agent = claim
+            .as_ref()
+            .map(|core| core.identity.agent)
+            .or_else(|| restart::agent_in(record))
+            .unwrap_or(Agent::Claude);
+        let plan = match restart::plan(record, agent) {
             Ok(plan) => plan,
             Err(reason) => return refused(reason),
         };
-        if !self.type_line(pane, &terminal, "/exit", false)
-            || !self.await_record(&terminal, |record| restart::at_shell(record, &plan))
+        let current = match &claim {
+            Some(core) => core.identity.path.clone(),
+            None if restart::names_session(plan.agent, &plan.argv) => String::new(),
+            None => match restart::labelled_session(record, plan.agent)
+                .or_else(|| self.newest_session(&records, record, plan.agent))
+            {
+                Some(file) => file,
+                None => return refused(Reason::SessionUnknown),
+            },
+        };
+        if !self.type_line(pane, &terminal, plan.quit(), false)
+            || !self.await_record(&terminal, RESTART_EXIT_WAIT, |record| {
+                restart::at_shell(record, &plan)
+            })
         {
             return refused(Reason::DidNotExit);
         }
-        let line = restart::command_line(&restart::follow(&plan.argv, &core.identity.path));
+        let line = restart::command_line(&restart::follow(plan.agent, &plan.argv, &current));
         if !self.type_line(pane, &terminal, &line, true)
-            || !self.await_record(&terminal, |record| restart::agent_running(record, &plan))
+            || !self.await_record(&terminal, RESTART_START_WAIT, |record| {
+                restart::agent_running(record, &plan)
+            })
         {
             return refused(Reason::DidNotStart);
         }
         Ok(Reply::Ok.json())
+    }
+
+    /// The session file a bare `agent` in `record`'s folder has open, as the
+    /// newest file whose header names that folder; only when no other
+    /// terminal runs that agent there, since two cannot be told apart.
+    fn newest_session(&self, records: &[Value], record: &Value, agent: Agent) -> Option<String> {
+        let cwd = record["foreground"]["cwd"].as_str()?;
+        if restart::running_in(records, agent, cwd) != 1 {
+            return None;
+        }
+        let script = restart::session_script(agent, cwd)?;
+        let exec = lock(&self.shared.exec).clone()?;
+        let output = exec.run(sh(&script), READ_WAIT, 4096).ok()?;
+        restart::session_file(std::str::from_utf8(&output.tail).ok()?)
     }
 
     pub fn check_liveness(&self) {

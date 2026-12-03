@@ -1,9 +1,12 @@
-//! Restarting an OMP that runs an older Herdline hook in place: omp loads
-//! its extensions once, so the session quits (`/exit`) back to the shell it
-//! was started from and is typed again with its exact original command line.
-//! This file holds the decisions, all pure; `Core::restart_agent` drives them.
+//! Restarting an OMP or Pi that runs an older Herdline hook in place: they
+//! load their extensions once, so the session quits (`/exit`, `/quit`) back
+//! to the shell it was started from and is typed again with its original
+//! command line, resuming the session file open now. This file holds the
+//! decisions, all pure; each backend drives them.
 
 use super::identity::{after_flock, base};
+use crate::agent::Agent;
+use herdr_client::shell_quote;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -17,8 +20,9 @@ pub enum Reason {
     LauncherStarted,
     DidNotExit,
     DidNotStart,
-    /// The classic Herdr backend cannot do it.
-    Unsupported,
+    /// Which session file to resume is unknown: the command names none, and
+    /// no hook has said which one is open.
+    SessionUnknown,
 }
 
 /// The typed reply: `{"outcome":"ok"}` or `{"outcome":"refused","reason":…}`.
@@ -38,10 +42,21 @@ impl Reply {
 /// What a terminal record must show before the agent is quit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plan {
+    pub agent: Agent,
     /// The foreground argv to type again, verbatim.
     pub argv: Vec<String>,
     /// The terminal program's (shell's) pid.
     pub shell: u64,
+}
+
+impl Plan {
+    /// What is typed to make the agent quit back to its shell.
+    pub fn quit(&self) -> &'static str {
+        match self.agent {
+            Agent::Pi => "/quit",
+            _ => "/exit",
+        }
+    }
 }
 
 fn argv(record: &Value) -> Option<Vec<String>> {
@@ -53,25 +68,29 @@ fn argv(record: &Value) -> Option<Vec<String>> {
     (!argv.is_empty()).then_some(argv)
 }
 
-/// Whether `argv` is `omp ...` or a `flock` wrapping omp.
-fn runs_omp(argv: &[String]) -> bool {
-    base(&argv[0]) == "omp" || after_flock(argv, "omp").is_some()
+/// Where `agent` starts in `argv`: it is `argv[0]`, or a `flock` wraps it.
+fn start(argv: &[String], agent: Agent) -> Option<usize> {
+    let name = agent.name();
+    (base(&argv[0]) == name)
+        .then_some(0)
+        .or_else(|| after_flock(argv, name))
 }
 
-/// The precondition rules, in order: the pane's agent is omp (`not_omp`);
-/// its status is `idle` or `done` (`busy`); the foreground argv is known,
-/// non-empty, and is `omp …` or a `flock` wrapping omp (`unknown_command`);
-/// the foreground pid is known and differs from the terminal program's pid,
-/// i.e. omp was started from a shell that outlives it (`launcher_started`).
-pub fn plan(record: &Value, agent_is_omp: bool) -> Result<Plan, Reason> {
-    if !agent_is_omp {
+/// The precondition rules, in order: the pane's agent is omp or pi
+/// (`not_omp`); its status is `idle` or `done` (`busy`); the foreground argv
+/// is known, non-empty, and is that agent or a `flock` wrapping it
+/// (`unknown_command`); the foreground pid is known and differs from the
+/// terminal program's pid, i.e. the agent was started from a shell that
+/// outlives it (`launcher_started`).
+pub fn plan(record: &Value, agent: Agent) -> Result<Plan, Reason> {
+    if !matches!(agent, Agent::Omp | Agent::Pi) {
         return Err(Reason::NotOmp);
     }
     if !matches!(record["status"]["state"].as_str(), Some("idle" | "done")) {
         return Err(Reason::Busy);
     }
     let argv = argv(record)
-        .filter(|argv| runs_omp(argv))
+        .filter(|argv| start(argv, agent).is_some())
         .ok_or(Reason::UnknownCommand)?;
     let (Some(foreground), Some(shell)) =
         (record["foreground"]["pid"].as_u64(), record["pid"].as_u64())
@@ -81,7 +100,7 @@ pub fn plan(record: &Value, agent_is_omp: bool) -> Result<Plan, Reason> {
     if foreground == shell {
         return Err(Reason::LauncherStarted);
     }
-    Ok(Plan { argv, shell })
+    Ok(Plan { agent, argv, shell })
 }
 
 /// The terminal is live and its foreground is the program shell again.
@@ -99,18 +118,21 @@ pub fn agent_running(record: &Value, plan: &Plan) -> bool {
         && record["foreground"]["pid"]
             .as_u64()
             .is_some_and(|pid| pid != plan.shell)
-        && argv(record).is_some_and(|argv| runs_omp(&argv))
+        && argv(record).is_some_and(|argv| start(&argv, plan.agent).is_some())
 }
 
-/// `argv` resuming `current` instead of the file it names: an OMP that rolled
-/// into a child session (compaction into a new file) would otherwise come back
-/// on the parent. Every exact mention of the resumed file moves, so a `flock`
-/// around it locks the file resumed. An argv naming no file (`omp -c`), or
-/// naming `current` already, is kept as is.
-pub fn follow(argv: &[String], current: &str) -> Vec<String> {
-    const FLAGS: [&str; 2] = ["--resume", "--session"];
-    let named = argv.iter().enumerate().find_map(|(at, arg)| {
-        FLAGS.iter().find_map(|flag| {
+/// The flags that name the session file an agent resumes.
+fn session_flags(agent: Agent) -> &'static [&'static str] {
+    match agent {
+        Agent::Pi => &["--session"],
+        _ => &["--resume", "--session"],
+    }
+}
+
+/// The session file `argv` itself names, if any.
+fn named_file(agent: Agent, argv: &[String]) -> Option<&str> {
+    argv.iter().enumerate().find_map(|(at, arg)| {
+        session_flags(agent).iter().find_map(|flag| {
             arg.strip_prefix(flag)
                 .and_then(|rest| rest.strip_prefix('='))
                 .or_else(|| {
@@ -119,24 +141,128 @@ pub fn follow(argv: &[String], current: &str) -> Vec<String> {
                         .flatten()
                 })
         })
-    });
-    let Some(old) = named.filter(|old| *old != current && current.starts_with('/')) else {
+    })
+}
+
+/// Whether `argv` already says which session file it resumes, so a restart
+/// needs no other source for it.
+pub fn names_session(agent: Agent, argv: &[String]) -> bool {
+    named_file(agent, argv).is_some()
+}
+
+/// The agent a terminal record's foreground runs (omp or pi, bare or under a
+/// `flock`), for a pane whose hook has not claimed it yet.
+pub fn agent_in(record: &Value) -> Option<Agent> {
+    let argv = argv(record)?;
+    [Agent::Omp, Agent::Pi]
+        .into_iter()
+        .find(|agent| start(&argv, *agent).is_some())
+}
+
+/// How many of `records` run `agent` in the foreground in `cwd`: an agent
+/// started bare there cannot be told from its neighbours' sessions when
+/// more than one does.
+pub fn running_in(records: &[Value], agent: Agent, cwd: &str) -> usize {
+    records
+        .iter()
+        .filter(|record| {
+            record["state"].as_str() == Some("live")
+                && record["foreground"]["cwd"].as_str() == Some(cwd)
+                && argv(record).is_some_and(|argv| start(&argv, agent).is_some())
+        })
+        .count()
+}
+
+/// The session file Herdr's own OMP integration labels the terminal with
+/// (`omp.session`), for an omp no Herdline hook has claimed yet.
+pub fn labelled_session(record: &Value, agent: Agent) -> Option<String> {
+    if agent != Agent::Omp {
+        return None;
+    }
+    let file = record["labels"]["omp.session"].as_str()?;
+    (file.starts_with('/') && file.ends_with(".jsonl")).then(|| file.to_owned())
+}
+
+/// The host script printing the newest session file of `agent` whose header
+/// names `cwd`, for a pane no hook has claimed. pi's header is the file's
+/// first line; omp's follows its title line. `None` for an agent or a `cwd`
+/// it cannot name exactly.
+pub fn session_script(agent: Agent, cwd: &str) -> Option<String> {
+    let (root, lines) = match agent {
+        Agent::Pi => (r#""$HOME"/.pi/agent/sessions"#, 1),
+        Agent::Omp => (r#""$HOME"/.omp/agent/sessions"#, 2),
+        _ => return None,
+    };
+    let exact = cwd.starts_with('/') && !cwd.contains(['"', '\\', '\n']);
+    exact.then(|| {
+        format!(
+            "exec 2>/dev/null\nls -t {root}/*/*.jsonl | head -n 30 | while IFS= read -r f; do\n  \
+             head -n {lines} \"$f\" | grep -qF -- {needle} && {{ printf '%s\\n' \"$f\"; break; }}\ndone\n",
+            needle = shell_quote(&format!("\"cwd\":\"{cwd}\"")),
+        )
+    })
+}
+
+/// The one absolute `.jsonl` path a [`session_script`] printed.
+pub fn session_file(output: &str) -> Option<String> {
+    let line = output.strip_suffix('\n')?;
+    (line.starts_with('/') && line.ends_with(".jsonl") && !line.contains('\n'))
+        .then(|| line.to_owned())
+}
+
+/// `argv` resuming `current`, the session file the agent has open now: an
+/// agent that rolled into a child session (compaction into a new file) would
+/// otherwise come back on the parent, and one started bare or with `-c` on
+/// whichever session it picks. Every exact mention of the resumed file moves,
+/// so a `flock` around it locks the file resumed. An argv naming no file
+/// loses its `-c`/`--continue` (and pi's bare `--resume` picker) and gets
+/// the agent's own flag for `current` right after the agent: omp
+/// `--resume=<file>`, pi `--session <file>`. An argv already naming
+/// `current`, or no absolute file to move to, is kept as is.
+pub fn follow(agent: Agent, argv: &[String], current: &str) -> Vec<String> {
+    if !current.starts_with('/') {
+        return argv.to_vec();
+    }
+    let flags = session_flags(agent);
+    let named = named_file(agent, argv);
+    if let Some(old) = named {
+        if old == current {
+            return argv.to_vec();
+        }
+        return argv
+            .iter()
+            .map(|arg| {
+                if arg == old {
+                    return current.to_owned();
+                }
+                flags
+                    .iter()
+                    .find(|flag| {
+                        arg.strip_prefix(*flag)
+                            .and_then(|rest| rest.strip_prefix('='))
+                            == Some(old)
+                    })
+                    .map_or_else(|| arg.clone(), |flag| format!("{flag}={current}"))
+            })
+            .collect();
+    }
+    let Some(at) = start(argv, agent) else {
         return argv.to_vec();
     };
-    argv.iter()
-        .map(|arg| {
-            if arg == old {
-                return current.to_owned();
-            }
-            FLAGS
-                .iter()
-                .find(|flag| {
-                    arg.strip_prefix(*flag)
-                        .and_then(|rest| rest.strip_prefix('='))
-                        == Some(old)
-                })
-                .map_or_else(|| arg.clone(), |flag| format!("{flag}={current}"))
-        })
+    let (head, tail) = argv.split_at(at + 1);
+    let resume = match agent {
+        Agent::Pi => vec!["--session".to_owned(), current.to_owned()],
+        _ => vec![format!("--resume={current}")],
+    };
+    // pi sets its process title, which blanks the rest of its argv.
+    let drops = |arg: &String| {
+        matches!(arg.as_str(), "-c" | "--continue")
+            || (agent == Agent::Pi && (arg.is_empty() || matches!(arg.as_str(), "-r" | "--resume")))
+    };
+    head.iter()
+        .cloned()
+        .chain(resume)
+        .chain(tail.iter().filter(|arg| !drops(arg)).cloned())
         .collect()
 }
 
@@ -178,47 +304,53 @@ mod tests {
             "--resume=/s/a.jsonl",
         ];
         for (state, argv) in [("idle", &flock[..]), ("done", &["omp", "-c"][..])] {
-            let plan = plan(&record(state, 10, 20, argv), true).unwrap();
+            let plan = plan(&record(state, 10, 20, argv), Agent::Omp).unwrap();
             assert_eq!(plan.shell, 10);
             assert_eq!(plan.argv, argv);
         }
-        assert!(plan(&record("idle", 10, 20, &["/home/u/.bun/bin/omp"]), true).is_ok());
+        assert!(
+            plan(
+                &record("idle", 10, 20, &["/home/u/.bun/bin/omp"]),
+                Agent::Omp
+            )
+            .is_ok()
+        );
     }
 
     #[test]
     fn plan_refuses_in_rule_order() {
         let ok = record("idle", 10, 20, &["omp"]);
-        assert_eq!(plan(&ok, false), Err(Reason::NotOmp));
+        assert_eq!(plan(&ok, Agent::Claude), Err(Reason::NotOmp));
         for state in ["working", "blocked", "unknown"] {
             assert_eq!(
-                plan(&record(state, 10, 20, &["omp"]), true),
+                plan(&record(state, 10, 20, &["omp"]), Agent::Omp),
                 Err(Reason::Busy)
             );
         }
         let mut none = ok.clone();
         none["status"] = Value::Null;
-        assert_eq!(plan(&none, true), Err(Reason::Busy));
+        assert_eq!(plan(&none, Agent::Omp), Err(Reason::Busy));
         for argv in [&["vim"][..], &["flock", "f", "vim"], &["bun", "omp"], &[]] {
             assert_eq!(
-                plan(&record("idle", 10, 20, argv), true),
+                plan(&record("idle", 10, 20, argv), Agent::Omp),
                 Err(Reason::UnknownCommand)
             );
         }
         let mut nothing = ok.clone();
         nothing["foreground"] = json!({"pid": 20});
-        assert_eq!(plan(&nothing, true), Err(Reason::UnknownCommand));
+        assert_eq!(plan(&nothing, Agent::Omp), Err(Reason::UnknownCommand));
         let mut nopid = ok.clone();
         nopid["foreground"]["pid"] = Value::Null;
-        assert_eq!(plan(&nopid, true), Err(Reason::UnknownCommand));
+        assert_eq!(plan(&nopid, Agent::Omp), Err(Reason::UnknownCommand));
         assert_eq!(
-            plan(&record("idle", 10, 10, &["omp"]), true),
+            plan(&record("idle", 10, 10, &["omp"]), Agent::Omp),
             Err(Reason::LauncherStarted)
         );
     }
 
     #[test]
     fn progress_is_read_from_the_foreground() {
-        let p = plan(&record("idle", 10, 20, &["omp"]), true).unwrap();
+        let p = plan(&record("idle", 10, 20, &["omp"]), Agent::Omp).unwrap();
         assert!(!at_shell(&record("idle", 10, 20, &["omp"]), &p));
         assert!(at_shell(&record("idle", 10, 10, &["-zsh"]), &p));
         assert!(!agent_running(&record("idle", 10, 10, &["-zsh"]), &p));
@@ -256,29 +388,148 @@ mod tests {
     }
 
     #[test]
-    fn a_restart_resumes_the_child_session_omp_rolled_into() {
+    fn a_restart_resumes_the_session_open_now() {
         let v = |argv: &[&str]| argv.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>();
+        let omp = |argv: &[&str], current| follow(Agent::Omp, &v(argv), current);
         assert_eq!(
-            follow(
-                &v(&["flock", "-n", "/s/a.jsonl", "omp", "--resume=/s/a.jsonl"]),
+            omp(
+                &["flock", "-n", "/s/a.jsonl", "omp", "--resume=/s/a.jsonl"],
                 "/s/b.jsonl"
             ),
             v(&["flock", "-n", "/s/b.jsonl", "omp", "--resume=/s/b.jsonl"])
         );
         assert_eq!(
-            follow(&v(&["omp", "--session", "/s/a.jsonl"]), "/s/b.jsonl"),
+            omp(&["omp", "--session", "/s/a.jsonl"], "/s/b.jsonl"),
             v(&["omp", "--session", "/s/b.jsonl"])
         );
-        // Nothing named, already current, or no file to move to: verbatim.
-        assert_eq!(follow(&v(&["omp", "-c"]), "/s/b.jsonl"), v(&["omp", "-c"]));
+        // Already current, or no absolute file to move to: verbatim.
         assert_eq!(
-            follow(&v(&["omp", "--resume=/s/b.jsonl"]), "/s/b.jsonl"),
+            omp(&["omp", "--resume=/s/b.jsonl"], "/s/b.jsonl"),
             v(&["omp", "--resume=/s/b.jsonl"])
         );
         assert_eq!(
-            follow(&v(&["omp", "--resume=/s/a.jsonl"]), "sid"),
+            omp(&["omp", "--resume=/s/a.jsonl"], "sid"),
             v(&["omp", "--resume=/s/a.jsonl"])
         );
+        assert_eq!(omp(&["omp", "-c"], "sid"), v(&["omp", "-c"]));
+        // Naming no file: the session open now is named, `-c` goes.
+        assert_eq!(
+            omp(&["omp"], "/s/b.jsonl"),
+            v(&["omp", "--resume=/s/b.jsonl"])
+        );
+        assert_eq!(
+            omp(&["omp", "-c", "--model", "x"], "/s/b.jsonl"),
+            v(&["omp", "--resume=/s/b.jsonl", "--model", "x"])
+        );
+        assert_eq!(
+            omp(&["flock", "-n", "/l", "omp", "--continue"], "/s/b.jsonl"),
+            v(&["flock", "-n", "/l", "omp", "--resume=/s/b.jsonl"])
+        );
+    }
+
+    #[test]
+    fn pi_resumes_by_session_and_never_the_picker() {
+        let v = |argv: &[&str]| argv.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>();
+        let pi = |argv: &[&str], current| follow(Agent::Pi, &v(argv), current);
+        assert_eq!(
+            pi(&["pi"], "/s/b.jsonl"),
+            v(&["pi", "--session", "/s/b.jsonl"])
+        );
+        // Blanked arguments (pi's process title) and the picker are dropped.
+        assert_eq!(
+            pi(
+                &["pi", "", "", "--resume", "-r", "-c", "--model", "m"],
+                "/s/b.jsonl"
+            ),
+            v(&["pi", "--session", "/s/b.jsonl", "--model", "m"])
+        );
+        assert_eq!(
+            pi(&["pi", "--session", "/s/a.jsonl"], "/s/b.jsonl"),
+            v(&["pi", "--session", "/s/b.jsonl"])
+        );
+        assert_eq!(
+            pi(&["flock", "-n", "/l", "pi"], "/s/b.jsonl"),
+            v(&["flock", "-n", "/l", "pi", "--session", "/s/b.jsonl"])
+        );
+    }
+
+    #[test]
+    fn pi_is_restarted_with_its_own_quit_and_name() {
+        let pi = plan(&record("idle", 10, 20, &["pi"]), Agent::Pi).unwrap();
+        assert_eq!(pi.quit(), "/quit");
+        assert!(
+            plan(
+                &record("idle", 10, 20, &["flock", "-n", "f", "pi"]),
+                Agent::Pi
+            )
+            .is_ok()
+        );
+        // The agent in the pane and the program in the foreground must agree.
+        assert_eq!(
+            plan(&record("idle", 10, 20, &["omp"]), Agent::Pi),
+            Err(Reason::UnknownCommand)
+        );
+        assert!(!agent_running(&record("idle", 10, 31, &["omp"]), &pi));
+        assert!(agent_running(&record("idle", 10, 31, &["pi"]), &pi));
+        assert_eq!(
+            plan(&record("idle", 10, 20, &["omp"]), Agent::Omp)
+                .unwrap()
+                .quit(),
+            "/exit"
+        );
+    }
+
+    #[test]
+    fn an_unclaimed_pane_names_its_session_from_the_command_or_the_cwd() {
+        let v = |argv: &[&str]| argv.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>();
+        assert!(names_session(
+            Agent::Omp,
+            &v(&["flock", "-n", "f", "omp", "--resume=/s/a.jsonl"])
+        ));
+        assert!(names_session(
+            Agent::Pi,
+            &v(&["pi", "--session", "/s/a.jsonl"])
+        ));
+        assert!(!names_session(Agent::Pi, &v(&["pi", "--resume"])));
+        assert!(!names_session(Agent::Omp, &v(&["omp"])));
+        assert_eq!(
+            agent_in(&record("idle", 1, 2, &["flock", "-n", "f", "pi"])),
+            Some(Agent::Pi)
+        );
+        assert_eq!(agent_in(&record("idle", 1, 2, &["omp"])), Some(Agent::Omp));
+        assert_eq!(agent_in(&record("idle", 1, 2, &["zsh"])), None);
+        let at = |cwd: &str, argv: &[&str]| json!({"state": "live", "foreground": {"cwd": cwd, "argv": argv, "pid": 2}});
+        let list = [at("/w", &["pi"]), at("/w", &["omp"]), at("/x", &["pi"])];
+        assert_eq!(running_in(&list, Agent::Pi, "/w"), 1);
+        assert_eq!(
+            running_in(&[list[0].clone(), list[0].clone()], Agent::Pi, "/w"),
+            2
+        );
+        let script = session_script(Agent::Pi, "/w/it's").unwrap();
+        assert!(script.contains(r#"'"cwd":"/w/it'\''s"'"#), "{script}");
+        assert!(
+            session_script(Agent::Omp, "/w")
+                .unwrap()
+                .contains("head -n 2")
+        );
+        assert_eq!(session_script(Agent::Claude, "/w"), None);
+        let labelled = |file: &str| json!({"labels": {"omp.session": file}});
+        assert_eq!(
+            labelled_session(&labelled("/s/a.jsonl"), Agent::Omp).as_deref(),
+            Some("/s/a.jsonl")
+        );
+        assert_eq!(labelled_session(&labelled("/s/a.jsonl"), Agent::Pi), None);
+        assert_eq!(labelled_session(&labelled("rel.jsonl"), Agent::Omp), None);
+        assert_eq!(session_script(Agent::Pi, "/w\"x"), None);
+        assert_eq!(session_script(Agent::Pi, "rel"), None);
+        assert_eq!(
+            session_file("/s/a b/c.jsonl\n").as_deref(),
+            Some("/s/a b/c.jsonl")
+        );
+        assert_eq!(session_file(""), None);
+        assert_eq!(session_file("rel.jsonl\n"), None);
+        assert_eq!(session_file("/s/x.txt\n"), None);
+        assert_eq!(session_file("/s/a.jsonl\n/s/b.jsonl\n"), None);
     }
 
     #[test]
