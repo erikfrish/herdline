@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10220,
-    "versionName": "0.6.166",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.166/herdline-0.6.166.apk",
-    "sha256": "5512688cd057307ee8d0d6ad5cd1f8c346e9b54f9d7d8bf2519663831a9ce6ed",
+    "versionCode": 10221,
+    "versionName": "0.6.167",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.167/herdline-0.6.167.apk",
+    "sha256": "e6483dda182a4abed56c1796f9bcf1aeada455c79e1121d5119c8eb4c8d97ab5",
     "size": 29387398,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against a sandboxed herdr-core with a mock OMP and the omp-native mod; Gemini install tested on a temp HOME only; no live-host QA"
+      "reason": "Emulator-checked against a sandboxed herdr-core with a mock OMP, the omp-native mod and real pi 1.7.0 with a mock model; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- A new OMP native panel opens with an empty Chat you can write in; the first message starts the conversation.\n- Gemini: Chat offers to install Herdline's launcher and session hooks (Gemini CLI 0.68.0), then reads its sessions.\n- Tapping a notification after the app was closed connects the host first, then opens that tab in Chat.",
-      "zh": "- 新建的 OMP 原生面板会打开可直接书写的空聊天，第一条消息即开始对话。\n- Gemini：聊天会提示安装 Herdline 的启动器和会话钩子（Gemini CLI 0.68.0），之后即可读取其会话。\n- 应用关闭后点按通知，会先连接主机，再在聊天中打开该标签页。"
+      "en": "- Pi: attach photos in Chat; they reach Pi as images and show in its history.\n- A new OMP native panel shows your first message at once.\n- A draft typed right after install or before the session was read no longer stops at \"Can't confirm this is the same agent session\".",
+      "zh": "- Pi：可在聊天中附加照片，Pi 会以图片形式收到，并显示在历史中。\n- 新的 OMP 原生面板会立即显示你的第一条消息。\n- 安装后或会话尚未读取时输入的草稿，不再卡在“无法确认是同一智能体会话”。"
     }
   }
 }
