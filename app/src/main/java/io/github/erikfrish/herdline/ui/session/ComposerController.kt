@@ -42,6 +42,7 @@ import io.github.erikfrish.herdline.data.MAX_ATTACHMENTS
 import io.github.erikfrish.herdline.data.SentRecord
 import io.github.erikfrish.herdline.data.SentState
 import io.github.erikfrish.herdline.data.attachmentsState
+import io.github.erikfrish.herdline.core.isChatAgent
 import io.github.erikfrish.herdline.ui.chat.ChatMemory
 import io.github.erikfrish.herdline.ui.chat.historyEnd
 import java.util.UUID
@@ -272,12 +273,25 @@ internal class ComposerController(
     // the state when it arrives: a frozen draft ignores it (lab.8.1 M1).
     fun edit(next: TextFieldValue) {
         if (!inputs.sessionReady) return
-        val edited = editedDraft(draft, waiting, next.text, next.selection.start, next.selection.end) ?: return
+        // The first text of an empty draft binds it to the instance in the pane now, not to what
+        // the pane showed when the draft last followed it (still unread on a fresh install).
+        val from = draft.takeIf { it.blank }?.let { it.followed(inputs.boot, inputs.agent, inputs.instance) ?: it } ?: draft
+        val edited = editedDraft(from, waiting, next.text, next.selection.start, next.selection.end) ?: return
         value = next
         refusalNotice = null
         // An ended steer's notice goes with the user's next edit.
         steer = SteerPhase.Idle
         save(edited)
+        if (from.blank && !edited.blank && edited.instance == null && isChatAgent(edited.agent)) bindToPaneNow()
+    }
+
+    /** Reads the pane's instance right away, not at the next poll, for a draft just written from empty. */
+    private fun bindToPaneNow() {
+        val pane = key.pane
+        scope.launch {
+            val read = connection.composerInstance(pane).getOrNull() ?: return@launch
+            draft.boundAtFirstWrite(inputs.boot, inputs.agent, InstanceRead.Read(read))?.let(::save)
+        }
     }
 
     /** Reuse: the sent text back into the field. */

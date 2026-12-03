@@ -149,6 +149,19 @@ data class Draft(
         return rebound(current, currentAgent, known).takeIf { it != this }
     }
 
+    /**
+     * This draft, just written from empty, bound to the instance [now] read in the pane at that
+     * moment: the read the first keystroke triggered, not a later one, so it vouches for the agent
+     * the user typed to. Null when it is not such a draft (older text, a delivery on record, another
+     * run or program) or [now] names no instance. A draft written earlier never gains an instance.
+     */
+    fun boundAtFirstWrite(current: String?, currentAgent: String?, now: InstanceRead): Draft? {
+        if (current == null || blank || instance != null || sent != null || unsettled) return null
+        if (boot != current || !agent.equals(currentAgent, ignoreCase = true)) return null
+        val identity = (now as? InstanceRead.Read)?.identity ?: return null
+        return copy(instance = identity)
+    }
+
     /** Never mask the link on a delivery. Renew it only after matching the host-proved run and instance. */
     private fun canCheckReconnect(current: String): Boolean {
         val saved = boot ?: return false

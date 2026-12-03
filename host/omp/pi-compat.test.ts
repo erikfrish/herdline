@@ -4,6 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import { install } from "./herdline-ingress";
+import { messageText } from "./ingress-wire";
 import { ID, OTHER } from "./test-fakes";
 
 /** What Pi's extension API is, as far as Herdline reads it: no logger, no queue, no models, a void send. */
@@ -32,12 +33,12 @@ async function setup() {
 		appendEntry: (customType: string, data: unknown) => entries.push({ type: "custom", customType, data }),
 		sendUserMessage: (content: unknown, options: { deliverAs?: string } = {}) => {
 			state.sent.push({ content, options });
-			const text = String(content);
+			const text = messageText(content);
 			void (async () => {
 				await fire("input", { text, source: "extension", streamingBehavior: state.idle ? undefined : options.deliverAs });
 				if (state.idle) {
 					state.idle = false;
-					await fire("message_end", { message: { role: "user", content: [{ type: "text", text }] } });
+					await fire("message_end", { message: { role: "user", content: typeof content === "string" ? [{ type: "text", text }] : content } });
 				} else state.pending++;
 			})();
 		},
@@ -78,7 +79,8 @@ async function setup() {
 	const instance = { sessionId: sidecar.sessionId, sessionFile: sidecar.sessionFile, pid: sidecar.pid, nonce: sidecar.nonce };
 	const ask = (fields: { [key: string]: unknown }, id = OTHER) =>
 		ingress.handle({ v: 1, id, instance, ...fields }) as Promise<{ [key: string]: unknown }>;
-	return { ingress, state, sidecar, instance, ask, fire, dialogs, ctx: ctx as unknown as ExtensionContext & typeof ctx };
+	const staging = path.join(root, "staging");
+	return { ingress, state, staging, sidecar, instance, ask, fire, dialogs, ctx: ctx as unknown as ExtensionContext & typeof ctx };
 }
 
 test("pi's sidecar offers exactly what its API supports", async () => {
@@ -96,6 +98,29 @@ test("an idle send reaches pi without a request id, and is admitted once its mes
 	// Asked again with the same id, it is answered from the record and never sent twice.
 	expect(await s.ask({ op: "send_basic", text: "hello", deliverAs: "auto" }, ID)).toMatchObject({ outcome: "replayed" });
 	expect(s.state.sent).toHaveLength(1);
+});
+
+test("a staged photo goes to pi as an image part with its text, and a photo alone is admitted too", async () => {
+	const s = await setup();
+	const photo = path.join(s.staging, "a.png");
+	fs.writeFileSync(photo, "png-bytes");
+	const image = { type: "image", data: Buffer.from("png-bytes").toString("base64"), mimeType: "image/png" };
+	const attachments = [{ path: photo, mimeType: "image/png" }];
+	expect(await s.ask({ op: "send_basic", text: "look", deliverAs: "auto", attachments }, ID)).toMatchObject({ outcome: "admitted" });
+	expect(s.state.sent[0]).toEqual({ content: [{ type: "text", text: "look" }, image], options: {} });
+	s.state.idle = true;
+	expect(await s.ask({ op: "send_basic", text: "", deliverAs: "auto", attachments })).toMatchObject({ outcome: "admitted" });
+	expect(s.state.sent[1]).toEqual({ content: [image], options: {} });
+});
+
+test("a photo outside Herdline's staging root is refused and never reaches pi", async () => {
+	const s = await setup();
+	const outside = path.join(os.tmpdir(), `hp-outside-${process.pid}.png`);
+	fs.writeFileSync(outside, "x");
+	cleanup.push(async () => fs.rmSync(outside, { force: true }));
+	const reply = await s.ask({ op: "send_basic", text: "x", deliverAs: "auto", attachments: [{ path: outside, mimeType: "image/png" }] });
+	expect(reply).toMatchObject({ outcome: "refused", reason: "unsupported_type" });
+	expect(s.state.sent).toEqual([]);
 });
 
 test("a send while pi works is a steer, accepted once pi shows it pending", async () => {

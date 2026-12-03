@@ -904,6 +904,9 @@ private fun ChatContent(
             // Loading, empty, unreadable and the history fade into one another instead of cutting.
             val phase = when {
                 !linkLive && shown == null -> ChatPhase.Nothing
+                // A send before the agent's first session file exists: its bubble shows at once, in an
+                // otherwise empty list, until the history has it.
+                shown == null && outbox.isNotEmpty() && (unavailable.not() || kept.read.pending) -> ChatPhase.List
                 linkLive && kept.read.pending -> ChatPhase.Empty
                 unavailable -> ChatPhase.Unavailable
                 shown == null -> ChatPhase.Loading
@@ -934,7 +937,7 @@ private fun ChatContent(
                     }
                 }
                 ChatPhase.Loading -> ChatSkeleton(colors, motion, Modifier.align(Alignment.BottomCenter))
-                ChatPhase.List -> shown?.let { shown -> LazyColumn(
+                ChatPhase.List -> run { LazyColumn(
                     state = list,
                     modifier = Modifier.fillMaxSize().testTag("chat:list"),
                     verticalArrangement = Arrangement.Bottom,
@@ -953,11 +956,11 @@ private fun ChatContent(
                     ),
                 ) {
                     // Older history loads only from the top of the list, never from a control over the newest messages.
-                    if (shown.hasOlder) {
+                    if (shown?.hasOlder == true) {
                         item(key = "older") { LoadOlder(loadingOlder, colors, ::loadOlder) }
                     }
                     // The pane's agent moved to another session: only that session is below (R1, C-2).
-                    if (shown.newSession) {
+                    if (shown?.newSession == true) {
                         item(key = "new_session") { NewSessionDivider(colors) }
                     }
                     items(lines, key = { it.key }) { line ->

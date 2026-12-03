@@ -106,6 +106,24 @@ class DraftsTest {
     }
 
     @Test
+    fun aFirstWriteBeforeTheInstanceWasReadIsBoundToTheInstanceReadThen() {
+        // A fresh install: the empty draft followed the pane while its instance was unread.
+        val typed = Draft(text = "hi", boot = "boot-1", agent = "omp")
+        assertEquals(Binding.InstanceUnknown, typed.binding("boot-1", "omp", InstanceRead.Read(alice)))
+        val bound = requireNotNull(typed.boundAtFirstWrite("boot-1", "omp", InstanceRead.Read(alice)))
+        assertEquals(Binding.Bound, bound.binding("boot-1", "omp", InstanceRead.Read(alice)))
+        // Nothing to vouch with, another run or program, a delivery on record, an empty draft: no binding.
+        assertNull(typed.boundAtFirstWrite("boot-1", "omp", unread))
+        assertNull(typed.boundAtFirstWrite("boot-1", "omp", InstanceRead.Read(null)))
+        assertNull(typed.boundAtFirstWrite("boot-2", "omp", InstanceRead.Read(alice)))
+        assertNull(typed.boundAtFirstWrite("boot-1", "claude", InstanceRead.Read(alice)))
+        assertNull(typed.copy(sent = SentRecord("hi", "r1", true, SentState.Confirmed, at = 5)).boundAtFirstWrite("boot-1", "omp", InstanceRead.Read(alice)))
+        assertNull(Draft(boot = "boot-1", agent = "omp").boundAtFirstWrite("boot-1", "omp", InstanceRead.Read(alice)))
+        // A bound draft never changes instance.
+        assertNull(forAlice.boundAtFirstWrite("boot-1", "omp", InstanceRead.Read(alice.copy(pid = 1))))
+    }
+
+    @Test
     fun anUnsettledDeliveryHoldsSendAndInsert() {
         val uncertain = SentRecord("fix the build", "r7", submit = true, SentState.Uncertain, at = 5)
         assertFalse(written.copy(sent = uncertain).mayDeliver(Binding.Bound))
