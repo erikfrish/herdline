@@ -184,6 +184,18 @@ export class Ingress {
 		if (published.socket) fs.rmSync(published.socket, { force: true });
 	}
 
+	/**
+	 * True when the published sidecar names another session than [given] now
+	 * runs: OMP can roll into a child session (a compaction that starts a new
+	 * file) without a session_switch event.
+	 */
+	stale(given: ExtensionContext): boolean {
+		const published = this.#published;
+		if (!published) return false;
+		const ctx = this.#compat.ctx(given);
+		return published.sessionFile !== ctx.sessionManager.getSessionFile() || published.sessionId !== ctx.sessionManager.getSessionId();
+	}
+
 	/** Answers one request line's JSON; undefined when it carries no id to answer to. */
 	async handle(request: unknown): Promise<object | undefined> {
 		const published = this.#published;
@@ -288,6 +300,11 @@ export function install(pi: ExtensionAPI, options: IngressOptions): Ingress {
 	// Another session in this process: its own endpoint, its own records.
 	pi.on("session_switch", (_event, ctx) => publish(ctx));
 	pi.on("session_shutdown", () => ingress.unpublish());
+	// A session that changed without a switch event is caught at the next turn or compaction.
+	const follow = (ctx: ExtensionContext) => (!isSubagent(ctx) && ingress.stale(ctx) ? publish(ctx) : undefined);
+	pi.on("agent_start", (_event, ctx) => follow(ctx));
+	pi.on("turn_start", (_event, ctx) => follow(ctx));
+	pi.on("session_compact", (_event, ctx) => follow(ctx));
 	pi.on("queue_update", event => ingress.queueUpdated(event));
 	pi.on("ui_dialog_open", (_event, ctx) => ingress.dialogsChanged(ctx));
 	pi.on("ui_dialog_close", (_event, ctx) => ingress.dialogsChanged(ctx));

@@ -172,6 +172,13 @@ object Native {
     external fun ompChatIntegration(id: Long, action: String): String
 
     /**
+     * `status`, `install` or `uninstall` of the Herdline hook in the host's
+     * Claude Code settings (`~/.claude/settings.json`); one JSON line with
+     * `state` absent, installed, outdated, disabled or error. Blocks on the host.
+     */
+    external fun claudeChatIntegration(id: Long, action: String): String
+
+    /**
      * Opens one attachment upload over an SSH exec with stdin into the
      * host's private staging directory (see docs/attachments.md). Answers
      * `{"outcome":"open","upload":N}` or a refusal; blocks.

@@ -51,6 +51,7 @@ import io.github.erikfrish.herdline.core.OmpModels
 import io.github.erikfrish.herdline.core.TranscriptEntry
 import io.github.erikfrish.herdline.core.TranscriptKind
 import io.github.erikfrish.herdline.core.TranscriptUsage
+import io.github.erikfrish.herdline.ui.chat.tsp.ContextMeterOver
 import io.github.erikfrish.herdline.ui.chat.tsp.OmpMeterOver
 import io.github.erikfrish.herdline.ui.chat.tsp.OmpFileOver
 import io.github.erikfrish.herdline.ui.chat.tsp.OmpSlashOver

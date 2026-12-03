@@ -1,7 +1,10 @@
 //! Live text sends to a Codex or OpenCode agent running in a pane, and the
 //! honest answer when there is none: Pi and Claude Code have no verified
-//! program path here and report [`absent`], never a guessed one, so the
-//! caller's validated PTY route takes over.
+//! program path for sends here and report [`absent`], never a guessed one, so
+//! the caller's validated PTY route takes over. Claude Code's approvals and
+//! questions are the exception: its Herdline hook (`host/claude`) publishes
+//! them per pane and `agent_chat/claude_ctl.py` lists and answers them
+//! (`Op::Dialogs`, `DialogSubmit`, `DialogCancel`), in OpenCode's words.
 //!
 //! This is the non-OMP half of [`crate::ingress`]. The request and reply
 //! shapes are unchanged, and the same rule runs through every reply: only
@@ -106,7 +109,12 @@ enum Engine {
     /// status, state and children; queue and promote unsupported by name,
     /// never absent.
     Kilo,
-    /// Pi, Claude Code, or any name not recognized: report [`absent`], so
+    /// Claude Code: the pane's own Herdline hook (`host/claude`) publishes
+    /// its pending approvals and questions in a sidecar, which `claude_ctl.py`
+    /// lists and answers. Only dialogs; send, Stop and the rest stay on the
+    /// validated PTY route and report [`absent`].
+    Claude,
+    /// Pi, or any name not recognized: report [`absent`], so
     /// the caller's validated PTY route (`composer::deliver`) takes over
     /// instead of a guessed unguarded input.
     Pty,
@@ -118,6 +126,15 @@ pub fn run(exec: &Exec, herdr_session: &str, request: Request) -> Result<String>
     }
     let engine = engine(&request.instance);
     if engine == Engine::Pty {
+        return Ok(absent().to_string());
+    }
+    // Claude's typed send, Stop and the rest take the PTY route.
+    if engine == Engine::Claude
+        && !matches!(
+            request.op,
+            Op::Dialogs | Op::DialogSubmit | Op::DialogCancel
+        )
+    {
         return Ok(absent().to_string());
     }
     let control = matches!(
@@ -240,7 +257,9 @@ pub fn run(exec: &Exec, herdr_session: &str, request: Request) -> Result<String>
             }
         }
     }
-    if !sendable_session(&request.instance) {
+    // Claude's dialogs are keyed by the pane the gate just verified, not by
+    // a session ref.
+    if engine != Engine::Claude && !sendable_session(&request.instance) {
         // The ref this request drafted for is not one the engines name a
         // session with: nothing here can reach that instance.
         return Ok(refused(composer::Refusal::AgentRestarted).to_string());
@@ -282,6 +301,15 @@ pub fn run(exec: &Exec, herdr_session: &str, request: Request) -> Result<String>
                 Op::Children => ("children", String::from("{}")),
             };
             control_step(engine, op, &request.instance, &payload, media.is_some())
+        }
+        Engine::Claude => {
+            let (op, payload) = match request.op {
+                Op::Dialogs => ("dialogs", String::from("{}")),
+                Op::DialogSubmit => ("submit", submitted.unwrap_or_else(|| String::from("{}"))),
+                Op::DialogCancel => ("cancel", submitted.unwrap_or_else(|| String::from("{}"))),
+                _ => unreachable!("answered as absent above"),
+            };
+            claude_step(op, &request.instance.pane_id, &payload)
         }
         Engine::Pty => unreachable!("routed to the PTY above"),
     };
@@ -561,8 +589,21 @@ fn engine(instance: &Identity) -> Engine {
         Agent::Codex => Engine::Codex,
         Agent::OpenCode => Engine::OpenCode,
         Agent::Kilo => Engine::Kilo,
+        Agent::Claude => Engine::Claude,
         _ => Engine::Pty,
     }
+}
+
+/// The Claude control script for one dialog op on this pane: the hook's
+/// sidecar under the SSH account's home (`claude_ctl.py`). Its words are
+/// [`control_reply`]'s.
+fn claude_step(op: &str, pane: &str, payload: &str) -> String {
+    format!(
+        "python3 - {op} {} {} <<'HERDLINE_CLAUDE_CTL'\n{}\nHERDLINE_CLAUDE_CTL",
+        shell_quote(pane),
+        shell_quote(payload),
+        crate::host_assets::AGENT_CHAT_CLAUDE_CTL,
+    )
 }
 
 /// The Codex daemon client for this request, bounded to its own thread: one

@@ -64,10 +64,21 @@ internal sealed interface RestartPhase {
     data class Refused(val code: String) : RestartPhase
 }
 
-/** Whether the quiet restart line is offered: ordinary Chat, an OMP whose endpoint lacks the hooks, idle. */
+/**
+ * Whether the quiet restart line is offered in ordinary Chat on OMP: an idle
+ * one whose endpoint lacks the hooks, or one whose hook stayed on the session
+ * OMP rolled out of (hooks before that fix never followed it); a busy restart
+ * is refused in its own words.
+ */
 internal fun olderHookOffer(reading: Boolean, agent: String?, probe: IngressProbe?, status: AgentStatus?): Boolean =
-    reading && agent.equals("omp", ignoreCase = true) && probe is IngressProbe.Unsupported &&
-        (status == AgentStatus.Idle || status == AgentStatus.Done)
+    reading && agent.equals("omp", ignoreCase = true) && when (probe) {
+        is IngressProbe.Unsupported -> status == AgentStatus.Idle || status == AgentStatus.Done
+        is IngressProbe.Unusable -> probe.reason == SESSION_MOVED
+        else -> false
+    }
+
+/** herdr-core's discovery reason for a sidecar naming another session file than the pane's. */
+internal const val SESSION_MOVED = "session_file"
 
 /** The one notice the slot above the field shows. Words, actions and styling are the layout's. */
 internal sealed interface ComposerNotice {

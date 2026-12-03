@@ -8,6 +8,7 @@
 //! `herdline-core` thread owns the link's writer, the document and every
 //! libghostty terminal, and publishes frames and views into mailboxes.
 
+pub(crate) mod claude_hook;
 pub(crate) mod doc;
 mod docindex;
 mod edits;
@@ -417,6 +418,13 @@ impl Core {
     /// contract JSON line of [`omp_discovery`]. Blocks on the host.
     pub fn omp_chat_integration(&self, action: &str) -> Result<String> {
         omp_discovery::run(&self.exec()?, omp_discovery::Action::parse(action)?)
+    }
+
+    /// The Herdline hook in Claude Code's settings on the host: its status,
+    /// or the install or uninstall asked for, as one JSON line of
+    /// [`claude_hook`]. Blocks on the host.
+    pub fn claude_chat_integration(&self, action: &str) -> Result<String> {
+        claude_hook::run(&self.exec()?, claude_hook::Action::parse(action)?)
     }
 
     /// The confirmed instance in `pane`, if the host confirmed one; for an
@@ -1282,7 +1290,7 @@ impl Core {
         let Some(record) = self.record(&terminal) else {
             return refused(Reason::UnknownCommand);
         };
-        let plan = match restart::plan(&record, core.identity.agent == crate::agent::Agent::Omp) {
+        let plan = match restart::plan(&record, core.identity.agent == Agent::Omp) {
             Ok(plan) => plan,
             Err(reason) => return refused(reason),
         };
@@ -1291,7 +1299,7 @@ impl Core {
         {
             return refused(Reason::DidNotExit);
         }
-        let line = restart::command_line(&plan.argv);
+        let line = restart::command_line(&restart::follow(&plan.argv, &core.identity.path));
         if !self.type_line(pane, &terminal, &line, true)
             || !self.await_record(&terminal, |record| restart::agent_running(record, &plan))
         {

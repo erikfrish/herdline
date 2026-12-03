@@ -107,3 +107,36 @@ fn a_created_workspace_answers_its_ids_label_and_focus() {
         })
     );
 }
+
+#[test]
+fn the_native_panel_runs_the_mods_host_like_the_desktop_does() {
+    let spec = json!({"bun": "/h/.bun/bin/bun", "omp": "/h/.bun/bin/omp", "home": "/h"});
+    let (run, panel) = native_run(&spec, "ab12cd34", "/work").unwrap();
+    let app = "/h/.config/herdr-app";
+    assert_eq!(
+        run["argv"],
+        json!([
+            "/h/.bun/bin/bun",
+            format!("{app}/mods/omp-native/host.ts"),
+            "--state",
+            format!("{app}/data/omp-native/ab12cd34.json"),
+            "--blobs",
+            format!("{app}/data/omp-native/blobs"),
+            "--appHome",
+            app,
+            "--dark",
+            "1",
+            "--",
+            "/h/.bun/bin/omp"
+        ])
+    );
+    assert_eq!(run["name"], "omp-native-ab12cd34");
+    assert_eq!(run["labels"], json!({"omp-native": "ab12cd34"}));
+    assert_eq!(
+        panel,
+        json!({"mod": "omp-native", "props": {"id": "ab12cd34", "cwd": "/work"}})
+    );
+    // No cwd falls back to home; a relative tool path is refused.
+    assert_eq!(native_run(&spec, "x", "").unwrap().1["props"]["cwd"], "/h");
+    assert!(native_run(&json!({"bun": "bun", "omp": "/o", "home": "/h"}), "x", "").is_none());
+}

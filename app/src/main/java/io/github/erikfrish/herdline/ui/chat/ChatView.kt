@@ -25,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -442,7 +443,7 @@ private fun ChatContent(
     val controlTarget = remember(connection, view?.boot, history?.identity, pane) {
         val boot = view?.boot
         val identity = history?.identity
-        if (boot == null || identity == null || identity.agent != "omp" || identity.readOnlyProbe) null
+        if (boot == null || identity == null || identity.agent !in ENDPOINT_AGENTS || identity.readOnlyProbe) null
         else Connection.ComposerTarget(connection.node.id, connection.node.session, boot, pane, identity.agent, identity)
     }
     LaunchedEffect(control, controlTarget, linkLive, tspView.available) {

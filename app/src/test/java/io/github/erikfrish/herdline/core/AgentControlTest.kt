@@ -1,0 +1,71 @@
+package io.github.erikfrish.herdline.core
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AgentControlTest {
+    private val modelsReply = """{"ok":true,"current":{"provider":"anthropic","id":"opus","name":"Opus","contextWindow":200000,"reasoning":true},
+        "thinking":"default","levels":["default","low","high"],
+        "items":[{"provider":"anthropic","id":"opus","name":"Opus","contextWindow":200000,"reasoning":true},{"provider":"local","id":"tiny","name":"Tiny"}],"total":2}"""
+    private val contextReply = """{"ok":true,"context":{"tokens":40000,"contextWindow":200000,"percent":20.0}}"""
+
+    private fun control(calls: MutableList<Pair<String, Map<String, Any>>>, answer: (String) -> String?) =
+        ServerAgentControl({ op, extra -> calls += op to extra; answer(op) }, CoroutineScope(Dispatchers.Unconfined))
+
+    @Test
+    fun `refresh reads the server's models, effort levels and context`() = runBlocking {
+        val calls = mutableListOf<Pair<String, Map<String, Any>>>()
+        val c = control(calls) { if (it == "models") modelsReply else contextReply }
+        c.refresh()
+        assertEquals(true, c.supported.value)
+        assertEquals(listOf("default", "low", "high"), c.models.value?.levels)
+        assertEquals("opus", c.models.value?.current?.id)
+        assertEquals(20.0, c.context.value?.percent!!, 0.0)
+        // No slash commands and no ask line: only the two reads.
+        assertEquals(listOf("models", "context"), calls.map { it.first })
+    }
+
+    @Test
+    fun `a pane the line cannot serve stays unsupported and is not asked for context`() = runBlocking {
+        val calls = mutableListOf<Pair<String, Map<String, Any>>>()
+        val c = control(calls) { """{"ok":false,"reason":"unsupported"}""" }
+        c.refresh()
+        c.refresh()
+        assertEquals(false, c.supported.value)
+        assertEquals(listOf("models"), calls.map { it.first })
+        // A server that is only not up yet is not a verdict on the pane.
+        val waiting = control(mutableListOf()) { """{"ok":false,"reason":"needs_server"}""" }
+        waiting.refresh()
+        assertNull(waiting.supported.value)
+    }
+
+    @Test
+    fun `an effort is set through set_thinking and shown at once, a refusal leaves it`() = runBlocking {
+        val calls = mutableListOf<Pair<String, Map<String, Any>>>()
+        var reply = """{"ok":true,"thinking":"low"}"""
+        val c = control(calls) { if (it == "models") modelsReply else if (it == "context") contextReply else reply }
+        c.refresh()
+        assertTrue(c.cycleThinking())
+        assertEquals("low", c.models.value?.thinking)
+        assertEquals("set_thinking" to mapOf<String, Any>("level" to "low"), calls.last())
+        reply = """{"ok":false,"reason":"invalid"}"""
+        assertFalse(c.setEffort("max"))
+        assertEquals("low", c.models.value?.thinking)
+    }
+
+    @Test
+    fun `a refused pick puts the old model back`() = runBlocking {
+        val c = control(mutableListOf()) { if (it == "models") modelsReply else if (it == "context") contextReply else """{"ok":false,"reason":"uncertain"}""" }
+        c.refresh()
+        val tiny = c.models.value!!.items.first { it.id == "tiny" }
+        c.pick(tiny)
+        assertEquals("opus", c.models.value?.current?.id)
+        c.close()
+    }
+}

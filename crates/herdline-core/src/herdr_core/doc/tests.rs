@@ -148,3 +148,24 @@ fn ids_carry_their_prefix_and_32_hex_digits() {
     assert_eq!(id.len(), 33);
     assert!(id[1..].chars().all(|c| c.is_ascii_hexdigit()));
 }
+
+#[test]
+fn a_native_launch_swaps_the_shell_for_the_panel_and_removes_only_the_shell() {
+    let mut value = doc();
+    let panel = json!({"mod": "omp-native", "props": {"id": "ab12cd34", "cwd": "/home/u/proj"}});
+    let removed = apply(
+        &mut value,
+        &Edit::Launch {
+            pane: "p1".into(),
+            shell: "t1".into(),
+            terminal: "t9".into(),
+            panel: Some(panel.clone()),
+        },
+    )
+    .unwrap();
+    assert_eq!(removed, vec!["t1".to_owned()]);
+    let block = &value["spaces"][0]["tabs"][0]["root"]["children"][0];
+    assert_eq!(block["content"], panel);
+    assert_eq!(block["size"], json!({"weight": 1.0}));
+    assert_eq!(native_session(block), Some("ab12cd34"));
+}

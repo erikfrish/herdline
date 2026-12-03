@@ -280,7 +280,7 @@ private fun unread(name: String, claims: List<Cell>) = Harness(name, chat = fals
 private val KNOWN: Map<String, Harness> = (
     listOf(
         routed("omp", SendRoute.Endpoint, card(V, V, V, ON, Vn(Note.QueueMissing), V, ON, V, V, V, V), stop = StopRoute.Pty, files = true, steer = true),
-        routed("pi", SendRoute.Pty, card(V, V, Vn(Note.Typed), ON, NB, V, SM, NC, no(Reason.NeedsHook, "pi"), NB, V), stop = StopRoute.Pty),
+        routed("pi", SendRoute.Endpoint, card(V, V, V, ON, Vn(Note.QueueMissing), V, SM, V, no(Reason.NeedsHook, "pi"), NB, V), stop = StopRoute.Pty, steer = true),
         routed("claude", SendRoute.Pty, card(V, V, Vn(Note.Typed), ON, NS, V, SM, NC, SS, NB, V), stop = StopRoute.Pty),
         routed("codex", SendRoute.Endpoint, card(V, V, V, ON, Vn(Note.QueueMissing), V, SM, NC, V, NB, V), stop = StopRoute.Pty, steer = true),
         // opencode: Send (Auto, Steer, Queue) with staged files, its inbox, withdraw, steer-a-queued-entry

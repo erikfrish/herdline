@@ -646,6 +646,16 @@ describe("publishing", () => {
 		expect(fs.existsSync(sidecar)).toBe(false);
 		expect(fs.existsSync(socket)).toBe(false);
 	});
+
+	test("a session OMP rolls into without a switch event gets its own sidecar at the next turn", async () => {
+		const s = await setup();
+		const child = { ...s.ctx, sessionManager: { ...s.ctx.sessionManager, getSessionId: () => "s2", getSessionFile: () => "/home/u/.omp/sessions/s2.jsonl" } };
+		await s.fire("turn_start", {}, s.ctx);
+		expect(s.sidecar.sessionId).toBe("s1");
+		await s.fire("agent_start", {}, child);
+		expect(fs.readdirSync(path.join(s.runtimeDir, DIR_NAME)).filter(name => name.endsWith(".json"))).toEqual(["s2-4242.json"]);
+		expect(JSON.parse(fs.readFileSync(s.ingress.sidecar as string, "utf8"))).toMatchObject({ sessionId: "s2", sessionFile: "/home/u/.omp/sessions/s2.jsonl" });
+	});
 });
 
 test("over the socket: an answer line per request, and queue and dialog pushes", async () => {

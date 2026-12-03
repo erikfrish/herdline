@@ -223,3 +223,49 @@ fn only_the_three_actions_are_accepted() {
     assert!(Action::parse("install; rm -rf ~").is_err());
     assert!(command(Action::Uninstall).ends_with("' uninstall"));
 }
+
+fn pi_home() -> tempfile::TempDir {
+    let home = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(home.path().join(".pi/agent")).unwrap();
+    home
+}
+
+#[test]
+fn pi_gets_the_same_integration_in_its_own_discovery_and_manifest() {
+    let home = pi_home();
+    assert_eq!(host(home.path(), Action::PiStatus)["state"], "absent");
+    let first = host(home.path(), Action::PiInstall);
+    assert_eq!(first["state"], "installed", "{first}");
+    let folder = std::fs::canonicalize(home.path())
+        .unwrap()
+        .join(".pi/agent/extensions/herdline-chat");
+    assert_eq!(first["path"], folder.to_str().unwrap());
+    let manifest: Value =
+        serde_json::from_slice(&std::fs::read(folder.join("package.json")).unwrap()).unwrap();
+    assert_eq!(
+        manifest["pi"]["extensions"],
+        serde_json::json!(["./herdline-core.ts", "./herdline-ingress.ts"])
+    );
+    assert!(manifest.get("omp").is_none());
+    for file in ["pi-compat.ts", "pi-dialogs.ts", "herdline-ingress.ts"] {
+        assert!(folder.join(file).is_file(), "{file}");
+    }
+    // OMP's own discovery is left alone, and uninstalling Pi's removes only Pi's.
+    assert!(!home.path().join(".omp").exists());
+    assert_eq!(host(home.path(), Action::PiUninstall)["state"], "absent");
+    assert!(!folder.exists());
+}
+
+#[test]
+fn without_pi_set_up_nothing_is_created() {
+    let home = omp_home();
+    let answer = host(home.path(), Action::PiInstall);
+    assert_eq!(answer["state"], "error");
+    assert!(
+        answer["message"]
+            .as_str()
+            .unwrap()
+            .contains("Pi has not been set up for this account")
+    );
+    assert!(!home.path().join(".pi").exists());
+}

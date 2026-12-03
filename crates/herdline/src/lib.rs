@@ -823,6 +823,23 @@ pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_ompChatInte
     .resolve::<ThrowIo>()
 }
 
+/// `status`, `install` or `uninstall` of the Herdline hook in the host's
+/// Claude Code settings; one JSON line. Blocks on the host.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_claudeChatIntegration<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+    action: JString<'local>,
+) -> JString<'local> {
+    env.with_env(|env| -> Result<_> {
+        let action = string(env, &action)?;
+        let reply = session(id)?.claude_chat_integration(&action)?;
+        Ok(env.new_string(reply)?)
+    })
+    .resolve::<ThrowIo>()
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_setTheme<'local>(
     mut env: EnvUnowned<'local>,

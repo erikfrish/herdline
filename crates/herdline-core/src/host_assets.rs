@@ -2,6 +2,19 @@
 //! The files live under `host/` at the repository root; this is the one place
 //! that names their paths.
 
+pub(crate) const AGENT_CHAT_CLAUDE_CTL: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../host/py/agent_chat/claude_ctl.py"
+));
+/// The Claude Code hook the installer stages in `~/.claude/hooks/`.
+pub(crate) const CLAUDE_HOOK: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../host/claude/herdline-claude-hook.py"
+));
+pub(crate) const HERDR_INSTALL_CLAUDE_HOOK: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../host/py/herdr/install_claude_hook.py"
+));
 pub(crate) const AGENT_CHAT_CODEX_CTL: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../host/py/agent_chat/codex_ctl.py"

@@ -287,7 +287,8 @@ internal fun IngressQueuePanel(
     when (panel) {
         QueuePanel.Hidden -> Column(modifier) { noteText() }
         is QueuePanel.Unsupported -> UnsupportedEndpoint(panel.missing, modifier)
-        is QueuePanel.Unusable -> Text(
+        // The composer's restart line says this one quietly.
+        is QueuePanel.Unusable -> if (panel.reason == SESSION_MOVED) Column(modifier) { noteText() } else Text(
             stringResource(unusableRes(panel.reason), panel.reason),
             style = MaterialTheme.typography.bodySmall,
             color = error,

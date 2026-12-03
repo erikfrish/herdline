@@ -1048,6 +1048,13 @@ impl Herdr {
         omp_discovery::run(&exec, omp_discovery::Action::parse(action)?)
     }
 
+    /// See [`crate::herdr_core::claude_hook`]. Blocks on the host.
+    pub fn claude_chat_integration(&self, action: &str) -> Result<String> {
+        use crate::herdr_core::claude_hook;
+        let exec = lock(&self.shared.exec).clone().ok_or(Error::NotReady)?;
+        claude_hook::run(&exec, claude_hook::Action::parse(action)?)
+    }
+
     /// Restarting an agent needs the core's terminal calls.
     pub fn restart_agent(&self, _pane: &str) -> Result<String> {
         Ok(crate::herdr_core::restart::Reply::Refused {
@@ -1139,6 +1146,7 @@ connection! {
     fn omp_control(&self, request: &str) -> Result<String>;
     fn host_files(&self, request: &str) -> Result<String>;
     fn omp_chat_integration(&self, action: &str) -> Result<String>;
+    fn claude_chat_integration(&self, action: &str) -> Result<String>;
     fn composer_instance(&self, pane: &str) -> Result<String>;
     fn key(&self, pane: Option<&str>, code: i32, meta: i32, unicode: Option<char>, repeat: bool) -> Result<bool>;
     fn chord(&self, pane: Option<&str>, ch: char, meta: i32) -> Result<()>;
@@ -1298,6 +1306,10 @@ impl Session {
 
     pub fn omp_chat_integration(&self, action: &str) -> Result<String> {
         self.conn()?.omp_chat_integration(action)
+    }
+
+    pub fn claude_chat_integration(&self, action: &str) -> Result<String> {
+        self.conn()?.claude_chat_integration(action)
     }
 
     pub fn composer_instance(&self, pane: &str) -> Result<String> {

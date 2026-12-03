@@ -666,6 +666,196 @@ def in_history(base, headers, message_id):
     return True
 
 
+def ref_of(value):
+    """(provider, model, variant) of a model reference the server named, else None."""
+    if not isinstance(value, dict):
+        return None
+    provider, model, variant = value.get('providerID'), value.get('id') or value.get('modelID'), value.get('variant')
+    if not isinstance(provider, str) or not isinstance(model, str) or not provider or not model:
+        return None
+    if variant in (None, '', NO_EFFORT) or not isinstance(variant, str):
+        variant = None
+    return provider, model, variant
+
+
+def pending_file():
+    home = os.path.realpath(os.environ['HOME'])
+    return os.path.join(home, '.local', 'state', 'herdline', 'kilo-model', quoted(session) + '.json')
+
+
+def pending(server):
+    """The model chosen on the phone for this Kilo session that no prompt has
+    carried yet, as a ref. It holds only while the server's own model is still
+    the one it was chosen over; a changed one drops it."""
+    path = pending_file()
+    try:
+        with open(path) as handle:
+            data = json.loads(handle.read(LIMIT))
+    except (OSError, ValueError):
+        return None
+    base_ref = list(server) if server else None
+    chosen_ref = ref_of(data.get('choice')) if isinstance(data, dict) else None
+    if chosen_ref is None or data.get('base') != base_ref:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        return None
+    return chosen_ref
+
+
+def keep_pending(provider, model, variant, server):
+    path = pending_file()
+    if (provider, model, variant) == server:
+        # The server's own model already: nothing to carry.
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        return
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    temp = path + '.tmp'
+    descriptor = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, 'w') as handle:
+        json.dump({'choice': {'providerID': provider, 'id': model, 'variant': variant}, 'base': list(server) if server else None}, handle)
+    os.replace(temp, path)
+
+
+def clipped(value):
+    return value[:MAX_MODEL_TEXT] if isinstance(value, str) else ''
+
+
+def location_query():
+    where = info.get('location', {}).get('directory') if isinstance(info.get('location'), dict) else None
+    return '?location%5Bdirectory%5D=' + quoted(where) if isinstance(where, str) and where else ''
+
+
+def catalog(base, headers, directory):
+    """Every usable chat model of the server, in its order:
+    {provider, id, name, contextWindow?, reasoning, variants}."""
+    found = []
+    if flavor == 'opencode':
+        entries = call(base, headers, 'GET', '/api/model' + location_query(), limit=BIG)['data']
+        for entry in entries if isinstance(entries, list) else []:
+            if isinstance(entry, dict):
+                variants = [v.get('id') for v in entry.get('variants') or [] if isinstance(v, dict) and isinstance(v.get('id'), str) and v.get('id') != NO_EFFORT]
+                found.append((entry.get('providerID'), entry.get('id'), entry, variants))
+    else:
+        providers = call(base, headers, 'GET', '/config/providers?directory=' + quoted(directory), limit=BIG)['providers']
+        for provider in providers if isinstance(providers, list) else []:
+            models = provider.get('models') if isinstance(provider, dict) else None
+            for key, entry in (models.items() if isinstance(models, dict) else []):
+                if isinstance(entry, dict):
+                    variants = [name for name in (entry.get('variants') or {}) if isinstance(name, str) and name != NO_EFFORT]
+                    found.append((entry.get('providerID') or provider.get('id'), entry.get('id') or key, entry, variants))
+    items = []
+    for provider, model, entry, variants in found:
+        if not isinstance(provider, str) or not isinstance(model, str) or not provider or not model or entry.get('enabled') is False:
+            continue
+        item = {'provider': clipped(provider), 'id': clipped(model), 'name': clipped(entry.get('name')) or clipped(model)}
+        limit = entry.get('limit')
+        window = limit.get('context') if isinstance(limit, dict) else None
+        if isinstance(window, (int, float)) and not isinstance(window, bool) and window > 0:
+            item['contextWindow'] = int(window)
+        capabilities = entry.get('capabilities')
+        reasoning = capabilities.get('reasoning') if isinstance(capabilities, dict) else None
+        item['reasoning'] = reasoning if isinstance(reasoning, bool) else bool(variants)
+        item['variants'] = [clipped(v) for v in variants[:MAX_VARIANTS]]
+        items.append(item)
+    return items
+
+
+def current_ref(base, headers):
+    """The model the session's next turn uses: the phone's pending choice for
+    Kilo, else the session's own, else (OpenCode) the server's default."""
+    server = ref_of(info.get('model'))
+    if flavor == 'kilo':
+        return pending(server) or server
+    if server:
+        return server
+    return ref_of(call(base, headers, 'GET', '/api/model/default' + location_query())['data'])
+
+
+def models_word(base, headers, directory):
+    items = catalog(base, headers, directory)
+    now = current_ref(base, headers)
+    current = None
+    if now:
+        current = next((m for m in items if (m['provider'], m['id']) == now[:2]), None) or {'provider': clipped(now[0]), 'id': clipped(now[1]), 'name': clipped(now[1]), 'reasoning': False, 'variants': []}
+    levels = [NO_EFFORT] + current['variants'] if current and current['variants'] else []
+    # The current model leads, so a cut list never loses it.
+    ordered = ([current] if current in items else []) + [m for m in items if m is not current]
+    shown, size = [], 0
+    for item in ordered:
+        size += len(json.dumps(item, separators=(',', ':'))) + 1
+        if size > MODELS_FIT:
+            break
+        shown.append(item)
+    reply = {'current': current, 'thinking': (now[2] or NO_EFFORT) if levels else None, 'levels': levels, 'items': shown, 'total': len(items)}
+    return ('models_more' if len(shown) < len(items) else 'models') + '\t' + json.dumps(reply, separators=(',', ':'))
+
+
+def chosen(base, headers, directory):
+    """(provider, model, variant) a set_model or set_thinking asks for, checked
+    against the server's own list; None when it names no usable one."""
+    asked = json.loads(payload)
+    known = {(m['provider'], m['id']): m for m in catalog(base, headers, directory)}
+    now = current_ref(base, headers)
+    if op == 'set_model':
+        entry = known.get((asked.get('provider'), asked.get('model')))
+        if entry is None:
+            return None
+        explicit = 'variant' in asked
+        level = asked['variant'] if explicit else (now[2] if now else None)
+    else:
+        entry = known.get(now[:2]) if now else None
+        if entry is None:
+            return None
+        level, explicit = asked.get('level'), True
+    if level in (None, NO_EFFORT):
+        return entry['provider'], entry['id'], None
+    if level in entry['variants']:
+        return entry['provider'], entry['id'], level
+    # An effort kept over a model change only where that model has it.
+    return None if explicit else (entry['provider'], entry['id'], None)
+
+
+def context_of(base, headers, directory):
+    """The last turn's tokens against the model's window, or None while none
+    has run: {tokens, contextWindow?, percent?}."""
+    if flavor == 'opencode':
+        path = '/api/session/' + quoted(session) + '/message?type=assistant&order=desc&limit=%d' % MESSAGE_PAGE
+    else:
+        path = '/session/' + quoted(session) + '/message?directory=' + quoted(directory) + '&limit=%d' % MESSAGE_PAGE
+    found = call(base, headers, 'GET', path, limit=BIG)
+    entries = found.get('data') if isinstance(found, dict) else found
+    revert = info.get('revert', {}).get('messageID') if isinstance(info.get('revert'), dict) else None
+    last = None
+    for entry in entries if isinstance(entries, list) else []:
+        message = entry.get('info') if isinstance(entry, dict) and isinstance(entry.get('info'), dict) else entry
+        if not isinstance(message, dict) or message.get('role', message.get('type')) != 'assistant':
+            continue
+        identity = message.get('id') if isinstance(message.get('id'), str) else ''
+        if isinstance(revert, str) and identity and identity >= revert:
+            continue
+        tokens = message.get('tokens')
+        if not isinstance(tokens, dict):
+            continue
+        cache = tokens.get('cache') if isinstance(tokens.get('cache'), dict) else {}
+        used = sum(int(n) for n in (tokens.get('input'), tokens.get('output'), tokens.get('reasoning'), cache.get('read'), cache.get('write')) if isinstance(n, (int, float)) and not isinstance(n, bool))
+        if used > 0 and (last is None or identity > last[0]):
+            last = (identity, used, ref_of(message.get('model')) or ref_of({'providerID': message.get('providerID'), 'modelID': message.get('modelID')}))
+    if last is None:
+        return None
+    result = {'tokens': last[1]}
+    ref = last[2] or current_ref(base, headers)
+    window = next((m.get('contextWindow') for m in catalog(base, headers, directory) if ref and (m['provider'], m['id']) == ref[:2]), None)
+    if window:
+        result['contextWindow'] = window
+        result['percent'] = round(last[1] * 100.0 / window, 1)
+    return result
+
+
 def main():
     if flavor == 'kilo' and op not in KILO_OPS:
         # Kilo's v1 server has no such route here: nothing is asked of it.
@@ -681,6 +871,14 @@ def main():
         return 'discovery'
     try:
         directory = verified(base, headers)
+        if op == 'models':
+            return models_word(base, headers, directory)
+        if op == 'context':
+            return 'context\t' + json.dumps(context_of(base, headers, directory), separators=(',', ':'))
+        if op in ('set_model', 'set_thinking'):
+            change = chosen(base, headers, directory)
+            if change is None:
+                return 'invalid'
         if op == 'state':
             return 'state\t' + json.dumps(state(base, headers), separators=(',', ':'))
         if op == 'status':
@@ -783,6 +981,19 @@ def main():
     # From this boundary on, unreadable transport/error responses may hide
     # an admitted change. Never downgrade them to a safe-to-retry refusal.
     try:
+        if op in ('set_model', 'set_thinking'):
+            provider, model, variant = change
+            if flavor == 'opencode':
+                ref = {'providerID': provider, 'id': model}
+                if variant:
+                    ref['variant'] = variant
+                # session.ts switchModel: 204 is the model taken for the next turn.
+                call(base, headers, 'POST', '/api/session/' + quoted(session) + '/model', {'model': ref})
+            else:
+                keep_pending(provider, model, variant, ref_of(info.get('model')))
+            if op == 'set_model':
+                return 'model_set'
+            return 'thinking\t' + json.dumps(variant or NO_EFFORT)
         if op == 'send':
             path = '/api/session/' + quoted(session) + '/prompt'
             # One id end to end (pinned fedc6f2): the prompt id is the inbox

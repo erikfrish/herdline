@@ -106,20 +106,11 @@ fun nextLevel(levels: List<String>, current: String?): String? =
  * for stays [supported] false until [reset].
  */
 class OmpControl(
-    private val send: suspend (op: String, extra: Map<String, Any>) -> String?,
+    send: suspend (op: String, extra: Map<String, Any>) -> String?,
     // Follow-ups outlive the sheet that started them.
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-) {
-    private val _supported = MutableStateFlow<Boolean?>(null)
-    private val _models = MutableStateFlow<OmpModels?>(null)
-    private val _context = MutableStateFlow<OmpContext?>(null)
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+) : ModelControl(send, scope) {
     private val _commands = MutableStateFlow<List<OmpCommand>>(emptyList())
-    private val lock = Mutex()
-
-    /** Null until the first answer; false for a pane with no control line. */
-    val supported: StateFlow<Boolean?> = _supported
-    val models: StateFlow<OmpModels?> = _models
-    val context: StateFlow<OmpContext?> = _context
     val commands: StateFlow<List<OmpCommand>> = _commands
 
     private val _dialogs = MutableStateFlow<List<AskDialog>>(emptyList())
@@ -137,13 +128,8 @@ class OmpControl(
     val canCancelAsk: StateFlow<Boolean> = _askCancel
     private var capsRead = false
 
-    /** Ends the follow-ups still running: the connection is closed. */
-    fun close() = scope.cancel()
-
-    fun reset() {
-        _supported.value = null
-        _models.value = null
-        _context.value = null
+    override fun reset() {
+        super.reset()
         _commands.value = emptyList()
         _dialogs.value = emptyList()
         _asks.value = null
@@ -191,59 +177,14 @@ class OmpControl(
         return if (r is OmpReply.Refused) r.reason else null
     }
 
-    private fun <T> take(reply: OmpReply<T>, use: (T) -> Unit) {
-        when (reply) {
-            is OmpReply.Ok -> {
-                _supported.value = true
-                use(reply.value)
-            }
-            is OmpReply.Refused -> if (reply.reason == "tsp" || reply.reason == "unsupported") _supported.value = false
-        }
-    }
-
     /** Reads the models and the context (and the commands when [commands]). Skips a pane known to have no line. */
-    suspend fun refresh(commands: Boolean = false) {
+    override suspend fun refresh(commands: Boolean) {
         lock.withLock {
             if (_supported.value == false) return@withLock
             take(OmpControlJson.models(send("models", emptyMap()))) { _models.value = it }
             if (_supported.value != true) return@withLock
             take(OmpControlJson.context(send("context", emptyMap()))) { _context.value = it }
             if (commands) take(OmpControlJson.commands(send("commands", emptyMap()))) { _commands.value = it }
-        }
-    }
-
-    /**
-     * Picks [model]: the chip shows it at once, `set_model` follows, and the list is read again right after
-     * and once more shortly later, in case OMP's current lags. A refusal puts the old model back.
-     * Runs on its own scope, so closing the sheet does not cut it short.
-     */
-    fun pick(model: OmpModel) {
-        val before = _models.value
-        _models.value = before?.copy(current = model)
-        scope.launch {
-            val done = lock.withLock { OmpControlJson.ok(send("set_model", mapOf("provider" to model.provider, "model" to model.id))) is OmpReply.Ok }
-            if (!done) {
-                if (_models.value?.current == model) _models.value = _models.value?.copy(current = before?.current)
-                return@launch
-            }
-            refresh()
-            delay(600)
-            refresh()
-        }
-    }
-
-    /** Moves the thinking level one step along the model's levels. */
-    suspend fun cycleThinking(): Boolean {
-        val now = _models.value ?: return false
-        val level = nextLevel(now.levels, now.thinking) ?: return false
-        return lock.withLock {
-            when (val r = OmpControlJson.thinking(send("set_thinking", mapOf("level" to level)))) {
-                is OmpReply.Ok -> {
-                    _models.value = _models.value?.copy(thinking = r.value ?: level)
-                    true
-                }
-                is OmpReply.Refused -> false
-            }
         }
     }
 }
