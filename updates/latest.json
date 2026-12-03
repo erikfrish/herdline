@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10216,
-    "versionName": "0.6.162",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.162/herdline-0.6.162.apk",
-    "sha256": "1d18b0a5d30ea701d55ea94dc79f0c642fe0da216c4fbc2d0acf99458d18a290",
-    "size": 28829626,
+    "versionCode": 10217,
+    "versionName": "0.6.163",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.163/herdline-0.6.163.apk",
+    "sha256": "ba737f3b1976d82e11dc75305005a22dcc93dff8be713b4e7ce7bde9eed3168c",
+    "size": 28903130,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against a sandboxed herdr-core, classic Herdr and a mock agent; no live-host QA"
+      "reason": "Emulator-checked against a sandboxed herdr-core, classic Herdr and mock agents (real pi 1.7.0 with a mock model); no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- Pi gets the same Chat as OMP: send and steer without the terminal, Stop, model, thinking level, context and its extensions' questions.\n- OpenCode and Kilo get the model picker, effort and context meter in Chat.\n- Claude Code: install the Herdline hook from Chat to answer its permission prompts and questions from the phone; Claude's own prompt stays the fallback. Claude also gets the context meter.\n- New tab lists every agent installed on the computer, and the OMP native panel where that mod is installed.\n- A question no longer flashes \"answer in the terminal\" before its card appears.\n- Chat keeps working after OMP moves to a new session file when it compacts; an older session offers Restart session, which resumes the session OMP is on now.",
-      "zh": "- Pi 拥有与 OMP 相同的聊天：无需终端即可发送和引导，支持停止、模型、思考等级、上下文及其扩展的提问。\n- OpenCode 和 Kilo 在聊天中提供模型选择、推理强度和上下文用量。\n- Claude Code：可在聊天中安装 Herdline 钩子，在手机上回答权限请求和提问；Claude 自己的提示仍作为后备。Claude 也显示上下文用量。\n- 新建标签页列出电脑上已安装的所有智能体，安装了 OMP native 模组时还可创建其面板。\n- 提问卡片出现前不再闪现“请在终端中回答”。\n- OMP 压缩上下文并切换到新会话文件后聊天仍可用；旧会话会提供“重启会话”，恢复 OMP 当前所在的会话。"
+      "en": "- Restart session works on classic Herdr and for Pi: the agent quits and comes back on the same session with the current Herdline hook.\n- After Install Chat, a Restart session button replaces the manual steps.\n- Restart resumes the session the agent is on now, also for an agent started without a session flag.\n- Hermes started through OMH (Oh My Hermes) reads in Chat on classic Herdr, like plain Hermes.",
+      "zh": "- “重启会话”可在经典 Herdr 和 Pi 上使用：智能体退出后以当前 Herdline 钩子恢复同一会话。\n- 安装聊天后，用“重启会话”按钮代替手动步骤。\n- 重启会恢复智能体当前所在的会话，即使启动时未指定会话参数。\n- 在经典 Herdr 上，经 OMH（Oh My Hermes）启动的 Hermes 也能像普通 Hermes 一样在聊天中阅读。"
     }
   }
 }
