@@ -46,9 +46,9 @@ pub(crate) fn ingress(host: &impl ChatHost, request: ingress::Request) -> Result
     };
     let agent = request.instance.agent;
     if request.op == ingress::Op::Abort && !agent.stops_by_endpoint() {
-        // OMP's own abort first, where its endpoint offers one; the pane's
-        // key only when nothing went there.
-        if agent == Agent::Omp
+        // The agent's own abort first, where its endpoint offers one (OMP, Pi);
+        // the pane's key only when nothing went there.
+        if agent.has_endpoint()
             && let Some(reply) = host.with_omp(&request.pane, |source| {
                 ingress::run(&exec, source, request.clone())
             })
@@ -60,7 +60,7 @@ pub(crate) fn ingress(host: &impl ChatHost, request: ingress::Request) -> Result
         }
         return Ok(host.stop(&exec, &request));
     }
-    if agent != Agent::Omp {
+    if !agent.has_endpoint() {
         return host.other_agent(&exec, request);
     }
     let pane = request.pane.clone();
@@ -83,6 +83,11 @@ pub(crate) fn omp_control(host: &impl ChatHost, request: ingress::Control) -> Re
     let Some(exec) = host.exec() else {
         return Ok(ingress::control_failed("not_connected"));
     };
+    // OpenCode and Kilo have no OMP endpoint: their model controls go through
+    // the control script of their own server.
+    if matches!(request.instance.agent, Agent::OpenCode | Agent::Kilo) {
+        return crate::agent_chat::control(&exec, host.session(), request);
+    }
     let pane = request.pane.clone();
     match host.with_omp(&pane, |source| ingress::control(&exec, source, request)) {
         Some(reply) => reply,

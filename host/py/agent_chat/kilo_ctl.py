@@ -41,6 +41,13 @@ packages/opencode/src/server/routes/instance/httpapi/groups:
 - GET /session/status?directory= -> {sessionID: {type}} (session.ts:153);
   an absent session is idle (session/status.ts:72); types idle, retry,
   busy, offline, scheduled (schema/src/session-status-event.ts:11-47).
+- A model the phone chose (opencode_ctl.py set_model/set_thinking: Kilo has no
+  route for it) rides this prompt: prompt_async {model: {providerID,
+  modelID}, variant?} (session/prompt.ts PromptInput), which Kilo saves on
+  the session (setAgentModel). The choice is the per-session file
+  $HOME/.local/state/herdline/kilo-model/<session>.json, and counts only
+  while the session's own model is still the one it was chosen over; it is
+  removed once the prompt is taken.
 - GET /session/:id/message/:messageID -> {info, parts} (session.ts:223).
 - DELETE /session/:id/message/:messageID?directory=&queued=true -> boolean
   (session.ts:133, 441-453, DeleteMessageQuery :50-53): true when the prompt
@@ -185,12 +192,51 @@ def text(value):
     return value if isinstance(value, str) else ''
 
 
+# The session as the server knows it, read by directory_of().
+info = {}
+
+
 def directory_of(base, headers):
+    global info
     found = call(base, headers, 'GET', '/session/' + quoted(session))
     directory = found['directory']
     if found['id'] != session or not isinstance(directory, str) or not os.path.isabs(directory):
         raise ValueError('another session')
+    info = found
     return directory
+
+
+def pending_file():
+    home = os.path.realpath(os.environ['HOME'])
+    return os.path.join(home, '.local', 'state', 'herdline', 'kilo-model', quoted(session) + '.json')
+
+
+def ref_of(value):
+    """[provider, model, variant] of a model reference, else None."""
+    if not isinstance(value, dict):
+        return None
+    provider, model, variant = value.get('providerID'), value.get('id') or value.get('modelID'), value.get('variant')
+    if not isinstance(provider, str) or not isinstance(model, str) or not provider or not model:
+        return None
+    return [provider, model, variant if isinstance(variant, str) and variant not in ('', 'default') else None]
+
+
+def chosen_model():
+    """The extra prompt fields of the phone's pending model choice, as
+    opencode_ctl.py keeps it: only while the server's own model is still the
+    one it was chosen over."""
+    try:
+        with open(pending_file()) as handle:
+            data = json.loads(handle.read(LIMIT))
+    except (OSError, ValueError):
+        return {}
+    choice = ref_of(data.get('choice')) if isinstance(data, dict) else None
+    if choice is None or data.get('base') != ref_of(info.get('model')):
+        return {}
+    extra = {'model': {'providerID': choice[0], 'modelID': choice[1]}}
+    if choice[2]:
+        extra['variant'] = choice[2]
+    return extra
 
 
 def status(base, headers, directory):
@@ -319,6 +365,7 @@ def main():
                 except ProcessLookupError:
                     return 'gone'
             body = parts(sent, files)
+            extra = chosen_model()
         if op not in ('send', 'withdraw'):
             return 'local'
         # Discovery was some reads ago, and a send's files took time: the
@@ -341,7 +388,7 @@ def main():
             return 'doubt'
         path = '/session/' + quoted(session) + '/prompt_async'
         try:
-            call(base, headers, 'POST', path, {'messageID': message_id, 'parts': body}, timeout=30)
+            call(base, headers, 'POST', path, {'messageID': message_id, 'parts': body, **extra}, timeout=30)
         except urllib.error.HTTPError as error:
             # Refused before anything was admitted (handlers/session.ts:358-359):
             # a file Kilo cannot take refuses the whole send, in its words.
@@ -350,6 +397,13 @@ def main():
             if error.code in (400, 404):
                 return 'invalid' if error.code == 400 else 'gone'
             raise
+        if extra:
+            # Kilo saved it on the session: the file's job is done, and must
+            # not come back should the model later change back to its base.
+            try:
+                os.unlink(pending_file())
+            except OSError:
+                pass
         return 'queued'
     except Exception:
         return 'doubt'

@@ -5,8 +5,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import io.github.erikfrish.herdline.core.Connection
+import io.github.erikfrish.herdline.core.AgentControl
 import io.github.erikfrish.herdline.core.OmpControl
 import io.github.erikfrish.herdline.core.OmpModels
+import io.github.erikfrish.herdline.core.ServerAgentControl
 import io.github.erikfrish.herdline.core.tsp.TspLive
 import io.github.erikfrish.herdline.core.tsp.TspView
 
@@ -20,6 +22,9 @@ internal sealed interface AgentControls {
 
     /** An ordinary OMP with a control line: the same bar, from its own model list. */
     data class Control(val control: OmpControl, val models: OmpModels?) : AgentControls
+
+    /** An OpenCode or Kilo whose server answers: the same bar, from the server's own model list. */
+    data class Server(val control: ServerAgentControl, val models: OmpModels?) : AgentControls
 }
 
 /**
@@ -33,12 +38,24 @@ internal class PaneAgentSession(
     val control: OmpControl,
     val controlSupported: Boolean?,
     val models: OmpModels?,
+    val server: ServerAgentControl,
+    val serverSupported: Boolean?,
+    val serverModels: OmpModels?,
 ) {
     val controls: AgentControls = when {
         tspView.available -> AgentControls.Tsp(tsp, tspView)
         controlSupported == true -> AgentControls.Control(control, models)
+        serverSupported == true -> AgentControls.Server(server, serverModels)
         else -> AgentControls.None
     }
+
+    /** The model bar's control and models, whichever agent they come from; null where the pane has none. */
+    val barControl: AgentControl? = when (controls) {
+        is AgentControls.Control -> control
+        is AgentControls.Server -> server
+        else -> null
+    }
+    val barModels: OmpModels? = if (controls is AgentControls.Server) serverModels else models
 }
 
 /** The session of [pane] on [connection]. */
@@ -49,5 +66,8 @@ internal fun rememberPaneAgentSession(connection: Connection, pane: String): Pan
     val control = remember(connection, pane) { connection.control(pane) }
     val supported by control.supported.collectAsState()
     val models by control.models.collectAsState()
-    return PaneAgentSession(tsp, tspView, control, supported, models)
+    val server = remember(connection, pane) { connection.serverControl(pane) }
+    val serverSupported by server.supported.collectAsState()
+    val serverModels by server.models.collectAsState()
+    return PaneAgentSession(tsp, tspView, control, supported, models, server, serverSupported, serverModels)
 }

@@ -148,6 +148,7 @@ pub(super) fn response<R: HostReader>(
         has_older,
         entries,
         todos: None,
+        context: None,
     })
 }
 

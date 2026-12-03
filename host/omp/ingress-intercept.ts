@@ -14,6 +14,7 @@ import {
 	formResult,
 	parseForm,
 } from "./herdline-dialogs";
+import { PI_DIALOGS } from "./pi-dialogs";
 
 /** A dialog of OMP's waiting for its answer: from its own terminal dialog or from the socket. */
 export interface PendingDialog {
@@ -45,14 +46,17 @@ const WRAPPED = new WeakSet<object>();
 
 export class DialogBook {
 	readonly #pi: ExtensionAPI;
+	/** Pi, which has no `ask` tool: the dialogs its extensions open with `select`, `confirm` and `input`. */
+	readonly #piDialogs: boolean;
 	/** Dialogs of OMP's waiting for an answer, by id. */
 	readonly dialogs = new Map<string, PendingDialog>();
 	#count = 0;
 	/** Whether this process's dialogs go through us: set once the UI's dialog calls are wrapped. */
 	#intercepting = false;
 
-	constructor(pi: ExtensionAPI) {
+	constructor(pi: ExtensionAPI, piDialogs = false) {
 		this.#pi = pi;
+		this.#piDialogs = piDialogs;
 	}
 
 	/**
@@ -67,7 +71,8 @@ export class DialogBook {
 	intercept(ctx: ExtensionContext): boolean {
 		const ui = ctx.ui as unknown as { [name: string]: unknown };
 		if (!ctx.hasUI || typeof ui !== "object" || ui === null) return this.#intercepting;
-		for (const name of ["formDialog", "askDialog"] as const) {
+		const names = this.#piDialogs ? Object.keys(PI_DIALOGS) : ["formDialog", "askDialog"];
+		for (const name of names) {
 			try {
 				const owner = ownerOf(ui, name);
 				const found = owner && Object.getOwnPropertyDescriptor(owner, name);
@@ -77,10 +82,12 @@ export class DialogBook {
 					this.#intercepting = true;
 					continue;
 				}
-				const wrapper = (first: unknown, options: unknown) =>
-					name === "formDialog"
-						? this.#formDialog(original, ui, first as string, options as DialogOptions | undefined)
-						: this.#askDialog(original, ui, first as AskDialogQuestion[], options as DialogOptions | undefined);
+				const wrapper = (...args: unknown[]) =>
+					this.#piDialogs
+						? this.#piDialog(original, ui, name, args)
+						: name === "formDialog"
+							? this.#formDialog(original, ui, args[0] as string, args[1] as DialogOptions | undefined)
+							: this.#askDialog(original, ui, args[0] as AskDialogQuestion[], args[1] as DialogOptions | undefined);
 				WRAPPED.add(wrapper);
 				Object.defineProperty(owner, name, { ...found, value: wrapper });
 				this.#intercepting = true;
@@ -89,6 +96,18 @@ export class DialogBook {
 			}
 		}
 		return this.#intercepting;
+	}
+
+	/** A Pi `select`, `confirm` or `input`: its signal is the third argument. */
+	#piDialog(original: DialogCall, ui: unknown, name: string, args: unknown[]): Promise<unknown> {
+		const dialog = PI_DIALOGS[name] as (typeof PI_DIALOGS)[string];
+		const options = args[2] as DialogOptions | undefined;
+		return this.#race(
+			(signal, onAbandon) => original.call(ui, args[0], args[1], { ...options, signal, onAbandon }),
+			dialog.questions(args),
+			answers => dialog.result(args, answers),
+			options,
+		);
 	}
 
 	#formDialog(original: DialogCall, ui: unknown, html: string, options: DialogOptions | undefined): Promise<unknown> {

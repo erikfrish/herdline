@@ -3,6 +3,7 @@ package io.github.erikfrish.herdline.ui.chat
 import io.github.erikfrish.herdline.core.Agent
 import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.core.IngressSubagent
+import io.github.erikfrish.herdline.core.OmpContext
 import io.github.erikfrish.herdline.core.MarkerKind
 import io.github.erikfrish.herdline.core.TranscriptBlock
 import io.github.erikfrish.herdline.core.TranscriptEntry
@@ -32,6 +33,8 @@ data class ChatHistory(
     val newSession: Boolean = false,
     /** OMP's current todo list, from the newest page that carried one. */
     val todos: List<TranscriptTodoPhase>? = null,
+    /** Claude Code's context fill, from the newest page that carried one. */
+    val context: OmpContext? = null,
 ) {
 
     /**
@@ -55,11 +58,12 @@ data class ChatHistory(
         }
         // An older page never replaces the list a newer read already gave.
         val todos = if (page.todos != null && page.end >= end) page.todos else todos
-        return copy(start = start, end = maxOf(end, page.end), entries = merged, hasOlder = older, todos = todos)
+        val context = if (page.context != null && page.end >= end) page.context else context
+        return copy(start = start, end = maxOf(end, page.end), entries = merged, hasOlder = older, todos = todos, context = context)
     }
 
     companion object {
-        fun of(page: TranscriptPage) = ChatHistory(page.identity, page.start, page.end, page.entries.sortedBy { it.offset }, page.hasOlder, todos = page.todos)
+        fun of(page: TranscriptPage) = ChatHistory(page.identity, page.start, page.end, page.entries.sortedBy { it.offset }, page.hasOlder, todos = page.todos, context = page.context)
     }
 }
 

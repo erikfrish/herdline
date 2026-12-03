@@ -810,6 +810,29 @@ prerequisite above).
 - **Recovery.** An endpoint send writes ahead a Queued record with receipt
   `ingress:<id>`; reloaded, it is Uncertain, and Check asks `status`.
 
+### Pi runs the same Chat hook
+
+Pi (`@earendil-works/pi-coding-agent`, which OMP forked) loads the same
+`host/omp` files; `pi-compat.ts` feature-detects it (no `pi.logger`) and
+supplies, from Pi's public API only, what OMP's hooks provide. Its sidecar
+lists the hooks it lacks (`unsupported`) and exactly the caps it has, so
+Send takes the basic profile and nothing types into the pane:
+
+- **Has:** `send_basic`/`steer_basic` (outcome read from Pi's `input`,
+  `message_end` and `agent_end` events: Pi's `sendUserMessage` returns nothing
+  and carries no request id), `commands`, `models`/`set_model` (model registry,
+  or `--models` scope), `set_thinking` (Pi's own level rule), `context`, Stop
+  through `ctx.abort` (`ops: ["abort"]`, the one op Pi offers beyond basic),
+  and `ask_*` for the blocking `select`/`confirm`/`input` dialogs an extension
+  opens (`pi-dialogs.ts`; Pi has no `ask` tool).
+- **Lacks:** queue list and withdraw (steers are accepted when Pi reports a
+  pending message, never listed), dialog snapshot, session flush (records
+  persist with Pi's own session writes, from its first reply), subagents,
+  `editor`/`custom` dialogs (no abort signal), the OMP status OSC.
+- **Install:** `omp_discovery.py pi:install` writes `~/.pi/agent/extensions/herdline-chat/`
+  with a `pi.extensions` manifest, the same private, owned, digest-recorded
+  folder as OMP's. Files travel on stdin: together they outgrow one argument.
+
 ### Codex, OpenCode and Kilo input binding
 
 Control-API input requires a positive foreground PID as well as the exact

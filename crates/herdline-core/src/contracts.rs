@@ -24,6 +24,8 @@ pub const HOOK_FILES: &[&str] = &[
     "ingress-control.ts",
     "ingress-intercept.ts",
     "ingress-server.ts",
+    "pi-compat.ts",
+    "pi-dialogs.ts",
 ];
 pub const HOOK_ENTRY_POINTS: &[&str] = &["herdline-core.ts", "herdline-ingress.ts"];
 pub const LABEL_KEYS: &[&str] = &[

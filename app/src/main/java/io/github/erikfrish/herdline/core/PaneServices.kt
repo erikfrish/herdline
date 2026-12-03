@@ -13,6 +13,7 @@ import java.util.UUID
 internal class PaneServices(private val c: Connection) {
     private val tsps = HashMap<String, TspLive>()
     private val controls = HashMap<String, OmpControl>()
+    private val serverControls = HashMap<String, ServerAgentControl>()
     private val controlTargets = HashMap<String, Connection.ComposerTarget?>()
 
     /**
@@ -35,6 +36,11 @@ internal class PaneServices(private val c: Connection) {
         controls.getOrPut(pane) { OmpControl(send = { op, extra -> controlCall(pane, op, extra) }) }
     }
 
+    /** The model controls of an OpenCode or Kilo in [pane] (model, effort, context); one object per pane. */
+    fun serverControl(pane: String): ServerAgentControl = synchronized(serverControls) {
+        serverControls.getOrPut(pane) { ServerAgentControl(send = { op, extra -> controlCall(pane, op, extra) }) }
+    }
+
     /** Points [pane]'s controls at the OMP instance Chat reads there; null where it has no controllable one. */
     fun bindControl(pane: String, target: Connection.ComposerTarget?) {
         synchronized(controlTargets) { controlTargets[pane] = target }
@@ -55,5 +61,6 @@ internal class PaneServices(private val c: Connection) {
     fun close() {
         synchronized(tsps) { tsps.values.forEach(TspLive::close) }
         synchronized(controls) { controls.values.forEach(OmpControl::close) }
+        synchronized(serverControls) { serverControls.values.forEach(ServerAgentControl::close) }
     }
 }

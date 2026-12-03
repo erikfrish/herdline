@@ -20,7 +20,7 @@ data class AgentLauncher(val kind: String, val label: String) {
         /** The launchers one discovery read; malformed entries are skipped. */
         fun parse(json: String): List<AgentLauncher> {
             val list = JSONObject(json).optJSONArray("launchers") ?: return emptyList()
-            return buildList {
+            return ordered(buildList {
                 for (i in 0 until list.length()) {
                     val o = list.optJSONObject(i) ?: continue
                     val kind = o.optString("kind")
@@ -28,7 +28,21 @@ data class AgentLauncher(val kind: String, val label: String) {
                     if (kind.isEmpty() || label.isEmpty()) continue
                     add(AgentLauncher(kind, label))
                 }
-            }
+            })
+        }
+
+        /**
+         * Picker order: OMP with Chat, OMP native panel, plain OMP, then the
+         * rest alphabetically by label. Shell is the dialog's own fixed row.
+         */
+        fun ordered(launchers: List<AgentLauncher>): List<AgentLauncher> =
+            launchers.sortedWith(compareBy<AgentLauncher>({ rank(it.kind) }, { it.label.lowercase() }))
+
+        private fun rank(kind: String): Int = when (kind) {
+            "herdline-omp" -> 0
+            "omp-native" -> 1
+            "omp" -> 2
+            else -> 3
         }
     }
 }

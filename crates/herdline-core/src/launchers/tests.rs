@@ -17,7 +17,7 @@ fn a_read_probe_lists_the_found_kinds_in_catalogue_order() {
         .map(|entry| entry["kind"].as_str().unwrap())
         .collect();
     assert_eq!(kinds, vec!["pi", "claude", "opencode"]);
-    assert_eq!(launchers[1]["label"], "Claude");
+    assert_eq!(launchers[1]["label"], "Claude Code");
     // A listing carries no executable path or environment, only kind and label.
     assert_eq!(launchers[1].as_object().unwrap().len(), 2);
 }
@@ -89,4 +89,39 @@ esac
     let calls = fs::read_to_string(home.path().join("starts")).unwrap();
     assert_eq!(calls.lines().count(), 1);
     assert!(calls.contains("agent start omp-1234 --kind omp --pane w1:p4"));
+}
+
+#[test]
+fn a_core_probe_reads_agents_paths_and_the_native_mod() {
+    let host = parse_core_probe(&output(
+        Some(0),
+        "HIT claude /u/.local/bin/claude\nHIT omp /u/.bun/bin/omp\nHIT bun /u/.bun/bin/bun\nHIT nope /x/nope\nHIT pi rel/pi\nHOME /u\nNATIVE\nEND\n",
+    ))
+    .unwrap();
+    assert_eq!(
+        host.agents,
+        vec![
+            ("omp", "/u/.bun/bin/omp".to_owned()),
+            ("claude", "/u/.local/bin/claude".to_owned())
+        ]
+    );
+    assert_eq!(host.bun.as_deref(), Some("/u/.bun/bin/bun"));
+    assert_eq!(host.home.as_deref(), Some("/u"));
+    assert!(host.native_mod);
+}
+
+#[test]
+fn a_core_probe_without_the_mod_marker_has_no_native_panel_and_a_cut_one_errors() {
+    let host = parse_core_probe(&output(Some(0), "HOME /u\nEND\n")).unwrap();
+    assert!(!host.native_mod && host.agents.is_empty());
+    assert!(parse_core_probe(&output(Some(0), "HIT omp /a/omp\nNATIVE\n")).is_err());
+}
+
+#[test]
+fn every_supported_agent_has_a_label_and_is_probed_once() {
+    let command = core_probe_command();
+    for agent in Agent::ALL {
+        assert!(!agent_label(agent).is_empty());
+        assert_eq!(command.matches(&format!(" {} ", agent.name())).count(), 1);
+    }
 }

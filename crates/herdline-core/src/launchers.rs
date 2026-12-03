@@ -6,6 +6,7 @@
 //! PATH, and no more: nothing here starts, installs or reconfigures an
 //! agent, and no credential, environment file or foreign process is read.
 
+use crate::agent::Agent;
 use crate::util::sh;
 use crate::{Result, ssh};
 use serde_json::Value;
@@ -16,7 +17,7 @@ use std::time::Duration;
 /// shows beside each. The kind is also the executable probed.
 pub const CATALOGUE: &[(&str, &str)] = &[
     ("pi", "Pi"),
-    ("claude", "Claude"),
+    ("claude", "Claude Code"),
     ("codex", "Codex"),
     ("gemini", "Gemini"),
     ("cursor", "Cursor"),
@@ -35,11 +36,90 @@ pub const CATALOGUE: &[(&str, &str)] = &[
     ("hermes", "Hermes"),
     ("kilo", "Kilo"),
     ("qodercli", "Qoder"),
-    ("qwen", "Qwen"),
+    ("qwen", "Qwen Code"),
     ("letta", "Letta"),
     ("maki", "Maki"),
     ("muse", "Muse"),
 ];
+
+/// What one herdr-core host probe found: the supported agents' absolute
+/// paths, bun, the home folder, and whether the herdr-app omp-native mod
+/// is installed.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct CoreHost {
+    /// Installed agents in [`Agent::ALL`] order: kind and absolute path.
+    pub agents: Vec<(&'static str, String)>,
+    pub bun: Option<String>,
+    pub home: Option<String>,
+    pub native_mod: bool,
+}
+
+/// The label the picker shows for a supported agent.
+pub fn agent_label(agent: Agent) -> &'static str {
+    match agent {
+        Agent::Omp => "OMP",
+        Agent::Pi => "Pi",
+        Agent::Claude => "Claude Code",
+        Agent::Codex => "Codex",
+        Agent::OpenCode => "OpenCode",
+        Agent::Qwen => "Qwen Code",
+        Agent::Hermes => "Hermes",
+        Agent::Kilo => "Kilo",
+        Agent::Grok => "Grok",
+        Agent::Copilot => "Copilot",
+        Agent::MastraCode => "Mastra Code",
+        Agent::Kimi => "Kimi",
+        Agent::Gemini => "Gemini",
+        Agent::Letta => "Letta",
+    }
+}
+
+/// The one bounded probe of a herdr-core host: each supported agent and
+/// bun by `command -v` with the user's binary folders in front of PATH
+/// (only absolute results count), `$HOME`, and the omp-native mod's
+/// manifest. Only fixed names reach the shell.
+pub fn core_probe_command() -> String {
+    let kinds: Vec<&str> = Agent::ALL.iter().map(|agent| agent.name()).collect();
+    format!(
+        r#"PATH="$HOME/.bun/bin:$HOME/.local/bin:$PATH"; for k in {} bun; do p=$(command -v "$k" 2>/dev/null) && case $p in /*) printf 'HIT %s %s\n' "$k" "$p";; esac; done; printf 'HOME %s\n' "$HOME"; [ -f "$HOME/.config/herdr-app/mods/omp-native/mod.json" ] && printf 'NATIVE\n'; printf 'END\n'"#,
+        kinds.join(" ")
+    )
+}
+
+/// Reads [`core_probe_command`]'s output; a cut output is an error, since
+/// a missing line is then unknown, not absent.
+pub fn parse_core_probe(output: &ssh::Output) -> Result<CoreHost> {
+    if output.exit_status != Some(0) {
+        return Err(crate::Error::BadReply);
+    }
+    let text = String::from_utf8_lossy(&output.tail);
+    if !text.lines().any(|line| line.trim_end() == "END") {
+        return Err(crate::Error::BadReply);
+    }
+    let mut host = CoreHost::default();
+    for line in text.lines() {
+        let line = line.trim_end();
+        if line == "NATIVE" {
+            host.native_mod = true;
+        } else if let Some(home) = line.strip_prefix("HOME ") {
+            host.home = Some(home.to_owned()).filter(|home| home.starts_with('/'));
+        } else if let Some((name, path)) = line
+            .strip_prefix("HIT ")
+            .and_then(|hit| hit.split_once(' '))
+            .filter(|(_, path)| path.starts_with('/'))
+        {
+            if name == "bun" {
+                host.bun = Some(path.to_owned());
+            } else if let Some(agent) = Agent::parse(name) {
+                host.agents.retain(|(kind, _)| *kind != agent.name());
+                host.agents.push((agent.name(), path.to_owned()));
+            }
+        }
+    }
+    host.agents
+        .sort_by_key(|(kind, _)| Agent::ALL.iter().position(|agent| agent.name() == *kind));
+    Ok(host)
+}
 
 /// One probe must finish promptly and yields one short line per kind.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(15);

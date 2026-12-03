@@ -133,6 +133,10 @@ fn the_native_panel_runs_the_mods_host_like_the_desktop_does() {
     assert_eq!(run["name"], "omp-native-ab12cd34");
     assert_eq!(run["labels"], json!({"omp-native": "ab12cd34"}));
     assert_eq!(
+        (run["no_parent"].as_bool(), run["rm"].as_bool()),
+        (Some(true), Some(true))
+    );
+    assert_eq!(
         panel,
         json!({"mod": "omp-native", "props": {"id": "ab12cd34", "cwd": "/work"}})
     );

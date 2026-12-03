@@ -88,4 +88,14 @@ class ChatHintContentTest {
         // Free text from the host is shown as it came.
         assertEquals(ChatHintContent(null, "agent busy", null), chatHintContent("agent busy", omp = true, setup = ChatSetup.Absent))
     }
+
+    @Test
+    fun aPiPaneGetsTheSameSetupWithItsOwnWordsAndNoOmpNewTab() {
+        fun pi(setup: ChatSetup) = chatHintContent(ReasonCode.IDENTITY_UNKNOWN, omp = false, setup = setup, pi = true)
+        assertEquals(ChatHintContent(R.string.hc_chat_hint_pi, null, null), pi(ChatSetup.Unknown))
+        assertEquals(ChatHintContent(R.string.hc_chat_hint_pi, null, ChatHintAction.Install), pi(ChatSetup.Absent))
+        assertEquals(ChatHintContent(R.string.hc_chat_hint_pi, null, ChatHintAction.Install), pi(ChatSetup.Outdated))
+        assertEquals(ChatHintContent(R.string.hc_chat_hint_restart_pi, null, null), pi(ChatSetup.Installed))
+        assertEquals(ChatHintContent(null, "no ~/.pi", null), pi(ChatSetup.Failed("no ~/.pi")))
+    }
 }

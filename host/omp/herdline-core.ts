@@ -1,4 +1,4 @@
-/** Opt-in OMP identity and status for Herdline's herdr-core backend.
+/** Opt-in OMP (or Pi) identity and status for Herdline's herdr-core backend.
  * Loaded with `omp -e /path/to/herdline-core.ts` inside an hc terminal, or
  * from OMP's own discovery once the user installed it there
  * (host/py/herdr/omp_discovery.py); one copy per process acts.
@@ -10,6 +10,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import { holdsRole, inheritedTerminal, isSubagent, ownsRole } from "./ingress-roles";
+import { adapt } from "./pi-compat";
 
 /**
  * `herdline.parent` is this process's parent: behind Herdr's `flock` restore
@@ -30,7 +31,9 @@ function shared(): Shared {
 	return (slots[SHARED] ??= { pending: Promise.resolve() });
 }
 
-export default function herdlineCore(pi: ExtensionAPI): void {
+export default function herdlineCore(raw: ExtensionAPI): void {
+	// OMP, or Pi (the same labels under its own name; its status is not drawn here).
+	const { api: pi, flavor } = adapt(raw);
 	const terminal = process.env.HC_TERMINAL_ID;
 	if (!terminal || !ownsRole("core", import.meta.url) || inheritedTerminal()) return;
 	const command = [...(process.env.PATH ?? "").split(":"), join(homedir(), ".local", "bin")]
@@ -65,10 +68,10 @@ export default function herdlineCore(pi: ExtensionAPI): void {
 		const version = ++epoch;
 		const file = ctx.sessionManager.getSessionFile();
 		const id = ctx.sessionManager.getSessionId();
-		return label(file && id ? ["omp", file, id, String(process.pid), String(process.ppid)] : [], version);
+		return label(file && id ? [flavor, file, id, String(process.pid), String(process.ppid)] : [], version);
 	};
 	const status = (word: "idle" | "working" | "done" | "error") => {
-		if (!stopped && process.stdout.isTTY) process.stdout.write(`\x1b]7501;state=${word}:app=omp\x1b\\`);
+		if (!stopped && flavor === "omp" && process.stdout.isTTY) process.stdout.write(`\x1b]7501;state=${word}:app=omp\x1b\\`);
 	};
 	// A subagent's own turns and start are not the terminal's state.
 	pi.on("session_start", async (_event, ctx) => { if (isSubagent(ctx)) return; await publish(ctx); status("idle"); });

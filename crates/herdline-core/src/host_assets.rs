@@ -133,6 +133,14 @@ pub(crate) const OMP_INGRESS_SERVER: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../host/omp/ingress-server.ts"
 ));
+pub(crate) const OMP_PI_COMPAT: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../host/omp/pi-compat.ts"
+));
+pub(crate) const OMP_PI_DIALOGS: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../host/omp/pi-dialogs.ts"
+));
 /// Every file the OMP runtime is staged from, in the order of `hook_files` in contracts/constants.json.
 pub(crate) const OMP_RUNTIME: &[(&str, &[u8])] = &[
     ("herdline-core.ts", OMP_CORE),
@@ -147,4 +155,6 @@ pub(crate) const OMP_RUNTIME: &[(&str, &[u8])] = &[
     ("ingress-control.ts", OMP_INGRESS_CONTROL),
     ("ingress-intercept.ts", OMP_INGRESS_INTERCEPT),
     ("ingress-server.ts", OMP_INGRESS_SERVER),
+    ("pi-compat.ts", OMP_PI_COMPAT),
+    ("pi-dialogs.ts", OMP_PI_DIALOGS),
 ];

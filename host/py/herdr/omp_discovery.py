@@ -4,9 +4,13 @@
 # modules when it starts, so the integration takes effect at its next start
 # (or `/exit`, then `omp --resume <id>` in the same pane).
 #
-#   omp_discovery.py status    <one b64 payload per file of FILES, in order>
-#   omp_discovery.py install   <one b64 payload per file of FILES, in order>
+#   omp_discovery.py status    <one b64 payload per file of FILES, in order, or `-`: one per stdin line>
+#   omp_discovery.py install   <one b64 payload per file of FILES, in order, or `-`>
 #   omp_discovery.py uninstall
+#
+# The same actions for Pi (the agent OMP forked from), which discovers
+# extensions in ~/.pi/agent/extensions/ with a `pi.extensions` manifest:
+# `pi:status`, `pi:install`, `pi:uninstall`.
 #
 # Run as a file from a checkout with no payloads, `status` and `install`
 # read the files from host/omp/ instead.
@@ -33,16 +37,21 @@ import sys
 # Same list and order as contracts/constants.json `hook_files`.
 FILES = ('herdline-core.ts', 'herdline-ingress.ts', 'live-subagents.ts', 'herdline-dialogs.ts', 'herdline-constants.json',
          'ingress-wire.ts', 'ingress-roles.ts', 'ingress-records.ts', 'ingress-send.ts', 'ingress-control.ts',
-         'ingress-intercept.ts', 'ingress-server.ts')
+         'ingress-intercept.ts', 'ingress-server.ts', 'pi-compat.ts', 'pi-dialogs.ts')
 NAME = 'herdline-chat'
 RECORD = '.herdline-install.json'
 OWNER = 'herdline'
-PACKAGE = (json.dumps({
-    'name': NAME,
-    'private': True,
-    'description': 'Herdline Chat: identity hook and ingress endpoint for this OMP.',
-    'omp': {'extensions': ['./herdline-core.ts', './herdline-ingress.ts']},
-}, indent=2) + '\n').encode()
+# Each agent's own folder and the manifest key its extension discovery reads.
+AGENTS = {'omp': '.omp', 'pi': '.pi'}
+
+
+def package(agent):
+    return (json.dumps({
+        'name': NAME,
+        'private': True,
+        'description': 'Herdline Chat: identity hook and ingress endpoint for this %s.' % ('Pi' if agent == 'pi' else 'OMP'),
+        agent: {'extensions': ['./herdline-core.ts', './herdline-ingress.ts']},
+    }, indent=2) + '\n').encode()
 
 
 class Refused(Exception):
@@ -77,16 +86,16 @@ def private_dir(path):
         raise Refused('%s must be a directory owned by the SSH account.' % path)
 
 
-def agent_dir(home):
-    """Refuses unless OMP's default agent folder is there and this account's."""
+def agent_dir(home, name):
+    """Refuses unless the default agent folder of [name] (omp or pi) is there and this account's."""
     for variable in ('PI_CODING_AGENT_DIR', 'PI_CONFIG_DIR'):
         if os.environ.get(variable):
-            raise Refused('%s is set; only the default OMP agent folder is supported.' % variable)
-    agent = os.path.join(home, '.omp', 'agent')
+            raise Refused('%s is set; only the default %s agent folder is supported.' % (variable, name.upper()))
+    agent = os.path.join(home, AGENTS[name], 'agent')
     try:
         info = os.stat(agent)
     except FileNotFoundError:
-        raise Refused('OMP has not been set up for this account: %s is missing.' % agent)
+        raise Refused('%s has not been set up for this account: %s is missing.' % ('Pi' if name == 'pi' else 'OMP', agent))
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid():
         raise Refused('%s must be a directory owned by the SSH account.' % agent)
 
@@ -147,9 +156,9 @@ def write(staging, target, files):
         raise
 
 
-def run(action, arguments, home, target):
+def run(action, arguments, home, target, name):
     """The state of the integration at [target] after [action], and the files there."""
-    agent_dir(home)
+    agent_dir(home, name)
     extensions = os.path.dirname(target)
     # Retired and fresh copies live in the app's own private folder, outside
     # OMP's discovery, on the same file system as the home folder.
@@ -168,7 +177,7 @@ def run(action, arguments, home, target):
             retire(staging, target)
         return 'absent', []
     files = dict(zip(FILES, payloads(arguments)))
-    files['package.json'] = PACKAGE
+    files['package.json'] = package(name)
     want = {name: digest(data) for name, data in files.items()}
     if action == 'install' and recorded != want:
         private_dir(extensions)
@@ -182,14 +191,19 @@ def run(action, arguments, home, target):
 
 def main(argv):
     path = None
+    # The app's own call: one base64 payload per line on stdin, as the files outgrow one argument.
+    # All of it is read first, so a refusal never leaves the app writing into a closed pipe.
+    rest = sys.stdin.read().split() if argv[1:] == ['-'] else argv[1:]
     try:
-        if not argv or argv[0] not in ('status', 'install', 'uninstall'):
-            raise Refused('Usage: omp_discovery.py status|install|uninstall [payloads]')
+        name, _, action = argv[0].rpartition(':') if argv else ('', '', '')
+        if action not in ('status', 'install', 'uninstall') or name not in ('',) + tuple(AGENTS):
+            raise Refused('Usage: omp_discovery.py [pi:]status|install|uninstall [payloads]')
+        name = name or 'omp'
         home = os.path.realpath(os.environ['HOME'])
         if any(ord(c) < 32 or ord(c) == 127 for c in home):
             raise Refused('The SSH home path contains unsupported control characters.')
-        path = os.path.join(home, '.omp', 'agent', 'extensions', NAME)
-        state, files = run(argv[0], argv[1:], home, path)
+        path = os.path.join(home, AGENTS[name], 'agent', 'extensions', NAME)
+        state, files = run(action, rest, home, path, name)
         message = None
     except Refused as error:
         state, files, message = 'error', [], error.args[0]

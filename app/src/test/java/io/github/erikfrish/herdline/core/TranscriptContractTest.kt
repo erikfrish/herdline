@@ -3,6 +3,7 @@ package io.github.erikfrish.herdline.core
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -28,6 +29,14 @@ class TranscriptContractTest {
         } catch (e: TranscriptRefused) {
             e.refusal
         }
+
+    @Test
+    fun claudes_context_rides_the_page_and_an_absent_one_stays_null() {
+        val json = org.json.JSONObject(fixture("page"))
+        assertNull(TranscriptPage.parse(json.toString()).context)
+        json.put("context", org.json.JSONObject("""{"tokens":40000,"contextWindow":200000,"percent":20.0,"model":"claude-opus-4"}"""))
+        assertEquals(OmpContext(40000, 200000, 20.0), TranscriptPage.parse(json.toString()).context)
+    }
 
     @Test
     fun a_page_keeps_every_field_the_app_reads() {

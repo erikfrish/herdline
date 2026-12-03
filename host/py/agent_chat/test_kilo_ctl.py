@@ -297,6 +297,26 @@ class Children(Daemon):
         self.assertEqual((word, len(json.loads(listed))), ('children_more', 50))
 
 
+class ChosenModel(Daemon):
+    def test_a_pending_choice_rides_the_next_prompt_once_and_only_over_the_model_it_was_made_on(self):
+        home, server = self.serve({
+            ('GET', '/session/status' + QUERY): (200, {}),
+            ('POST', '/session/ses_test/prompt_async'): (204, None),
+        })
+        file = Path(home) / '.local/state/herdline/kilo-model/ses_test.json'
+        file.parent.mkdir(parents=True)
+        choice = {'providerID': 'anthropic', 'id': 'opus', 'variant': 'high'}
+        file.write_text(json.dumps({'choice': choice, 'base': None}))
+        self.assertEqual(run(home, 'send', json.dumps({'id': 'msg_one', 'text': 'x'})), 'queued')
+        self.assertEqual(self.posts(server)[-1][2], {'messageID': 'msg_one', 'parts': [{'type': 'text', 'text': 'x'}],
+                                                     'model': {'providerID': 'anthropic', 'modelID': 'opus'}, 'variant': 'high'})
+        self.assertFalse(file.exists())
+        # Made over another model than the session's now: stale, never sent.
+        file.write_text(json.dumps({'choice': choice, 'base': ['a', 'b', None]}))
+        self.assertEqual(run(home, 'send', json.dumps({'id': 'msg_two', 'text': 'x'})), 'queued')
+        self.assertEqual(self.posts(server)[-1][2], {'messageID': 'msg_two', 'parts': [{'type': 'text', 'text': 'x'}]})
+
+
 class Discovery(unittest.TestCase):
     def test_no_registration_is_no_server_and_two_are_refused(self):
         with tempfile.TemporaryDirectory(prefix='herdline-kilo-') as home:

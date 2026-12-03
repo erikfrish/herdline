@@ -625,5 +625,117 @@ class Kilo(unittest.TestCase):
             self.assertEqual(run(home, 'kilo', 'abort'), 'discovery')
 
 
+
+class ModelControls(unittest.TestCase):
+    """models / set_model / set_thinking / context against fakes shaped as the
+    pinned OpenCode v2 and Kilo v1 routes (see opencode_ctl.py)."""
+
+    OC_MODELS = [
+        {'id': 'opus', 'providerID': 'anthropic', 'name': 'Opus', 'limit': {'context': 200000, 'output': 8000}, 'enabled': True,
+         'capabilities': {'reasoning': True}, 'variants': [{'id': 'low'}, {'id': 'high'}]},
+        {'id': 'tiny', 'providerID': 'local', 'name': 'Tiny', 'limit': {'context': 8000}, 'enabled': True, 'variants': []},
+        {'id': 'off', 'providerID': 'local', 'name': 'Off', 'limit': {'context': 1}, 'enabled': False},
+    ]
+
+    def opencode(self, session, extra=None):
+        home = tempfile.TemporaryDirectory(prefix='herdline-ctl-')
+        self.addCleanup(home.cleanup)
+        server = Server({
+            ('GET', '/api/session/ses_test'): (200, {'data': {'id': 'ses_test', 'location': {'directory': '/srv/p'}, **session}}),
+            ('GET', '/api/model?location%5Bdirectory%5D=%2Fsrv%2Fp'): (200, {'data': self.OC_MODELS}),
+            ('POST', '/api/session/ses_test/model'): (204, None),
+            **(extra or {}),
+        })
+        self.addCleanup(server.close)
+        register(Path(home.name) / '.local/state/opencode/service.json', {'url': server.url, 'pid': os.getpid(), 'password': 'test-only'})
+        return home.name, server
+
+    def test_opencode_lists_enabled_models_with_the_current_one_first_and_its_efforts(self):
+        home, _ = self.opencode({'model': {'providerID': 'local', 'id': 'tiny'}})
+        word, _, body = run(home, 'opencode', 'models').partition('\t')
+        reply = json.loads(body)
+        self.assertEqual(word, 'models')
+        self.assertEqual([m['id'] for m in reply['items']], ['tiny', 'opus'])
+        self.assertEqual(reply['current']['contextWindow'], 8000)
+        self.assertEqual((reply['levels'], reply['thinking'], reply['total']), ([], None, 2))
+        home, _ = self.opencode({'model': {'providerID': 'anthropic', 'id': 'opus', 'variant': 'high'}})
+        reply = json.loads(run(home, 'opencode', 'models').partition('\t')[2])
+        self.assertEqual((reply['levels'], reply['thinking']), (['default', 'low', 'high'], 'high'))
+        self.assertTrue(reply['current']['reasoning'])
+
+    def test_opencode_without_a_session_model_reads_the_servers_default(self):
+        home, server = self.opencode({}, {('GET', '/api/model/default?location%5Bdirectory%5D=%2Fsrv%2Fp'): (200, {'data': self.OC_MODELS[0]})})
+        reply = json.loads(run(home, 'opencode', 'models').partition('\t')[2])
+        self.assertEqual((reply['current']['id'], reply['thinking']), ('opus', 'default'))
+
+    def test_opencode_set_model_posts_the_ref_keeping_an_effort_only_where_it_exists(self):
+        home, server = self.opencode({'model': {'providerID': 'anthropic', 'id': 'opus', 'variant': 'high'}})
+        self.assertEqual(run(home, 'opencode', 'set_model', json.dumps({'provider': 'local', 'model': 'tiny'})), 'model_set')
+        self.assertEqual(server.seen[-1][:3], ('POST', '/api/session/ses_test/model', {'model': {'providerID': 'local', 'id': 'tiny'}}))
+        self.assertEqual(run(home, 'opencode', 'set_thinking', json.dumps({'level': 'low'})), 'thinking\t"low"')
+        self.assertEqual(server.seen[-1][2], {'model': {'providerID': 'anthropic', 'id': 'opus', 'variant': 'low'}})
+        self.assertEqual(run(home, 'opencode', 'set_thinking', json.dumps({'level': 'default'})), 'thinking\t"default"')
+        self.assertEqual(server.seen[-1][2], {'model': {'providerID': 'anthropic', 'id': 'opus'}})
+
+    def test_a_model_or_effort_the_server_does_not_list_is_refused_before_anything_changes(self):
+        home, server = self.opencode({'model': {'providerID': 'anthropic', 'id': 'opus'}})
+        for op, body in (('set_model', {'provider': 'local', 'model': 'off'}), ('set_model', {'provider': 'x', 'model': 'y'}),
+                         ('set_model', {'provider': 'local', 'model': 'tiny', 'variant': 'high'}), ('set_thinking', {'level': 'max'})):
+            self.assertEqual(run(home, 'opencode', op, json.dumps(body)), 'invalid', body)
+        self.assertEqual([s for s in server.seen if s[0] == 'POST'], [])
+
+    def test_opencode_context_is_the_newest_assistant_turn_with_usage_over_the_models_window(self):
+        def turn(n, used, model=None):
+            return {'id': 'msg_%02d' % n, 'type': 'assistant', 'model': model or {'providerID': 'anthropic', 'id': 'opus'},
+                    'tokens': {'input': used, 'output': 10, 'reasoning': 5, 'cache': {'read': 20, 'write': 0}}}
+        route = ('GET', '/api/session/ses_test/message?type=assistant&order=desc&limit=4')
+        home, server = self.opencode({'model': {'providerID': 'anthropic', 'id': 'opus'}, 'revert': {'messageID': 'msg_03'}},
+                                     {route: (200, {'data': [turn(3, 99999), turn(2, 40000), turn(1, 5)]})})
+        word, _, body = run(home, 'opencode', 'context').partition('\t')
+        self.assertEqual((word, json.loads(body)), ('context', {'tokens': 40035, 'contextWindow': 200000, 'percent': 20.0}))
+        server.routes[route] = (200, {'data': []})
+        self.assertEqual(run(home, 'opencode', 'context'), 'context\tnull')
+
+    def test_kilo_keeps_a_chosen_model_per_session_and_never_asks_the_server_to_switch(self):
+        providers = {'providers': [{'id': 'anthropic', 'models': {
+            'opus': {'id': 'opus', 'providerID': 'anthropic', 'name': 'Opus', 'limit': {'context': 200000}, 'variants': {'low': {}, 'high': {}}},
+            'haiku': {'id': 'haiku', 'providerID': 'anthropic', 'name': 'Haiku', 'limit': {'context': 100000}}}}], 'default': {}}
+        home = tempfile.TemporaryDirectory(prefix='herdline-ctl-')
+        self.addCleanup(home.cleanup)
+        server = Server({
+            ('GET', '/session/ses_test'): (200, {'id': 'ses_test', 'directory': '/srv/project', 'model': {'providerID': 'anthropic', 'id': 'haiku'}}),
+            ('GET', '/config/providers?directory=%2Fsrv%2Fproject'): (200, providers),
+        })
+        self.addCleanup(server.close)
+        register(Path(home.name) / '.local/state/kilo/daemon.json', {'pid': os.getpid(), 'url': server.url, 'username': 'kilo', 'password': 'x'})
+        self.assertEqual(run(home.name, 'kilo', 'set_model', json.dumps({'provider': 'anthropic', 'model': 'opus'})), 'model_set')
+        self.assertEqual(run(home.name, 'kilo', 'set_thinking', json.dumps({'level': 'high'})), 'thinking\t"high"')
+        self.assertEqual([s for s in server.seen if s[0] != 'GET'], [])
+        reply = json.loads(run(home.name, 'kilo', 'models').partition('\t')[2])
+        self.assertEqual((reply['current']['id'], reply['thinking'], reply['levels']), ('opus', 'high', ['default', 'low', 'high']))
+        saved = json.loads((Path(home.name) / '.local/state/herdline/kilo-model/ses_test.json').read_text())
+        self.assertEqual(saved['choice'], {'providerID': 'anthropic', 'id': 'opus', 'variant': 'high'})
+        # The server's own model moved on (the TUI switched it): the phone's choice no longer holds.
+        server.routes[('GET', '/session/ses_test')] = (200, {'id': 'ses_test', 'directory': '/srv/project', 'model': {'providerID': 'anthropic', 'id': 'opus', 'variant': 'low'}})
+        reply = json.loads(run(home.name, 'kilo', 'models').partition('\t')[2])
+        self.assertEqual((reply['current']['id'], reply['thinking']), ('opus', 'low'))
+
+    def test_kilo_context_reads_the_newest_assistant_message_with_usage(self):
+        home = tempfile.TemporaryDirectory(prefix='herdline-ctl-')
+        self.addCleanup(home.cleanup)
+        messages = [
+            {'info': {'id': 'msg_1', 'role': 'user'}, 'parts': []},
+            {'info': {'id': 'msg_2', 'role': 'assistant', 'providerID': 'anthropic', 'modelID': 'opus', 'tokens': {'input': 1000, 'output': 50, 'reasoning': 0, 'cache': {'read': 949, 'write': 1}}}, 'parts': []},
+        ]
+        server = Server({
+            ('GET', '/session/ses_test'): (200, {'id': 'ses_test', 'directory': '/srv/project'}),
+            ('GET', '/session/ses_test/message?directory=%2Fsrv%2Fproject&limit=4'): (200, messages),
+            ('GET', '/config/providers?directory=%2Fsrv%2Fproject'): (200, {'providers': [{'id': 'anthropic', 'models': {'opus': {'name': 'Opus', 'limit': {'context': 4000}}}}]}),
+        })
+        self.addCleanup(server.close)
+        register(Path(home.name) / '.local/state/kilo/daemon.json', {'pid': os.getpid(), 'url': server.url, 'username': 'kilo', 'password': 'x'})
+        self.assertEqual(json.loads(run(home.name, 'kilo', 'context').partition('\t')[2]), {'tokens': 2000, 'contextWindow': 4000, 'percent': 50.0})
+
+
 if __name__ == '__main__':
     unittest.main()

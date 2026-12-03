@@ -1,12 +1,14 @@
 """One call to a discovered, already-running local OpenCode or Kilo server.
 
 argv: flavor (opencode | kilo), op (send | state | status | withdraw |
-promote | dialogs | submit | abort | children), session id, payload JSON, and `media`
+promote | dialogs | submit | abort | children | models | set_model |
+set_thinking | context), session id, payload JSON, and `media`
 for an OpenCode send with staged files: then opencode_media.py is part of
 this script and {records, target} come on fd 3; prepare() turns them into
 the prompt's files or a MediaRefusal ('media\t<code>') before anything is
 sent. Prints one line: a word, or a word, a tab and a JSON payload. Kilo
-takes only dialogs, submit and abort; the rest are OpenCode's own inbox.
+takes only dialogs, submit, abort and the four model ops; the rest are
+OpenCode's own inbox (Kilo's send is kilo_ctl.py).
 
 Discovery reads only this user's default state directories under $HOME,
 never another process's environment:
@@ -50,12 +52,34 @@ Routes, pinned to source:
   POST /api/session/:id/permission/:requestID/reply {decision}
   (permission.ts:142); POST /api/session/:id/interrupt -> {interrupted}
   (session.ts:676).
+  Model, effort and context: GET /api/model?location[directory]= ->
+  {data: [Model.Info {id, providerID, name, capabilities, variants: [{id}],
+  limit: {context}, enabled}]} (model.ts), GET /api/model/default, the
+  session's own `model` (Model.Ref {id, providerID, variant?}) and
+  `revert`, POST /api/session/:id/model {model: Model.Ref} -> 204
+  (session.ts, session.switchModel: the next provider turn; the effort is
+  the ref's variant, absent or 'default' is none), GET /api/session/:id/
+  message?type=assistant&order=desc&limit= for the last turn's `tokens`
+  {input, output, reasoning, cache {read, write}} (session-message.ts).
+  The context used is those five summed over the model's limit.context, as
+  the TUI's contextUsage does (tui/src/util/session.ts).
 - Kilo, packages/opencode/src/server/routes/instance/httpapi/groups:
   GET /session/:id (session.ts SessionPaths.get); GET /permission?directory=
   (permission.ts:36); POST /permission/:requestID/reply?directory=
   {reply, interactive} (permission.ts:44); POST /session/:id/abort ->
   boolean (session.ts:285). Session routes resolve the session's own
   directory; the permission routes take it from the session as read.
+  GET /config/providers?directory= -> {providers: [{id, models: {id: Model
+  {providerID, name, capabilities, limit: {context}, variants: {name: ...}}}}]}
+  (config.ts), the session's own `model` {id, providerID, variant}, and GET
+  /session/:id/message?directory=&limit= -> [{info: Assistant {tokens, role,
+  providerID, modelID}, parts}]. Kilo has no route that switches a session's
+  model (session.ts PATCH takes title, metadata, permission, time only): a
+  choice made here is kept per session in $HOME/.local/state/herdline/
+  kilo-model/<session>.json and kilo_ctl.py sends it as the next prompt's
+  model and variant, which Kilo then saves on the session (prompt.ts
+  PromptInput, setAgentModel). It holds only while the server's own model
+  is still the one it was chosen over.
 """
 import base64
 import glob
@@ -86,7 +110,20 @@ MAX_CHILDREN = 50
 MAX_CHILD_TITLE = 200
 # Small pages keep each reply far inside LIMIT.
 CHILD_PAGE = 10
-KILO_OPS = ('dialogs', 'submit', 'cancel', 'abort')
+KILO_OPS = ('dialogs', 'submit', 'cancel', 'abort', 'models', 'set_model', 'set_thinking', 'context')
+# Model lists and message pages are far larger than any reply: read whole
+# with this cap, then cut to what one reply holds.
+BIG = 8 * 1024 * 1024
+# What the models reply may weigh, well inside the 64 KiB the host reads.
+MODELS_FIT = 48000
+MAX_MODEL_TEXT = 160
+MAX_VARIANTS = 16
+# Assistant messages carry their content: a few are read, the newest with
+# usage is the meter's.
+MESSAGE_PAGE = 4
+NO_EFFORT = 'default'
+# The session as the server knows it, read by verified().
+info = {}
 # One form or question set per dialog: five stay inside the 64 KiB reply.
 MAX_DIALOG = 12000
 MAX_FIELDS = 50
@@ -213,12 +250,12 @@ def parent(pid):
         return None
 
 
-def call(base, headers, method, path, body=None, timeout=10):
+def call(base, headers, method, path, body=None, timeout=10, limit=LIMIT):
     data = None if body is None else json.dumps(body).encode()
     request = urllib.request.Request(base + path, data=data, headers=headers, method=method)
     with transport.open(request, timeout=timeout) as response:
-        raw = response.read(LIMIT + 1)
-    if len(raw) > LIMIT:
+        raw = response.read(limit + 1)
+    if len(raw) > limit:
         raise ValueError('too large')
     return json.loads(raw) if raw.strip() else None
 
@@ -230,15 +267,18 @@ def quoted(value):
 def verified(base, headers):
     """The session as the server knows it: its directory for Kilo, '' for
     OpenCode. Before any change is asked, so every failure is a refusal."""
+    global info
     if flavor == 'opencode':
         found = call(base, headers, 'GET', '/api/session/' + quoted(session))['data']
         if found['id'] != session:
             raise Refused()
+        info = found
         return ''
     found = call(base, headers, 'GET', '/session/' + quoted(session))
     directory = found['directory']
     if found['id'] != session or not isinstance(directory, str) or not os.path.isabs(directory):
         raise Refused()
+    info = found
     return directory
 
 

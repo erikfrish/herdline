@@ -99,6 +99,9 @@ pub enum Edit {
         pane: String,
         shell: String,
         terminal: String,
+        /// A panel block content (the omp-native mod) that replaces the
+        /// terminal content: its host runs in `terminal`, hidden.
+        panel: Option<Value>,
     },
 }
 
@@ -411,6 +414,7 @@ pub fn apply(doc: &mut Value, edit: &Edit) -> std::result::Result<Vec<String>, R
             pane,
             shell,
             terminal,
+            panel,
         } => {
             let (s, t) = tab_of(doc, pane).ok_or(Refusal::Missing)?;
             let root = tab_mut(doc, s, t)?
@@ -420,12 +424,17 @@ pub fn apply(doc: &mut Value, edit: &Edit) -> std::result::Result<Vec<String>, R
             if content(block) != Content::Terminal(shell) {
                 return Err(Refusal::Missing);
             }
-            // Only the terminal changes; the block's other keys stay.
-            block
+            // Only the content changes; the block's other keys stay.
+            let slot = block
                 .get_mut("content")
                 .and_then(Value::as_object_mut)
-                .ok_or(Refusal::Malformed)?
-                .insert("terminal".into(), Value::String(terminal.clone()));
+                .ok_or(Refusal::Malformed)?;
+            match panel {
+                Some(panel) => *slot = panel.as_object().ok_or(Refusal::Malformed)?.clone(),
+                None => {
+                    slot.insert("terminal".into(), Value::String(terminal.clone()));
+                }
+            }
             Ok(vec![shell.clone()])
         }
     }

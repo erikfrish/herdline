@@ -752,14 +752,17 @@ fun SessionScreen(
     // on its Install tap. Both live with the hint: a pane change, ✕ or a new connection drops the request and its
     // Installing line, and the next hint asks the host afresh, so it never shows a stale or stuck state.
     val setupPane = chatHint?.takeIf {
-        it == focusedPane && chatReason == ReasonCode.IDENTITY_UNKNOWN && currentProgram.equals("omp", ignoreCase = true)
+        it == focusedPane && chatReason == ReasonCode.IDENTITY_UNKNOWN &&
+            (currentProgram.equals("omp", ignoreCase = true) || currentProgram.equals("pi", ignoreCase = true))
     }
+    // Pi has its own extension discovery: the same install, into its folder.
+    val setupPi = currentProgram.equals("pi", ignoreCase = true)
     var chatSetup by remember(connection, setupPane) { mutableStateOf<ChatSetup>(ChatSetup.Unknown) }
     var installAsked by remember(connection, setupPane) { mutableStateOf(false) }
     LaunchedEffect(connection, setupPane, installAsked) {
         setupPane ?: return@LaunchedEffect
         if (installAsked) chatSetup = ChatSetup.Installing
-        chatSetup = askChatSetup(install = installAsked, connection::ompChatIntegration)
+        chatSetup = askChatSetup(install = installAsked) { connection.ompChatIntegration(it, pi = setupPi) }
     }
     fun installChat() {
         installAsked = true
@@ -771,6 +774,9 @@ fun SessionScreen(
         if (!live || node.backend != Backend.HerdrCore) return@LaunchedEffect
         val status = connection.ompChatIntegration(OmpChatIntegration.Action.Status).getOrNull()
         if (status?.state == OmpChatIntegration.State.Outdated) connection.ompChatIntegration(OmpChatIntegration.Action.Install)
+        // The same for Pi's, which is only ever there because the user installed it.
+        val piStatus = connection.ompChatIntegration(OmpChatIntegration.Action.Status, pi = true).getOrNull()
+        if (piStatus?.state == OmpChatIntegration.State.Outdated) connection.ompChatIntegration(OmpChatIntegration.Action.Install, pi = true)
     }
     // The pane Terminal shows, as herdr-core reports it: no terminal at all, or watched without control.
     val desktopRecord = desktopPane?.let { p -> view?.panes?.firstOrNull { it.id == p } }
@@ -1849,7 +1855,7 @@ fun SessionScreen(
                                 // A hookless OMP's line, while its pane is the one shown: checking, or why it stays here.
                                 val probed = probeHint?.takeIf { it.first == focusedPane && hooklessOmp(view, it.first) }
                                 val content = probed?.let { ChatHintContent(it.second, null, null) }
-                                    ?: chatHintContent(reason, currentProgram.equals("omp", ignoreCase = true), chatSetup)
+                                    ?: chatHintContent(reason, currentProgram.equals("omp", ignoreCase = true), chatSetup, pi = setupPi)
                                 val target = workspace?.id
                                 ChatHint(
                                     content = content.takeIf { it.action != ChatHintAction.NewTab || target != null } ?: content.copy(action = null),

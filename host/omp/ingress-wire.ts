@@ -107,6 +107,8 @@ export interface Published {
 	socket?: string;
 	/** The control requests this OMP can answer, as the sidecar lists them. */
 	caps: Cap[];
+	/** The extra wire ops this endpoint answers, as the sidecar lists them. */
+	ops: string[];
 }
 
 export function queued(entry: QueueEntry, queue: "steering" | "followUp"): Queued {

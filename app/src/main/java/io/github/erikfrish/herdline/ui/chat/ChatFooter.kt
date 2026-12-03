@@ -44,6 +44,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.erikfrish.herdline.core.claudeChatIntegration
+import kotlinx.coroutines.launch
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.Connection
 import io.github.erikfrish.herdline.core.OmpContext
@@ -264,12 +266,17 @@ internal fun ChatSessionFooter(connection: Connection, pane: String, memory: Cha
     // An ordinary OMP with a control line draws its model and context in the composer too.
     val control = agent.control
     val controlOn = agent.controls is AgentControls.Control
-    if (history == null && !tspView.available && !controlOn) return
+    // The model bar and the meter also come from an OpenCode or Kilo server.
+    val barControl = agent.barControl
+    // Claude Code: its permission prompts from the phone (hook), and the meter from its transcript's last turn.
+    val claude = history?.identity?.agent == "claude"
+    if (history == null && !tspView.available && barControl == null) return
     val state by connection.state.collectAsState()
     val cached = state !is Connection.State.Connected || kept.read.problem != null
     val motion = motionAllowed()
     val tspColors = rememberTspColors(colors.accent)
     Column(Modifier.fillMaxWidth()) {
+        if (claude) ClaudeHookHint(connection, colors)
         if (tspView.available) TspCompletionOver(tspView, tsp, tspColors)
         if (controlOn) OmpSlashOver(control, tspColors)
         if (controlOn) {
@@ -282,6 +289,30 @@ internal fun ChatSessionFooter(connection: Connection, pane: String, memory: Cha
         if (tspView.available) TspMeterOver(tspView, tsp, tspColors)
         // While an ask is open the card is the whole question: no meter under it.
         val asking by control.dialogs.collectAsState()
-        if (controlOn && asking.isEmpty()) OmpMeterOver(control, history?.entries, tspColors)
+        if (barControl != null && asking.isEmpty()) OmpMeterOver(barControl, history?.entries, tspColors)
+        if (claude) ContextMeterOver(history?.context, null, history?.entries, tspColors)
+    }
+}
+
+/**
+ * One quiet line on a Claude pane while the host's hook is absent or outdated: without it Claude's own prompt
+ * is the only way to answer. Install runs only on the tap.
+ */
+@Composable
+private fun ClaudeHookHint(connection: io.github.erikfrish.herdline.core.Connection, colors: ChatColors) {
+    var setup by remember(connection) { mutableStateOf<io.github.erikfrish.herdline.ui.session.ChatSetup>(io.github.erikfrish.herdline.ui.session.ChatSetup.Unknown) }
+    androidx.compose.runtime.LaunchedEffect(connection) {
+        setup = io.github.erikfrish.herdline.ui.session.askChatSetup(install = false) { connection.claudeChatIntegration(it) }
+    }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    if (setup != io.github.erikfrish.herdline.ui.session.ChatSetup.Absent && setup != io.github.erikfrish.herdline.ui.session.ChatSetup.Outdated) return
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp).testTag("chat:claude_hook_hint"), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Text(stringResource(R.string.chat_claude_hook_hint), color = colors.muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+        TextButton(onClick = {
+            scope.launch {
+                setup = io.github.erikfrish.herdline.ui.session.ChatSetup.Installing
+                setup = io.github.erikfrish.herdline.ui.session.askChatSetup(install = true) { connection.claudeChatIntegration(it) }
+            }
+        }, modifier = Modifier.testTag("chat:claude_hook_install")) { Text(stringResource(R.string.chat_claude_hook_install)) }
     }
 }

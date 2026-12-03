@@ -1356,6 +1356,13 @@ fn an_omp_without_the_hooks_takes_a_basic_send_status_and_state_and_nothing_more
     for op in [Op::Withdraw, Op::Dialogs, Op::DialogSubmit, Op::Abort] {
         assert!(!basic_route(&asked(op, None), &both), "{op:?}");
     }
+    // Except a stop, where the sidecar says the agent (Pi) answers one.
+    let stops = Endpoint {
+        ops: vec!["abort".to_owned()],
+        ..both
+    };
+    assert!(basic_route(&asked(Op::Abort, None), &stops));
+    assert!(!basic_route(&asked(Op::Withdraw, None), &stops));
 }
 
 #[test]

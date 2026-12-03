@@ -13,7 +13,6 @@
 //! have reached OMP without an answer.
 
 use super::{Discovery, Endpoint, Exchange, discover, exchange, token, valid_id};
-use crate::agent::Agent;
 use crate::{
     Error, Result,
     ssh::Exec,
@@ -225,7 +224,7 @@ pub fn control(
     let Some(pid) = request
         .instance
         .pid
-        .filter(|_| request.instance.agent == Agent::Omp)
+        .filter(|_| request.instance.agent.has_endpoint())
     else {
         return Ok(failed("unsupported"));
     };

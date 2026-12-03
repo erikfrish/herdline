@@ -8,7 +8,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import io.github.erikfrish.herdline.core.AgentControl
 import io.github.erikfrish.herdline.core.HostFiles
+import io.github.erikfrish.herdline.core.OmpContext
 import io.github.erikfrish.herdline.core.OmpControl
 import io.github.erikfrish.herdline.core.OmpModels
 import io.github.erikfrish.herdline.core.TranscriptEntry
@@ -18,9 +20,9 @@ import io.github.erikfrish.herdline.ui.chat.chatFooterData
 import io.github.erikfrish.herdline.ui.chat.sessionCostText
 import io.github.erikfrish.herdline.ui.chat.usageFacts
 
-/** The model picker of an ordinary OMP: its own list in the omp-native sheet, a pick sets the model. */
+/** The model picker of any agent with model controls: its own list in the omp-native sheet, a pick sets the model. */
 @Composable
-fun OmpModelSheet(control: OmpControl, c: TspColors, onDismiss: () -> Unit) {
+fun OmpModelSheet(control: AgentControl, c: TspColors, onDismiss: () -> Unit) {
     val models by control.models.collectAsState()
     val all = models ?: return
     var query by remember { mutableStateOf("") }
@@ -41,11 +43,11 @@ fun OmpModelSheet(control: OmpControl, c: TspColors, onDismiss: () -> Unit) {
 }
 
 /**
- * The composer's bottom-row parts from OMP's own model and thinking level; the cost is the session's from
+ * The composer's bottom-row parts from the agent's own model and effort; the cost is the session's from
  * the loaded [entries], and a tap on it opens the usage sheet.
  */
 @Composable
-fun RowScope.OmpControlBar(control: OmpControl, models: OmpModels?, entries: List<TranscriptEntry>?, c: TspColors, onModel: () -> Unit, onEffort: () -> Unit) {
+fun RowScope.OmpControlBar(control: AgentControl, models: OmpModels?, entries: List<TranscriptEntry>?, c: TspColors, onModel: () -> Unit, onEffort: () -> Unit) {
     val context by control.context.collectAsState()
     val cost = remember(entries) { sessionCostText(entries) }
     var usage by remember { mutableStateOf(false) }
@@ -104,11 +106,17 @@ fun OmpFileOver(control: OmpControl, files: HostFiles, cwd: String?, c: TspColor
     if (completion != null && word != null) CompletionCard(completion, c) { field.edits.tryEmit(mentionEdit(typed, word, cursor, it)) }
 }
 
-/** The context meter over the field, from OMP's own numbers; a tap opens the usage sheet. */
+/** The context meter over the field, from the agent's own numbers; a tap opens the usage sheet. */
 @Composable
-fun OmpMeterOver(control: OmpControl, entries: List<TranscriptEntry>?, c: TspColors) {
+fun OmpMeterOver(control: AgentControl, entries: List<TranscriptEntry>?, c: TspColors) {
     val context by control.context.collectAsState()
     val models by control.models.collectAsState()
+    ContextMeterOver(context, models, entries, c)
+}
+
+/** The same meter from numbers an agent publishes in its transcript (Claude Code), with no control to ask. */
+@Composable
+fun ContextMeterOver(context: OmpContext?, models: OmpModels?, entries: List<TranscriptEntry>?, c: TspColors) {
     val meter = remember(context) { contextMeter(context) }
     var usage by remember { mutableStateOf(false) }
     if (meter != null) MeterLine(meter, c, onClick = { usage = true })

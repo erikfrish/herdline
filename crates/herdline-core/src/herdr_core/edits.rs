@@ -35,6 +35,44 @@ fn core_name(name: &str) -> bool {
         })
 }
 
+/// The picker kind of herdr-app's omp-native mod.
+pub(super) const NATIVE_KIND: &str = "omp-native";
+
+/// The omp-native panel exactly as the desktop mod makes it (its `main.js`
+/// `startHost`): a background host `bun <app>/mods/omp-native/host.ts
+/// --state <app>/data/omp-native/<id>.json --blobs <app>/data/omp-native/blobs
+/// --appHome <app> -- <omp>` with no parent, removed on exit and labelled
+/// `omp-native=<id>`, plus the block content `{mod, props: {id, cwd}}` the
+/// view finds its host by. `spec` holds the absolute `bun`, `omp` and `home`.
+fn native_run(spec: &Value, id: &str, cwd: &str) -> Option<(Value, Value)> {
+    let path = |key: &str| {
+        spec[key]
+            .as_str()
+            .filter(|path| path.starts_with('/') && !path.contains('\0'))
+    };
+    let (bun, omp, home) = (path("bun")?, path("omp")?, path("home")?);
+    let app = format!("{}/.config/herdr-app", home.trim_end_matches('/'));
+    let run = json!({
+        "argv": [
+            bun,
+            format!("{app}/mods/omp-native/host.ts"),
+            "--state", format!("{app}/data/omp-native/{id}.json"),
+            "--blobs", format!("{app}/data/omp-native/blobs"),
+            "--appHome", app,
+            "--dark", "1",
+            "--", omp,
+        ],
+        "name": format!("omp-native-{id}"),
+        "labels": {"omp-native": id},
+        "no_parent": true,
+        "rm": true,
+        "env": {"TERM": "xterm-256color", "COLORTERM": "truecolor", "TERM_PROGRAM": "herdr"},
+    });
+    let cwd = if cwd.is_empty() { home } else { cwd };
+    let panel = json!({"mod": "omp-native", "props": {"id": id, "cwd": cwd}});
+    Some((run, panel))
+}
+
 /// What Kotlin's `parseCreated` / `parseCreatedWorkspace` read from a
 /// create's answer. A workspace also answers its stored label and whether
 /// it was focused, as Herdr's `WorkspaceInfo` does.
@@ -485,6 +523,7 @@ impl Pump {
             pane: pane.clone(),
             shell: shell.clone(),
             terminal: String::new(),
+            panel: None,
         };
         let placed = self.place_of(&pane);
         if doc::target(&self.doc, &edit).is_none()
@@ -539,7 +578,27 @@ impl Pump {
                 run["env"]["XDG_RUNTIME_DIR"] = json!(runtime);
             }
         }
-        if !name.is_empty() {
+        let exe = &params["exe"];
+        if let Some(exe) = exe.as_str() {
+            if !exe.starts_with('/') || exe.contains('\0') {
+                self.refuse(&ui, "invalid", "invalid_params");
+                return Ok(());
+            }
+            run["argv"] = json!([exe]);
+        }
+        let mut edit = edit;
+        if kind == NATIVE_KIND {
+            let cwd = self.cwd_of(&shell).unwrap_or_default();
+            let id = doc::new_id("")?[..8].to_owned();
+            let Some((run_native, panel)) = native_run(&params["native"], &id, &cwd) else {
+                self.refuse(&ui, "invalid", "invalid_params");
+                return Ok(());
+            };
+            run = run_native;
+            if let Edit::Launch { panel: slot, .. } = &mut edit {
+                *slot = Some(panel);
+            }
+        } else if !name.is_empty() {
             run["name"] = json!(name);
         }
         if let Some(cwd) = self.cwd_of(&shell) {

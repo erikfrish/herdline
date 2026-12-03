@@ -102,6 +102,44 @@ pub fn agent_running(record: &Value, plan: &Plan) -> bool {
         && argv(record).is_some_and(|argv| runs_omp(&argv))
 }
 
+/// `argv` resuming `current` instead of the file it names: an OMP that rolled
+/// into a child session (compaction into a new file) would otherwise come back
+/// on the parent. Every exact mention of the resumed file moves, so a `flock`
+/// around it locks the file resumed. An argv naming no file (`omp -c`), or
+/// naming `current` already, is kept as is.
+pub fn follow(argv: &[String], current: &str) -> Vec<String> {
+    const FLAGS: [&str; 2] = ["--resume", "--session"];
+    let named = argv.iter().enumerate().find_map(|(at, arg)| {
+        FLAGS.iter().find_map(|flag| {
+            arg.strip_prefix(flag)
+                .and_then(|rest| rest.strip_prefix('='))
+                .or_else(|| {
+                    (arg == flag)
+                        .then(|| argv.get(at + 1).map(String::as_str))
+                        .flatten()
+                })
+        })
+    });
+    let Some(old) = named.filter(|old| *old != current && current.starts_with('/')) else {
+        return argv.to_vec();
+    };
+    argv.iter()
+        .map(|arg| {
+            if arg == old {
+                return current.to_owned();
+            }
+            FLAGS
+                .iter()
+                .find(|flag| {
+                    arg.strip_prefix(*flag)
+                        .and_then(|rest| rest.strip_prefix('='))
+                        == Some(old)
+                })
+                .map_or_else(|| arg.clone(), |flag| format!("{flag}={current}"))
+        })
+        .collect()
+}
+
 /// `argv` as one POSIX shell command line: plain words stay bare, anything
 /// else is single-quoted with `'` written as `'\''`.
 pub fn command_line(argv: &[String]) -> String {
@@ -214,6 +252,32 @@ mod tests {
         assert_eq!(
             command_line(&["omp".into(), "--resume=/a/b.jsonl".into()]),
             "omp --resume=/a/b.jsonl"
+        );
+    }
+
+    #[test]
+    fn a_restart_resumes_the_child_session_omp_rolled_into() {
+        let v = |argv: &[&str]| argv.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>();
+        assert_eq!(
+            follow(
+                &v(&["flock", "-n", "/s/a.jsonl", "omp", "--resume=/s/a.jsonl"]),
+                "/s/b.jsonl"
+            ),
+            v(&["flock", "-n", "/s/b.jsonl", "omp", "--resume=/s/b.jsonl"])
+        );
+        assert_eq!(
+            follow(&v(&["omp", "--session", "/s/a.jsonl"]), "/s/b.jsonl"),
+            v(&["omp", "--session", "/s/b.jsonl"])
+        );
+        // Nothing named, already current, or no file to move to: verbatim.
+        assert_eq!(follow(&v(&["omp", "-c"]), "/s/b.jsonl"), v(&["omp", "-c"]));
+        assert_eq!(
+            follow(&v(&["omp", "--resume=/s/b.jsonl"]), "/s/b.jsonl"),
+            v(&["omp", "--resume=/s/b.jsonl"])
+        );
+        assert_eq!(
+            follow(&v(&["omp", "--resume=/s/a.jsonl"]), "sid"),
+            v(&["omp", "--resume=/s/a.jsonl"])
         );
     }
 

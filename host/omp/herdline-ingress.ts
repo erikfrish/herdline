@@ -17,10 +17,14 @@
  * need only the public API calls the sidecar's `caps` lists. A repository
  * asset: installed into an OMP only on the user's own decision.
  *
+ * The same files run in Pi (OMP's upstream), whose public API is a subset:
+ * `pi-compat` (adapters) and `pi-dialogs` (its extension dialogs) supply what
+ * Pi can, and the sidecar lists only the caps it really has.
+ *
  * Split by concern: `ingress-wire` (names, limits, shapes), `ingress-roles`
  * (which copy acts), `ingress-records` (durable records), `ingress-send`
  * (send and status, FULL and BASIC profiles), `ingress-control`,
- * `ingress-intercept` (dialogs), `ingress-server` (socket). This file
+ * `ingress-intercept` (dialogs), `ingress-server` (socket), `pi-compat`, `pi-dialogs`. This file
  * publishes the endpoint and routes requests.
  */
 import * as fs from "node:fs";
@@ -34,6 +38,7 @@ import { Journal } from "./ingress-records";
 import { holdsRole, isSubagent, ownsRole } from "./ingress-roles";
 import { Sender } from "./ingress-send";
 import { Endpoint, privateDir } from "./ingress-server";
+import { type Compat, adapt } from "./pi-compat";
 import {
 	CUSTOM_TYPE,
 	DIR_NAME,
@@ -65,6 +70,8 @@ interface Live extends Published {
 
 export class Ingress {
 	readonly #pi: ExtensionAPI;
+	/** OMP, or Pi through its adapters (pi-compat.ts). */
+	readonly #compat: Compat;
 	readonly #options: IngressOptions;
 	#published: Live | undefined;
 	readonly #subagents = new LiveSubagents();
@@ -74,11 +81,14 @@ export class Ingress {
 	readonly #sender: Sender;
 	readonly #control: Control;
 
-	constructor(pi: ExtensionAPI, options: IngressOptions) {
+	constructor(raw: ExtensionAPI, options: IngressOptions) {
+		const compat = adapt(raw);
+		const pi = compat.api;
+		this.#compat = compat;
 		this.#pi = pi;
 		this.#options = options;
 		const current = () => this.#published;
-		this.#book = new DialogBook(pi);
+		this.#book = new DialogBook(pi, compat.flavor === "pi");
 		this.#journal = new Journal(pi, current);
 		this.#sender = new Sender(pi, options, this.#journal, this.#book, this.#subagents, current);
 		this.#control = new Control(pi, this.#book, (published, given) => this.#same(published, given));
@@ -112,7 +122,8 @@ export class Ingress {
 	 * publishes nothing. A copy that a newer one in the process displaced
 	 * publishes nothing either.
 	 */
-	async publish(ctx: ExtensionContext): Promise<void> {
+	async publish(given: ExtensionContext): Promise<void> {
+		const ctx = this.#compat.ctx(given);
 		await this.unpublish();
 		if (this.#options.owns && !this.#options.owns()) return;
 		const runtime = this.#options.runtimeDir;
@@ -133,6 +144,8 @@ export class Ingress {
 			nonce: randomBytes(24).toString("base64url"),
 			sidecar: path.join(dir, `${base}.json`),
 			caps: this.#caps(ctx),
+			// Pi has no hooks to list a queue, yet stops a turn through its own abort.
+			ops: missingHooks(ctx).length === 0 || this.#compat.flavor === "pi" ? ["abort"] : [],
 			endpoint: new Endpoint(this.#pi, request => this.handle(request)),
 		};
 		const missing = missingHooks(ctx);
@@ -151,7 +164,7 @@ export class Ingress {
 			...(missing.length > 0 ? { unsupported: missing } : {}),
 			...(published.caps.length > 0 ? { caps: published.caps } : {}),
 			// Ops beyond the first wire that this endpoint answers; an older one lists none.
-			...(missing.length === 0 && typeof ctx.abort === "function" ? { ops: ["abort"] } : {}),
+			...(published.ops.length > 0 && typeof ctx.abort === "function" ? { ops: published.ops } : {}),
 		});
 		const tmp = path.join(dir, `.${base}.${randomBytes(6).toString("hex")}.tmp`);
 		fs.writeFileSync(tmp, sidecar, { mode: 0o600, flag: "wx" });
@@ -206,6 +219,7 @@ export class Ingress {
 		const ctx = published.ctx;
 		const sender = this.#sender;
 		if (Control.handles(line.op)) return this.#control.answer(published, id, line);
+		if (line.op === "abort" && line.v === WIRE_VERSION && published.ops.includes("abort")) return this.#abort(published, id, line);
 		if (line.op === "send_basic" || line.op === "status") {
 			if (published.caps.includes("send_basic") && (line.op === "send_basic" || missingHooks(ctx).length > 0)) {
 				return line.op === "send_basic" ? sender.send(published, id, line, "BASIC") : sender.status(ctx, id, "BASIC");
@@ -233,7 +247,6 @@ export class Ingress {
 			}
 			return { id, dialogId, result: await ctx.ui.submitDialog(dialogId, answer) };
 		}
-		if (line.op === "abort") return this.#abort(published, id, line);
 		if (line.op !== undefined) return { id, outcome: "uncertain", state: sender.state(ctx, "FULL") };
 		return sender.send(published, id, line, "FULL");
 	}
@@ -246,7 +259,7 @@ export class Ingress {
 	#abort(published: Published, id: string, line: Line): object | undefined {
 		const ctx = published.ctx;
 		if (!this.#same(published, line.instance) || typeof ctx.abort !== "function") return undefined;
-		const state = () => this.#sender.state(ctx, "FULL");
+		const state = () => this.#sender.state(ctx, missingHooks(ctx).length > 0 ? "BASIC" : "FULL");
 		if (ctx.isIdle()) return { id, aborted: false, state: state() };
 		ctx.abort();
 		return { id, aborted: true, state: state() };

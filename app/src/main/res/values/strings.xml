@@ -149,6 +149,8 @@
     <string name="new_tab_program">Start in the new tab</string>
     <string name="new_tab_shell">Shell</string>
     <string name="new_tab_omp_chat">OMP with Chat</string>
+    <string name="new_tab_omp_native">OMP native panel</string>
+    <string name="new_tab_omp_native_help">Starts OMP in a native panel, as the desktop herdr-app omp-native mod does. Nothing is sent to it.</string>
     <string name="new_tab_omp_chat_help">Create installs the bundled Chat extensions on this SSH host and starts OMP. It does not send a prompt or touch running sessions.</string>
     <string name="new_tab_program_help">Only programs found on this host are listed. Create opens the new tab immediately. A chosen harness starts there with no prompt sent; Shell starts no agent.</string>
     <string name="new_tab_discovering">Checking installed harnesses…</string>
@@ -275,4 +277,6 @@
         <item quantity="one">%1$d node</item>
         <item quantity="other">%1$d nodes</item>
     </plurals>
+    <string name="chat_claude_hook_hint">Answer Claude\'s permission prompts from the phone</string>
+    <string name="chat_claude_hook_install">Install</string>
 </resources>

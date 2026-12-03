@@ -199,12 +199,20 @@ internal enum class ChatHintAction { NewTab, Install }
 internal data class ChatHintContent(@StringRes val text: Int?, val literal: String?, val action: ChatHintAction?)
 
 /**
- * What the hint says for [reason] on an OMP pane ([omp]) or another agent, given [setup]. Only OMP with an
- * unknown identity has a setup: Install while the host says absent or outdated, the restart step once it is
- * installed, and New tab whenever the state is unknown or failed, so there is always a way forward.
+ * What the hint says for [reason] on an OMP pane ([omp]), a Pi pane ([pi]) or another agent, given [setup]. Only
+ * OMP and Pi with an unknown identity have a setup: Install while the host says absent or outdated, the restart
+ * step once it is installed, and for OMP New tab whenever the state is unknown or failed, so there is always a
+ * way forward (a new tab starts OMP; Pi has no launcher with the hook, so its hint has the host's words only).
  */
-internal fun chatHintContent(reason: String, omp: Boolean, setup: ChatSetup): ChatHintContent = when {
+internal fun chatHintContent(reason: String, omp: Boolean, setup: ChatSetup, pi: Boolean = false): ChatHintContent = when {
     reason != ReasonCode.IDENTITY_UNKNOWN -> ChatHintContent(coreReasonRes(reason), reason.takeIf { coreReasonRes(it) == null }, null)
+    pi -> when (setup) {
+        ChatSetup.Unknown -> ChatHintContent(R.string.hc_chat_hint_pi, null, null)
+        ChatSetup.Absent, ChatSetup.Outdated -> ChatHintContent(R.string.hc_chat_hint_pi, null, ChatHintAction.Install)
+        ChatSetup.Installing -> ChatHintContent(R.string.hc_chat_hint_installing_pi, null, null)
+        ChatSetup.Installed -> ChatHintContent(R.string.hc_chat_hint_restart_pi, null, null)
+        is ChatSetup.Failed -> ChatHintContent(null, setup.message, null)
+    }
     !omp -> ChatHintContent(R.string.hc_chat_hint_other, null, null)
     else -> when (setup) {
         ChatSetup.Unknown -> ChatHintContent(R.string.hc_chat_hint_omp, null, ChatHintAction.NewTab)

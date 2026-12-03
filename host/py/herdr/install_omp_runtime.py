@@ -13,10 +13,12 @@ import sys
 # Same list and order as contracts/constants.json `hook_files`.
 FILES = ('herdline-core.ts', 'herdline-ingress.ts', 'live-subagents.ts', 'herdline-dialogs.ts', 'herdline-constants.json',
          'ingress-wire.ts', 'ingress-roles.ts', 'ingress-records.ts', 'ingress-send.ts', 'ingress-control.ts',
-         'ingress-intercept.ts', 'ingress-server.ts')
-if len(sys.argv) != len(FILES) + 1:
+         'ingress-intercept.ts', 'ingress-server.ts', 'pi-compat.ts', 'pi-dialogs.ts')
+# The app passes them one base64 payload per stdin line (`-`), as together they outgrow one argument.
+arguments = sys.stdin.read().split() if sys.argv[1:] == ['-'] else sys.argv[1:]
+if len(arguments) != len(FILES):
     sys.exit('The installer takes the %d bundled runtime files.' % len(FILES))
-payloads = [base64.b64decode(argument, validate=True) for argument in sys.argv[1:]]
+payloads = [base64.b64decode(argument, validate=True) for argument in arguments]
 digest = hashlib.sha256()
 for payload in payloads:
     digest.update(len(payload).to_bytes(8, 'big'))

@@ -943,6 +943,9 @@ fn valid_request_id(id: &str) -> bool {
         })
 }
 
+mod server_control;
+pub use server_control::control;
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests;

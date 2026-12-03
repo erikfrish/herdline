@@ -25,7 +25,9 @@ pub(crate) mod tsp;
 pub(crate) mod view;
 pub(crate) mod wire;
 
+use crate::agent::Agent;
 use crate::chat::{self, ChatHost};
+use crate::launchers;
 use crate::reply::{NoEndpoint, Stop};
 use crate::util::lock;
 use crate::{
@@ -62,6 +64,27 @@ const EVENT_CAPACITY: usize = 64;
 const COMMAND_CAPACITY: usize = 64;
 /// How long the UI's blocking calls wait for the core's answer.
 const TEMPLATES_WAIT: Duration = Duration::from_secs(15);
+/// The usable templates of a `templates.list` reply as `(name, description)`.
+fn usable_templates(reply: &Value) -> Vec<(String, String)> {
+    reply["result"]["templates"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .filter(|template| template["error"].is_null())
+        .filter_map(|template| {
+            let name = template["name"].as_str().filter(|name| !name.is_empty())?;
+            Some((
+                name.to_owned(),
+                template["description"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+            ))
+        })
+        .collect()
+}
+
 /// `terminal.run` of a template answers once its first message went.
 const START_WAIT: Duration = Duration::from_secs(90);
 /// How long a restart waits for the agent to quit, and then to be back.
@@ -392,12 +415,14 @@ impl Core {
         use base64::{Engine, engine::general_purpose::STANDARD};
         use herdr_client::shell_quote;
         let script = crate::host_assets::HERDR_INSTALL_OMP_RUNTIME;
+        // One payload per line on stdin: together they outgrow one argument.
         let payloads: String = crate::host_assets::OMP_RUNTIME
             .iter()
-            .map(|(_, bytes)| format!(" '{}'", STANDARD.encode(bytes)))
+            .map(|(_, bytes)| format!("{}\n", STANDARD.encode(bytes)))
             .collect();
-        let output = self.exec()?.run(
-            format!("python3 -c {}{payloads}", shell_quote(script)),
+        let output = self.exec()?.run_stdin(
+            format!("python3 -c {} -", shell_quote(script)),
+            payloads.into_bytes(),
             READ_WAIT,
             8192,
         )?;
@@ -1159,33 +1184,55 @@ impl Core {
                     .to_owned(),
             });
         }
-        let mut launchers: Vec<Value> = reply["result"]["templates"]
-            .as_array()
-            .map(Vec::as_slice)
-            .unwrap_or_default()
+        let templates = usable_templates(&reply);
+        let mut launchers: Vec<Value> = templates
             .iter()
-            .filter(|template| template["error"].is_null())
-            .filter_map(|template| {
-                let name = template["name"].as_str().filter(|name| !name.is_empty())?;
-                if name == "herdline-omp" {
-                    return None;
-                }
-                Some(json!({
+            .filter(|(name, _)| name != "herdline-omp")
+            .map(|(name, description)| {
+                json!({
                     "kind": name,
                     "label": if name == "omp" { "omp (template)" } else { name },
-                    "description": template["description"].as_str().unwrap_or_default(),
-                }))
+                    "description": description,
+                })
             })
             .collect();
-        let probe = self.exec()?.run(
-            "sh -c 'PATH=$HOME/.bun/bin:$HOME/.local/bin:$PATH; command -v omp'".to_owned(),
+        let host = self.core_host()?;
+        let omp_found = host.agents.iter().any(|(kind, _)| *kind == "omp");
+        // One entry per kind: a template of an agent's name already starts it.
+        for (kind, _) in &host.agents {
+            if templates.iter().any(|(name, _)| name == kind) {
+                continue;
+            }
+            let agent = Agent::parse(kind)
+                .map(launchers::agent_label)
+                .unwrap_or(kind);
+            launchers.push(json!({"kind": kind, "label": agent}));
+        }
+        if omp_found {
+            launchers.insert(0, json!({"kind": "herdline-omp", "label": "OMP with Chat"}));
+        }
+        if host.native_mod && omp_found && host.bun.is_some() {
+            launchers.push(json!({"kind": "omp-native", "label": "OMP native panel"}));
+        }
+        Ok(json!({"launchers": launchers}).to_string())
+    }
+
+    /// One bounded probe of the host: agents, bun, home, the omp-native mod.
+    fn core_host(&self) -> Result<launchers::CoreHost> {
+        let output = self.exec()?.run(
+            crate::util::sh(&launchers::core_probe_command()),
             READ_WAIT,
             4096,
         )?;
-        if probe.exit_status == Some(0) {
-            launchers.insert(0, json!({"kind": "herdline-omp", "label": "OMP with Chat"}));
-        }
-        Ok(json!({"launchers": launchers}).to_string())
+        launchers::parse_core_probe(&output)
+    }
+
+    /// The usable templates of the core, `(name, description)`.
+    fn templates(&self) -> Result<Vec<(String, String)>> {
+        let reply = self
+            .ask("templates.list", json!({}), None, TEMPLATES_WAIT)?
+            .ok_or(Error::NotReady)?;
+        Ok(usable_templates(&reply))
     }
 
     /// Start template `kind` for the fresh pane the UI just made, through
@@ -1213,6 +1260,29 @@ impl Core {
         });
         if kind == "herdline-omp" {
             params["managed_omp"] = self.provision_omp()?;
+        } else if kind == "omp-native" {
+            let host = self.core_host()?;
+            let path = |kind: &str| host.agents.iter().find(|(k, _)| *k == kind).map(|(_, p)| p);
+            let (Some(bun), Some(omp), Some(home), true) = (
+                host.bun.as_ref(),
+                path("omp"),
+                host.home.as_ref(),
+                host.native_mod,
+            ) else {
+                return Ok(json!({"started": false, "reason": "The omp-native mod, bun or omp is not installed on this host."}).to_string());
+            };
+            params["native"] = json!({"bun": bun, "omp": omp, "home": home});
+        } else if Agent::parse(kind).is_some() && !self.templates()?.iter().any(|(n, _)| n == kind)
+        {
+            // A plain agent: its absolute path as the host's shell finds it.
+            let host = self.core_host()?;
+            let Some((_, exe)) = host.agents.iter().find(|(k, _)| *k == kind) else {
+                return Ok(
+                    json!({"started": false, "reason": "This program was not found on the host."})
+                        .to_string(),
+                );
+            };
+            params["exe"] = json!(exe);
         }
         let id = self.id("a");
         let answer = self.post(

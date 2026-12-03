@@ -446,16 +446,26 @@ private fun ChatContent(
         if (boot == null || identity == null || identity.agent !in ENDPOINT_AGENTS || identity.readOnlyProbe) null
         else Connection.ComposerTarget(connection.node.id, connection.node.session, boot, pane, identity.agent, identity)
     }
-    LaunchedEffect(control, controlTarget, linkLive, tspView.available) {
+    // An OpenCode or Kilo has the same bar from its own server: model, effort, context (no slash commands).
+    val serverControl = agent.server
+    val serverTarget = remember(connection, view?.boot, history?.identity, pane) {
+        val boot = view?.boot
+        val identity = history?.identity
+        if (boot == null || identity == null || identity.agent !in SERVER_CONTROL_AGENTS || identity.readOnlyProbe) null
+        else Connection.ComposerTarget(connection.node.id, connection.node.session, boot, pane, identity.agent, identity)
+    }
+    LaunchedEffect(control, serverControl, controlTarget, serverTarget, linkLive, tspView.available) {
         control.reset()
-        val target = controlTarget.takeIf { !tspView.available }
+        serverControl.reset()
+        val target = (controlTarget ?: serverTarget).takeIf { !tspView.available }
         connection.bindControl(pane, target)
         if (target == null || !linkLive) return@LaunchedEffect
+        val server = controlTarget == null
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            control.refresh(commands = true)
+            if (server) serverControl.refresh() else control.refresh(commands = true)
             while (true) {
                 delay(CONTROL_REFRESH_MS)
-                control.refresh()
+                if (server) serverControl.refresh() else control.refresh()
             }
         }
     }
@@ -479,7 +489,9 @@ private fun ChatContent(
     // A turn that just ended moved the context and the cost.
     var wasBusy by remember { mutableStateOf(false) }
     LaunchedEffect(busy) {
-        if (wasBusy && !busy) control.refresh()
+        if (wasBusy && !busy) {
+            if (serverTarget != null) serverControl.refresh() else control.refresh()
+        }
         wasBusy = busy
     }
 
@@ -526,9 +538,12 @@ private fun ChatContent(
     val asked = status == AgentStatus.Blocked
     // An OMP read only through the host's probe has no control endpoint: no dialogs to answer, no Stop.
     val readOnlyProbe = identity?.readOnlyProbe == true
+    // Claude Code's hook is polled all the time, not only while blocked: every read tells the hook the phone is attached,
+    // and without that it leaves the prompt to Claude's own terminal.
+    val claudeAgent = identity?.agent == "claude"
     val dialogTarget = remember(connection, view?.boot, identity, pane, serverAgent && asked) {
         val boot = view?.boot
-        val reads = identity?.agent == "omp" && !readOnlyProbe || serverAgent && asked
+        val reads = identity?.agent in ENDPOINT_AGENTS && !readOnlyProbe || serverAgent && asked || claudeAgent && !readOnlyProbe
         if (boot == null || identity == null || !reads) null else Connection.ComposerTarget(connection.node.id, connection.node.session, boot, pane, identity.agent, identity)
     }
     // Stop goes where the program's Harness row says: its server, or one key in its pane.
@@ -608,12 +623,26 @@ private fun ChatContent(
     val settledDialogs = remember(dialogTarget) { mutableStateMapOf<String, Pair<ChatDialog, DialogSettled>>() }
     // The endpoint's last read for an OMP pane: without a usable one, the questionnaire says why (ompControlMissing).
     var ompProbe by remember(dialogTarget) { mutableStateOf<IngressProbe?>(null) }
+    // Whether the first dialogs read has answered (failed or not): until then the blocked row stays quiet.
+    var dialogsRead by remember(dialogTarget) { mutableStateOf(false) }
+    // How long it has been blocked with no card: the blocked row's warning waits on settled facts (blockedAnswer).
+    var blockedWaitedMs by remember { mutableLongStateOf(0L) }
+    val anyAsk = askDialogs.isNotEmpty() || dialogs.isNotEmpty()
+    LaunchedEffect(blockedNow, anyAsk) {
+        blockedWaitedMs = 0
+        if (!blockedNow || anyAsk) return@LaunchedEffect
+        delay(ASK_GRACE_MS)
+        blockedWaitedMs = ASK_GRACE_MS
+        delay(ASK_SETTLE_CAP_MS - ASK_GRACE_MS)
+        blockedWaitedMs = ASK_SETTLE_CAP_MS
+    }
     LaunchedEffect(dialogTarget, linkLive) {
         val target = dialogTarget ?: return@LaunchedEffect
         if (!linkLive) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 val result = connection.ingressDialogs(target)
+                dialogsRead = true
                 result.onSuccess { snapshot ->
                     try {
                         val array = snapshot.dialogs
@@ -991,10 +1020,22 @@ private fun ChatContent(
                         item(key = "children") { LiveGap { ChildrenRow(children, colors) } }
                     }
                     val failure = (items.lastOrNull() as? ChatItem.Tool)?.takeIf { it.failed }
+                    val noControl = ompControlMissing(identity?.agent, ompProbe)
+                    val blockedRow = blockedAnswer(
+                        blocked = status == AgentStatus.Blocked,
+                        shown = dialogs.isNotEmpty() || tspCards.isNotEmpty() || askDialogs.isNotEmpty(),
+                        readOnlyProbe = readOnlyProbe,
+                        dialogsPending = dialogTarget != null && !dialogsRead,
+                        controlBound = controlTarget != null && !tspView.available,
+                        controlSupported = controlSupported,
+                        asksSupported = asksSupported,
+                        noControl = noControl,
+                        waitedMs = blockedWaitedMs,
+                    )
                     when {
-                        status == AgentStatus.Blocked && dialogs.isEmpty() && tspCards.isEmpty() && askDialogs.isEmpty() && asksSupported != true -> item(key = "blocked") {
+                        blockedRow == BlockedAnswer.Pending -> Unit
+                        blockedRow == BlockedAnswer.NeedsTerminal -> item(key = "blocked") {
                             // An OMP with no control endpoint: why Chat can't answer, never the raw read failure.
-                            val noControl = ompControlMissing(identity?.agent, ompProbe)
                             val answerReason = when {
                                 // Read through the probe: shown to read only, chosen in the terminal.
                                 readOnlyProbe -> stringResource(R.string.chat_blocked_question)
@@ -1012,6 +1053,8 @@ private fun ChatContent(
                                     // Text only, where Stop is not offered: why (§3.5).
                                     stopReason = when {
                                         stopTarget != null && linkLive -> null
+                                        // The boot is not read yet: whether Stop is offered is not settled, so no reason either.
+                                        view?.boot == null -> null
                                         !linkLive -> identity?.agent?.let {
                                             stringResource(R.string.control_cant_check, it, stringResource(R.string.harness_cant_check_offline))
                                         }
@@ -1052,3 +1095,9 @@ private fun ChatContent(
 
 private const val CONTROL_REFRESH_MS = 20_000L
 private const val ASK_POLL_MS = 2_000L
+
+/** Agents running Herdline's own hook, whose endpoint carries models, thinking, context and dialogs. */
+private val ENDPOINT_AGENTS = setOf("omp", "pi")
+
+/** Agents whose own server answers models, effort and context (opencode_ctl.py). */
+private val SERVER_CONTROL_AGENTS = setOf("opencode", "kilo")

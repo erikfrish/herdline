@@ -257,6 +257,78 @@ fn source(part: &Value) -> Source {
     }
 }
 
+/// How full Claude's context is after its newest turn, in the shape of the
+/// OMP control line's `context` (`tokens`, `contextWindow`, `percent`).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Context {
+    pub tokens: u64,
+    pub context_window: u64,
+    pub percent: f64,
+    pub model: String,
+    /// The turn's effort level, when the line records one as text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+}
+
+const WINDOW: u64 = 200_000;
+const WINDOW_1M: u64 = 1_000_000;
+
+/// The model's context window. Claude's transcript does not record it:
+/// every current model has 200k, and the 1M variants are named by the
+/// requested model (`[1m]`) or, failing that, by a turn that already holds
+/// more than 200k. A model that is not a Claude one has no known window.
+pub fn context_window(model: &str, requested: Option<&str>, tokens: u64) -> Option<u64> {
+    if !model.starts_with("claude-") {
+        return None;
+    }
+    let named = |name: &str| {
+        let name = name.to_ascii_lowercase();
+        name.contains("[1m]") || name.ends_with("-1m")
+    };
+    if named(model) || requested.is_some_and(named) || tokens > WINDOW {
+        Some(WINDOW_1M)
+    } else {
+        Some(WINDOW)
+    }
+}
+
+/// The context meter from a transcript page: the newest main-chain
+/// assistant turn that ended with usage and a model. Side chains (subagents)
+/// have their own context and are skipped.
+pub fn context(lines: &[u8]) -> Option<Context> {
+    for line in lines.rsplit(|&byte| byte == b'\n') {
+        let Ok(value) = serde_json::from_slice::<Value>(line) else {
+            continue;
+        };
+        if value["type"] != "assistant"
+            || value["isSidechain"] == true
+            || value["message"]["stop_reason"].is_null()
+        {
+            continue;
+        }
+        let (Some(usage), Some(model)) = (
+            usage(&value["message"]["usage"]),
+            value["message"]["model"].as_str(),
+        ) else {
+            continue;
+        };
+        let tokens = usage.total_tokens;
+        let window = context_window(model, value["requestedModel"].as_str(), tokens)?;
+        return Some(Context {
+            tokens,
+            context_window: window,
+            percent: tokens as f64 * 100.0 / window as f64,
+            model: model.to_owned(),
+            effort: value["perTurnEffort"]
+                .as_str()
+                .or_else(|| value["effort"].as_str())
+                .map(str::to_owned),
+        });
+    }
+    None
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -449,5 +521,61 @@ mod tests {
         assert_eq!(image_data(&value, 2), Some("dGhpcmQ"));
         assert_eq!(image_data(&value, 3), Some("Zm91cnQ="));
         assert_eq!(image_data(&value, 4), None);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod context_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn turn(model: &str, input: u64, side: bool) -> String {
+        json!({"type":"assistant","isSidechain":side,"requestedModel":model,"perTurnEffort":"high",
+            "message":{"id":"m","model":model,"stop_reason":"end_turn",
+            "usage":{"input_tokens":input,"output_tokens":10,"cache_read_input_tokens":90}}})
+        .to_string()
+    }
+
+    #[test]
+    fn the_newest_main_chain_turn_sets_the_meter() {
+        let text = format!(
+            "{}\n{}\n{}\n{}\n",
+            turn("claude-opus-4-7", 10, false),
+            turn("claude-opus-4-7", 100_000, false),
+            // A subagent's turn and a half-written line are not the main chat.
+            turn("claude-haiku-4-5", 5, true),
+            r#"{"type":"assistant","message":{"model":"x""#,
+        );
+        let context = context(text.as_bytes()).unwrap();
+        assert_eq!(100_100, context.tokens);
+        assert_eq!(200_000, context.context_window);
+        assert!((context.percent - 50.05).abs() < 1e-9);
+        assert_eq!(
+            ("claude-opus-4-7", Some("high")),
+            (context.model.as_str(), context.effort.as_deref())
+        );
+        let wire = serde_json::to_value(&context).unwrap();
+        assert_eq!(200_000, wire["contextWindow"]);
+    }
+
+    #[test]
+    fn the_one_million_window_is_named_or_proven() {
+        assert_eq!(
+            Some(WINDOW),
+            context_window("claude-sonnet-4-6", None, 150_000)
+        );
+        assert_eq!(
+            Some(WINDOW_1M),
+            context_window("claude-sonnet-4-6", Some("claude-sonnet-4-6[1m]"), 1)
+        );
+        assert_eq!(
+            Some(WINDOW_1M),
+            context_window("claude-sonnet-4-6", None, 250_000)
+        );
+        // Not a Claude model (a proxied one): no window is guessed.
+        assert_eq!(None, context_window("glm-5", None, 10));
+        assert!(context(turn("glm-5", 10, false).as_bytes()).is_none());
+        assert!(context(b"").is_none());
     }
 }

@@ -28,7 +28,9 @@
     "ingress-send.ts",
     "ingress-control.ts",
     "ingress-intercept.ts",
-    "ingress-server.ts"
+    "ingress-server.ts",
+    "pi-compat.ts",
+    "pi-dialogs.ts"
   ],
   "hook_entry_points": ["herdline-core.ts", "herdline-ingress.ts"],
   "label_keys": [

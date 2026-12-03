@@ -555,6 +555,9 @@ class Connection internal constructor(
     /** The controls of an ordinary OMP in [pane] (model, thinking, context, commands); one object per pane. */
     fun control(pane: String): OmpControl = panes.control(pane)
 
+    /** The model controls of an OpenCode or Kilo in [pane] (model, effort, context); one object per pane. */
+    fun serverControl(pane: String): ServerAgentControl = panes.serverControl(pane)
+
     /** Points [pane]'s controls at the OMP instance Chat reads there; null where it has no controllable one. */
     fun bindControl(pane: String, target: ComposerTarget?) = panes.bindControl(pane, target)
 

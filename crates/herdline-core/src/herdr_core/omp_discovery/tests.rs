@@ -1,19 +1,37 @@
-use super::{Action, command, reply};
+use super::{Action, command, input, reply};
 use serde_json::Value;
+use std::io::Write;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 use std::process::Command;
+use std::process::Stdio;
+
+/// Runs the exact host command for [action] with its stdin payloads.
+fn run(action: Action, setup: impl FnOnce(&mut Command)) -> std::process::Output {
+    let mut child = Command::new("sh");
+    child
+        .arg("-c")
+        .arg(command(action))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped());
+    setup(&mut child);
+    let mut child = child.spawn().unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(&input(action))
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
 
 /// The exact host command, as the SSH account with [home] and no OMP overrides.
 fn host(home: &Path, action: Action) -> Value {
-    let output = Command::new("sh")
-        .arg("-c")
-        .arg(command(action))
-        .env("HOME", home)
-        .env_remove("PI_CODING_AGENT_DIR")
-        .env_remove("PI_CONFIG_DIR")
-        .output()
-        .unwrap();
+    let output = run(action, |c| {
+        c.env("HOME", home)
+            .env_remove("PI_CODING_AGENT_DIR")
+            .env_remove("PI_CONFIG_DIR");
+    });
     serde_json::from_slice(
         &reply(output.status.code().map(|c| c as u32), &output.stdout).into_bytes(),
     )
@@ -57,7 +75,9 @@ fn install_is_private_idempotent_and_reported() {
             "ingress-server.ts",
             "ingress-wire.ts",
             "live-subagents.ts",
-            "package.json"
+            "package.json",
+            "pi-compat.ts",
+            "pi-dialogs.ts"
         ])
     );
     assert_eq!(mode(&folder), 0o700);
@@ -191,13 +211,10 @@ fn without_omp_set_up_nothing_is_created() {
 #[test]
 fn an_override_agent_folder_is_refused() {
     let home = omp_home();
-    let output = Command::new("sh")
-        .arg("-c")
-        .arg(command(Action::Install))
-        .env("HOME", home.path())
-        .env("PI_CODING_AGENT_DIR", home.path().join("elsewhere"))
-        .output()
-        .unwrap();
+    let output = run(Action::Install, |c| {
+        c.env("HOME", home.path())
+            .env("PI_CODING_AGENT_DIR", home.path().join("elsewhere"));
+    });
     let answer: Value = serde_json::from_str(&reply(Some(0), &output.stdout)).unwrap();
     assert_eq!(answer["state"], "error");
     assert_eq!(

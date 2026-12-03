@@ -361,6 +361,8 @@ data class TranscriptPage(
     val hasOlder: Boolean = start > 0,
     /** OMP's current todo list as of the newest line this read holds (wire `todos`); null when it holds none. */
     val todos: List<TranscriptTodoPhase>? = null,
+    /** Claude Code's context fill as of the newest turn this read holds (wire `context`); null when it holds none. */
+    val context: OmpContext? = null,
 ) {
     companion object {
         /**
@@ -381,6 +383,9 @@ data class TranscriptPage(
                 entries = json.optJSONArray("entries").objects().map(TranscriptEntry::parse),
                 hasOlder = json.optBoolean("has_older", json.getLong("start") > 0),
                 todos = json.optJSONArray("todos")?.objects()?.map(TranscriptTodoPhase::parse)?.take(MAX_TODO_PHASES),
+                context = json.optJSONObject("context")?.let { c ->
+                    OmpContext(c.optLong("tokens", -1).takeIf { it >= 0 }, c.optLong("contextWindow", -1).takeIf { it > 0 }, c.optDouble("percent").takeIf { !it.isNaN() })
+                },
             )
         }
     }

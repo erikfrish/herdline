@@ -40,10 +40,12 @@ fn request_ids_are_the_ones_the_app_makes() {
 fn engines_route_by_the_agent_the_instance_names() {
     assert_eq!(Engine::Codex, engine(&codex()));
     assert_eq!(Engine::OpenCode, engine(&opencode()));
-    // Anything else goes to the caller's validated PTY route, as a bare
-    // report of absence, never a guessed call.
+    // Claude has its own dialog engine; the rest go to the caller's
+    // validated PTY route, as a bare report of absence, never a guessed call.
     let mut instance = codex();
     instance.agent = Agent::Claude;
+    assert_eq!(Engine::Claude, engine(&instance));
+    instance.agent = Agent::Pi;
     assert_eq!(Engine::Pty, engine(&instance));
     instance.agent = Agent::Kilo;
     assert_eq!(Engine::Kilo, engine(&instance));
@@ -624,4 +626,117 @@ fn a_step_gets_the_pane_root_from_the_report_the_gate_verified()
         "refused_changed"
     );
     Ok(())
+}
+
+/// The host step of one Claude dialog op, run as the SSH account `home`
+/// would run it, in the words `control_reply` reads.
+fn claude_host(home: &std::path::Path, op: &str, payload: &str) -> String {
+    let output = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(claude_step(op, "w1:p1", payload))
+        .env("HOME", home)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+fn claude_request(home: &std::path::Path, id: &str, body: Value) {
+    let folder = home.join(".herdline-chat/claude/panes/w1_p1");
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut request = json!({
+        "id": id, "kind": "permission", "tool_name": "Bash", "detail": "ls",
+        "options": ["once", "always", "reject"], "created": 1.0,
+        "expires": 4_000_000_000.0, "hook_pid": std::process::id(),
+    });
+    request
+        .as_object_mut()
+        .unwrap()
+        .extend(body.as_object().unwrap().clone());
+    std::fs::write(folder.join(format!("{id}.json")), request.to_string()).unwrap();
+}
+
+#[test]
+fn claude_dialogs_come_from_the_hooks_sidecar_in_the_words_kotlin_reads() {
+    let home = tempfile::tempdir().unwrap();
+    let permission = "per_aaaaaaaaaaaaaaaaaaaaaaaa";
+    let question = "que_bbbbbbbbbbbbbbbbbbbbbbbb";
+    claude_request(home.path(), permission, json!({}));
+    claude_request(
+        home.path(),
+        question,
+        json!({"kind": "question", "created": 2.0, "questions": [{
+            "question": "Which db?", "header": "DB", "multiSelect": false,
+            "options": [{"label": "pg", "description": ""}]}]}),
+    );
+    let word = claude_host(home.path(), "dialogs", "{}");
+    let reply = control_reply(&word, Op::Dialogs, ID, "").unwrap();
+    assert_eq!(reply["endpoint"], "live");
+    let dialogs = reply["dialogs"].as_array().unwrap();
+    assert_eq!(dialogs.len(), 2);
+    assert_eq!(
+        (dialogs[0]["dialogId"].as_str(), dialogs[0]["kind"].as_str()),
+        (Some(permission), Some("permission"))
+    );
+    assert_eq!(
+        (dialogs[1]["dialogId"].as_str(), dialogs[1]["kind"].as_str()),
+        (Some(question), Some("form"))
+    );
+    // Listing marks the phone attached, which is what lets the hook wait.
+    assert!(home.path().join(".herdline-chat/claude/attached").exists());
+
+    // The answer lands once, as the hook reads it; a second one is `answered`.
+    let word = claude_host(
+        home.path(),
+        "submit",
+        &json!({"dialogId": permission, "decision": "once"}).to_string(),
+    );
+    assert_eq!(
+        control_reply(&word, Op::DialogSubmit, ID, permission).unwrap(),
+        json!({"endpoint": "live", "dialogId": permission, "result": "submitted"})
+    );
+    let answer = std::fs::read_to_string(home.path().join(format!(
+        ".herdline-chat/claude/panes/w1_p1/{permission}.answer.json"
+    )))
+    .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&answer).unwrap(),
+        json!({"decision": "once"})
+    );
+    let word = claude_host(
+        home.path(),
+        "submit",
+        &json!({"dialogId": permission, "decision": "reject"}).to_string(),
+    );
+    let reply = control_reply(&word, Op::DialogSubmit, ID, permission).unwrap();
+    assert_eq!(
+        (reply["result"].as_str(), reply["settled"].as_str()),
+        (Some("not_open"), Some("answered"))
+    );
+
+    // A decision the request does not offer is invalid, nothing written.
+    let word = claude_host(
+        home.path(),
+        "submit",
+        &json!({"dialogId": question, "answer": {"q0": ["pg", "x"]}}).to_string(),
+    );
+    assert_eq!(
+        control_reply(&word, Op::DialogSubmit, ID, question).unwrap()["result"],
+        "invalid"
+    );
+    let word = claude_host(
+        home.path(),
+        "cancel",
+        &json!({"dialogId": question}).to_string(),
+    );
+    assert_eq!(
+        control_reply(&word, Op::DialogCancel, ID, question).unwrap()["result"],
+        "cancelled"
+    );
+}
+
+#[test]
+fn claude_dialog_ids_are_the_ones_the_hook_makes() {
+    assert!(valid_permission_id("per_0123456789abcdef01234567"));
+    assert!(valid_form_id("que_0123456789abcdef01234567"));
 }

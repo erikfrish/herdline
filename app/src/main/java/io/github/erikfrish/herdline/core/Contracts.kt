@@ -14,7 +14,7 @@ object Contracts {
     const val INGRESS_CUSTOM_TYPE: String = "herdline-ingress"
     const val INGRESS_WIRE_VERSION: Long = 1L
     val IMAGE_MIME_TYPES: List<String> = listOf("image/png", "image/jpeg", "image/gif", "image/webp")
-    val HOOK_FILES: List<String> = listOf("herdline-core.ts", "herdline-ingress.ts", "live-subagents.ts", "herdline-dialogs.ts", "herdline-constants.json", "ingress-wire.ts", "ingress-roles.ts", "ingress-records.ts", "ingress-send.ts", "ingress-control.ts", "ingress-intercept.ts", "ingress-server.ts")
+    val HOOK_FILES: List<String> = listOf("herdline-core.ts", "herdline-ingress.ts", "live-subagents.ts", "herdline-dialogs.ts", "herdline-constants.json", "ingress-wire.ts", "ingress-roles.ts", "ingress-records.ts", "ingress-send.ts", "ingress-control.ts", "ingress-intercept.ts", "ingress-server.ts", "pi-compat.ts", "pi-dialogs.ts")
     val HOOK_ENTRY_POINTS: List<String> = listOf("herdline-core.ts", "herdline-ingress.ts")
     val LABEL_KEYS: List<String> = listOf("herdline.agent", "herdline.session_file", "herdline.session_id", "herdline.pid", "herdline.parent")
     val REFUSAL_REASONS: List<String> = listOf("instance_changed", "dialog_open", "collab", "collab_state_unknown", "too_large", "unsupported_type", "empty", "dropped", "agent_working", "agent_idle", "unsupported")

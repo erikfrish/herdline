@@ -156,6 +156,7 @@ fn response(reply: &Value, expect: &Identity, read: Read, reset: bool) -> Result
         has_older: start > 0,
         entries,
         todos: None,
+        context: None,
     })
 }
 

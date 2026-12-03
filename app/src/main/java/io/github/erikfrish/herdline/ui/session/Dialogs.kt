@@ -108,6 +108,9 @@ internal fun PromptDialog(
 /** The New tab launcher that stages Herdline's Chat extensions and starts OMP with them. */
 internal const val HERDLINE_OMP = "herdline-omp"
 
+/** The launcher for herdr-app's omp-native panel, offered only where that mod is installed. */
+internal const val OMP_NATIVE = "omp-native"
+
 /** Creates exactly once, then opens the reply's pane before any explicitly selected agent starts; starts on [kind] if offered. */
 @Composable
 private fun NewTabDialog(
@@ -134,9 +137,11 @@ private fun NewTabDialog(
         discovering = false
     }
     @Composable
-    fun launcherLabel(launcher: AgentLauncher): String = if (launcher.kind == HERDLINE_OMP) {
-        stringResource(R.string.new_tab_omp_chat)
-    } else launcher.label
+    fun launcherLabel(launcher: AgentLauncher): String = when (launcher.kind) {
+        HERDLINE_OMP -> stringResource(R.string.new_tab_omp_chat)
+        OMP_NATIVE -> stringResource(R.string.new_tab_omp_native)
+        else -> launcher.label
+    }
     val create = {
         if (!attempted) {
             attempted = true
@@ -186,7 +191,13 @@ private fun NewTabDialog(
                     }
                 }
                 Text(
-                    stringResource(if (selected == HERDLINE_OMP) R.string.new_tab_omp_chat_help else R.string.new_tab_program_help),
+                    stringResource(
+                        when (selected) {
+                            HERDLINE_OMP -> R.string.new_tab_omp_chat_help
+                            OMP_NATIVE -> R.string.new_tab_omp_native_help
+                            else -> R.string.new_tab_program_help
+                        },
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                 )
                 if (discovering) Text(stringResource(R.string.new_tab_discovering), style = MaterialTheme.typography.bodySmall)

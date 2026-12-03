@@ -93,6 +93,13 @@ impl Agent {
         !matches!(self, Self::Omp | Self::Pi | Self::Claude | Self::Codex)
     }
 
+    /// Whether the agent runs the Herdline Chat hook (host/omp), whose
+    /// per-session endpoint carries Send, Stop and the control requests:
+    /// OMP, and Pi, which OMP forked.
+    pub const fn has_endpoint(self) -> bool {
+        matches!(self, Self::Omp | Self::Pi)
+    }
+
     /// Whether Stop is not a key but the agent's own control endpoint
     /// (OpenCode and Kilo are steered over their servers).
     pub const fn stops_by_endpoint(self) -> bool {

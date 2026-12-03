@@ -14,12 +14,16 @@ const SCRIPT: &str = crate::host_assets::HERDR_OMP_DISCOVERY;
 const WAIT: Duration = Duration::from_secs(20);
 const ROOM: usize = 16 * 1024;
 
-/// What the user asked the host for.
+/// What the user asked the host for: the integration in OMP's extension
+/// discovery, or the same in Pi's (`~/.pi/agent/extensions`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     Status,
     Install,
     Uninstall,
+    PiStatus,
+    PiInstall,
+    PiUninstall,
 }
 
 impl Action {
@@ -28,6 +32,9 @@ impl Action {
             "status" => Ok(Self::Status),
             "install" => Ok(Self::Install),
             "uninstall" => Ok(Self::Uninstall),
+            "pi:status" => Ok(Self::PiStatus),
+            "pi:install" => Ok(Self::PiInstall),
+            "pi:uninstall" => Ok(Self::PiUninstall),
             _ => Err(Error::BadReply),
         }
     }
@@ -37,20 +44,39 @@ impl Action {
             Self::Status => "status",
             Self::Install => "install",
             Self::Uninstall => "uninstall",
+            Self::PiStatus => "pi:status",
+            Self::PiInstall => "pi:install",
+            Self::PiUninstall => "pi:uninstall",
         }
     }
 }
 
-/// The host command for `action`: the fixed script with the app's own
-/// runtime files, the ones its managed launch stages, as payloads.
+fn takes_files(action: Action) -> bool {
+    !matches!(action, Action::Uninstall | Action::PiUninstall)
+}
+
+/// The host command for `action`: the fixed script, which reads the app's
+/// own runtime files (see [`input`]) from stdin when it takes any.
 pub(crate) fn command(action: Action) -> String {
     let mut command = format!("python3 -c {} {}", shell_quote(SCRIPT), action.word());
-    if action != Action::Uninstall {
-        for (_, payload) in crate::host_assets::OMP_RUNTIME {
-            command.push_str(&format!(" '{}'", STANDARD.encode(payload)));
-        }
+    if takes_files(action) {
+        command.push_str(" -");
     }
     command
+}
+
+/// The runtime files the managed launch stages, one base64 payload per
+/// line: together they outgrow one command argument (128 KiB).
+pub(crate) fn input(action: Action) -> Vec<u8> {
+    if !takes_files(action) {
+        return Vec::new();
+    }
+    let mut text = String::new();
+    for (_, payload) in crate::host_assets::OMP_RUNTIME {
+        text.push_str(&STANDARD.encode(payload));
+        text.push('\n');
+    }
+    text.into_bytes()
 }
 
 /// The script's one JSON line, or an `error` line carrying exactly what the
@@ -73,7 +99,7 @@ pub(crate) fn reply(exit_status: Option<u32>, output: &[u8]) -> String {
 
 /// Runs `action` on the host over `exec`. Blocks on the host.
 pub fn run(exec: &Exec, action: Action) -> Result<String> {
-    let output = exec.run(command(action), WAIT, ROOM)?;
+    let output = exec.run_stdin(command(action), input(action), WAIT, ROOM)?;
     Ok(reply(output.exit_status, &output.tail))
 }
 

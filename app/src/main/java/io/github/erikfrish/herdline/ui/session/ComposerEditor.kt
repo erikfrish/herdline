@@ -174,8 +174,10 @@ internal fun Editor(
     val tspView = agent?.tspView ?: TspView.Unavailable
     val tspOn = agent?.controls is AgentControls.Tsp
     val control = agent?.control
-    val controlModels = agent?.models
     val controlOn = agent?.controls is AgentControls.Control
+    // The model bar and picker: OMP's control line or an OpenCode/Kilo server, both an AgentControl.
+    val barControl = agent?.barControl
+    val barModels = agent?.barModels
     var modelSheet by remember(key) { mutableStateOf(false) }
 
     // What a tap decides by is what is drawn now.
@@ -790,7 +792,7 @@ internal fun Editor(
     // The To-line names the node first, qualified as Inbox and Tabs do when two share a name (W10152).
     val toHost = hostLabels((context.applicationContext as? HerdlineApp)?.connections?.collectAsState()?.value?.values?.map { it.node }.orEmpty())[connection.node.id]
         ?: connection.node.title
-    if (modelSheet && controlOn && control != null) OmpModelSheet(control, rememberTspColors(accent)) { modelSheet = false }
+    if (modelSheet && barControl != null) OmpModelSheet(barControl, rememberTspColors(accent)) { modelSheet = false }
     ComposerBand(
         value = value,
         onValueChange = controller::edit,
@@ -844,14 +846,14 @@ internal fun Editor(
                 { TspBarParts(tspComposer(tspView.dock), tspLive, rememberTspColors(accent)) }
             }
             // While an ask is open the model chip and cost give way to the card.
-            controlOn && control != null && control.dialogs.value.isEmpty() -> {
+            barControl != null && (control == null || control.dialogs.value.isEmpty()) -> {
                 {
                     val scope = rememberCoroutineScope()
-                    OmpControlBar(control, controlModels, chatKept?.history?.entries, rememberTspColors(accent), onModel = { modelSheet = true }, onEffort = { scope.launch { control.cycleThinking() } })
+                    OmpControlBar(barControl, barModels, chatKept?.history?.entries, rememberTspColors(accent), onModel = { modelSheet = true }, onEffort = { scope.launch { barControl.cycleThinking() } })
                 }
             }
             // Any other agent in Chat: the model its last reply recorded and the session's cost, read-only.
-            !tspOn && !controlOn && chatKept?.history?.entries?.let { chatFooterData(it).model } != null -> {
+            !tspOn && barControl == null && chatKept?.history?.entries?.let { chatFooterData(it).model } != null -> {
                 { ChatReadOnlyBar(chatKept?.history?.entries, rememberTspColors(accent)) }
             }
             else -> null

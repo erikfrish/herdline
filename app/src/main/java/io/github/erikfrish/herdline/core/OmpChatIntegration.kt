@@ -26,7 +26,7 @@ data class OmpChatIntegration(
                 "absent" -> State.Absent
                 "installed" -> State.Installed
                 "outdated" -> State.Outdated
-                "error" -> State.Error
+                "error", "disabled" -> State.Error
                 else -> throw JSONException("unknown state $word")
             }
             val files = reply.optJSONArray("files")
@@ -45,10 +45,22 @@ data class OmpChatIntegration(
  * uninstall run only because the user asked. A running OMP is not changed:
  * it loads the integration at its next start. Waits on the host off the
  * caller's thread. A failure to reach the host is a [Result.failure],
- * never taken for [OmpChatIntegration.State.Absent].
+ * never taken for [OmpChatIntegration.State.Absent]. With [pi] it is the
+ * integration in Pi's own extension discovery (`~/.pi/agent/extensions`).
  */
-suspend fun Connection.ompChatIntegration(action: OmpChatIntegration.Action): Result<OmpChatIntegration> = withContext(io) {
+suspend fun Connection.ompChatIntegration(action: OmpChatIntegration.Action, pi: Boolean = false): Result<OmpChatIntegration> = withContext(io) {
     val session = link()
     if (session == 0L) return@withContext Result.failure(notConnected())
-    hostCall { OmpChatIntegration.parse(link.ompChatIntegration(session, action.wire)) }
+    hostCall { OmpChatIntegration.parse(link.ompChatIntegration(session, if (pi) "pi:${action.wire}" else action.wire)) }
+}
+
+/**
+ * The Claude Code hook on the host that answers Claude's permission prompts and questions from the
+ * phone (`~/.claude`), as [Connection.ompChatIntegration] does for OMP: the same reply shape. Status is a
+ * read; install and uninstall run only because the user asked. Never taken for absent on a failure.
+ */
+suspend fun Connection.claudeChatIntegration(action: OmpChatIntegration.Action): Result<OmpChatIntegration> = withContext(io) {
+    val session = link()
+    if (session == 0L) return@withContext Result.failure(notConnected())
+    hostCall { OmpChatIntegration.parse(link.claudeChatIntegration(session, action.wire)) }
 }

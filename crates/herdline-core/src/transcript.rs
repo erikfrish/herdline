@@ -295,6 +295,11 @@ pub struct Response {
     /// OMP's current todo list as of the newest line read; absent when these lines carry none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub todos: Option<Vec<todos::Phase>>,
+    /// Claude Code's context fill as of the newest turn read, from the
+    /// transcript's last assistant usage; absent for other agents and for
+    /// lines without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context: Option<claude::Context>,
 }
 
 /// One image's bytes as base64, or why there are none.
@@ -719,6 +724,11 @@ fn page(exec: &Exec, source: BackendSource<'_>, request: &Request) -> Result<Res
                 } else {
                     None
                 };
+                let context = if identity.agent == Agent::Claude {
+                    claude::context(lines)
+                } else {
+                    None
+                };
                 return Ok(Response {
                     identity,
                     status,
@@ -730,6 +740,7 @@ fn page(exec: &Exec, source: BackendSource<'_>, request: &Request) -> Result<Res
                     has_older: start > 0,
                     entries,
                     todos,
+                    context,
                 });
             }
             Plan::Rewritten => {

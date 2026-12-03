@@ -347,9 +347,10 @@ fn run_json(
     }
 }
 
-/// Whether `request` can go to an endpoint whose OMP lacks the queue and
+/// Whether `request` can go to an endpoint whose agent lacks the queue and
 /// dialog hooks: a send (a steer only where it says it steers), the status
-/// of one, or the state; nothing else needs a missing hook less.
+/// of one, the state, or a stop where it lists one; nothing else needs a
+/// missing hook less.
 fn basic_route(request: &Request, endpoint: &Endpoint) -> bool {
     let has = |cap: &str| endpoint.caps.iter().any(|c| c == cap);
     match request.op {
@@ -358,6 +359,8 @@ fn basic_route(request: &Request, endpoint: &Endpoint) -> bool {
                 && (request.deliver_as != Some(DeliverAs::Steer) || has("steer_basic"))
         }
         Op::Status | Op::State => has("send_basic"),
+        // Pi has no queue to list but stops a turn through its own abort.
+        Op::Abort => endpoint.ops.iter().any(|op| op == "abort"),
         _ => false,
     }
 }
@@ -985,6 +988,7 @@ fn rsplit<'a>(bytes: &'a [u8], marker: &[u8]) -> Option<(&'a [u8], &'a [u8])> {
 
 mod control;
 pub(crate) use control::failed as control_failed;
+pub(crate) use control::ControlOp;
 pub use control::{Control, control};
 
 #[cfg(test)]
