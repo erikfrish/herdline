@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10217,
-    "versionName": "0.6.163",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.163/herdline-0.6.163.apk",
-    "sha256": "ba737f3b1976d82e11dc75305005a22dcc93dff8be713b4e7ce7bde9eed3168c",
-    "size": 28903130,
+    "versionCode": 10218,
+    "versionName": "0.6.164",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.164/herdline-0.6.164.apk",
+    "sha256": "8c561f2f325f0cfcb284b7de1acf265ab1521618e325b1825a48414df35116da",
+    "size": 29104938,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against a sandboxed herdr-core, classic Herdr and mock agents (real pi 1.7.0 with a mock model); no live-host QA"
+      "reason": "Emulator-checked against a sandboxed herdr-core with fake claude/codex/grok/gemini processes and a mock OMP; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- Restart session works on classic Herdr and for Pi: the agent quits and comes back on the same session with the current Herdline hook.\n- After Install Chat, a Restart session button replaces the manual steps.\n- Restart resumes the session the agent is on now, also for an agent started without a session flag.\n- Hermes started through OMH (Oh My Hermes) reads in Chat on classic Herdr, like plain Hermes.",
-      "zh": "- “重启会话”可在经典 Herdr 和 Pi 上使用：智能体退出后以当前 Herdline 钩子恢复同一会话。\n- 安装聊天后，用“重启会话”按钮代替手动步骤。\n- 重启会恢复智能体当前所在的会话，即使启动时未指定会话参数。\n- 在经典 Herdr 上，经 OMH（Oh My Hermes）启动的 Hermes 也能像普通 Hermes 一样在聊天中阅读。"
+      "en": "- herdr-core: Chat for Claude Code, Codex, Grok, Copilot, Qwen, Kimi, Gemini, Hermes (also through OMH), and OpenCode/Kilo started with a session or beside their server. Herdline proves which session the agent in the pane holds and says so plainly when it can't tell.\n- Claude Code on herdr-core: send, Stop and the permission card from the phone; Codex: send and Stop.",
+      "zh": "- herdr-core：支持 Claude Code、Codex、Grok、Copilot、Qwen、Kimi、Gemini、Hermes（含经 OMH 启动）以及带会话参数或与其服务器同在的 OpenCode/Kilo 的聊天。Herdline 会确认窗格中智能体所用的会话，无法确认时会明确说明。\n- herdr-core 上的 Claude Code：可在手机上发送、停止并处理权限卡片；Codex：发送和停止。"
     }
   }
 }
