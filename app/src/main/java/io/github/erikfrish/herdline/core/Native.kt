@@ -179,6 +179,13 @@ object Native {
     external fun claudeChatIntegration(id: Long, action: String): String
 
     /**
+     * `status`, `install` or `uninstall` of Herdline's Gemini launcher and session hook on the
+     * host (`~/.herdline/gemini`, `~/.local/bin/gemini`, `~/.gemini/settings.json`); one JSON line
+     * with the same shape as [claudeChatIntegration]. Blocks on the host.
+     */
+    external fun geminiChatIntegration(id: Long, action: String): String
+
+    /**
      * Opens one attachment upload over an SSH exec with stdin into the
      * host's private staging directory (see docs/attachments.md). Answers
      * `{"outcome":"open","upload":N}` or a refusal; blocks.

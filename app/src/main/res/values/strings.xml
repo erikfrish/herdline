@@ -278,6 +278,8 @@
         <item quantity="other">%1$d nodes</item>
     </plurals>
     <string name="chat_claude_hook_hint">Answer Claude\'s permission prompts from the phone</string>
+    <string name="chat_gemini_launcher_hint">Read Gemini\'s sessions in Chat</string>
+    <string name="chat_gemini_launcher_install">Install</string>
     <string name="chat_claude_hook_install">Install</string>
     <string name="chat_codex_attach_hint">Codex was started outside Herdline, so it is read-only here. A Codex started from the New tab can be controlled from the phone.</string>
 </resources>

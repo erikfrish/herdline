@@ -108,7 +108,13 @@ struct State {
     blobs: BTreeMap<String, Value>,
     /// Why the link ended, once it has.
     error: Option<&'static str>,
+    /// The host's newest answers to prompts, by request id: `None` when it
+    /// took the prompt, else its reason.
+    answers: Vec<(String, Option<String>)>,
 }
+
+/// Answers kept; a prompt waits for its own within seconds.
+const ANSWERS_KEPT: usize = 8;
 
 impl State {
     /// Applies one host message; true when anything the view shows may have
@@ -171,6 +177,17 @@ impl State {
                     return false;
                 };
                 self.blobs.insert(id.to_owned(), message["path"].clone());
+            }
+            "prompt" => {
+                let Some(id) = message["id"].as_str() else {
+                    return false;
+                };
+                let took = message["ok"].as_bool() == Some(true);
+                let reason = (!took).then(|| message["reason"].as_str().unwrap_or("").to_owned());
+                if self.answers.len() == ANSWERS_KEPT {
+                    self.answers.remove(0);
+                }
+                self.answers.push((id.to_owned(), reason));
             }
             _ => return false,
         }
@@ -271,6 +288,19 @@ impl Shared {
         state.rev += 1;
         self.changed.notify_all();
     }
+}
+
+/// How a host took a prompt sent over a link.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Prompted {
+    /// Nothing was written: the link is gone.
+    Unsent,
+    /// It went to omp's composer.
+    Took,
+    /// The host refused it, for this reason (`no_composer`, `draft`, ...).
+    Refused(String),
+    /// Written, no answer: it may have gone.
+    Unanswered,
 }
 
 /// One authenticated connection to a host.
@@ -386,6 +416,34 @@ impl Link {
             self.close();
         }
         written.is_ok()
+    }
+
+    /// One prompt to omp's live composer through the host, answered within
+    /// `wait` or [`Prompted::Unanswered`].
+    pub fn prompt(&self, id: &str, text: &str, wait: Duration) -> Prompted {
+        if !self.send(&json!({"t": "prompt", "id": id, "text": text}).to_string()) {
+            return Prompted::Unsent;
+        }
+        let deadline = Instant::now() + wait;
+        let mut state = lock(&self.shared.state);
+        loop {
+            if let Some((_, reason)) = state.answers.iter().find(|(answered, _)| answered == id) {
+                return match reason {
+                    None => Prompted::Took,
+                    Some(reason) => Prompted::Refused(reason.clone()),
+                };
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() || state.error.is_some() {
+                return Prompted::Unanswered;
+            }
+            state = self
+                .shared
+                .changed
+                .wait_timeout(state, left)
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .0;
+        }
     }
 
     /// Ends the connection; a waiting poll returns.

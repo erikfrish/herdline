@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.erikfrish.herdline.core.claudeChatIntegration
+import io.github.erikfrish.herdline.core.geminiChatIntegration
 import kotlinx.coroutines.launch
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.Connection
@@ -272,13 +273,17 @@ internal fun ChatSessionFooter(connection: Connection, pane: String, memory: Cha
     val notAttached by agent.server.notAttached.collectAsState()
     // Claude Code: its permission prompts from the phone (hook), and the meter from its transcript's last turn.
     val claude = history?.identity?.agent == "claude"
-    if (history == null && !tspView.available && barControl == null) return
+    // A Gemini pane has no history until Herdline's launcher binds it: the hint below is for exactly that pane.
+    val shellView by connection.view.collectAsState()
+    val gemini = history?.identity?.agent == "gemini" || shellView?.agentIn(pane)?.agent.equals("gemini", ignoreCase = true)
+    if (history == null && !tspView.available && barControl == null && !gemini) return
     val state by connection.state.collectAsState()
     val cached = state !is Connection.State.Connected || kept.read.problem != null
     val motion = motionAllowed()
     val tspColors = rememberTspColors(colors.accent)
     Column(Modifier.fillMaxWidth()) {
         if (claude) ClaudeHookHint(connection, colors)
+        if (gemini) GeminiLauncherHint(connection, colors)
         if (history?.identity?.agent == "codex" && notAttached) {
             Text(
                 stringResource(R.string.chat_codex_attach_hint),
@@ -324,5 +329,28 @@ private fun ClaudeHookHint(connection: io.github.erikfrish.herdline.core.Connect
                 setup = io.github.erikfrish.herdline.ui.session.askChatSetup(install = true) { connection.claudeChatIntegration(it) }
             }
         }, modifier = Modifier.testTag("chat:claude_hook_install")) { Text(stringResource(R.string.chat_claude_hook_install)) }
+    }
+}
+
+/**
+ * One quiet line on a Gemini pane while Herdline's launcher and session hook are absent or outdated on the host: without them
+ * Chat cannot tell which session the pane runs. Install runs only on the tap.
+ */
+@Composable
+private fun GeminiLauncherHint(connection: io.github.erikfrish.herdline.core.Connection, colors: ChatColors) {
+    var setup by remember(connection) { mutableStateOf<io.github.erikfrish.herdline.ui.session.ChatSetup>(io.github.erikfrish.herdline.ui.session.ChatSetup.Unknown) }
+    androidx.compose.runtime.LaunchedEffect(connection) {
+        setup = io.github.erikfrish.herdline.ui.session.askChatSetup(install = false) { connection.geminiChatIntegration(it) }
+    }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    if (setup != io.github.erikfrish.herdline.ui.session.ChatSetup.Absent && setup != io.github.erikfrish.herdline.ui.session.ChatSetup.Outdated) return
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp).testTag("chat:gemini_launcher_hint"), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Text(stringResource(R.string.chat_gemini_launcher_hint), color = colors.muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+        TextButton(onClick = {
+            scope.launch {
+                setup = io.github.erikfrish.herdline.ui.session.ChatSetup.Installing
+                setup = io.github.erikfrish.herdline.ui.session.askChatSetup(install = true) { connection.geminiChatIntegration(it) }
+            }
+        }, modifier = Modifier.testTag("chat:gemini_launcher_install")) { Text(stringResource(R.string.chat_gemini_launcher_install)) }
     }
 }

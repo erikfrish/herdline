@@ -13,6 +13,7 @@ mod detect;
 pub(crate) mod doc;
 mod docindex;
 mod edits;
+pub(crate) mod gemini_launcher;
 pub mod identity;
 pub(crate) mod keys;
 pub(crate) mod layout;
@@ -95,6 +96,8 @@ const RESTART_POLL: Duration = Duration::from_millis(250);
 const READ_WAIT: Duration = Duration::from_secs(10);
 /// A failed TSP open is not retried sooner than this.
 const TSP_RETRY: Duration = Duration::from_secs(2);
+/// How long a first prompt waits for the host to say whether omp's composer took it.
+const TSP_PROMPT_WAIT: Duration = Duration::from_secs(5);
 /// `terminal.interrupt` watches 10 s for an effect before it answers.
 const STOP_SECS: u64 = 10;
 const STOP_WAIT: Duration = Duration::from_secs(STOP_SECS + 5);
@@ -231,6 +234,9 @@ struct PaneIndex {
     /// Panes whose live terminal runs an OMP without hook labels, by pane:
     /// their terminal address. Chat only reads these, through the probe.
     hookless: HashMap<String, String>,
+    /// omp-native blocks whose OMP has no session yet, by pane: the host's
+    /// stand-in instance, which Chat follows and prompts through.
+    waiting: HashMap<String, transcript::Core>,
     /// Every terminal pane, by pane: its terminal address.
     terminals: HashMap<String, String>,
     /// Panes whose terminal this phone holds interactively.
@@ -461,6 +467,13 @@ impl Core {
         omp_discovery::run(&self.exec()?, omp_discovery::Action::parse(action)?)
     }
 
+    /// Herdline's Gemini launcher and session hook on the host: its status,
+    /// or the install or uninstall asked for, as one JSON line of
+    /// [`gemini_launcher`]. Blocks on the host.
+    pub fn gemini_chat_integration(&self, action: &str) -> Result<String> {
+        gemini_launcher::run(&self.exec()?, gemini_launcher::Action::parse(action)?)
+    }
+
     /// The Herdline hook in Claude Code's settings on the host: its status,
     /// or the install or uninstall asked for, as one JSON line of
     /// [`claude_hook`]. Blocks on the host.
@@ -492,7 +505,7 @@ impl Core {
     /// the OMP pid), is its confirmed claim until OMP writes its session
     /// file: a first prompt need not wait for one.
     fn current_identity(&self, pane: &str) -> Option<transcript::Identity> {
-        let core = self.instance(pane)?;
+        let core = self.native_instance(pane)?;
         if core.run.is_none() {
             return Some(core.identity);
         }
@@ -501,12 +514,63 @@ impl Core {
             Ok(None) if core.host_state.is_some() => return Some(core.identity),
             _ => return None,
         };
-        let latest = self.instance(pane)?;
+        let latest = self.native_instance(pane)?;
         (current.start.is_some()
             && latest.identity == core.identity
             && latest.session_id == core.session_id
             && latest.run == core.run)
             .then_some(current)
+    }
+
+    /// [`Self::instance`], or for an omp-native block whose OMP has no
+    /// session yet, the host's stand-in.
+    fn native_instance(&self, pane: &str) -> Option<transcript::Core> {
+        self.instance(pane)
+            .or_else(|| lock(&self.shared.index).waiting.get(pane).cloned())
+    }
+
+    /// The first prompt of an OMP the omp-native host runs before it has a
+    /// session, over the pane's live link: it has no pid to fence on, and the
+    /// host says whether omp's composer took it. `Ok(false)`: written, never
+    /// answered.
+    fn first_prompt(
+        &self,
+        pane: &str,
+        core: &transcript::Core,
+        receipt: &str,
+        text: &str,
+        attachments: &[attach::Attachment],
+    ) -> std::result::Result<bool, Refusal> {
+        if attachments
+            .iter()
+            .any(|file| file.kind == attach::Kind::Image)
+        {
+            return Err(Refusal::CoreImageNeedsIngress);
+        }
+        let link = lock(&self.shared.tsp).get(pane).cloned();
+        let link = link
+            .filter(|link| link.instance() == &tsp::Instance::of(core) && !link.dead())
+            .ok_or(Refusal::InstanceUnknown)?;
+        let prompted = link.prompt(
+            receipt,
+            &attach::with_files(text, attachments),
+            TSP_PROMPT_WAIT,
+        );
+        tracing::info!(
+            pane,
+            ?prompted,
+            "first prompt sent through the omp-native host"
+        );
+        match prompted {
+            tsp::Prompted::Took => Ok(true),
+            tsp::Prompted::Unanswered => Ok(false),
+            tsp::Prompted::Unsent => Err(Refusal::InstanceUnknown),
+            tsp::Prompted::Refused(reason) => Err(match reason.as_str() {
+                "no_composer" => Refusal::EditorNone,
+                "draft" => Refusal::RemoteDraft,
+                _ => Refusal::EditorUnrecognized,
+            }),
+        }
     }
 
     fn check_instance(
@@ -524,7 +588,8 @@ impl Core {
     pub fn transcript(&self, request: &str) -> Result<String> {
         let exec = self.exec()?;
         let request: transcript::Request = serde_json::from_str(request)?;
-        let response = match self.instance(&request.pane) {
+        let response = match self.native_instance(&request.pane) {
+            Some(core) if core.unwritten() => transcript::Answer::from(transcript::Stop::Pending),
             Some(core) => {
                 transcript::fetch(&exec, transcript::BackendSource::Core(&core), &request)?
             }
@@ -558,7 +623,10 @@ impl Core {
         let wait = Duration::from_millis(wait_ms.min(60_000));
         let unavailable =
             |error: Option<&str>| json!({"rev": 0, "available": false, "error": error}).to_string();
-        let Some(core) = self.instance(pane).filter(|core| core.host_state.is_some()) else {
+        let Some(core) = self
+            .native_instance(pane)
+            .filter(|core| core.host_state.is_some())
+        else {
             self.tsp_close(pane);
             return Ok(unavailable(None));
         };
@@ -599,7 +667,7 @@ impl Core {
     /// One client message to an omp-native pane's host; false when the pane
     /// has no live link for its current instance.
     pub fn tsp_send(&self, pane: &str, message: &str) -> bool {
-        let Some(core) = self.instance(pane) else {
+        let Some(core) = self.native_instance(pane) else {
             return false;
         };
         let link = lock(&self.shared.tsp).get(pane).cloned();
@@ -617,7 +685,29 @@ impl Core {
     /// confirmed claim exactly as through Herdr's report, and the guarded
     /// stop through the core's own interrupt. Blocks on the host.
     pub fn ingress(&self, request: &str) -> Result<String> {
-        chat::ingress(self, serde_json::from_str(request)?)
+        let request: ingress::Request = serde_json::from_str(request)?;
+        // Chat's send to an OMP the omp-native host has no session for yet.
+        if request.op == ingress::Op::Send
+            && request.session == self.shared.session
+            && let Some(core) = self
+                .native_instance(&request.pane)
+                .filter(|core| core.unwritten())
+        {
+            return Ok(
+                match self.first_prompt(
+                    &request.pane,
+                    &core,
+                    &request.id,
+                    &request.text,
+                    &request.attachments,
+                ) {
+                    Ok(true) => ingress::accepted(&request.id),
+                    Ok(false) => ingress::uncertain(&request.id),
+                    Err(reason) => ingress::refused(reason),
+                },
+            );
+        }
+        chat::ingress(self, request)
     }
 
     /// Chat's controls for an OMP in a terminal: commands, models, thinking
@@ -841,7 +931,7 @@ impl Core {
         // (OMP queues it): no box on screen gates it.
         if check.pane_exists
             && self
-                .instance(pane)
+                .native_instance(pane)
                 .is_some_and(|core| core.host_state.is_some())
         {
             let ok = composer::Gate {
@@ -874,7 +964,7 @@ impl Core {
         // image pastes OMP needs. Do not submit an incomplete draft. An
         // omp-native host pastes them itself (below).
         let hosted = self
-            .instance(&request.pane)
+            .native_instance(&request.pane)
             .is_some_and(|core| core.host_state.is_some());
         if request.submit
             && !hosted
@@ -904,6 +994,32 @@ impl Core {
             return Ok(delivery::refused(reason));
         }
         let target = request.target();
+        // The first prompt of an OMP the omp-native host runs, before it has a session: it
+        // has no pid to fence on, so it goes over the live link, which the host answers.
+        if request.submit
+            && let Some(core) = self.native_instance(&request.pane)
+            && core.unwritten()
+        {
+            let receipt = format!("core-{}-{}", self.shared.link, self.shared.next());
+            return Ok(
+                match self.first_prompt(
+                    &request.pane,
+                    &core,
+                    &receipt,
+                    &request.text,
+                    &request.attachments,
+                ) {
+                    Ok(true) => match self.commands.try_send(Command::Answered {
+                        receipt: receipt.clone(),
+                    }) {
+                        Ok(()) => json!({"outcome": "queued", "receipt": receipt}).to_string(),
+                        Err(_) => json!({"outcome": "queued", "receipt": ""}).to_string(),
+                    },
+                    Ok(false) => json!({"outcome": "queued", "receipt": ""}).to_string(),
+                    Err(reason) => delivery::refused(reason),
+                },
+            );
+        }
         // An OMP the omp-native host runs has no terminal: its host takes the prompt, with OMP's
         // own atomic send, which keeps a draft there for recall instead of merging into it.
         if request.submit

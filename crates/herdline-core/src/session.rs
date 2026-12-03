@@ -1060,6 +1060,13 @@ impl Herdr {
         claude_hook::run(&exec, claude_hook::Action::parse(action)?)
     }
 
+    /// See [`crate::herdr_core::gemini_launcher`]. Blocks on the host.
+    pub fn gemini_chat_integration(&self, action: &str) -> Result<String> {
+        use crate::herdr_core::gemini_launcher;
+        let exec = lock(&self.shared.exec).clone().ok_or(Error::NotReady)?;
+        gemini_launcher::run(&exec, gemini_launcher::Action::parse(action)?)
+    }
+
     /// Restart the OMP or Pi in `pane` so it loads the current hook; see
     /// [`restart`]. Blocks on the host for up to about 30 s: call it from a
     /// background thread.
@@ -1152,6 +1159,7 @@ connection! {
     fn host_files(&self, request: &str) -> Result<String>;
     fn omp_chat_integration(&self, action: &str) -> Result<String>;
     fn claude_chat_integration(&self, action: &str) -> Result<String>;
+    fn gemini_chat_integration(&self, action: &str) -> Result<String>;
     fn composer_instance(&self, pane: &str) -> Result<String>;
     fn key(&self, pane: Option<&str>, code: i32, meta: i32, unicode: Option<char>, repeat: bool) -> Result<bool>;
     fn chord(&self, pane: Option<&str>, ch: char, meta: i32) -> Result<()>;
@@ -1315,6 +1323,10 @@ impl Session {
 
     pub fn claude_chat_integration(&self, action: &str) -> Result<String> {
         self.conn()?.claude_chat_integration(action)
+    }
+
+    pub fn gemini_chat_integration(&self, action: &str) -> Result<String> {
+        self.conn()?.gemini_chat_integration(action)
     }
 
     pub fn composer_instance(&self, pane: &str) -> Result<String> {

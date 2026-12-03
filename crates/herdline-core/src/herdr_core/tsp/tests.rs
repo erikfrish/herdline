@@ -380,3 +380,63 @@ fn an_ask_that_replaces_the_composer_is_a_card() {
         .collect();
     assert_eq!(ids, ["main/0", "dock/ask"]);
 }
+
+/// A link over a socket pair whose host answers each prompt with `answer(id)`.
+fn prompt_link(answer: fn(&str) -> Value) -> Link {
+    let (client, mut host) = UnixStream::pair().unwrap();
+    thread::spawn(move || {
+        let mut lines = BufReader::new(host.try_clone().unwrap());
+        let mut line = String::new();
+        lines.read_line(&mut line).unwrap();
+        loop {
+            line.clear();
+            if lines.read_line(&mut line).unwrap() == 0 {
+                return;
+            }
+            let prompt: Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(prompt["t"], "prompt");
+            assert_eq!(prompt["text"], "hello");
+            let reply = answer(prompt["id"].as_str().unwrap());
+            writeln!(host, "{reply}").unwrap();
+        }
+    });
+    let read = client.try_clone().unwrap();
+    let closer = client.try_clone().unwrap();
+    Link::start(
+        read,
+        client,
+        move || {
+            let _ = closer.shutdown(std::net::Shutdown::Both);
+        },
+        "tok",
+        0,
+        Instance::of(&core_with(std::path::Path::new("/s.json"))),
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_prompt_is_answered_by_the_host_that_took_or_refused_it() {
+    let took = prompt_link(|id| json!({"t": "prompt", "id": id, "ok": true}));
+    assert_eq!(
+        took.prompt("r1", "hello", Duration::from_secs(5)),
+        Prompted::Took
+    );
+    let refused =
+        prompt_link(|id| json!({"t": "prompt", "id": id, "ok": false, "reason": "no_composer"}));
+    assert_eq!(
+        refused.prompt("r2", "hello", Duration::from_secs(5)),
+        Prompted::Refused("no_composer".to_owned())
+    );
+    // Another request's answer is not this prompt's.
+    let other = prompt_link(|_| json!({"t": "prompt", "id": "else", "ok": true}));
+    assert_eq!(
+        other.prompt("r3", "hello", Duration::from_millis(300)),
+        Prompted::Unanswered
+    );
+    other.close();
+    assert_eq!(
+        other.prompt("r4", "hello", Duration::from_secs(1)),
+        Prompted::Unsent
+    );
+}

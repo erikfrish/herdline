@@ -37,4 +37,5 @@ internal open class FakeNativeLink : NativeLink {
     override fun restartAgent(session: Long, pane: String) = "{}"
     override fun ompChatIntegration(session: Long, action: String) = "{}"
     override fun claudeChatIntegration(session: Long, action: String) = "{}"
+    override fun geminiChatIntegration(session: Long, action: String) = "{}"
 }

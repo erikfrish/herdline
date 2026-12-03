@@ -520,9 +520,7 @@ fn native_host(
             host_call(exec, state, pid, &request.id, op, &text, &images),
         ) {
             (_, HostAnswer::Unusable) => unusable("native_host"),
-            ("prompt", HostAnswer::Done(_)) => {
-                json!({"endpoint": "live", "id": request.id, "outcome": "accepted"}).to_string()
-            }
+            ("prompt", HostAnswer::Done(_)) => accepted(&request.id),
             ("prompt", HostAnswer::Refused(reason)) => refused(reason),
             ("prompt", HostAnswer::Unknown) => uncertain(&request.id),
             ("state", HostAnswer::Done(answer)) => {
@@ -552,11 +550,16 @@ fn unsupported(missing: Vec<&str>) -> String {
     NoEndpoint::Unsupported { missing }.json()
 }
 
-fn refused(reason: Refusal) -> String {
+/// What the host answers a prompt it took.
+pub(crate) fn accepted(id: &str) -> String {
+    json!({"endpoint": "live", "id": id, "outcome": "accepted"}).to_string()
+}
+
+pub(crate) fn refused(reason: Refusal) -> String {
     crate::reply::refused(reason)
 }
 
-fn uncertain(id: &str) -> String {
+pub(crate) fn uncertain(id: &str) -> String {
     json!({"endpoint": "live", "id": id, "outcome": "uncertain"}).to_string()
 }
 

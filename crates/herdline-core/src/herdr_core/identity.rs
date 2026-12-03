@@ -225,6 +225,43 @@ pub fn claim(record: &Value, pane: &str) -> Result<Claim, Unknown> {
     })
 }
 
+/// The claim an omp-native host's terminal makes before its OMP has a
+/// session: no labels yet, the host's state file the only way in. Its
+/// `session_id` and `path` are empty, so Chat reads nothing but sends and
+/// follows the host; the real claim replaces it once OMP labels a session.
+pub fn pending_native(record: &Value, pane: &str) -> Option<Claim> {
+    if record.get("state").and_then(Value::as_str) != Some("live") {
+        return None;
+    }
+    let address = record
+        .get("address")
+        .and_then(Value::as_str)
+        .filter(|address| !address.is_empty())?;
+    let argv: Vec<&str> = record["foreground"]["argv"]
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let agent = Agent::Omp;
+    let (at, state) = native_host(&argv, agent.name())?;
+    Some(Claim {
+        identity: Identity {
+            pane_id: pane.to_owned(),
+            terminal_id: address.to_owned(),
+            pid: None,
+            path: String::new(),
+            agent,
+            source: format!("herdline-core:{}", agent.name()),
+            kind: "path".to_owned(),
+            start: None,
+        },
+        session_id: String::new(),
+        argv: argv[at..].iter().map(|arg| (*arg).to_owned()).collect(),
+        host_state: Some(state?),
+        resolved: None,
+    })
+}
+
 /// What the host found for a claim.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {

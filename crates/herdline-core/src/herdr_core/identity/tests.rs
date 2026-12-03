@@ -232,3 +232,44 @@ fn the_host_confirms_only_a_confined_file_whose_header_names_the_session() {
         Verdict::Unconfined
     );
 }
+
+#[test]
+fn an_omp_native_host_without_labels_claims_no_session_but_its_host() {
+    let argv = json!([
+        "/usr/sbin/bun",
+        "/home/u/.config/herdr-app/mods/omp-native/host.ts",
+        "--state",
+        "/s.json",
+        "--",
+        "/home/u/.bun/bin/omp"
+    ]);
+    let host = json!({
+        "address": "t7",
+        "state": "live",
+        "labels": {"omp-native": "n1"},
+        "foreground": {"pid": 4241, "name": "bun", "argv": argv},
+    });
+    let claimed = pending_native(&host, "p1").unwrap();
+    assert_eq!(claimed.host_state.as_deref(), Some("/s.json"));
+    assert_eq!(claimed.identity.terminal_id, "t7");
+    assert_eq!(claimed.identity.pane_id, "p1");
+    assert_eq!(claimed.session_id, "");
+    // Not live, a plain OMP, another script, or no state file: no host to follow.
+    let mut ended = host.clone();
+    ended["state"] = json!("finished");
+    assert!(pending_native(&ended, "p1").is_none());
+    assert!(pending_native(&record(json!({"pid": 4242, "name": "omp"})), "p1").is_none());
+    for argv in [
+        json!(["bun", "/tmp/host.ts", "--state", "/s.json", "--", "omp"]),
+        json!([
+            "bun",
+            "/home/u/.config/herdr-app/mods/omp-native/host.ts",
+            "--",
+            "omp"
+        ]),
+    ] {
+        let mut other = host.clone();
+        other["foreground"]["argv"] = argv;
+        assert!(pending_native(&other, "p1").is_none(), "{other}");
+    }
+}

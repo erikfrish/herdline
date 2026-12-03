@@ -182,6 +182,7 @@ impl Pump {
         let mut panes = Vec::new();
         let mut agents = Vec::new();
         let mut hookless = HashMap::new();
+        let mut waiting = HashMap::new();
         let mut terminals = HashMap::new();
         let mut registry = HashMap::new();
         for (s, space) in doc::space_list(&self.doc).iter().enumerate() {
@@ -223,6 +224,14 @@ impl Pump {
                     }
                     let record = terminal.and_then(|terminal| self.records.get(terminal));
                     let claim = terminal.and_then(|terminal| self.confirmed(terminal));
+                    // An omp-native host whose OMP has no session yet (no labels at all) is
+                    // still a live Chat: empty, and its first prompt goes through the host.
+                    let unwritten = terminal
+                        .filter(|terminal| {
+                            host && claim.is_none() && !self.claims.current.contains_key(*terminal)
+                        })
+                        .zip(record)
+                        .and_then(|(_, record)| identity::pending_native(record, pane_id));
                     let word = record.and_then(state);
                     let status = view::status(word);
                     if word.is_some() {
@@ -249,7 +258,7 @@ impl Pump {
                         cwd,
                         focused,
                         kind,
-                        chat: if claim.is_some() {
+                        chat: if claim.is_some() || unwritten.is_some() {
                             None
                         } else if let Some(terminal) =
                             terminal.filter(|_| record.is_some_and(hookless_omp))
@@ -264,12 +273,13 @@ impl Pump {
                         unsupported,
                         interactive: interactive.contains(pane_id),
                     });
-                    let agent_name = claim.map(|claim| claim.identity.agent.name()).or_else(|| {
+                    let known = claim.or(unwritten.as_ref());
+                    let agent_name = known.map(|claim| claim.identity.agent.name()).or_else(|| {
                         record
                             .and_then(|record| record["status"]["app"].as_str())
                             .filter(|app| !app.is_empty())
                     });
-                    if word.is_some() || claim.is_some() {
+                    if word.is_some() || known.is_some() {
                         agents.push(Agent {
                             pane: pane_id,
                             workspace: space_id,
@@ -285,7 +295,7 @@ impl Pump {
                     registry.insert(
                         pane_id.to_owned(),
                         PaneFacts {
-                            agent: claim.map(|claim| claim.identity.agent.name().to_owned()),
+                            agent: known.map(|claim| claim.identity.agent.name().to_owned()),
                             status: word.map(|word| match word {
                                 "idle" => AgentStatus::Idle,
                                 "working" => AgentStatus::Working,
@@ -296,6 +306,9 @@ impl Pump {
                             }),
                         },
                     );
+                    if let (Some(claim), Some(terminal)) = (unwritten, terminal) {
+                        waiting.insert(pane_id.to_owned(), self.core_of(claim, terminal));
+                    }
                 }
                 let tab_status = view::aggregate(tab_statuses.iter().copied());
                 space_statuses.extend(tab_statuses);
@@ -349,6 +362,7 @@ impl Pump {
         {
             let mut index = lock(&self.shared.index);
             index.hookless = hookless;
+            index.waiting = waiting;
             index.terminals = terminals;
         }
         match encoded {
@@ -604,20 +618,24 @@ impl Pump {
 
     /// Make `claim` the confirmed instance of block `pane`.
     fn publish(&self, pane: &str, claim: Claim, terminal: &str) {
-        let status = view::status(self.records.get(terminal).and_then(state)).to_owned();
-        lock(&self.shared.index).instances.insert(
-            pane.to_owned(),
-            transcript::Core {
-                identity: claim.identity,
-                session_id: claim.session_id,
-                argv: claim.argv,
-                status,
-                session: self.shared.session.clone(),
-                run: self.core_run.clone(),
-                host_state: claim.host_state,
-                resolved: claim.resolved,
-            },
-        );
+        let core = self.core_of(claim, terminal);
+        lock(&self.shared.index)
+            .instances
+            .insert(pane.to_owned(), core);
+    }
+
+    /// `claim` of `terminal` as the instance Chat reads.
+    fn core_of(&self, claim: Claim, terminal: &str) -> transcript::Core {
+        transcript::Core {
+            identity: claim.identity,
+            session_id: claim.session_id,
+            argv: claim.argv,
+            status: view::status(self.records.get(terminal).and_then(state)).to_owned(),
+            session: self.shared.session.clone(),
+            run: self.core_run.clone(),
+            host_state: claim.host_state,
+            resolved: claim.resolved,
+        }
     }
 }
 

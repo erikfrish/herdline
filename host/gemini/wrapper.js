@@ -24,10 +24,20 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PANE, folder, read, replace, session_file } from './sidecar.js';
 
-const bundle = process.env.GEMINI_CLI_HERDLINE_BUNDLE;
+// The installer (install_gemini_launcher.py) records the pinned bundle in
+// `bundle.path` beside this file, so a launch from any shell needs no env.
+function recorded() {
+  try {
+    return fs.readFileSync(new URL('./bundle.path', import.meta.url), 'utf8').trim();
+  } catch {
+    return undefined;
+  }
+}
+
+const bundle = process.env.GEMINI_CLI_HERDLINE_BUNDLE || recorded();
 if (!bundle || !path.isAbsolute(bundle)) {
   process.stderr.write(
-    'herdline gemini: set GEMINI_CLI_HERDLINE_BUNDLE to the absolute path of the pinned bundle/gemini.js\n',
+    'herdline gemini: set GEMINI_CLI_HERDLINE_BUNDLE (or bundle.path beside the launcher) to the absolute path of the pinned bundle/gemini.js\n',
   );
   process.exit(2);
 }

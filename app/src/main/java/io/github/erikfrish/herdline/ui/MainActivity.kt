@@ -311,6 +311,12 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
         opened.value?.let { (nodeId, pane, _) ->
             val pair = nodeId to pane
             val inStack = "session:$nodeId" in stack
+            // A cold start has no connection yet: bring the node up first, the session opens once it is there.
+            if (!connections.containsKey(nodeId)) {
+                app.nodes.get(nodeId)?.let { node ->
+                    if (app.passwordsToAsk(node).isEmpty()) app.connect(node, emptyMap(), dark) else askPasswords = nodeId
+                }
+            }
             if (connections.containsKey(nodeId) && (!inStack || appliedOpened != pair)) {
                 appliedOpened = pair
                 if (stack.lastOrNull() != "session:$nodeId") openSession(nodeId, pane)
@@ -469,9 +475,12 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
                 onConnect = { secrets, remember ->
                     askPasswords = null
                     app.connect(node, secrets, dark, remember)
-                    openSession(nodeId, null)
+                    // A notification that asked for these passwords still names its pane and Chat.
+                    val pending = opened.value?.takeIf { it.node == nodeId }
+                    openSession(nodeId, pending?.pane)
+                    pending?.let { opened.value = it }
                 },
-                onDismiss = { askPasswords = null },
+                onDismiss = { askPasswords = null; opened.value = null },
             )
         }
     }

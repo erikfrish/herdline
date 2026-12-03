@@ -199,3 +199,31 @@ pub(crate) const OMP_RUNTIME: &[(&str, &[u8])] = &[
     ("pi-compat.ts", OMP_PI_COMPAT),
     ("pi-dialogs.ts", OMP_PI_DIALOGS),
 ];
+/// Herdline's Gemini launcher, session hook and pane sidecar, staged under `~/.herdline/gemini/`.
+pub(crate) const GEMINI_LAUNCHER: &[(&str, &[u8])] = &[
+    (
+        "wrapper.js",
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../host/gemini/wrapper.js"
+        )),
+    ),
+    (
+        "sidecar.js",
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../host/gemini/sidecar.js"
+        )),
+    ),
+    (
+        "hook.js",
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../host/gemini/hook.js"
+        )),
+    ),
+];
+pub(crate) const HERDR_INSTALL_GEMINI_LAUNCHER: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../host/py/herdr/install_gemini_launcher.py"
+));

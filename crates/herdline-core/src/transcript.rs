@@ -178,6 +178,14 @@ pub struct Core {
     pub resolved: Option<Resolved>,
 }
 
+impl Core {
+    /// Whether this is an omp-native host's OMP that has no session yet
+    /// (the pane's pending claim): nothing to read.
+    pub fn unwritten(&self) -> bool {
+        self.session_id.is_empty()
+    }
+}
+
 /// A session the host proved from the agent's own process (`core_agent.py`),
 /// not named by any label. Every read proves it again before it reports the
 /// terminal, so a session the agent moved to is never read as the old one.

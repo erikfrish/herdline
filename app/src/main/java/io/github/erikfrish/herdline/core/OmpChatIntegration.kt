@@ -64,3 +64,13 @@ suspend fun Connection.claudeChatIntegration(action: OmpChatIntegration.Action):
     if (session == 0L) return@withContext Result.failure(notConnected())
     hostCall { OmpChatIntegration.parse(link.claudeChatIntegration(session, action.wire)) }
 }
+
+/**
+ * Herdline's Gemini launcher and session hook on the host, which bind a Gemini pane to its session for Chat:
+ * same reply shape and rules as [Connection.claudeChatIntegration]. A Gemini already running loads them at its next start.
+ */
+suspend fun Connection.geminiChatIntegration(action: OmpChatIntegration.Action): Result<OmpChatIntegration> = withContext(io) {
+    val session = link()
+    if (session == 0L) return@withContext Result.failure(notConnected())
+    hostCall { OmpChatIntegration.parse(link.geminiChatIntegration(session, action.wire)) }
+}

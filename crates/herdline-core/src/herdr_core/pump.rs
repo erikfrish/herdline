@@ -421,6 +421,7 @@ impl Pump {
             let mut index = lock(&self.shared.index);
             index.instances.clear();
             index.hookless.clear();
+            index.waiting.clear();
             index.terminals.clear();
             index.interactive.clear();
         }

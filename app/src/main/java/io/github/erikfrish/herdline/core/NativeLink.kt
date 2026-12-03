@@ -45,6 +45,7 @@ internal interface NativeLink {
     fun restartAgent(session: Long, pane: String): String
     fun ompChatIntegration(session: Long, action: String): String
     fun claudeChatIntegration(session: Long, action: String): String
+    fun geminiChatIntegration(session: Long, action: String): String
 
     object Real : NativeLink {
         override fun connect(configJson: String) = Native.connect(configJson)
@@ -93,5 +94,6 @@ internal interface NativeLink {
         override fun restartAgent(session: Long, pane: String) = Native.restartAgent(session, pane)
         override fun ompChatIntegration(session: Long, action: String) = Native.ompChatIntegration(session, action)
         override fun claudeChatIntegration(session: Long, action: String) = Native.claudeChatIntegration(session, action)
+        override fun geminiChatIntegration(session: Long, action: String) = Native.geminiChatIntegration(session, action)
     }
 }
