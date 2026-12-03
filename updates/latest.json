@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10219,
-    "versionName": "0.6.165",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.165/herdline-0.6.165.apk",
-    "sha256": "a2d854f1a2a0a39201a6e1af713bb4ffb37812a20e8b73cb997e064cf95b6956",
-    "size": 29278998,
+    "versionCode": 10220,
+    "versionName": "0.6.166",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.166/herdline-0.6.166.apk",
+    "sha256": "5512688cd057307ee8d0d6ad5cd1f8c346e9b54f9d7d8bf2519663831a9ce6ed",
+    "size": 29387398,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against a sandboxed herdr-core with a real OMP 19.4.2 and a fake codex app-server; real codex 0.173 checked without a turn; no live-host QA"
+      "reason": "Emulator-checked against a sandboxed herdr-core with a mock OMP and the omp-native mod; Gemini install tested on a temp HOME only; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- Codex from Herdline's New tab is fully controllable in Chat: send, steer, queue, Stop, model and effort, context meter, and its approvals and questions as cards. Herdline starts codex's own app-server for it when none runs.\n- Tapping an agent notification opens that session's tab, in Chat.\n- Steer is offered only where the session's hook can steer.",
-      "zh": "- 从 Herdline 新建标签页启动的 Codex 可在聊天中完全控制：发送、引导、排队、停止、模型与推理强度、上下文用量，以及以卡片形式处理其审批与提问。如无运行中的 app-server，Herdline 会为其启动。\n- 点按智能体通知会打开该会话的标签页并进入聊天。\n- 仅在会话钩子支持引导时才提供“引导”。"
+      "en": "- A new OMP native panel opens with an empty Chat you can write in; the first message starts the conversation.\n- Gemini: Chat offers to install Herdline's launcher and session hooks (Gemini CLI 0.68.0), then reads its sessions.\n- Tapping a notification after the app was closed connects the host first, then opens that tab in Chat.",
+      "zh": "- 新建的 OMP 原生面板会打开可直接书写的空聊天，第一条消息即开始对话。\n- Gemini：聊天会提示安装 Herdline 的启动器和会话钩子（Gemini CLI 0.68.0），之后即可读取其会话。\n- 应用关闭后点按通知，会先连接主机，再在聊天中打开该标签页。"
     }
   }
 }
