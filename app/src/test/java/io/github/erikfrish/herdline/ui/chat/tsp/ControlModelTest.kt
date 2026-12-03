@@ -183,8 +183,16 @@ class ControlModelTest {
     }
 
     @Test
-    fun modelChipPutsProviderMutedBeforeTheId() {
-        fun spans(provider: String, id: String) = modelChipSpans(OmpModels(OmpModel(provider, id, "A very long display name (with detail)", null, false, null, null), null, emptyList(), emptyList(), null))
+    fun modelChipShowsTheShortDisplayNameLikeNative() {
+        fun chip(name: String) = modelChipSpans(OmpModels(OmpModel("qa-mock", "qa-mock-1", name, null, false, null, null), null, emptyList(), emptyList(), null))
+        assertEquals(listOf(TspSpan("QA mock", "accent")), chip("QA mock (synthetic, not a model)"))
+        assertEquals(listOf(TspSpan("GPT-5.6 Sol", "accent")), chip("GPT-5.6 Sol"))
+    }
+
+    @Test
+    fun modelChipPutsProviderMutedBeforeTheIdWhenTheModelHasNoNameOfItsOwn() {
+        fun spans(provider: String, id: String, name: String = "") = modelChipSpans(OmpModels(OmpModel(provider, id, name, null, false, null, null), null, emptyList(), emptyList(), null))
+        assertEquals(listOf(TspSpan("p/", "muted"), TspSpan("m", "accent")), spans("p", "m", "m"))
         assertEquals(listOf(TspSpan("dia-proxy/", "muted"), TspSpan("claude-opus-5-5", "accent")), spans("dia-proxy", "claude-opus-5-5"))
         // too long together: the id stays, the provider goes
         assertEquals(listOf(TspSpan("claude-opus-5-5-20251001-thinking", "accent")), spans("prism-home/dia-proxy", "claude-opus-5-5-20251001-thinking"))
@@ -304,5 +312,37 @@ class ControlModelTest {
         val found = modelPicker(models, "t", null)
         assertEquals(listOf("Models:" + found.count), found.rows.filterIsInstance<TspPickerRow.Group>().map { it.label + ":" + it.count })
         assertEquals(2, found.count)
+    }
+
+    @Test
+    fun theAtWordUnderTheCaretIsTheOnlyOneListed() {
+        assertEquals(MentionWord(4, "sr"), mentionWord("see @sr", 7))
+        assertEquals(MentionWord(0, ""), mentionWord("@", 1))
+        // The caret sits inside the word: only what is before it counts.
+        assertEquals(MentionWord(0, "sr"), mentionWord("@src/a b", 3))
+        assertNull(mentionWord("mail a@b", 8))
+        assertNull(mentionWord("see @src ", 9))
+        assertNull(mentionWord("see", 0))
+    }
+
+    @Test
+    fun filesAreFilteredByWhatIsTypedWithNameMatchesFirst() {
+        val files = listOf("README.md", "docs/readme-extra.md", "src/main/Reader.kt", "src/a b.txt", "build.gradle")
+        // Shallow and short first; a name with a blank can't be one word and is left out.
+        assertEquals(listOf("README.md", "build.gradle", "docs/readme-extra.md", "src/main/Reader.kt"), mentionCompletion("", files)!!.items.map { it.id })
+        val read = mentionCompletion("read", files)!!
+        assertEquals(listOf("README.md", "docs/readme-extra.md", "src/main/Reader.kt"), read.items.map { it.id })
+        assertEquals("README.md", read.selected)
+        assertEquals("docs/", read.items[1].detail.joinToString("") { it.text })
+        assertNull(mentionCompletion("zzz", files))
+        assertNull(mentionCompletion("", emptyList()))
+    }
+
+    @Test
+    fun aTappedFileReplacesTheWordWithAnAtPathAndASpace() {
+        val text = "see @sr"
+        assertEquals(FieldEdit(4, 7, "@src/a.kt "), mentionEdit(text, MentionWord(4, "sr"), 7, "src/a.kt"))
+        // Text already follows the word: no second space.
+        assertEquals(FieldEdit(4, 7, "@src/a.kt"), mentionEdit("see @sr tail", MentionWord(4, "sr"), 7, "src/a.kt"))
     }
 }

@@ -12,4 +12,12 @@
     <string name="ask_refused_other">Could not answer</string>
     <string name="tsp_scope">Scope</string>
     <string name="tsp_scope_all">All</string>
+    <string name="ask_show">Show question</string>
+    <string name="ask_review">Review</string>
+    <string name="ask_note_hint">Note (optional)</string>
+    <string name="ask_hide">Hide</string>
+    <string name="ask_note">Note</string>
+    <string name="ask_back">Back</string>
+    <string name="ask_cancel">Cancel</string>
+    <string name="ask_next">Next</string>
 </resources>

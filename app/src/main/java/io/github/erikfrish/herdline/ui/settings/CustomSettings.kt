@@ -599,6 +599,7 @@ internal fun SettingsPreview(app: HerdlineApp, settings: Settings, tall: Boolean
                     selected = if (shownDark) 1 else 0,
                     onSelect = { shownDark = it == 1 },
                     modifier = Modifier.width(168.dp),
+                    tag = "preview",
                 )
             }
         }

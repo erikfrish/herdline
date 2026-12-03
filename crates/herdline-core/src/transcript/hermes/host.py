@@ -11,7 +11,7 @@ SUFFIX=re.compile(r'^[A-Za-z0-9._-]{0,64}$')
 def identity():
     pane,process=read_pane(report,True)
     fg=process.get('foreground_processes',[])
-    pid=next((p.get('pid') for name in NAMES for p in fg if p.get('name')==name),None)
+    pid=foreground_pid(fg,NAMES)
     got=herdr_identity(pane,pid,'hermes')
     return got,pane.get('agent_status','unknown')
 

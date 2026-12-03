@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { askResult, formQuestions, formResult, parseForm } from "./herdline-dialogs";
+import { askQuestions, askResult, formQuestions, formResult, parseForm } from "./herdline-dialogs";
 
 const questions = (html: string) => formQuestions(parseForm(html) ?? { fields: [], hidden: [] });
 
@@ -11,6 +11,23 @@ test("a question is named by its label, its legend, or the text before it", () =
 				'<label>Third <input name="c"></label><input name="d_e"></form>',
 		).map(q => q.question),
 	).toEqual(["First", "Second", "Third", "d e"]);
+});
+
+test("the paragraphs before a field that are not its label are its description", () => {
+	const [first, second, third, fourth, fifth] = questions(
+		"<form><p>Setup</p><p>Where to?</p><input name='a'>" +
+			"<p>No label needed</p><label>Own <input name='b'></label>" +
+			"<p>Choose wisely</p><fieldset><legend>Colour</legend><label><input type='radio' name='c' value='r'> Red</label><label><input type='radio' name='c' value='g'> Green</label></fieldset>" +
+			"<input name='d' aria-label='Dee'><p>Last</p><select name='e'><option>x</option></select></form>",
+	);
+	expect(first).toMatchObject({ question: "Where to?", description: "Setup" });
+	expect(second).toMatchObject({ question: "Own", description: "No label needed" });
+	expect(third).toMatchObject({ question: "Colour", description: "Choose wisely" });
+	expect(fourth?.description).toBeUndefined();
+	expect(fifth).toMatchObject({ question: "Last" });
+	expect(fifth?.description).toBeUndefined();
+	// An ask-tool question has none.
+	expect(askQuestions([{ id: "a", question: "A?", options: [{ label: "x" }] }])[0]?.description).toBeUndefined();
 });
 
 test("entities and markup in labels are read as text", () => {

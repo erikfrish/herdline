@@ -66,6 +66,13 @@ export class Control {
 					dialogs.delete(dialog.id);
 					return { id, ok: true };
 				}
+				case "ask_cancel": {
+					const dialog = typeof line.dialog === "string" ? dialogs.get(line.dialog) : undefined;
+					if (!dialog) return refuse("gone");
+					dialog.cancel();
+					dialogs.delete(dialog.id);
+					return { id, ok: true };
+				}
 				case "set_model": {
 					// `id` names the request, so the model's own id travels as `model`.
 					const { provider, model: modelId } = line as { provider?: unknown; model?: unknown };

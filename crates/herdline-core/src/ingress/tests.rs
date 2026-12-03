@@ -1243,6 +1243,54 @@ fn ask_dialogs_and_answers_travel_under_their_own_ops() {
 }
 
 #[test]
+fn an_ask_cancel_names_its_dialog_and_caps_are_listed_as_they_come() {
+    let line =
+        control_line(&control_request("cancel", json!({"dialog": "tc-1"}))).unwrap_or_default();
+    assert_eq!(
+        (&line["op"], &line["dialog"]),
+        (&json!("ask_cancel"), &json!("tc-1"))
+    );
+    assert!(line.get("answers").is_none());
+    for bad in [
+        json!({}),
+        json!({"dialog": ""}),
+        json!({"dialog": "x".repeat(300)}),
+    ] {
+        assert_eq!(
+            control_line(&control_request("cancel", bad.clone())),
+            None,
+            "{bad}"
+        );
+    }
+    assert_eq!(
+        control_line(&control_request("caps", json!({}))).unwrap_or_default()["op"],
+        "caps"
+    );
+    let reply = |op: ControlOp, answer: Value| -> Value {
+        serde_json::from_str(&control::answer_reply(op, &answer)).unwrap_or_default()
+    };
+    assert_eq!(
+        reply(
+            ControlOp::Caps,
+            json!({"ok": true, "caps": ["ask_cancel"], "x": 1})
+        ),
+        json!({"ok": true, "caps": ["ask_cancel"]})
+    );
+    assert_eq!(
+        reply(ControlOp::Caps, json!({"ok": true})),
+        json!({"ok": false, "reason": "bad_answer"})
+    );
+    assert_eq!(
+        reply(ControlOp::Cancel, json!({"ok": true})),
+        json!({"ok": true})
+    );
+    assert_eq!(
+        reply(ControlOp::Cancel, json!({"ok": false, "reason": "gone"})),
+        json!({"ok": false, "reason": "gone"})
+    );
+}
+
+#[test]
 fn ask_dialog_answers_keep_their_shape_and_an_answer_may_be_refused() {
     let reply = |op: ControlOp, answer: Value| -> Value {
         serde_json::from_str(&control::answer_reply(op, &answer)).unwrap_or_default()

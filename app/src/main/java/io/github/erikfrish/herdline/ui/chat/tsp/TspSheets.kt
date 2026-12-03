@@ -1,5 +1,6 @@
 package io.github.erikfrish.herdline.ui.chat.tsp
 
+import io.github.erikfrish.herdline.ui.chat.ChatPill
 import io.github.erikfrish.herdline.core.tsp.TspColumn
 import io.github.erikfrish.herdline.core.tsp.TspEvents
 import io.github.erikfrish.herdline.core.tsp.TspLive
@@ -145,7 +146,7 @@ fun PickerSheet(
             PickerHeader(picker, c, onQuery, onScope)
             if (picker.tabs.isNotEmpty()) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (t in picker.tabs) TspPill(t.label + (t.count?.let { " $it" } ?: ""), t.id == picker.tab, c) { onTab(t.id) }
+                    for (t in picker.tabs) ChatPill(t.label + (t.count?.let { " $it" } ?: ""), t.id == picker.tab, c.chat) { onTab(t.id) }
                 }
             }
             HorizontalDivider(color = c.outline)

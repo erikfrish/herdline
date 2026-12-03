@@ -198,4 +198,17 @@
     <string name="ingress_promote_failed">Couldn\'t steer it: it may still be waiting as a follow-up.</string>
     <!-- A Withdraw or Steer tap on a queued request, on its way to the agent: the tap was taken, its answer follows. -->
     <string name="ingress_queue_asking">Asking the agent…</string>
+    <string name="restart_older_hook">Older Herdline hook in this session</string>
+    <string name="restart_session">Restart session</string>
+    <string name="restart_confirm">OMP quits and resumes this same session with the new hook. History is kept.</string>
+    <string name="restart_confirm_action">Restart</string>
+    <string name="restart_running">Restarting OMP…</string>
+    <string name="restart_reason_not_omp">Not restarted: this pane is not running OMP.</string>
+    <string name="restart_reason_busy">Not restarted: OMP is busy. Try again when it is idle.</string>
+    <string name="restart_reason_unknown_command">Not restarted: the command OMP was started with is unknown.</string>
+    <string name="restart_reason_launcher_started">Not restarted: OMP was not started from a shell, so quitting would close the pane.</string>
+    <string name="restart_reason_did_not_exit">OMP did not quit. Nothing was restarted.</string>
+    <string name="restart_reason_did_not_start">OMP quit but did not start again. Check the terminal.</string>
+    <string name="restart_reason_unsupported">Restarting a session needs herdr-core.</string>
+    <string name="restart_reason_failed">Couldn\'t restart the session.</string>
 </resources>

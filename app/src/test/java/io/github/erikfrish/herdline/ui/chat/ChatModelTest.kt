@@ -143,7 +143,7 @@ class ChatModelTest {
         assertEquals(listOf(SubagentStatus.Completed, SubagentStatus.Completed), endFirst.subagents.map { it.status })
     }
     @Test
-    fun images_are_located_on_their_own_line_and_a_users_image_stays_in_their_turn() {
+    fun images_are_located_on_their_own_line_and_a_users_images_ride_with_their_bubble() {
         val hash = "ab".repeat(32)
         val entries = listOf(
             wire("""{"id":"u","offset":0,"end":40,"kind":"message","role":"user","blocks":[{"type":"text","text":"look","truncated":false},{"type":"image","part":1,"source":{"kind":"inline","bytes":9}}]}"""),
@@ -151,17 +151,33 @@ class ChatModelTest {
             wire("""{"id":"r","parent_id":"a","offset":60,"end":90,"kind":"message","role":"toolResult","blocks":[{"type":"tool_result","call_id":"c","name":"read","text":"","is_error":false,"truncated":false,"images":[{"part":2,"source":{"kind":"blob","hash":"$hash"}},{"part":3,"source":{"kind":"blob","hash":"not-hex"}}]}]}"""),
         )
         val items = chatItems(entries)
-        val image = items[1] as ChatItem.Image
-        assertEquals(TranscriptImage("u", 0, 40, 1, ImageSource.Inline(9)), image.image)
-        assertEquals(true, image.fromUser)
+        assertEquals(listOf(TranscriptImage("u", 0, 40, 1, ImageSource.Inline(9))), (items[0] as ChatItem.User).images)
+        assertEquals(2, items.size)
         // A tool's images are read from the result's line, not the call's.
         assertEquals(
             listOf(TranscriptImage("r", 60, 90, 2, ImageSource.Blob(hash)), TranscriptImage("r", 60, 90, 3, ImageSource.Unreadable)),
-            (items[2] as ChatItem.Tool).images,
+            (items[1] as ChatItem.Tool).images,
         )
         val lines = chatLines(items)
-        assertEquals(listOf(Gap.None, Gap.Block, Gap.Turn), lines.map { it.gap })
-        assertEquals(listOf(false, false, true), lines.map { it.labelled })
+        assertEquals(listOf(Gap.None, Gap.Turn), lines.map { it.gap })
+        assertEquals(listOf(false, true), lines.map { it.labelled })
+    }
+
+    @Test
+    fun omps_image_tokens_are_dropped_from_a_message_that_has_its_images() {
+        val image = """{"type":"image","part":1,"source":{"kind":"inline","bytes":9}}"""
+        fun user(text: String, withImage: Boolean) = chatItems(listOf(wire("""{"id":"u","offset":0,"end":40,"kind":"message","role":"user","blocks":[{"type":"text","text":"$text","truncated":false}${if (withImage) ",$image" else ""}]}"""))).single() as ChatItem.User
+        assertEquals("native image", user("[Image #1, 200x200] native image", true).text)
+        assertEquals("", user("[Image #1]", true).text)
+        assertEquals(1, user("[Image #1]", true).images.size)
+        assertEquals("[Image #1] typed by hand", user("[Image #1] typed by hand", false).text)
+    }
+
+    @Test
+    fun diffsAreRecognisedByTheirHeaders() {
+        assertEquals(true, isUnifiedDiff("--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b"))
+        assertEquals(true, isUnifiedDiff("@@ -3,2 +3,2 @@\n-a\n+b"))
+        assertEquals(false, isUnifiedDiff("-rw-r--r-- 1 me me 3 x\n+ item\n- item"))
     }
 
     @Test
@@ -215,6 +231,15 @@ class ChatModelTest {
     fun an_unclosed_code_fence_still_renders_as_code() {
         val blocks = markdownBlocks("Run:\n```sh\nls -la\n")
         assertEquals(listOf(MdBlock.Paragraph("Run:"), MdBlock.Code("sh", "ls -la\n")), blocks)
+    }
+
+    @Test
+    fun a_quoted_reply_keeps_its_code_as_code() {
+        val blocks = markdownBlocks(quoted("Try:\n```go\nfunc main() {}\n```\nDone.\n"))
+        assertEquals(
+            listOf(MdBlock.Quote("Try:"), MdBlock.Code("go", "func main() {}"), MdBlock.Quote("Done.")),
+            blocks.filterNot { it is MdBlock.Quote && it.text.isBlank() },
+        )
     }
 
     @Test

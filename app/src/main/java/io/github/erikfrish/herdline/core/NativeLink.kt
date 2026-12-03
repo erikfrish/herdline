@@ -38,9 +38,11 @@ internal interface NativeLink {
     fun tspSend(session: Long, pane: String, messageJson: String): Boolean
     fun tspClose(session: Long, pane: String)
     fun ompControl(session: Long, request: String): String
+    fun hostFiles(session: Long, request: String): String
     fun ingress(session: Long, requestJson: String): String
     fun agentLaunchers(session: Long): String
     fun startAgent(session: Long, requestJson: String): String
+    fun restartAgent(session: Long, pane: String): String
     fun ompChatIntegration(session: Long, action: String): String
 
     object Real : NativeLink {
@@ -83,9 +85,11 @@ internal interface NativeLink {
         override fun tspSend(session: Long, pane: String, messageJson: String) = Native.tspSend(session, pane, messageJson)
         override fun tspClose(session: Long, pane: String) = Native.tspClose(session, pane)
         override fun ompControl(session: Long, request: String) = Native.ompControl(session, request)
+        override fun hostFiles(session: Long, request: String) = Native.hostFiles(session, request)
         override fun ingress(session: Long, requestJson: String) = Native.ingress(session, requestJson)
         override fun agentLaunchers(session: Long) = Native.agentLaunchers(session)
         override fun startAgent(session: Long, requestJson: String) = Native.startAgent(session, requestJson)
+        override fun restartAgent(session: Long, pane: String) = Native.restartAgent(session, pane)
         override fun ompChatIntegration(session: Long, action: String) = Native.ompChatIntegration(session, action)
     }
 }

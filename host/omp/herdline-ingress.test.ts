@@ -368,7 +368,7 @@ describe("the ask dialogs of a plain omp", () => {
 
 	test("the caps say so only where the UI's dialogs can be wrapped", async () => {
 		const s = await setup();
-		expect(s.sidecar.caps).toEqual(expect.arrayContaining(["ask_dialogs", "ask_answer"]));
+		expect(s.sidecar.caps).toEqual(expect.arrayContaining(["ask_dialogs", "ask_answer", "ask_cancel"]));
 		const plain = await setup({ ask: false });
 		expect(plain.sidecar.caps).not.toContain("ask_dialogs");
 		expect(await plain.ask({ op: "ask_dialogs" })).toEqual({ id: OTHER, ok: false, reason: "unsupported" });
@@ -411,6 +411,25 @@ describe("the ask dialogs of a plain omp", () => {
 		expect(await running).toEqual({ data: { colour: "blue" }, timedOut: false });
 		expect(await pending(s)).toEqual([]);
 		expect(await answer(s, [{ id: "colour", selected: ["Blue"] }])).toMatchObject({ ok: false, reason: "gone" });
+	});
+
+	test("a cancel from Herdline closes the terminal dialog and settles it as Esc does, unanswered", async () => {
+		const s = await setup();
+		const cancel = (dialog = "d1") => s.ask({ op: "ask_cancel", dialog });
+		const form = formDialog(s, FORM);
+		await Promise.resolve();
+		expect(await cancel()).toEqual({ id: OTHER, ok: true });
+		expect(s.native[0]?.signal?.aborted).toBe(true);
+		expect(await form).toBeUndefined();
+		expect(await pending(s)).toEqual([]);
+		// Once: the dialog is gone for a second cancel and for an answer.
+		expect(await cancel()).toMatchObject({ ok: false, reason: "gone" });
+		expect(await answer(s, [{ id: "colour", selected: ["Blue"] }])).toMatchObject({ reason: "gone" });
+		const ask = askDialog(s, [{ id: "a", question: "A?", options: [{ label: "x" }] }]);
+		await Promise.resolve();
+		expect(await cancel("d2")).toEqual({ id: OTHER, ok: true });
+		expect(await ask).toBeUndefined();
+		expect(await s.ask({ op: "ask_cancel" })).toMatchObject({ ok: false, reason: "gone" });
 	});
 
 	test("the terminal's own answer wins untouched and unlists the dialog", async () => {
@@ -582,7 +601,7 @@ describe("publishing", () => {
 			"submitDialog",
 			"flush",
 		]);
-		expect(s.sidecar.caps).toEqual(["send_basic", "steer_basic", "commands", "models", "set_model", "set_thinking", "context", "ask_dialogs", "ask_answer"]);
+		expect(s.sidecar.caps).toEqual(["send_basic", "steer_basic", "commands", "models", "set_model", "set_thinking", "context", "ask_dialogs", "ask_answer", "ask_cancel"]);
 		expect(s.sidecar.ops).toBeUndefined();
 		expect(fs.statSync(s.ingress.socket as string).mode & 0o777).toBe(0o600);
 		// What needs a missing hook is refused exactly as with no endpoint: nothing is sent.
@@ -600,7 +619,7 @@ describe("publishing", () => {
 	test("an OMP with none of the control calls lists no caps and answers each request unsupported", async () => {
 		const s = await setup({ control: false, ask: false });
 		expect(s.sidecar.caps).toEqual(["send_basic", "steer_basic"]);
-		for (const op of ["commands", "models", "set_model", "set_thinking", "context", "ask_dialogs", "ask_answer"]) {
+		for (const op of ["commands", "models", "set_model", "set_thinking", "context", "ask_dialogs", "ask_answer", "ask_cancel"]) {
 			expect(await s.ask({ op })).toEqual({ id: OTHER, ok: false, reason: "unsupported" });
 		}
 		expect(await s.ask({ op: "caps" })).toEqual({ id: OTHER, ok: true, caps: ["send_basic", "steer_basic"] });

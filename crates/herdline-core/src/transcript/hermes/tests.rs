@@ -376,3 +376,23 @@ fn decodes_parts_and_fails_closed_on_malformed_rows() {
     );
     assert!(matches!(&unknown.blocks[0], Block::Text { text, .. } if text.contains("critic")));
 }
+
+#[test]
+fn a_tool_call_only_turn_with_empty_content_has_no_empty_text_block() {
+    let host = Host::new(SID);
+    let mut call = message(SID, "assistant", "");
+    call["tool_calls"] = json!(
+        json!([{"id": "c1", "type": "function", "function": {"name": "terminal", "arguments": "{}"}}])
+            .to_string()
+    );
+    host.store(
+        &host.root(),
+        json!({"version": [SCHEMA_VERSION], "sessions": [session(SID)], "messages": [
+            message(SID, "user", "run it"),
+            call,
+            message(SID, "assistant", "done"),
+        ]}),
+    );
+    let page = host.page(SID, Read::Tail).unwrap();
+    assert_eq!(texts(&page), ["run it", "done"]);
+}

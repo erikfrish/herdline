@@ -1,6 +1,7 @@
 package io.github.erikfrish.herdline.ui.chat.tsp
 
 import io.github.erikfrish.herdline.core.tsp.tspFallbackText
+import io.github.erikfrish.herdline.ui.chat.DiffBlock
 import io.github.erikfrish.herdline.core.tsp.TspEvents
 import io.github.erikfrish.herdline.core.tsp.TspLive
 import io.github.erikfrish.herdline.core.tsp.TspNode
@@ -68,7 +69,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.erikfrish.herdline.ui.chat.ChatButton
+import io.github.erikfrish.herdline.ui.chat.ChatButtonKind
+import io.github.erikfrish.herdline.ui.chat.ChatButtonText
+import io.github.erikfrish.herdline.ui.chat.ChatCard
+import io.github.erikfrish.herdline.ui.chat.ChatPill
+import io.github.erikfrish.herdline.ui.chat.ChatSpace
 import io.github.erikfrish.herdline.ui.chat.Markdown
+import io.github.erikfrish.herdline.ui.chat.chatChoiceColors
 
 /** The node omp has focused (the ask's own-answer field takes the keyboard when it appears). */
 val LocalTspFocus = compositionLocalOf<String?> { null }
@@ -155,7 +163,7 @@ fun TspNodeView(n: TspNode, c: TspColors, live: TspLive, modifier: Modifier = Mo
                 color = c.text, style = monoStyle(12.5.sp, 18.sp), softWrap = false,
             )
         }
-        "diff" -> TspDiff(n, c, modifier)
+        "diff" -> DiffBlock(n.str("text").orEmpty(), c.chat, modifier)
         "kv" -> TspKeyValues(n, c, modifier)
         "table" -> TspTable(n, c, live, modifier)
         "badge" -> TspBadgeChip(n.str("text").orEmpty(), c.tone(toneOf(n.str("tone"))) ?: c.muted, tap)
@@ -186,7 +194,7 @@ fun TspNodeView(n: TspNode, c: TspColors, live: TspLive, modifier: Modifier = Mo
             for (i in 0 until (items?.length() ?: 0)) {
                 val it = items?.optJSONObject(i) ?: continue
                 val on = it.optString("id") == n.str("active")
-                TspPill(plainText(parseTspText(it.opt("label"))), on, c) { live.send(TspEvents.select(n.id, it.optString("id"))) }
+                ChatPill(plainText(parseTspText(it.opt("label"))), on, c.chat) { live.send(TspEvents.select(n.id, it.optString("id"))) }
             }
         }
         "input", "editor" -> TspInput(n, c, live, modifier)
@@ -216,12 +224,13 @@ private fun TspCard(n: TspNode, c: TspColors, live: TspLive, modifier: Modifier)
     val headNode = n.str("head")?.let { id -> n.children.firstOrNull { it.id == id } }
     val bare = n.str("variant") == "bare"
     val border = if (n.bool("selected")) c.accent else c.tone(toneOf(n.str("tone"))) ?: c.outline
-    val box = if (bare) modifier else modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).border(1.dp, border, RoundedCornerShape(8.dp)).background(c.surface)
-    Column(box.padding(if (bare) 0.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val body: @Composable () -> Unit = {
         if (headNode != null) TspNodeView(headNode, c, live)
         else if (n.has("head")) TspText(n.text("head"), c, style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium))
         for (ch in n.shown) if (ch !== headNode) TspNodeView(ch, c, live)
     }
+    if (bare) Column(modifier, verticalArrangement = Arrangement.spacedBy(ChatSpace.sm)) { body() }
+    else ChatCard(c.chat, modifier, border) { body() }
 }
 
 @Composable
@@ -229,16 +238,6 @@ internal fun TspBadgeChip(text: String, color: Color, modifier: Modifier) {
     Text(
         text, modifier.border(1.dp, color, RoundedCornerShape(9.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
         color = color, fontSize = 10.5.sp, lineHeight = 14.sp, maxLines = 1,
-    )
-}
-
-@Composable
-internal fun TspPill(label: String, on: Boolean, c: TspColors, onClick: () -> Unit) {
-    Text(
-        label,
-        Modifier.clip(CircleShape).background(if (on) c.hover else Color.Transparent).border(1.dp, if (on) c.accent else c.outline, CircleShape)
-            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 5.dp),
-        color = if (on) c.text else c.muted, fontSize = 12.5.sp, maxLines = 1,
     )
 }
 
@@ -288,24 +287,6 @@ private fun TspMeterNode(n: TspNode, c: TspColors, modifier: Modifier) {
                 if (n.has("label")) TspText(n.text("label"), c, style = monoStyle(11.5.sp), color = c.muted)
                 if (n.has("total")) TspText(n.text("total"), c, style = monoStyle(11.5.sp), color = c.dim)
             }
-        }
-    }
-}
-
-@Composable
-private fun TspDiff(n: TspNode, c: TspColors, modifier: Modifier) {
-    val lines = n.str("text").orEmpty().trimEnd('\n').lines()
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.chat.codeBg).horizontalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
-        for (l in lines) {
-            val add = l.startsWith("+") && !l.startsWith("+++")
-            val del = l.startsWith("-") && !l.startsWith("---")
-            val color = when {
-                add -> c.chat.done
-                del -> c.chat.err
-                l.startsWith("@@") -> c.accent
-                else -> c.text
-            }
-            Text(l.ifEmpty { " " }, Modifier.fillMaxWidth().background(if (add || del) color.copy(alpha = 0.12f) else Color.Transparent).padding(horizontal = 12.dp), color = color, style = monoStyle(12.5.sp, 18.sp), softWrap = false)
         }
     }
 }
@@ -360,18 +341,15 @@ fun TspButton(n: TspNode, c: TspColors, live: TspLive, modifier: Modifier = Modi
     val content: @Composable () -> Unit = {
         if (n.bool("busy")) CircularProgressIndicator(Modifier.size(14.dp).padding(end = 2.dp), strokeWidth = 2.dp)
         if (n.has("icon") && !n.bool("busy")) Text(tspGlyph(n.str("icon")) + if (label.isNotEmpty()) " " else "", fontSize = 13.sp)
-        Text(label, maxLines = 1, softWrap = false, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        ChatButtonText(label)
     }
-    val pad = ButtonDefaults.ContentPadding
-    when {
-        variant == "primary" -> Button(onClick, modifier, enabled = !off, contentPadding = pad) { content() }
-        variant == "danger" || n.str("tone") == "error" -> OutlinedButton(
-            onClick, modifier, enabled = !off, contentPadding = pad, border = BorderStroke(1.dp, c.chat.err.copy(alpha = 0.4f)),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = c.chat.err),
-        ) { content() }
-        variant == "quiet" -> TextButton(onClick, modifier, enabled = !off, contentPadding = pad) { content() }
-        else -> OutlinedButton(onClick, modifier, enabled = !off, contentPadding = pad) { content() }
+    val kind = when {
+        variant == "primary" -> ChatButtonKind.Primary
+        variant == "danger" || n.str("tone") == "error" -> ChatButtonKind.Danger
+        variant == "quiet" -> ChatButtonKind.Quiet
+        else -> ChatButtonKind.Secondary
     }
+    ChatButton(onClick, c.chat, modifier, kind, enabled = !off) { content() }
 }
 
 @Composable
@@ -402,7 +380,7 @@ private fun TspAskOptions(list: TspNode, c: TspColors, live: TspLive, modifier: 
             }
             AgentChoiceRow(
                 tspAnnotated(o.label, c), tspAnnotated(o.detail, c).takeIf { it.isNotEmpty() }, o.selected, multi = false, enabled = !o.disabled, recommended = false,
-                colors = ChoiceColors(c.accent, tone, c.muted, c.dim), dimmed = o.disabled,
+                colors = chatChoiceColors(c.chat, tone), dimmed = o.disabled,
                 trailing = if (o.value.isNotEmpty()) { { TspText(o.value, c, style = TextStyle(fontSize = 12.sp), color = c.dim, maxLines = 1) } } else null,
             ) { live.select(list.id, o.id) }
         }

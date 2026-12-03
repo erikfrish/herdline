@@ -1706,3 +1706,107 @@ fn core_report_fences_the_socket_peer_and_the_foreground_birth() {
     let (instance, _) = core_report(&core, Some(&record));
     assert!(matches!(instance, Err(Error::PaneGone)));
 }
+
+fn fg(members: Value) -> Value {
+    json!({"result": {"process_info": {"foreground_processes": members}}})
+}
+
+/// Herdr names a Node main thread by its comm, which Node 26 reports as
+/// `node-MainThread`; the agent is then known only by its script.
+#[test]
+fn node_run_agents_are_accepted_by_script_and_unrelated_scripts_refused() {
+    let cases = [
+        (
+            Agent::Qwen,
+            "/usr/lib/node_modules/@qwen-code/qwen-code/cli.js",
+        ),
+        (Agent::Qwen, "/home/u/.npm/bin/qwen"),
+        (
+            Agent::Copilot,
+            "/usr/lib/node_modules/@github/copilot/index.js",
+        ),
+        (Agent::Copilot, "/usr/bin/copilot"),
+        (
+            Agent::Letta,
+            "/usr/lib/node_modules/@letta-ai/letta-code/letta.js",
+        ),
+        (Agent::Hermes, "/opt/hermes.js"),
+        (Agent::Grok, "/opt/bin/grok"),
+    ];
+    for (agent, script) in cases {
+        for name in NODE_NAMES {
+            let process = fg(
+                json!([{"name": name, "pid": 7, "argv": ["node", "--no-warnings", script, "x"]}]),
+            );
+            assert_eq!(
+                agent.foreground_pid(&process),
+                Some(7),
+                "{agent:?} {name} {script}"
+            );
+        }
+    }
+    for agent in [Agent::Qwen, Agent::Copilot, Agent::Hermes, Agent::Grok] {
+        for argv in [
+            json!(["node", "/home/u/app/server.js"]),
+            json!(["node", "/x/@github/other/index.js"]),
+            json!(["node", "/x/qwen.js.bak"]),
+            json!(["node", "-e"]),
+            json!(["node"]),
+        ] {
+            let process = fg(json!([{"name": "node-MainThread", "pid": 7, "argv": argv}]));
+            assert_eq!(agent.foreground_pid(&process), None, "{agent:?} {argv}");
+        }
+    }
+    let python = fg(json!([{"name": "python3", "pid": 7, "argv": ["python3", "/opt/qwen"]}]));
+    assert_eq!(Agent::Qwen.foreground_pid(&python), None);
+    // The named process wins over a node launch.
+    let both = fg(json!([
+        {"name": "node", "pid": 5, "argv": ["node", "/opt/qwen"]},
+        {"name": "qwen", "pid": 9},
+    ]));
+    assert_eq!(Agent::Qwen.foreground_pid(&both), Some(9));
+}
+
+/// The host scripts apply the same rule as `node_launch`.
+#[test]
+fn host_prelude_matches_the_rust_node_rule() {
+    let prelude = include_str!("host_prelude.py");
+    let cases = [
+        (
+            json!({"name": "node-MainThread", "pid": 3, "argv": ["node", "/n/@qwen-code/qwen-code/cli.js"]}),
+            true,
+        ),
+        (
+            json!({"name": "bun", "pid": 3, "argv": ["bun", "--x", "/n/@github/copilot/index.js"]}),
+            true,
+        ),
+        (
+            json!({"name": "node", "pid": 3, "argv": ["node", "/n/other/index.js"]}),
+            false,
+        ),
+        (
+            json!({"name": "ruby", "pid": 3, "argv": ["ruby", "/n/qwen"]}),
+            false,
+        ),
+    ];
+    for (process, want) in cases {
+        let code = format!(
+            "{prelude}\nimport json\np=json.loads({:?})\nentry=('@qwen-code','qwen-code','cli.js') if 'qwen' in json.dumps(p) else ('@github','copilot','index.js')\nprint(foreground_pid([p],('qwen','copilot'),entry))",
+            process.to_string()
+        );
+        let out = Command::new("python3")
+            .args(["-c", &code, "{}", "{}", "x"])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout).trim() == "3",
+            want,
+            "{process}"
+        );
+    }
+}

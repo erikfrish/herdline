@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,10 +46,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.Connection
+import io.github.erikfrish.herdline.core.OmpContext
+import io.github.erikfrish.herdline.core.OmpModels
 import io.github.erikfrish.herdline.core.TranscriptEntry
 import io.github.erikfrish.herdline.core.TranscriptKind
 import io.github.erikfrish.herdline.core.TranscriptUsage
 import io.github.erikfrish.herdline.ui.chat.tsp.OmpMeterOver
+import io.github.erikfrish.herdline.ui.chat.tsp.OmpFileOver
 import io.github.erikfrish.herdline.ui.chat.tsp.OmpSlashOver
 import io.github.erikfrish.herdline.ui.chat.tsp.TspCompletionOver
 import io.github.erikfrish.herdline.ui.chat.tsp.TspMeterOver
@@ -110,55 +114,54 @@ internal fun folderOf(cwd: String, home: String? = null): String {
 internal fun shortCount(count: Long, locale: Locale = Locale.getDefault()): String =
     android.icu.text.CompactDecimalFormat.getInstance(locale, android.icu.text.CompactDecimalFormat.CompactStyle.SHORT).format(count)
 
-/**
- * The session's status line over the editor at rest: the last reply's model
- * and the pane's folder on the left, its cost (or, costless, its tokens) on
- * the right, one quiet line; a tap opens the details.
- */
+/** What the usage sheet tells: the model, the context's fill and the session's cost, each only where known. */
+internal data class UsageFacts(
+    val model: String?, val provider: String?,
+    val tokens: Long?, val window: Long?, val percent: Double?,
+    val sessionCost: String?, val last: TranscriptUsage?,
+)
+
+/** The usage sheet's facts from OMP's control line (when there is one) and the loaded transcript. */
+internal fun usageFacts(models: OmpModels?, context: OmpContext?, entries: List<TranscriptEntry>?): UsageFacts {
+    val recorded = entries?.let(::chatFooterData)
+    val current = models?.current
+    val window = context?.contextWindow ?: current?.contextWindow
+    val percent = context?.percent ?: if (context?.tokens != null && window != null && window > 0) context.tokens * 100.0 / window else null
+    return UsageFacts(
+        model = current?.id?.takeIf { it.isNotBlank() } ?: recorded?.model?.takeIf { it.isNotBlank() },
+        provider = current?.provider?.takeIf { it.isNotBlank() } ?: recorded?.provider?.takeIf { it.isNotBlank() },
+        tokens = context?.tokens, window = window, percent = percent,
+        sessionCost = entries?.let { sessionCost(it) }?.takeIf { it > 0 }?.let { replyCost(it) },
+        last = recorded?.usage,
+    )
+}
+
+/** The cost the bar shows: the session's, from the recorded replies. */
+internal fun sessionCostText(entries: List<TranscriptEntry>?): String? =
+    entries?.let { sessionCost(it) }?.takeIf { it > 0 }?.let { replyCost(it) }
+
+/** A tap on the meter or the cost opens this: tokens, window and cost, no host round trip. */
 @Composable
-internal fun ChatFooter(data: ChatFooterData, cwd: String?, cached: Boolean, colors: ChatColors) {
-    val model = data.model?.takeIf { it.isNotBlank() }
-    val cost = remember(data.usage?.cost) { data.usage?.cost?.takeIf { it > 0 }?.let { replyCost(it) } }
-    val directory = cwd?.takeIf { it.isNotBlank() }
-    if (model == null && directory == null && cost == null && data.usage == null) return
-    var details by remember { mutableStateOf(false) }
-    val lastReply = stringResource(R.string.chat_footer_last_reply)
-    val lastCost = cost?.let { stringResource(R.string.chat_footer_reply_cost, it) }
-    val cachedWord = stringResource(R.string.chat_footer_cached)
-    val tokens = data.usage?.takeIf { cost == null && it.totalTokens > 0 }?.let { stringResource(R.string.chat_footer_tokens_short, shortCount(it.totalTokens.toLong())) }
-    val spoken = listOfNotNull(cachedWord.takeIf { cached }, lastReply.takeIf { model != null }, model, directory, lastCost, tokens).joinToString(", ")
-    val style = ChatType.meta.copy(color = colors.muted)
-    Row(
-        Modifier.fillMaxWidth()
-            .clickable(role = Role.Button) { details = true }
-            .semantics { contentDescription = spoken }
-            .heightIn(min = 36.dp).padding(horizontal = 8.dp).testTag("chat:footer"),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (cached) Text(cachedWord, style = style.copy(color = colors.blocked), maxLines = 1)
-        Text(
-            listOfNotNull(model, directory?.let { folderOf(it) }).joinToString("  ·  "),
-            style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).testTag("chat:status_where"),
-        )
-        (cost ?: tokens)?.let { Text(it, style = style.copy(fontFeatureSettings = "tnum"), maxLines = 1, modifier = Modifier.testTag("chat:status_usage")) }
-    }
-    if (details) GlassAlertDialog(
-        onDismissRequest = { details = false },
-        title = { Text(stringResource(R.string.chat_footer_details)) },
+internal fun UsageDialog(facts: UsageFacts, onDismiss: () -> Unit) {
+    GlassAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.chat_usage_title)) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(stringResource(R.string.chat_footer_provenance), style = ChatType.meta.copy(color = colors.muted))
-                if (cached) Text(cachedWord, color = colors.blocked)
-                data.provider?.let { Text(stringResource(R.string.chat_footer_provider, it)) }
-                data.model?.let { Text(stringResource(R.string.chat_footer_model, it)) }
-                directory?.let { Text(stringResource(R.string.chat_footer_directory, it)) }
-                lastCost?.let { Text(it) }
-                data.usage?.let { Text(stringResource(R.string.chat_footer_tokens, it.input, it.output, it.totalTokens)) }
+            Column(Modifier.verticalScroll(rememberScrollState()).testTag("chat:usage"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                facts.provider?.let { Text(stringResource(R.string.chat_footer_provider, it)) }
+                facts.model?.let { Text(stringResource(R.string.chat_footer_model, it)) }
+                if (facts.tokens != null && facts.window != null) {
+                    Text(stringResource(R.string.chat_usage_context, shortCount(facts.tokens), shortCount(facts.window), facts.percent?.let { "${Math.round(it)}%" }.orEmpty()))
+                } else if (facts.tokens != null) {
+                    Text(stringResource(R.string.chat_usage_context_tokens, shortCount(facts.tokens)))
+                } else if (facts.window != null) {
+                    Text(stringResource(R.string.chat_usage_window, shortCount(facts.window)))
+                }
+                facts.sessionCost?.let { Text(stringResource(R.string.chat_usage_session_cost, it)) }
+                facts.last?.let { Text(stringResource(R.string.chat_footer_tokens, it.input, it.output, it.totalTokens), style = ChatType.meta.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)) }
             }
         },
-        confirmButton = { TextButton(onClick = { details = false }) { Text(stringResource(R.string.close)) } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } },
     )
 }
 
@@ -246,9 +249,8 @@ internal fun WorkingStrip(working: WorkingFooterState, cached: Boolean, colors: 
 }
 
 /**
- * The line over the editor: the session's status at rest, the running turn
- * while one runs, fading one into the other. Reuses Chat's pane memory and
- * the view's folder; performs no read or input.
+ * The lines over the editor: completion, the running turn while one runs, and the
+ * context meter. Reuses Chat's pane memory; performs no read or input.
  */
 @Composable
 internal fun ChatSessionFooter(connection: Connection, pane: String, memory: ChatMemory, colors: ChatColors) {
@@ -262,20 +264,23 @@ internal fun ChatSessionFooter(connection: Connection, pane: String, memory: Cha
     val control = agent.control
     val controlOn = agent.controls is AgentControls.Control
     if (history == null && !tspView.available && !controlOn) return
-    val view by connection.view.collectAsState()
     val state by connection.state.collectAsState()
     val cached = state !is Connection.State.Connected || kept.read.problem != null
-    val data = remember(history?.entries) { history?.let { chatFooterData(it.entries) } }
     val motion = motionAllowed()
     val tspColors = rememberTspColors(colors.accent)
     Column(Modifier.fillMaxWidth()) {
         if (tspView.available) TspCompletionOver(tspView, tsp, tspColors)
         if (controlOn) OmpSlashOver(control, tspColors)
+        if (controlOn) {
+            val shell by connection.view.collectAsState()
+            OmpFileOver(control, connection.hostFiles, shell?.panes?.firstOrNull { it.id == pane }?.cwd, tspColors)
+        }
         AnimatedContent(kept.workingFooter, transitionSpec = { fadeIn(tween(if (motion) 200 else 0)) togetherWith fadeOut(tween(if (motion) 150 else 0)) }, contentKey = { it != null }, label = "statusOrWorking") { working ->
             if (working != null) WorkingStrip(working, cached, colors)
-            else if (data != null && !tspView.available && !controlOn) ChatFooter(data, view?.panes?.firstOrNull { it.id == pane }?.cwd, cached, colors)
         }
         if (tspView.available) TspMeterOver(tspView, tsp, tspColors)
-        if (controlOn) OmpMeterOver(control, tspColors)
+        // While an ask is open the card is the whole question: no meter under it.
+        val asking by control.dialogs.collectAsState()
+        if (controlOn && asking.isEmpty()) OmpMeterOver(control, history?.entries, tspColors)
     }
 }

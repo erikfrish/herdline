@@ -10,6 +10,7 @@
     "set_thinking",
     "context",
     "ask_dialogs",
-    "ask_answer"
+    "ask_answer",
+    "ask_cancel"
   ]
 }

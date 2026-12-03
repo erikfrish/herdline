@@ -65,7 +65,12 @@ pub(super) fn foreground_pid(process: &Value) -> Option<u32> {
         .find(|process| PROCESS_NAMES.iter().any(|name| process["name"] == *name));
     named.and_then(pid).or_else(|| {
         all.iter()
-            .find(|process| process["name"] == "node" && node_entry(&process["argv"]))
+            .find(|process| {
+                super::NODE_NAMES
+                    .iter()
+                    .any(|name| process["name"] == *name)
+                    && node_entry(&process["argv"])
+            })
             .and_then(pid)
     })
 }

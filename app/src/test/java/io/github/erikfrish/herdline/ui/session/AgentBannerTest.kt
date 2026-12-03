@@ -60,4 +60,13 @@ class AgentBannerTest {
         // Before the view is known, nothing is taken for answered.
         assertEquals(listOf(2L, 3L, 4L), queue.settle(viewedPane = "p1", blocked = null).notes.map { it.id })
     }
+
+    @Test
+    fun aQuestionOfThePaneOpenInChatIsNotBanneredOverItself() {
+        val queue = BannerQueue().add(note(NoteKind.Attention, "p1", 1)).add(note(NoteKind.Attention, "p2", 2))
+        // p1's question is inline in Chat; p2's still needs the banner.
+        assertEquals(listOf(2L), queue.settle(viewedPane = "p1", blocked = setOf("p1", "p2"), chatPane = "p1").notes.map { it.id })
+        // The same pane in Terminal keeps it.
+        assertEquals(listOf(1L, 2L), queue.settle(viewedPane = "p1", blocked = setOf("p1", "p2")).notes.map { it.id })
+    }
 }

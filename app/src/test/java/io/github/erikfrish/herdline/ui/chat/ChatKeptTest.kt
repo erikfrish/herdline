@@ -78,7 +78,7 @@ class ChatKeptTest {
         assertSame(now, memories.at("boot-b"))
         // The new boot reuses w1:p2: nothing the old boot read shows there, and the old memory's late failure lands in it alone.
         assertFalse(now.holds("w1:p2"))
-        assertFalse(old.of("w1:p2").readNext({ Result.failure(IOException("the pane is not an OMP agent with a session file")) }, "w1:p2"))
+        assertFalse(old.of("w1:p2").readNext({ Result.failure(IOException("the pane is not an agent with a session Herdline can read")) }, "w1:p2"))
         assertNull(now.of("w1:p2").read.problem)
         assertTrue(old.holds("w1:p2"))
     }
@@ -91,7 +91,7 @@ class ChatKeptTest {
         val pJHistory = memory.of("w4:pJ").history
         // NoTranscript, for a fresh session or an unbound agent, arrives untyped: a read error that keeps trying, never a refusal.
         val pK = memory.of("w4:pK")
-        assertFalse(pK.readNext({ Result.failure(IOException("the pane is not an OMP agent with a session file")) }, "w4:pK"))
+        assertFalse(pK.readNext({ Result.failure(IOException("the pane is not an agent with a session Herdline can read")) }, "w4:pK"))
         assertTrue(chatUnavailable(loaded = pK.history != null, failed = pK.read.problem != null, readHere = true))
         assertNull(pK.read.refusal)
         assertNull(memory.of("w4:pJ").read.problem)
@@ -108,7 +108,7 @@ class ChatKeptTest {
     @Test
     fun c9_a_failure_kept_from_an_earlier_chat_is_no_report_until_this_chat_reads() = runBlocking {
         val kept = ChatKept()
-        assertFalse(kept.readNext({ Result.failure(IOException("the pane is not an OMP agent with a session file")) }, "w1:p2"))
+        assertFalse(kept.readNext({ Result.failure(IOException("the pane is not an agent with a session Herdline can read")) }, "w1:p2"))
         // Chat opened on the pane again: nothing loaded and the failure kept, but not read here yet.
         assertFalse(chatUnavailable(loaded = false, failed = kept.read.problem != null, readHere = false))
         // A retained session lets only its connection strip offer Retry.

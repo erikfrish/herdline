@@ -22,7 +22,7 @@ def node_kimi(argv):
 def identity():
     pane,process=read_pane(report,True)
     fg=process.get('foreground_processes',[])
-    pid=next((p.get('pid') for p in fg if p.get('name') in NAMES),None) or next((p.get('pid') for p in fg if p.get('name')=='node' and node_kimi(p.get('argv'))),None)
+    pid=next((p.get('pid') for p in fg if p.get('name') in NAMES),None) or next((p.get('pid') for p in fg if p.get('name') in NODE_NAMES and node_kimi(p.get('argv'))),None)
     got=herdr_identity(pane,pid,'kimi')
     return got,pane.get('agent_status','unknown'),pane.get('foreground_cwd')
 

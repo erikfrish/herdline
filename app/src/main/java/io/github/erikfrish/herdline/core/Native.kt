@@ -82,6 +82,13 @@ object Native {
     external fun startAgent(id: Long, requestJson: String): String
 
     /**
+     * Quits the OMP in [pane] and starts it again with its own command line (see
+     * `herdr_core/restart.rs`); JSON `{outcome: ok}` or `{outcome: refused, reason}`.
+     * Blocks on the host for up to about 30 seconds.
+     */
+    external fun restartAgent(id: Long, pane: String): String
+
+    /**
      * The composer's checks for one pane, as JSON (see `composer.rs`), against
      * [viewportJson] (`viewportJson` in Viewport.kt), null when the view drew no frame.
      */
@@ -142,6 +149,13 @@ object Native {
      * Blocks on the host: never call it on the main thread.
      */
     external fun ompControl(id: Long, request: String): String
+
+    /**
+     * The files under a host folder (`{"cwd":"/abs"}`), read-only and bounded, for `@` completion:
+     * `{"ok":true,"files":[…],"truncated":false}` or `{"ok":false,"reason"}`.
+     * Blocks on the host: never call it on the main thread.
+     */
+    external fun hostFiles(id: Long, request: String): String
 
     /**
      * One call to an OMP instance's ingress endpoint (send, status, state or

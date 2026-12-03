@@ -48,7 +48,10 @@ pub(super) fn identity(pane: &Value, process: &Value) -> Result<Option<Identity>
     let processes = process["result"]["process_info"]["foreground_processes"]
         .as_array()
         .ok_or(Error::NoTranscript)?;
-    let mut found = processes.iter().filter(|p| p["name"] == "letta");
+    let mut found = processes.iter().filter(|p| {
+        p["name"] == "letta"
+            || super::node_launch(p, &["letta"], &["@letta-ai", "letta-code", "letta.js"])
+    });
     let (Some(foreground), None) = (found.next(), found.next()) else {
         return Err(Error::NoTranscript);
     };

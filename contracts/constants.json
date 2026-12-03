@@ -52,12 +52,12 @@
     "unsupported"
   ],
   "wire_ops": {
-    "control": ["commands", "models", "set_model", "set_thinking", "context", "ask_dialogs", "ask_answer"],
+    "control": ["commands", "models", "set_model", "set_thinking", "context", "ask_dialogs", "ask_answer", "ask_cancel"],
     "full": ["status", "withdraw", "dialogs", "dialog_submit", "abort"],
     "basic": ["send_basic", "status"]
   },
   "app_ops": {
     "ingress": ["send", "status", "state", "withdraw", "dialogs", "dialog_submit", "dialog_cancel", "abort", "promote", "children"],
-    "control": ["commands", "models", "set_model", "set_thinking", "context", "dialogs", "answer"]
+    "control": ["commands", "models", "set_model", "set_thinking", "context", "dialogs", "answer", "cancel", "caps"]
   }
 }

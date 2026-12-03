@@ -54,6 +54,7 @@ pub const WIRE_OPS_CONTROL: &[&str] = &[
     "context",
     "ask_dialogs",
     "ask_answer",
+    "ask_cancel",
 ];
 pub const WIRE_OPS_FULL: &[&str] = &["status", "withdraw", "dialogs", "dialog_submit", "abort"];
 pub const WIRE_OPS_BASIC: &[&str] = &["send_basic", "status"];
@@ -77,4 +78,6 @@ pub const APP_OPS_CONTROL: &[&str] = &[
     "context",
     "dialogs",
     "answer",
+    "cancel",
+    "caps",
 ];

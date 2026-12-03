@@ -88,6 +88,11 @@ object OmpControlJson {
     fun thinking(text: String?): OmpReply<String?> = reply(text) { it.stringOrNull("thinking") }
 
     fun ok(text: String?): OmpReply<Unit> = reply(text) { }
+
+    /** The control caps the extension lists now. */
+    fun caps(text: String?): OmpReply<Set<String>> = reply(text) { j ->
+        j.getJSONArray("caps").let { a -> (0 until a.length()).mapNotNull { a.optString(it).takeIf(String::isNotEmpty) }.toSet() }
+    }
 }
 
 /** The level after [current] in [levels], wrapping; the first when [current] is unknown. Null when there are none. */
@@ -126,6 +131,12 @@ class OmpControl(
     /** Whether the extension answers asks at all: null until asked once. */
     val asksSupported: StateFlow<Boolean?> = _asks
 
+    private val _askCancel = MutableStateFlow(false)
+
+    /** Whether the extension can close an ask as Esc does (its `ask_cancel` cap). */
+    val canCancelAsk: StateFlow<Boolean> = _askCancel
+    private var capsRead = false
+
     /** Ends the follow-ups still running: the connection is closed. */
     fun close() = scope.cancel()
 
@@ -136,6 +147,8 @@ class OmpControl(
         _commands.value = emptyList()
         _dialogs.value = emptyList()
         _asks.value = null
+        _askCancel.value = false
+        capsRead = false
     }
 
     fun clearDialogs() {
@@ -150,6 +163,13 @@ class OmpControl(
                 is OmpReply.Ok -> {
                     _asks.value = true
                     _dialogs.value = r.value
+                    if (!capsRead) {
+                        val caps = OmpControlJson.caps(send("caps", emptyMap()))
+                        if (caps is OmpReply.Ok) {
+                            capsRead = true
+                            _askCancel.value = "ask_cancel" in caps.value
+                        }
+                    }
                 }
                 is OmpReply.Refused -> if (r.reason == "unsupported") {
                     _asks.value = false
@@ -162,6 +182,12 @@ class OmpControl(
     /** Answers [dialog]; null when OMP took it, else the refusal's reason (`gone`, `bad_answer`, `uncertain`, …). */
     suspend fun answer(dialog: String, answers: JSONArray): String? {
         val r = lock.withLock { OmpControlJson.ok(send("answer", mapOf("dialog" to dialog, "answers" to answers))) }
+        return if (r is OmpReply.Refused) r.reason else null
+    }
+
+    /** Closes [dialog] as Esc does in the terminal; null when OMP took it, else the refusal's reason. */
+    suspend fun cancelAsk(dialog: String): String? {
+        val r = lock.withLock { OmpControlJson.ok(send("cancel", mapOf("dialog" to dialog))) }
         return if (r is OmpReply.Refused) r.reason else null
     }
 

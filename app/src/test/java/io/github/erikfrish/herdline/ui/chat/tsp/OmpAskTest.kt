@@ -6,6 +6,8 @@ import io.github.erikfrish.herdline.core.AskProblem
 import io.github.erikfrish.herdline.core.AskRefusal
 import io.github.erikfrish.herdline.core.OmpAsk
 import io.github.erikfrish.herdline.core.OmpReply
+import io.github.erikfrish.herdline.core.OmpControl
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -134,5 +136,72 @@ class OmpAskTest {
         assertTrue(OmpAsk.canSubmit(ready = true, sending = false, uncertain = false))
         assertFalse(OmpAsk.canSubmit(ready = true, sending = true, uncertain = false))
         assertEquals(AskRefusal.Other, OmpAsk.refusal("x"))
+    }
+
+    @Test
+    fun stepsAddReviewOnlyForSeveralQuestions() {
+        assertEquals(1, OmpAsk.steps(1))
+        assertEquals(4, OmpAsk.steps(3))
+        assertTrue(OmpAsk.isReview(3, 3))
+        assertFalse(OmpAsk.isReview(3, 2))
+        assertFalse(OmpAsk.isReview(1, 1))
+    }
+
+    @Test
+    fun nextIsBlockedByTheCurrentQuestionOnly() {
+        val drafts = mapOf<String, AskDraft>()
+        assertEquals(AskProblem.Required, OmpAsk.stepProblem(dialog, drafts, 0))
+        assertNull(OmpAsk.stepProblem(dialog, drafts, 1))
+        assertNull(OmpAsk.stepProblem(dialog, drafts, 3))
+    }
+
+    @Test
+    fun summaryKeepsOptionOrderAndOwnAnswer() {
+        val q1 = dialog.questions[0]
+        assertEquals("Red, mine", OmpAsk.summary(q1, AskDraft(selected = listOf("Red"), otherOn = true, other = " mine ")))
+        assertEquals("", OmpAsk.summary(q1, AskDraft()))
+        assertEquals("Ann", OmpAsk.summary(dialog.questions[2], AskDraft(text = " Ann ")))
+        assertEquals("A, C", OmpAsk.summary(dialog.questions[1], AskDraft(selected = listOf("C", "A"))))
+    }
+
+    @Test
+    fun aFormQuestionsDescriptionIsKeptAndAnAskToolQuestionHasNone() {
+        val form = """{"ok":true,"dialogs":[{"id":"f","questions":[
+            {"id":"a","question":"Where to?","description":"Setup\nsecond line","options":[],"text":"text"},
+            {"id":"b","question":"B?","description":"","options":[{"label":"x"}]}]}]}"""
+        val qs = ((OmpAsk.dialogs(form)) as OmpReply.Ok).value.single().questions
+        assertEquals("Setup\nsecond line", qs[0].description)
+        assertNull(qs[1].description)
+        assertNull(dialog.questions[0].description)
+    }
+
+    @Test
+    fun cancelIsOfferedOnlyWhenTheExtensionListsItsCapAndGoesOutAsItsOwnOp() = runBlocking {
+        val sent = mutableListOf<Pair<String, Map<String, Any>>>()
+        fun control(caps: String, cancel: String = """{"ok":true}""") = OmpControl(
+            send = { op, extra ->
+                sent += op to extra
+                when (op) {
+                    "dialogs" -> """{"ok":true,"dialogs":[]}"""
+                    "caps" -> """{"ok":true,"caps":$caps}"""
+                    else -> cancel
+                }
+            },
+        )
+        val without = control("""["ask_dialogs","ask_answer"]""")
+        without.refreshDialogs()
+        assertFalse(without.canCancelAsk.value)
+        sent.clear()
+        val with = control("""["ask_dialogs","ask_answer","ask_cancel"]""", """{"ok":false,"reason":"gone"}""")
+        assertFalse(with.canCancelAsk.value)
+        with.refreshDialogs()
+        with.refreshDialogs()
+        assertTrue(with.canCancelAsk.value)
+        // Caps are read once.
+        assertEquals(1, sent.count { it.first == "caps" })
+        assertEquals("gone", with.cancelAsk("d1"))
+        assertEquals("cancel" to mapOf<String, Any>("dialog" to "d1"), sent.last())
+        with.reset()
+        assertFalse(with.canCancelAsk.value)
     }
 }

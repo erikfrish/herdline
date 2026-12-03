@@ -91,7 +91,7 @@ export class Ingress {
 	/** The control requests this OMP can answer; the dialog ones once its UI's dialogs go through us. */
 	#caps(ctx: ExtensionContext): Cap[] {
 		const caps = controlCaps(this.#pi, ctx);
-		if (this.#book.intercept(ctx)) caps.push("ask_dialogs", "ask_answer");
+		if (this.#book.intercept(ctx)) caps.push("ask_dialogs", "ask_answer", "ask_cancel");
 		return caps;
 	}
 

@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,7 +45,18 @@ import io.github.erikfrish.herdline.core.AskQuestion
 import io.github.erikfrish.herdline.core.AskRefusal
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.ui.components.AgentChoiceRow
-import io.github.erikfrish.herdline.ui.components.ChoiceColors
+import io.github.erikfrish.herdline.ui.chat.ChatActions
+import io.github.erikfrish.herdline.ui.chat.ChatButton
+import io.github.erikfrish.herdline.ui.chat.ChatButtonKind
+import io.github.erikfrish.herdline.ui.chat.ChatButtonText
+import io.github.erikfrish.herdline.ui.chat.ChatCard
+import io.github.erikfrish.herdline.ui.chat.ChatPill
+import io.github.erikfrish.herdline.ui.chat.ChatSpace
+import io.github.erikfrish.herdline.ui.chat.ChatStepTabs
+import io.github.erikfrish.herdline.ui.chat.ChatType
+import io.github.erikfrish.herdline.ui.chat.chatChoiceColors
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -52,7 +64,10 @@ import io.github.erikfrish.herdline.core.OmpAsk
 import io.github.erikfrish.herdline.core.OmpControl
 import kotlinx.coroutines.launch
 
-/** An `ask` of an ordinary OMP as the omp-native card draws it: questions with radio or check rows, a text field, Submit. */
+/**
+ * An `ask` of an ordinary OMP as the omp-native card draws it: a tab per question and a Review, one question per step,
+ * an optional note, and the actions Hide / Note / Back / Next or Submit. Hide folds it to a chip that reopens it.
+ */
 @Composable
 fun OmpAskCard(dialog: AskDialog, control: OmpControl, c: TspColors, modifier: Modifier = Modifier) {
     val drafts = remember(dialog.id) { mutableStateMapOf<String, AskDraft>() }
@@ -61,17 +76,39 @@ fun OmpAskCard(dialog: AskDialog, control: OmpControl, c: TspColors, modifier: M
     var refusedReason by remember(dialog.id) { mutableStateOf("") }
     // After "uncertain" OMP may already have the answer: stay locked for this dialog, as the ingress forms do.
     var uncertain by remember(dialog.id) { mutableStateOf(false) }
+    var step by rememberSaveable(dialog.id) { mutableIntStateOf(0) }
+    var hidden by rememberSaveable(dialog.id) { mutableStateOf(false) }
+    var noteOpen by rememberSaveable(dialog.id, step) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val shape = RoundedCornerShape(16.dp)
-    Column(
-        modifier.fillMaxWidth().clip(shape).background(c.accent.copy(alpha = 0.05f)).border(1.dp, c.accent.copy(alpha = 0.28f), shape)
-            .padding(horizontal = 16.dp, vertical = 14.dp).testTag("ask:card"),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Text(stringResource(R.string.ask_title), color = c.accent, style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold))
-        for (q in dialog.questions) {
+    val canCancel by control.canCancelAsk.collectAsState()
+    val chat = c.chat
+    if (hidden) {
+        ChatPill(stringResource(R.string.ask_show), on = true, chat, modifier.testTag("ask:chip")) { hidden = false }
+        return
+    }
+    val n = dialog.questions.size
+    val steps = OmpAsk.steps(n)
+    val at = step.coerceIn(0, steps - 1)
+    val review = OmpAsk.isReview(n, at)
+    val last = at == steps - 1
+    ChatCard(chat, modifier.testTag("ask:card")) {
+        if (n > 1) {
+            val reviewLabel = stringResource(R.string.ask_review)
+            val labels = remember(dialog, reviewLabel) { dialog.questions.mapIndexed { i, q -> q.header ?: (i + 1).toString() } + reviewLabel }
+            ChatStepTabs(labels, at, chat) { step = it }
+        }
+        val q = dialog.questions.getOrNull(at)
+        if (q != null) {
             val draft = drafts[q.id] ?: q.initial
-            QuestionView(q, draft, c) { drafts[q.id] = it; if (!uncertain) refused = null }
+            QuestionView(q, draft, c, showHeader = n == 1) { drafts[q.id] = it; if (!uncertain) refused = null }
+            if (noteOpen || draft.note.isNotEmpty()) {
+                OutlinedTextField(
+                    value = draft.note, onValueChange = { drafts[q.id] = draft.copy(note = it) }, modifier = Modifier.fillMaxWidth().testTag("ask:note"),
+                    placeholder = { Text(stringResource(R.string.ask_note_hint)) }, textStyle = MaterialTheme.typography.bodyMedium, minLines = 2,
+                )
+            }
+        } else {
+            Review(dialog, drafts, c)
         }
         val ready = OmpAsk.ready(dialog, drafts)
         refused?.let { Text(when (it) {
@@ -79,39 +116,83 @@ fun OmpAskCard(dialog: AskDialog, control: OmpControl, c: TspColors, modifier: M
             AskRefusal.BadAnswer -> stringResource(R.string.ask_refused_bad_answer)
             AskRefusal.Uncertain -> stringResource(R.string.ask_refused_uncertain)
             AskRefusal.Other -> stringResource(R.string.ask_refused_other) + " ($refusedReason)"
-        }, color = c.chat.err, fontSize = 13.sp, modifier = Modifier.testTag("ask:refused")) }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Button(
-                onClick = {
-                    val answers = OmpAsk.answers(dialog, drafts) ?: return@Button
-                    sending = true
-                    refused = null
-                    scope.launch {
-                        val reason = control.answer(dialog.id, answers)
-                        sending = false
-                        if (reason != null) {
-                            refusedReason = reason
-                            refused = OmpAsk.refusal(reason)
-                            if (refused == AskRefusal.Uncertain) uncertain = true
+        }, color = chat.err, fontSize = 13.sp, modifier = Modifier.testTag("ask:refused")) }
+        ChatActions {
+            ChatButton({ hidden = true }, chat, Modifier.testTag("ask:hide"), ChatButtonKind.Quiet) { ChatButtonText(stringResource(R.string.ask_hide)) }
+            if (canCancel) {
+                ChatButton(
+                    {
+                        sending = true
+                        scope.launch {
+                            val reason = control.cancelAsk(dialog.id)
+                            sending = false
+                            if (reason != null && reason != "gone") {
+                                refusedReason = reason
+                                refused = OmpAsk.refusal(reason)
+                            }
+                            control.refreshDialogs()
                         }
-                        control.refreshDialogs()
-                    }
-                },
-                enabled = OmpAsk.canSubmit(ready, sending, uncertain),
-                modifier = Modifier.testTag("ask:submit"),
-            ) { Text(stringResource(R.string.ask_submit), maxLines = 1, softWrap = false, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
+                    },
+                    chat, Modifier.testTag("ask:cancel"), ChatButtonKind.Quiet, enabled = !sending && !uncertain,
+                ) { ChatButtonText(stringResource(R.string.ask_cancel)) }
+            }
+            if (!review) ChatButton({ noteOpen = !noteOpen }, chat, Modifier.testTag("ask:note_toggle"), ChatButtonKind.Quiet) { ChatButtonText(stringResource(R.string.ask_note)) }
+            if (at > 0) ChatButton({ step = at - 1 }, chat, Modifier.testTag("ask:back")) { ChatButtonText(stringResource(R.string.ask_back)) }
+            if (!last) {
+                ChatButton({ step = at + 1 }, chat, Modifier.testTag("ask:next"), ChatButtonKind.Primary, enabled = OmpAsk.stepProblem(dialog, drafts, at) == null) {
+                    ChatButtonText(stringResource(R.string.ask_next))
+                }
+            } else {
+                ChatButton(
+                    onClick = {
+                        val answers = OmpAsk.answers(dialog, drafts) ?: return@ChatButton
+                        sending = true
+                        refused = null
+                        scope.launch {
+                            val reason = control.answer(dialog.id, answers)
+                            sending = false
+                            if (reason != null) {
+                                refusedReason = reason
+                                refused = OmpAsk.refusal(reason)
+                                if (refused == AskRefusal.Uncertain) uncertain = true
+                            }
+                            control.refreshDialogs()
+                        }
+                    },
+                    colors = chat, modifier = Modifier.testTag("ask:submit"), kind = ChatButtonKind.Primary,
+                    enabled = OmpAsk.canSubmit(ready, sending, uncertain),
+                ) { ChatButtonText(stringResource(R.string.ask_submit)) }
+            }
+        }
+    }
+}
+
+/** The Review step: each question with what will be sent, a missing required answer in the error colour. */
+@Composable
+private fun Review(dialog: AskDialog, drafts: Map<String, AskDraft>, c: TspColors) {
+    Column(verticalArrangement = Arrangement.spacedBy(ChatSpace.md)) {
+        for (q in dialog.questions) {
+            val d = drafts[q.id] ?: q.initial
+            val summary = OmpAsk.summary(q, d)
+            Column(verticalArrangement = Arrangement.spacedBy(ChatSpace.xs)) {
+                Text(q.header ?: q.question, color = c.muted, style = ChatType.aside)
+                if (OmpAsk.problem(q, d) != null) Text(stringResource(R.string.ask_required), color = c.chat.err, style = ChatType.body)
+                else Text(summary.ifEmpty { "—" }, color = c.text, style = ChatType.body)
+                if (d.note.isNotBlank()) Text(d.note.trim(), color = c.dim, style = ChatType.aside)
+            }
         }
     }
 }
 
 @Composable
-private fun QuestionView(q: AskQuestion, draft: AskDraft, c: TspColors, change: (AskDraft) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            q.header?.let { TspBadgeChip(it, c.accent, Modifier) }
+private fun QuestionView(q: AskQuestion, draft: AskDraft, c: TspColors, showHeader: Boolean, change: (AskDraft) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(ChatSpace.sm)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(ChatSpace.sm + 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (showHeader) q.header?.let { TspBadgeChip(it, c.accent, Modifier) }
             if (q.required && OmpAsk.problem(q, draft) != null) Text(stringResource(R.string.ask_required), color = c.dim, fontSize = 11.sp)
         }
         Text(q.question, color = c.text, style = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium))
+        q.description?.let { Text(it, color = c.muted, style = ChatType.aside, modifier = Modifier.testTag("ask:description")) }
         if (q.isText) {
             OutlinedTextField(
                 value = draft.text, onValueChange = { change(draft.copy(text = it)) }, modifier = Modifier.fillMaxWidth(),
@@ -125,8 +206,8 @@ private fun QuestionView(q: AskQuestion, draft: AskDraft, c: TspColors, change: 
             )
             return@Column
         }
-        val tone = ChoiceColors(c.accent, c.text, c.muted, c.dim)
-        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        val tone = chatChoiceColors(c.chat)
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(ChatSpace.xs)) {
             for (o in q.options) {
                 AgentChoiceRow(
                     AnnotatedString(o.label), o.description?.let { AnnotatedString(it) }, o.label in draft.selected, q.multi, enabled = true, recommended = o.label in q.recommended, colors = tone,

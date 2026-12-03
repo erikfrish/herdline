@@ -5,7 +5,7 @@ MAX_IMAGE=20971520
 
 def identity():
     pane,process=read_pane(report,False)
-    pid=next((p.get('pid') for p in process.get('foreground_processes',[]) if p.get('name')=='opencode'),None)
+    pid=foreground_pid(process.get('foreground_processes',[]),('opencode',))
     got=herdr_identity(pane,pid,'opencode')
     return got,pane.get('agent_status','unknown')
 

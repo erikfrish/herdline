@@ -157,7 +157,14 @@ sealed interface ChatItem {
     val timestamp: Long?
 
     /** [steer]: how OMP recorded a message that reached a running agent, null for an ordinary one. */
-    data class User(override val key: String, val text: String, override val timestamp: Long? = null, val steer: TranscriptSteer? = null) : ChatItem
+    data class User(
+        override val key: String,
+        val text: String,
+        override val timestamp: Long? = null,
+        val steer: TranscriptSteer? = null,
+        /** The images the message carried, drawn with its bubble. */
+        val images: List<TranscriptImage> = emptyList(),
+    ) : ChatItem
     data class Assistant(override val key: String, val text: String, val truncated: Boolean, override val timestamp: Long? = null) : ChatItem
     data class Thinking(override val key: String, val text: String, override val timestamp: Long? = null) : ChatItem
     /**
@@ -181,14 +188,14 @@ sealed interface ChatItem {
     data class Compaction(override val key: String, val summary: String, override val timestamp: Long? = null) : ChatItem
     /** Where the history shown stops: earlier turns belong to another session. */
     data class Boundary(override val key: String, override val timestamp: Long? = null) : ChatItem
-    /** An image of a message; [fromUser] draws it in the user's turn. */
-    data class Image(override val key: String, val image: TranscriptImage, val fromUser: Boolean, override val timestamp: Long? = null) : ChatItem
+    /** An image of an agent's message. */
+    data class Image(override val key: String, val image: TranscriptImage, override val timestamp: Long? = null) : ChatItem
     /** A stop or one plan item, worded by [kind]; [text] is the item's own, empty for a stop. */
     data class Marker(override val key: String, val kind: MarkerKind, val text: String, override val timestamp: Long? = null) : ChatItem
 }
 
-/** A row of the user's turn: their text or an image they sent. */
-val ChatItem.inUserTurn: Boolean get() = this is ChatItem.User || this is ChatItem.Image && fromUser
+/** A row of the user's turn: their message, with the images it carried. */
+val ChatItem.inUserTurn: Boolean get() = this is ChatItem.User
 
 /**
  * The entries on the session's current branch. OMP appends every entry with
@@ -236,32 +243,42 @@ fun chatItems(entries: List<TranscriptEntry>): List<ChatItem> {
             TranscriptKind.Other -> Unit
             TranscriptKind.Compaction -> items += ChatItem.Compaction("$base:c", entry.blocks.text(), at)
             TranscriptKind.Boundary -> items += ChatItem.Boundary("$base:b")
-            TranscriptKind.Message -> entry.blocks.forEachIndexed { index, block ->
-                val key = "$base:$index"
-                when (block) {
-                    is TranscriptBlock.Text -> items += when (entry.role) {
-                        "user" -> ChatItem.User(key, block.text, at, entry.steer)
-                        "assistant" -> ChatItem.Assistant(key, block.text, block.truncated, at)
-                        else -> ChatItem.Note(key, entry.role.orEmpty(), block.text, at)
-                    }
-                    is TranscriptBlock.Thinking -> if (block.text.isNotBlank()) items += ChatItem.Thinking(key, block.text, at)
-                    is TranscriptBlock.ToolCall -> {
-                        calls[block.callId] = items.size
-                        items += ChatItem.Tool(key, block, null, at)
-                    }
-                    is TranscriptBlock.ToolResult -> {
-                        val images = block.images.map { it.at(entry) }
-                        val children = subagentsOf(block.subagents)
-                        val call = calls[block.callId]
-                        val tool = call?.let { items[it] as? ChatItem.Tool }
-                        if (call != null && tool != null) {
-                            items[call] = tool.copy(result = block, images = images, subagents = mergeSubagents(tool.subagents, children))
-                        } else {
-                            items += ChatItem.Tool(key, null, block, at, images, children)
+            TranscriptKind.Message -> {
+                val userImages = if (entry.role == "user") entry.blocks.filterIsInstance<TranscriptBlock.Image>().map { it.at(entry) } else emptyList()
+                val first = items.size
+                entry.blocks.forEachIndexed { index, block ->
+                    val key = "$base:$index"
+                    when (block) {
+                        is TranscriptBlock.Text -> items += when (entry.role) {
+                            "user" -> ChatItem.User(key, if (userImages.isEmpty()) block.text else stripImageTokens(block.text), at, entry.steer)
+                            "assistant" -> ChatItem.Assistant(key, block.text, block.truncated, at)
+                            else -> ChatItem.Note(key, entry.role.orEmpty(), block.text, at)
                         }
+                        is TranscriptBlock.Thinking -> if (block.text.isNotBlank()) items += ChatItem.Thinking(key, block.text, at)
+                        is TranscriptBlock.ToolCall -> {
+                            calls[block.callId] = items.size
+                            items += ChatItem.Tool(key, block, null, at)
+                        }
+                        is TranscriptBlock.ToolResult -> {
+                            val images = block.images.map { it.at(entry) }
+                            val children = subagentsOf(block.subagents)
+                            val call = calls[block.callId]
+                            val tool = call?.let { items[it] as? ChatItem.Tool }
+                            if (call != null && tool != null) {
+                                items[call] = tool.copy(result = block, images = images, subagents = mergeSubagents(tool.subagents, children))
+                            } else {
+                                items += ChatItem.Tool(key, null, block, at, images, children)
+                            }
+                        }
+                        is TranscriptBlock.Image -> if (userImages.isEmpty()) items += ChatItem.Image(key, block.at(entry), at)
+                        is TranscriptBlock.Marker -> items += ChatItem.Marker(key, block.kind, block.text, at)
                     }
-                    is TranscriptBlock.Image -> items += ChatItem.Image(key, block.at(entry), entry.role == "user", at)
-                    is TranscriptBlock.Marker -> items += ChatItem.Marker(key, block.kind, block.text, at)
+                }
+                if (userImages.isNotEmpty()) {
+                    // The images ride with the message's last text; one without text is a bubble of its own.
+                    val text = (first until items.size).lastOrNull { items[it] is ChatItem.User }
+                    if (text != null) items[text] = (items[text] as ChatItem.User).copy(images = userImages)
+                    else items += ChatItem.User("$base:img", "", at, entry.steer, userImages)
                 }
             }
         }
@@ -273,7 +290,7 @@ fun chatItems(entries: List<TranscriptEntry>): List<ChatItem> {
             if (tool.subagents.isNotEmpty()) items[at] = tool.copy(subagents = mergeSubagents(tool.subagents, emptyList(), ends))
         }
     }
-    return items.filterNot { it is ChatItem.User && it.text.isBlank() || it is ChatItem.Assistant && it.text.isBlank() }
+    return items.filterNot { it is ChatItem.User && it.text.isBlank() && it.images.isEmpty() || it is ChatItem.Assistant && it.text.isBlank() }
 }
 
 /**
@@ -301,6 +318,11 @@ internal fun withLiveSubagents(items: List<ChatItem>, live: List<IngressSubagent
         }
     }
 }
+
+private val IMAGE_TOKEN = Regex("\\[Image #\\d+[^\\]]*\\]\\s*")
+
+/** A user's text without the `[Image #1, 200x200]` tokens omp's editor leaves where the images were pasted. */
+internal fun stripImageTokens(text: String): String = text.replace(IMAGE_TOKEN, "").trim()
 
 private fun TranscriptBlock.Image.at(entry: TranscriptEntry) = TranscriptImage(entry.id, entry.offset, entry.end, part, source)
 

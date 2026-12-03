@@ -4,7 +4,6 @@ import io.github.erikfrish.herdline.core.tsp.TspSpan
 import io.github.erikfrish.herdline.core.tsp.TspTone
 import io.github.erikfrish.herdline.core.tsp.spanStyle
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -26,9 +25,12 @@ import androidx.compose.ui.unit.sp
 import io.github.erikfrish.herdline.ui.chat.ChatColors
 import io.github.erikfrish.herdline.ui.chat.chatColors
 
-/** The colours TSP's style tokens and tones resolve to: Chat's own palette, over the Material scheme. */
+/** The colours TSP's style tokens and tones resolve to: Chat's own palette. */
 @Immutable
-class TspColors(val chat: ChatColors, val surface: Color, val outline: Color, val hover: Color) {
+class TspColors(val chat: ChatColors) {
+    val surface: Color get() = chat.surf
+    val outline: Color get() = chat.outline
+    val hover: Color get() = chat.hover
     val text: Color get() = chat.text
     val muted: Color get() = chat.muted
     val dim: Color get() = chat.dim
@@ -49,10 +51,7 @@ class TspColors(val chat: ChatColors, val surface: Color, val outline: Color, va
 @Composable
 fun rememberTspColors(accent: Color): TspColors {
     val chat = chatColors(accent)
-    val scheme = MaterialTheme.colorScheme
-    return remember(chat, scheme) {
-        TspColors(chat, scheme.surfaceContainerHigh, scheme.onSurface.copy(alpha = 0.16f), scheme.onSurface.copy(alpha = 0.08f))
-    }
+    return remember(chat) { TspColors(chat) }
 }
 
 private val Mono = FontFamily.Monospace

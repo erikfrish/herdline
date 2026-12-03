@@ -31,6 +31,8 @@ export interface DialogQuestion {
 	/** A text field: its answer is `other`, there are no options. */
 	text?: string;
 	required?: boolean;
+	/** The text before the field that is not its label (a form's paragraphs above it); none for an `ask` question. */
+	description?: string;
 	recommended?: number;
 	/** A form's own starting answer, as OMP's dialog opens on it: the labels checked, or a text field's value. */
 	initial?: { selected: string[]; text?: string };
@@ -56,6 +58,8 @@ interface FormField {
 	name: string;
 	label: string;
 	required: boolean;
+	/** The paragraphs before the field that did not become its label. */
+	description?: string;
 	// choice
 	multi?: boolean;
 	select?: boolean;
@@ -166,9 +170,22 @@ export function parseForm(html: string): FormModel | undefined {
 	let skipping: string | undefined;
 	let select: { field: FormField; option?: FormOption; text: string } | undefined;
 	let textarea: { field: FormField; text: string } | undefined;
-	const lastParagraph = () => {
-		const parts = flow.split(/\n/).map(clean).filter(Boolean);
-		return parts.at(-1) ?? "";
+	const paragraphs = () => flow.split(/\n/).map(clean).filter(Boolean);
+	const lastParagraph = () => paragraphs().at(-1) ?? "";
+	// The paragraphs above a fieldset, handed to its first field (the flow restarts inside it).
+	let carried = "";
+	/** Gives [field] the paragraphs before it, but the last when that one is its label. */
+	const describe = (field: FormField, usedLast: boolean) => {
+		const own = paragraphs();
+		if (usedLast) own.pop();
+		const text = [carried, ...own].filter(Boolean).join("\n");
+		carried = "";
+		if (text) field.description = text;
+	};
+	const titled = (field: FormField, label: boolean) => {
+		const fromFlow = !field.label && !label;
+		if (fromFlow) field.label = lastParagraph();
+		describe(field, fromFlow);
 	};
 	const humanize = (name: string) => name.replace(/[_-]+/g, " ");
 	const place = (field: FormField, option: FormOption | undefined, own: string | undefined) => {
@@ -211,7 +228,7 @@ export function parseForm(html: string): FormModel | undefined {
 				};
 				const id = t.attrs.get("id");
 				field.label = (id ? labelFor.get(id) : undefined) || t.attrs.get("aria-label") || "";
-				if (!field.label && !label) field.label = lastParagraph();
+				titled(field, label !== undefined);
 				textarea = { field, text: "" };
 				if (label) label.waiting.push({ field });
 			} else if (textarea) {
@@ -236,7 +253,7 @@ export function parseForm(html: string): FormModel | undefined {
 				};
 				const id = t.attrs.get("id");
 				field.label = (id ? labelFor.get(id) : undefined) || t.attrs.get("aria-label") || "";
-				if (!field.label && !label) field.label = lastParagraph();
+				titled(field, label !== undefined);
 				select = { field, text: "" };
 				if (label) label.waiting.push({ field });
 			} else if (select) {
@@ -303,7 +320,7 @@ export function parseForm(html: string): FormModel | undefined {
 						other: false,
 						options: [option],
 					};
-					if (!field.label && !label) field.label = lastParagraph();
+					titled(field, label !== undefined);
 					groups.set(key, field);
 					fields.push(field);
 				}
@@ -325,7 +342,7 @@ export function parseForm(html: string): FormModel | undefined {
 				maxLength: number(t.attrs.get("maxlength")),
 				pattern: t.attrs.get("pattern"),
 			};
-			if (!field.label && !label) field.label = lastParagraph();
+			titled(field, label !== undefined);
 			if (label) label.waiting.push({ field });
 			if (name) fields.push(field);
 			flow = "";
@@ -353,11 +370,14 @@ export function parseForm(html: string): FormModel | undefined {
 		}
 		if (tag === "fieldset") {
 			if (!t.close) {
-				fieldsets++;
+				if (fieldsets++ === 0) carried = paragraphs().join("\n");
 				legend = undefined;
 			} else {
 				fieldsets--;
-				if (fieldsets <= 0) legend = undefined;
+				if (fieldsets <= 0) {
+					legend = undefined;
+					carried = "";
+				}
 			}
 			flow = "";
 			continue;
@@ -389,6 +409,7 @@ export function formQuestions(form: FormModel): DialogQuestion[] {
 				text: field.type ?? "text",
 				other: true,
 				...(field.required ? { required: true } : {}),
+				...(field.description ? { description: field.description } : {}),
 				...(field.value ? { initial: { selected: [], text: field.value } } : {}),
 			};
 		}
@@ -402,6 +423,7 @@ export function formQuestions(form: FormModel): DialogQuestion[] {
 			...(multiList(field) ? { multi: true } : {}),
 			...(field.other ? { other: true } : {}),
 			...(field.required ? { required: true } : {}),
+			...(field.description ? { description: field.description } : {}),
 			...(checked >= 0 && !multiList(field) ? { recommended: options.findIndex(o => o.label === field.options[checked]?.label) } : {}),
 			...(selected.length > 0 ? { initial: { selected } } : {}),
 		};

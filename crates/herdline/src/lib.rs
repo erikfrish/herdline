@@ -481,6 +481,17 @@ pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_startAgent<
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_restartAgent<'local>(
+    mut env: EnvUnowned<'local>, _class: JClass<'local>, id: jlong, pane: JString<'local>,
+) -> JString<'local> {
+    env.with_env(|env| -> Result<_> {
+        let pane = string(env, &pane)?;
+        let answer = session(id)?.restart_agent(&pane)?;
+        Ok(env.new_string(answer)?)
+    }).resolve::<ThrowIo>()
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_composerCheck<'local>(
     mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
@@ -770,6 +781,25 @@ pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_ompControl<
     env.with_env(|env| -> Result<_> {
         let request = string(env, &request)?;
         let reply = session(id)?.omp_control(&request)?;
+        Ok(env.new_string(reply)?)
+    })
+    .resolve::<ThrowIo>()
+}
+
+/// The files under a host folder (`{"cwd": "/abs"}`), bounded and read-only,
+/// for the composer's `@` completion: `{"ok":true,"files":[…],"truncated":bool}`
+/// or `{"ok":false,"reason"}`. Blocks on the host: Kotlin calls it off the main
+/// thread.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_hostFiles<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+    request: JString<'local>,
+) -> JString<'local> {
+    env.with_env(|env| -> Result<_> {
+        let request = string(env, &request)?;
+        let reply = session(id)?.host_files(&request)?;
         Ok(env.new_string(reply)?)
     })
     .resolve::<ThrowIo>()

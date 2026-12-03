@@ -51,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -219,7 +220,6 @@ internal fun answersSaver(secret: Set<String>) = Saver<FormAnswers, String>(
     },
 )
 
-private val CardShape = RoundedCornerShape(16.dp)
 
 /**
  * An agent's question as a native form: every section, its context and its
@@ -266,9 +266,7 @@ fun ChatFormCard(
             form == null -> {
                 Unsupported(dialog, colors)
                 if (onCancel != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        DeclineButton(colors, enabled = !submitting, onCancel, Modifier.weight(1f))
-                    }
+                    ChatActions { DeclineButton(colors, enabled = !submitting, onCancel) }
                     if (submitting) Progress(R.string.form_declining, colors)
                 }
             }
@@ -341,16 +339,7 @@ private fun AnswerRow(answer: ChatFormAnswer, colors: ChatColors) {
 
 @Composable
 private fun FormFrame(colors: ChatColors, modifier: Modifier, content: @Composable () -> Unit) {
-    Column(
-        modifier
-            .widthIn(max = ProseMaxWidth)
-            .fillMaxWidth()
-            .clip(CardShape)
-            .background(colors.surf)
-            .border(1.dp, colors.border, CardShape)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(ChatSpace.block),
-    ) { content() }
+    ChatCard(colors, modifier.widthIn(max = ProseMaxWidth)) { content() }
 }
 
 @Composable
@@ -369,15 +358,9 @@ private fun Unsupported(dialog: ChatDialog, colors: ChatColors) {
 }
 
 @Composable
-private fun DeclineButton(colors: ChatColors, enabled: Boolean, onCancel: () -> Unit, modifier: Modifier) {
-    Button(
-        onClick = onCancel,
-        enabled = enabled,
-        colors = ButtonDefaults.buttonColors(containerColor = colors.surf, contentColor = colors.text),
-        border = BorderStroke(1.dp, colors.border),
-        modifier = modifier.heightIn(min = 48.dp).testTag("chat:form:decline"),
-    ) {
-        Text(stringResource(R.string.form_decline), style = ChatType.button)
+private fun DeclineButton(colors: ChatColors, enabled: Boolean, onCancel: () -> Unit, modifier: Modifier = Modifier) {
+    ChatButton(onCancel, colors, modifier.testTag("chat:form:decline"), ChatButtonKind.Secondary, enabled) {
+        ChatButtonText(stringResource(R.string.form_decline))
     }
 }
 
@@ -405,11 +388,18 @@ private fun FormEditor(
     var tried by rememberSaveable(id) { mutableStateOf(false) }
     var touched by rememberSaveable(id) { mutableStateOf(listOf<String>()) }
     var declining by rememberSaveable(id) { mutableStateOf(false) }
+    var step by rememberSaveable(id) { mutableIntStateOf(0) }
+    val steps = form.sections.size.coerceAtLeast(1)
+    val at = step.coerceIn(0, steps - 1)
     val closed = submitError == FORM_NOT_OPEN
     val editable = submittable && !submitting && !closed
     val active = activeNames(form, answers)
     val errors = formErrors(form, answers).filterKeys { tried || it in touched }
-    FormContent(form, answers, colors, editable, errors, active) { change ->
+    if (steps > 1) {
+        val labels = form.sections.mapIndexed { i, section -> formText(section.title).ifBlank { (i + 1).toString() } }
+        ChatStepTabs(labels, at, colors) { step = it }
+    }
+    FormContent(form, answers, colors, editable, errors, active, onlyStep = at.takeIf { steps > 1 }) { change ->
         answers = change.answers
         if (change.name !in touched) touched = touched + change.name
     }
@@ -434,25 +424,21 @@ private fun FormEditor(
         )
     }
     if ((submittable || onCancel != null) && !closed) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            // Submit and Decline share the row at one size; neither takes focus first.
-            val weight = if (onCancel != null) Modifier.weight(1f) else Modifier
-            if (submittable) {
-                Button(
+        ChatActions {
+            // Decline first, the primary action last; neither takes focus first.
+            if (onCancel != null) DeclineButton(colors, enabled = !submitting, { declining = true; onCancel() })
+            if (at > 0) ChatButton({ step = at - 1 }, colors, Modifier.testTag("chat:form:back")) { ChatButtonText(stringResource(R.string.ask_back)) }
+            if (at < steps - 1) {
+                ChatButton({ step = at + 1 }, colors, Modifier.testTag("chat:form:next"), ChatButtonKind.Primary) { ChatButtonText(stringResource(R.string.ask_next)) }
+            } else if (submittable) {
+                ChatButton(
                     onClick = {
                         tried = true
                         declining = false
                         if (formErrors(form, answers).isEmpty()) onSubmit(JSONObject().put("data", formData(form, answers)), answerSummary(form, answers))
                     },
-                    enabled = editable,
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.accentText, contentColor = colors.bg),
-                    modifier = weight.heightIn(min = 48.dp).testTag("chat:form:submit"),
-                ) {
-                    Text(stringResource(if (submitError != null) R.string.form_submit_again else R.string.form_submit), style = ChatType.button)
-                }
-            }
-            if (onCancel != null) {
-                DeclineButton(colors, enabled = !submitting, { declining = true; onCancel() }, weight)
+                    colors = colors, modifier = Modifier.testTag("chat:form:submit"), kind = ChatButtonKind.Primary, enabled = editable,
+                ) { ChatButtonText(stringResource(if (submitError != null) R.string.form_submit_again else R.string.form_submit)) }
             }
             if (submitting && onCancel == null) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.accent)
@@ -475,13 +461,15 @@ private fun FormContent(
     editable: Boolean,
     errors: Map<String, String>,
     active: Set<String>,
+    onlyStep: Int? = null,
     onChange: (FormChange) -> Unit,
 ) {
     val placed = remember(form) { form.sections.flatMap { s -> s.blocks.filterIsInstance<FormBlock.Field>().map { it.field.name } }.toSet() }
     val field = @Composable { f: FormField, groupTitle: String? ->
         if (f.name in active) FieldView(f, answers, colors, editable, errors[f.name], groupTitle) { onChange(FormChange(f.name, it)) }
     }
-    form.sections.forEach { section ->
+    form.sections.forEachIndexed { index, section ->
+        if (onlyStep != null && index != onlyStep) return@forEachIndexed
         val groupTitle = formText(section.title).takeIf(String::isNotBlank)
         if (groupTitle != null) {
             Text(
@@ -507,7 +495,7 @@ private fun FormContent(
             }
         }
     }
-    form.fields.filterNot { it.name in placed }.forEach { field(it, null) }
+    if (onlyStep == null || onlyStep == form.sections.lastIndex) form.fields.filterNot { it.name in placed }.forEach { field(it, null) }
 }
 
 /** A page the question points to, opened in the browser on a tap; only http(s), else its address as text. */

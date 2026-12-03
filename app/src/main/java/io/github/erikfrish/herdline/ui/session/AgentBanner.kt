@@ -97,14 +97,15 @@ internal data class BannerQueue(val notes: List<AgentNote> = emptyList()) {
     /**
      * What is left once [viewedPane] is on screen and [blocked] (null: not
      * known yet) are the panes still waiting for input: a completion of the
-     * pane on screen says nothing new, and an attention note goes when its
-     * pane leaves Blocked.
+     * pane on screen says nothing new, an attention note goes when its pane
+     * leaves Blocked, and one for [chatPane], the pane open in Chat, goes at
+     * once: its question is already there, under the banner.
      */
-    fun settle(viewedPane: String?, blocked: Set<String>?) = BannerQueue(
+    fun settle(viewedPane: String?, blocked: Set<String>?, chatPane: String? = null) = BannerQueue(
         notes.filterNot {
             when (it.kind) {
                 NoteKind.Finished -> it.pane != null && it.pane == viewedPane
-                NoteKind.Attention -> it.pane != null && blocked != null && it.pane !in blocked
+                NoteKind.Attention -> it.pane != null && (it.pane == chatPane || blocked != null && it.pane !in blocked)
                 NoteKind.Problem -> false
             }
         },

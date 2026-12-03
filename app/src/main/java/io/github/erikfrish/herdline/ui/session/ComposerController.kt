@@ -18,6 +18,9 @@ import io.github.erikfrish.herdline.core.AttachmentStager
 import io.github.erikfrish.herdline.core.Connection
 import io.github.erikfrish.herdline.core.Harness
 import io.github.erikfrish.herdline.core.IngressProbe
+import io.github.erikfrish.herdline.core.HostError
+import io.github.erikfrish.herdline.core.hostError
+import io.github.erikfrish.herdline.core.restartAgent
 import io.github.erikfrish.herdline.core.IngressQueued
 import io.github.erikfrish.herdline.core.IngressSend
 import io.github.erikfrish.herdline.core.REASON_UNSUPPORTED
@@ -158,6 +161,10 @@ internal class ComposerController(
     // begun before then answers for an older queue and is dropped, never laid over the fresh one.
     private var probeEpoch by mutableIntStateOf(0)
     var checking by mutableStateOf(false)
+        private set
+
+    // A session restart under way, or the reason the last one was refused.
+    var restart by mutableStateOf<RestartPhase>(RestartPhase.Idle)
         private set
     var checkUnknown by mutableStateOf(false)
         private set
@@ -538,6 +545,8 @@ internal class ComposerController(
                 val kept = draft.copy(sent = sent, attachments = draft.attachments.filterNot { it.id in carried })
                 save(if (deliverAs == "steer" && agentNamed(instance.agent, Harness.unlistedSteerAgents)) kept.waitingSteer(id, instance.path) else kept)
                 outcome.state?.let { probeEpoch++; probeRead = ProbeRead(instance, IngressProbe.Live(it)) }
+                // Waiting in the agent's queue, it is shown there (with Withdraw); a pale bubble would say it twice.
+                if (outcome.state?.queued?.any { it.requestId == id } == true) posted?.let { outbox?.unsend(key.pane, it) }
             } else {
                 // Refused: nothing is queued, so nothing can be withdrawn. Uncertain keeps its record.
                 save(draft.copy(sent = sent, queued = if (outcome is IngressSend.Refused) draft.queued - id else draft.queued))
@@ -741,6 +750,34 @@ internal class ComposerController(
                 IngressCheck.Unknown -> checkUnknown = true
             }
         }
+    }
+
+    /**
+     * Quits this pane's OMP and resumes it with the current hook, then reads its endpoint again so
+     * Send goes through it. The core decides whether the agent may be restarted; its reason is kept.
+     */
+    fun restartSession() {
+        if (restart == RestartPhase.Running) return
+        val target = composerTarget() ?: return
+        val instance = target.instance ?: return
+        val via = connection
+        restart = RestartPhase.Running
+        probeEpoch++
+        scope.launch {
+            val done = via.restartAgent(target.pane)
+            probeEpoch++
+            if (done.isSuccess) {
+                probeRead = null
+                restart = RestartPhase.Idle
+                pollProbe(target, instance)
+            } else {
+                restart = RestartPhase.Refused(restartReason(done.exceptionOrNull()))
+            }
+        }
+    }
+
+    fun dismissRestart() {
+        if (restart is RestartPhase.Refused) restart = RestartPhase.Idle
     }
 
     /** The probe read begun at [epoch] answers, unless a read of the controller's own came after it. */

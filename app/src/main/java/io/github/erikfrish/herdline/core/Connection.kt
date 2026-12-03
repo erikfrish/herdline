@@ -537,6 +537,18 @@ class Connection internal constructor(
         hostCall { MediaAnswer.parse(link.transcript(session, request.toString())) }
     }
 
+    /** The files of a host folder for `@` completion, kept 30 s per folder. */
+    val hostFiles = HostFiles(read = { cwd ->
+        withContext(io) {
+            val session = live().takeIf { it != 0L } ?: return@withContext null
+            try {
+                link.hostFiles(session, JSONObject().put("cwd", cwd).toString())
+            } catch (e: IOException) {
+                null
+            }
+        }
+    })
+
     /** The live omp-native view of [pane] (TSP); see [PaneServices.tsp]. */
     fun tsp(pane: String) = panes.tsp(pane)
 

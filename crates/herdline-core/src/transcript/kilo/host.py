@@ -22,7 +22,7 @@ def check(mid): return zlib.crc32(str(mid).encode())&(KEY-1)
 def identity():
     pane,process=read_pane(report,True)
     fg=process.get('foreground_processes',[])
-    pid=next((p.get('pid') for name in NAMES for p in fg if p.get('name')==name),None)
+    pid=foreground_pid(fg,NAMES)
     got=herdr_identity(pane,pid,'kilo')
     return got,pane.get('agent_status','unknown')
 

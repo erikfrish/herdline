@@ -20,7 +20,9 @@ private val DENIED = Regex(
     "^(?:Tool call denied by user: " +
         "|Tool call rejected by user \\(" +
         "|Tool \"[^\"\\n]+\" is blocked by (?:tool|user) policy\\." +
-        "|Tool execution was blocked by (?:an extension|a preflight rule|a hook)$)",
+        "|Tool execution was blocked by (?:an extension|a preflight rule|a hook)$" +
+        // OMP's `ask` tool when the person dismisses its question (Esc, or Cancel in Chat).
+        "|Ask tool was cancelled by the user)",
 )
 
 /**
@@ -69,7 +71,8 @@ fun outputTail(text: String, limit: Int): Pair<String, Int> {
 fun ChatItem.Tool.summary(): String {
     call?.intent?.takeIf(String::isNotBlank)?.let { return it }
     if (name == ASK_TOOL) return result?.answers?.firstOrNull()?.question.orEmpty()
-    return call?.args?.let(::mainArgument).orEmpty()
+    // A tool some agents title with its own argument ("Run ls") does not say it twice.
+    return call?.args?.let(::mainArgument).orEmpty().takeUnless { it.isNotBlank() && name.trimEnd().endsWith(it.trim()) }.orEmpty()
 }
 
 /** The argument a tool row names, in this order; else the first string the call has. */

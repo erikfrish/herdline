@@ -7,7 +7,7 @@ def reply(head, data=b''):
 
 def identity():
     pane,process=read_pane(report,False)
-    pid=next((p.get('pid') for p in process.get('foreground_processes',[]) if p.get('name')=='qwen'),None)
+    pid=foreground_pid(process.get('foreground_processes',[]),('qwen',),('@qwen-code','qwen-code','cli.js'))
     got=herdr_identity(pane,pid,'qwen')
     return got,pane.get('agent_status','unknown'),pane.get('foreground_cwd') or pane.get('cwd')
 

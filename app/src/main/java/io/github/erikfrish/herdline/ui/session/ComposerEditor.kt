@@ -68,8 +68,8 @@ import io.github.erikfrish.herdline.data.InstanceRead
 import io.github.erikfrish.herdline.data.MAX_ATTACHMENTS
 import io.github.erikfrish.herdline.data.Node
 import io.github.erikfrish.herdline.data.SentState
-import io.github.erikfrish.herdline.ui.chat.replyCost
-import io.github.erikfrish.herdline.ui.chat.sessionCost
+import io.github.erikfrish.herdline.ui.chat.chatFooterData
+import io.github.erikfrish.herdline.ui.chat.tsp.ChatReadOnlyBar
 import io.github.erikfrish.herdline.ui.chat.tsp.OmpControlBar
 import io.github.erikfrish.herdline.ui.chat.tsp.OmpModelSheet
 import io.github.erikfrish.herdline.ui.chat.tsp.TspBarParts
@@ -140,6 +140,7 @@ internal fun Editor(
     var moveAsk by remember { mutableStateOf<String?>(null) }
     // Unlock asks first: the held text may already be in the pane.
     var unlockAsk by remember(key) { mutableStateOf(false) }
+    var restartAsk by remember(key) { mutableStateOf(false) }
     val state = connection.state.value
     val check: ComposerCheck? = remember(connection, sessionReady, view, frame, state, key.pane, viewport, draft.boot, draft.instance) {
         if (sessionReady && state is Connection.State.Connected) connection.composerCheck(key.pane, viewport, draft.boot, draft.instance) else null
@@ -221,7 +222,21 @@ internal fun Editor(
         tspSeen = value.text
         if (before != null && before != value.text) live.mirror(value.text, value.selection.end)
     }
-    LaunchedEffect(control, controlOn, value.text) { control?.field()?.typed?.value = if (controlOn) value.text else "" }
+    LaunchedEffect(control, controlOn, value.text, value.selection.end) {
+        control?.field()?.typed?.value = if (controlOn) value.text else ""
+        control?.field()?.cursor?.value = value.selection.end
+    }
+    LaunchedEffect(control) {
+        control?.field()?.edits?.collect { edit ->
+            val before = controller.value.text
+            val from = edit.start.coerceIn(0, before.length)
+            val next = TextFieldValue(before.replaceRange(from, edit.end.coerceIn(from, before.length), edit.text), TextRange(from + edit.text.length))
+            controller.edit(next)
+            // A keyboard still holding the typed word may put it back: say it once more.
+            delay(120)
+            if (controller.value.text == before) controller.edit(next)
+        }
+    }
     LaunchedEffect(control) {
         control?.field()?.inserts?.collect {
             val next = TextFieldValue(it, TextRange(it.length))
@@ -498,6 +513,8 @@ internal fun Editor(
             remoteDraftConfirmed = remoteDraftConfirmed(check),
             // Chat shows a confirmed message as its own bubble: no notice repeats it.
             sentShown = sentNoticeShown(draft.sent, value.text, noticeLive) && !(reading && draft.sent?.state == SentState.Confirmed),
+            olderHook = olderHookOffer(reading, draft.agent, probe, view?.agentIn(key.pane)?.status),
+            restart = controller.restart,
         ),
     )
     val primary: Notice? = when (model) {
@@ -684,6 +701,16 @@ internal fun Editor(
             "popup_open", "not_visible", "scrolled" -> Notice(reasonText(code), openTerminal)
             else -> Notice(stringResource(causeRes(code, panel), (panel as? QueuePanel.Unusable)?.reason.orEmpty()), cause = code)
         }
+        ComposerNotice.OlderHook -> Notice(
+            stringResource(R.string.restart_older_hook),
+            NoticeAction(stringResource(R.string.restart_session), tag = "composer:restart_session") { restartAsk = true },
+            warning = false,
+        )
+        ComposerNotice.RestartRunning -> Notice(stringResource(R.string.restart_running), warning = false)
+        is ComposerNotice.RestartRefused -> Notice(
+            stringResource(restartReasonRes(model.code)),
+            NoticeAction(stringResource(R.string.composer_dismiss), tag = "composer:restart_dismiss") { controller.dismissRestart() },
+        )
         ComposerNotice.AttachHeld -> Notice(stringResource(R.string.attachment_held), warning = attachState != AttachmentsState.Uploading)
         ComposerNotice.Sent -> draft.sent?.let { sent ->
             val reuse = NoticeAction(stringResource(R.string.composer_reuse)) { controller.reuse(sent.text) }
@@ -816,12 +843,16 @@ internal fun Editor(
             tspOn && tspLive != null -> {
                 { TspBarParts(tspComposer(tspView.dock), tspLive, rememberTspColors(accent)) }
             }
-            controlOn && control != null -> {
+            // While an ask is open the model chip and cost give way to the card.
+            controlOn && control != null && control.dialogs.value.isEmpty() -> {
                 {
-                    val cost = remember(chatKept?.history?.entries) { chatKept?.history?.entries?.let { sessionCost(it) }?.takeIf { it > 0 }?.let { replyCost(it) } }
                     val scope = rememberCoroutineScope()
-                    OmpControlBar(controlModels, cost, rememberTspColors(accent), onModel = { modelSheet = true }, onEffort = { scope.launch { control.cycleThinking() } })
+                    OmpControlBar(control, controlModels, chatKept?.history?.entries, rememberTspColors(accent), onModel = { modelSheet = true }, onEffort = { scope.launch { control.cycleThinking() } })
                 }
+            }
+            // Any other agent in Chat: the model its last reply recorded and the session's cost, read-only.
+            !tspOn && !controlOn && chatKept?.history?.entries?.let { chatFooterData(it).model } != null -> {
+                { ChatReadOnlyBar(chatKept?.history?.entries, rememberTspColors(accent)) }
             }
             else -> null
         },
@@ -851,6 +882,19 @@ internal fun Editor(
                 withConsent(action)
             },
             onDismiss = { consentAsk = null },
+        )
+    }
+
+    if (restartAsk) {
+        ConfirmDialog(
+            title = stringResource(R.string.restart_session),
+            text = stringResource(R.string.restart_confirm),
+            confirm = stringResource(R.string.restart_confirm_action),
+            onConfirm = {
+                restartAsk = false
+                controller.restartSession()
+            },
+            onDismiss = { restartAsk = false },
         )
     }
 

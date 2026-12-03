@@ -113,13 +113,13 @@ pub fn of(record: &Value, pane: &str) -> Result<Identity, Unknown> {
 }
 
 /// The program name of a path: `/usr/bin/flock` is `flock`.
-fn base(arg: &str) -> &str {
+pub(super) fn base(arg: &str) -> &str {
     arg.rsplit('/').next().unwrap_or(arg)
 }
 
 /// Where `agent` starts in a `flock` foreground's `argv`, or None when the
 /// foreground is not a flock running it.
-fn after_flock<S: AsRef<str>>(argv: &[S], agent: &str) -> Option<usize> {
+pub(super) fn after_flock<S: AsRef<str>>(argv: &[S], agent: &str) -> Option<usize> {
     (argv.first().map(|arg| base(arg.as_ref())) == Some("flock"))
         .then(|| argv.iter().position(|arg| base(arg.as_ref()) == agent))
         .flatten()

@@ -462,6 +462,12 @@ impl Herdr {
         chat::omp_control(self, serde_json::from_str(request)?)
     }
 
+    /// The files under a host folder for the composer's `@` completion, as
+    /// JSON; see [`chat::host_files`]. Blocks on the host.
+    pub fn host_files(&self, request: &str) -> Result<String> {
+        chat::host_files(self, request)
+    }
+
     /// Stop the instance's working turn with the one key its runtime takes
     /// for it (see [`control::pty`]), pressed once. Answers `stopped` only
     /// when Herdr's status left working and the same session's history,
@@ -1042,6 +1048,14 @@ impl Herdr {
         omp_discovery::run(&exec, omp_discovery::Action::parse(action)?)
     }
 
+    /// Restarting an agent needs the core's terminal calls.
+    pub fn restart_agent(&self, _pane: &str) -> Result<String> {
+        Ok(crate::herdr_core::restart::Reply::Refused {
+            reason: crate::herdr_core::restart::Reason::Unsupported,
+        }
+        .json())
+    }
+
     pub fn start_agent(&self, request: &str) -> Result<String> {
         let value: Value = serde_json::from_str(request)?;
         if value["boot"].as_str() != Some(self.boot()?.as_str()) {
@@ -1123,6 +1137,7 @@ connection! {
     fn transcript(&self, request: &str) -> Result<String>;
     fn ingress(&self, request: &str) -> Result<String>;
     fn omp_control(&self, request: &str) -> Result<String>;
+    fn host_files(&self, request: &str) -> Result<String>;
     fn omp_chat_integration(&self, action: &str) -> Result<String>;
     fn composer_instance(&self, pane: &str) -> Result<String>;
     fn key(&self, pane: Option<&str>, code: i32, meta: i32, unicode: Option<char>, repeat: bool) -> Result<bool>;
@@ -1140,6 +1155,7 @@ connection! {
     fn request(&self, method: &str, params: Value) -> Result<String>;
     fn agent_launchers(&self) -> Result<String>;
     fn start_agent(&self, request: &str) -> Result<String>;
+    fn restart_agent(&self, pane: &str) -> Result<String>;
 }
 
 impl Session {
@@ -1276,6 +1292,10 @@ impl Session {
         self.conn()?.omp_control(request)
     }
 
+    pub fn host_files(&self, request: &str) -> Result<String> {
+        self.conn()?.host_files(request)
+    }
+
     pub fn omp_chat_integration(&self, action: &str) -> Result<String> {
         self.conn()?.omp_chat_integration(action)
     }
@@ -1354,6 +1374,10 @@ impl Session {
 
     pub fn start_agent(&self, request: &str) -> Result<String> {
         self.conn()?.start_agent(request)
+    }
+
+    pub fn restart_agent(&self, pane: &str) -> Result<String> {
+        self.conn()?.restart_agent(pane)
     }
 }
 

@@ -135,8 +135,11 @@ fn entry(row: &Value) -> Option<Entry> {
         let mut images = 0;
         for part in row["parts"].as_array().into_iter().flatten() {
             match part["t"].as_str() {
+                // A tool-call-only turn stores `content=''`: no text block.
                 Some("text") => {
-                    blocks.push(text_block(part["text"].as_str().unwrap_or_default(), false))
+                    if let Some(text) = part["text"].as_str().filter(|text| !text.is_empty()) {
+                        blocks.push(text_block(text, false));
+                    }
                 }
                 // The bytes stay on the host: H-3 reads no media, so the
                 // image shows as a placeholder that cannot be opened.

@@ -2,6 +2,7 @@ package io.github.erikfrish.herdline.ui.chat
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -46,7 +47,13 @@ data class ChatColors(
      * palettes), else none, so a 1.07:1 fill still reads as a bubble.
      */
     val bubbleEdge: Color,
-)
+) {
+    /** A card's outline: the palette's hairline. */
+    val outline: Color get() = border
+
+    /** A hovered, picked or track fill over a card. */
+    val hover: Color get() = text.copy(alpha = 0.08f)
+}
 
 /** The fill-to-page contrast under which the user bubble gets its outline. */
 const val BUBBLE_EDGE_BELOW = 1.15f
@@ -126,4 +133,18 @@ object ChatSpace {
     val turn = 18.dp
     val block = 8.dp
     val tool = 6.dp
+
+    /** TSP's gap names (xs/sm/md/lg), for the live cards. */
+    val xs = 2.dp
+    val sm = 6.dp
+    val md = 10.dp
+    val lg = 16.dp
+
+    /** A live card's inner padding. */
+    val card = 12.dp
+}
+
+/** Shapes shared by every live card: native cards, asks and forms. */
+object ChatShapes {
+    val card = RoundedCornerShape(8.dp)
 }

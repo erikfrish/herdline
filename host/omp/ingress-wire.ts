@@ -35,7 +35,9 @@ export type ControlOp =
 	| "context"
 	// The `ask` dialogs of a plain TUI omp: listed and answered through the re-registered `ask` tool.
 	| "ask_dialogs"
-	| "ask_answer";
+	| "ask_answer"
+	// Closes one of them as Esc does.
+	| "ask_cancel";
 export const CONTROL_OPS = constants.wire_ops.control as readonly ControlOp[];
 /** Sending through `pi.sendUserMessage` alone, for an OMP without the queue and dialog hooks. */
 export type Cap = ControlOp | "send_basic" | "steer_basic";

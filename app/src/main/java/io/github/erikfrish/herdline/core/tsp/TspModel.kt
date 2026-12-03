@@ -133,14 +133,15 @@ data class TspComposer(
     val hasBar: Boolean get() = modelId != null || cost != null || rate != null
 }
 
-/** The glyph for a thinking level, as omp draws it. */
+/** The thinking level as OMP's own status line draws it (pi-tui symbols: `thinking.*`, off is `status.disabled`). */
 fun effortGlyph(level: String?): String = when (level) {
-    "off" -> "○"
-    "minimal", "low" -> "◔"
+    "off" -> "⦸"
+    "minimal" -> "○"
+    "low" -> "◔"
     "medium" -> "◑"
-    "high" -> "◕"
-    "xhigh" -> "●"
-    "max" -> "✹"
+    "high" -> "◒"
+    "xhigh" -> "◕"
+    "max" -> "◉"
     else -> "◌"
 }
 

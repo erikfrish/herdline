@@ -3,6 +3,11 @@ package io.github.erikfrish.herdline.ui.session
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import io.github.erikfrish.herdline.R
+import io.github.erikfrish.herdline.core.AgentStatus
+import io.github.erikfrish.herdline.core.HostError
+import io.github.erikfrish.herdline.core.hostError
+import io.github.erikfrish.herdline.core.IngressProbe
 import io.github.erikfrish.herdline.core.REASON_UNSUPPORTED
 import io.github.erikfrish.herdline.data.Binding
 import io.github.erikfrish.herdline.data.SentRecord
@@ -45,7 +50,24 @@ internal data class NoticeFacts(
     val remoteDraftConfirmed: Boolean,
     /** The sent notice is up and Chat does not already show the message as its bubble. */
     val sentShown: Boolean,
+    /** An idle OMP whose hook predates Send's endpoint, restartable from here. */
+    val olderHook: Boolean = false,
+    val restart: RestartPhase = RestartPhase.Idle,
 )
+
+/** A session restart this composer asked for. */
+internal sealed interface RestartPhase {
+    data object Idle : RestartPhase
+    data object Running : RestartPhase
+
+    /** The core's reason code, or `failed` when no reason came back. */
+    data class Refused(val code: String) : RestartPhase
+}
+
+/** Whether the quiet restart line is offered: ordinary Chat, an OMP whose endpoint lacks the hooks, idle. */
+internal fun olderHookOffer(reading: Boolean, agent: String?, probe: IngressProbe?, status: AgentStatus?): Boolean =
+    reading && agent.equals("omp", ignoreCase = true) && probe is IngressProbe.Unsupported &&
+        (status == AgentStatus.Idle || status == AgentStatus.Done)
 
 /** The one notice the slot above the field shows. Words, actions and styling are the layout's. */
 internal sealed interface ComposerNotice {
@@ -89,6 +111,11 @@ internal sealed interface ComposerNotice {
     /** Files still uploading or failed. */
     data object AttachHeld : ComposerNotice
     data object Sent : ComposerNotice
+
+    /** The older hook's one quiet line, with its Restart session action. */
+    data object OlderHook : ComposerNotice
+    data object RestartRunning : ComposerNotice
+    data class RestartRefused(val code: String) : ComposerNotice
 }
 
 /**
@@ -100,6 +127,7 @@ internal sealed interface ComposerNotice {
 internal fun composerNotice(f: NoticeFacts): ComposerNotice? = when {
     f.binding == Binding.Offline && f.holdsDraft -> ComposerNotice.Offline(held = f.unsettled)
     f.pending -> ComposerNotice.Pending
+    f.restart == RestartPhase.Running -> ComposerNotice.RestartRunning
     f.steer.active -> ComposerNotice.SteerWorking(notShown = (f.steer as? SteerPhase.Entering)?.waiting == "steer_not_shown")
     f.steer is SteerPhase.Left -> ComposerNotice.SteerLeft(steerLeft(f.steer.reason))
     f.sent?.state == SentState.Uncertain && f.sentHasIngressId -> ComposerNotice.IngressUncertain
@@ -112,6 +140,8 @@ internal fun composerNotice(f: NoticeFacts): ComposerNotice? = when {
     f.mismatched && f.targetGone -> ComposerNotice.PaneGone
     f.mismatched -> ComposerNotice.DraftFor
     f.unlockedShown -> ComposerNotice.Unlocked
+    f.restart is RestartPhase.Refused -> ComposerNotice.RestartRefused(f.restart.code)
+    f.olderHook -> ComposerNotice.OlderHook
     f.blocked == "not_visible" && f.reading && f.desktopElsewhere -> ComposerNotice.TargetUnchecked
     f.steerRoute && f.queueVerb && !f.refused && f.attachReady -> ComposerNotice.WorkingQueue
     f.blocked != null -> when (f.blocked) {
@@ -145,3 +175,19 @@ internal data class Notice(
 @Composable
 internal fun NoticeRow(notice: Notice, accent: Color, modifier: Modifier = Modifier, padded: Boolean = true, lines: Int = NOTICE_LINES) =
     io.github.erikfrish.herdline.ui.components.NoticeRow(notice.text, listOfNotNull(notice.first, notice.second), notice.warning, accent, modifier, padded, lines)
+
+/** The code a failed restart says: the core's own reason, else `failed`. */
+internal fun restartReason(error: Throwable?): String =
+    (error?.hostError as? HostError.Refused)?.code ?: "failed"
+
+/** The words for a restart's [code]; unknown codes read as the general failure. */
+internal fun restartReasonRes(code: String): Int = when (code) {
+    "not_omp" -> R.string.restart_reason_not_omp
+    "busy" -> R.string.restart_reason_busy
+    "unknown_command" -> R.string.restart_reason_unknown_command
+    "launcher_started" -> R.string.restart_reason_launcher_started
+    "did_not_exit" -> R.string.restart_reason_did_not_exit
+    "did_not_start" -> R.string.restart_reason_did_not_start
+    "unsupported" -> R.string.restart_reason_unsupported
+    else -> R.string.restart_reason_failed
+}

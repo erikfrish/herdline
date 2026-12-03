@@ -944,9 +944,9 @@ private fun ChatContent(
                                         ToolGroupRow(line, colors, expanded, runs[line.key], dense)
                                     }
                                 }
-                                // A finished turn ends on Copy, its reply as written; the turn still being written has none yet,
+                                // A finished turn ends on Copy, its reply as written; the turn still being written or waiting on an answer has none yet,
                                 // and the short window over the keyboard ([dense]) keeps its rows for the reply itself.
-                                replies[line.key]?.takeIf { !dense && (line.key != lines.last().key || status != AgentStatus.Working) }?.let { reply ->
+                                replies[line.key]?.takeIf { !dense && (line.key != lines.last().key || (status != AgentStatus.Working && status != AgentStatus.Blocked)) }?.let { reply ->
                                     // Under an editor the status line carries model and cost; read-only Chat has none, so the reply does.
                                     CopyReply(reply, colors, footer.takeIf { line.key == lastReply && !footerByEditor }, onQuote = prefill, metrics = metricLines[line.key])
                                 }

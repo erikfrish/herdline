@@ -282,8 +282,9 @@ class TspModelTest {
     fun rateAndEffortRead() {
         assertEquals("95.7 tok/s", rateText(95.66, "tok/s"))
         assertEquals("120 tok/s", rateText(119.6, "tok/s"))
-        assertEquals("◕", effortGlyph("high"))
-        assertEquals("○", effortGlyph("off"))
+        assertEquals("◒", effortGlyph("high"))
+        assertEquals("⦸", effortGlyph("off"))
+        assertEquals("○", effortGlyph("minimal"))
         assertEquals("◌", effortGlyph("auto"))
     }
 

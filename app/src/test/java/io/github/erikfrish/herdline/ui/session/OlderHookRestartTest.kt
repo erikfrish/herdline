@@ -1,0 +1,57 @@
+package io.github.erikfrish.herdline.ui.session
+
+import io.github.erikfrish.herdline.core.AgentStatus
+import io.github.erikfrish.herdline.core.HostError
+import io.github.erikfrish.herdline.core.IngressProbe
+import io.github.erikfrish.herdline.core.hostError
+import io.github.erikfrish.herdline.data.Binding
+import io.github.erikfrish.herdline.core.parseRestartReply
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class OlderHookRestartTest {
+    private val unsupported = IngressProbe.Unsupported(listOf("send_basic"))
+
+    @Test
+    fun replyParsing() {
+        assertTrue(parseRestartReply("""{"outcome":"ok"}""").isSuccess)
+        val refused = parseRestartReply("""{"outcome":"refused","reason":"busy"}""")
+        assertEquals(HostError.Refused("busy"), refused.exceptionOrNull()?.hostError)
+        assertEquals("busy", restartReason(refused.exceptionOrNull()))
+        assertEquals(HostError.Unreadable, parseRestartReply("{}").exceptionOrNull()?.hostError)
+        assertEquals("failed", restartReason(parseRestartReply("{}").exceptionOrNull()))
+    }
+
+    @Test
+    fun offeredOnlyForAnIdleOmpWithTheOlderHookInChat() {
+        assertTrue(olderHookOffer(true, "omp", unsupported, AgentStatus.Idle))
+        assertTrue(olderHookOffer(true, "omp", unsupported, AgentStatus.Done))
+        assertFalse(olderHookOffer(true, "omp", unsupported, AgentStatus.Working))
+        assertFalse(olderHookOffer(true, "omp", unsupported, AgentStatus.Blocked))
+        assertFalse(olderHookOffer(true, "omp", unsupported, null))
+        assertFalse(olderHookOffer(false, "omp", unsupported, AgentStatus.Idle))
+        assertFalse(olderHookOffer(true, "claude", unsupported, AgentStatus.Idle))
+        assertFalse(olderHookOffer(true, "omp", IngressProbe.Absent, AgentStatus.Idle))
+        assertFalse(olderHookOffer(true, "omp", null, AgentStatus.Idle))
+    }
+
+    @Test
+    fun noticeChoiceByPhase() {
+        val base = NoticeFacts(
+            binding = Binding.Bound, holdsDraft = false, unsettled = false, pending = false, steer = SteerPhase.Idle,
+            sent = null, sentHasIngressId = false, steadyUnknown = false, mismatched = false, targetGone = false,
+            unlockedShown = false, blocked = null, refused = false, reading = true, desktopElsewhere = false,
+            steerRoute = false, queueVerb = false, attachReady = true, panelUnsupported = false,
+            remoteDraftConfirmed = false, sentShown = false,
+        )
+        assertEquals(ComposerNotice.OlderHook, composerNotice(base.copy(olderHook = true, blocked = "pane_sized_elsewhere")))
+        assertEquals(ComposerNotice.RestartRunning, composerNotice(base.copy(olderHook = true, restart = RestartPhase.Running)))
+        assertEquals(
+            ComposerNotice.RestartRefused("busy"),
+            composerNotice(base.copy(olderHook = true, restart = RestartPhase.Refused("busy"))),
+        )
+        assertEquals(ComposerNotice.Blocked("pane_sized_elsewhere"), composerNotice(base.copy(blocked = "pane_sized_elsewhere")))
+    }
+}

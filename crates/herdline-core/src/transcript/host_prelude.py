@@ -21,6 +21,26 @@ def read_pane(report,lenient):
     except ValueError: process={}
     return pane,process
 
+# Rust's `foreground_pid`: the first foreground process named in `names`, else
+# the first Node runtime whose script (first non-option argument after argv[0])
+# has a file stem in `names` or a path ending in the npm package `entry`.
+NODE_NAMES=('node','node-MainThread','nodejs','bun')
+def node_launch(p,names,entry=()):
+    argv=p.get('argv')
+    if p.get('name') not in NODE_NAMES or not isinstance(argv,list): return False
+    script=next((a for a in argv[1:] if isinstance(a,str) and not a.startswith('-')),None)
+    if script is None: return False
+    parts=[x.lower() for x in script.replace('\\','/').split('/') if x]
+    if not parts: return False
+    stem=parts[-1]
+    for ext in ('.js','.mjs','.cjs'):
+        if stem.endswith(ext): stem=stem[:-len(ext)]; break
+    return stem in [n.lower() for n in names] or (bool(entry) and tuple(parts[-len(entry):])==tuple(e.lower() for e in entry))
+
+def foreground_pid(fg,names,entry=()):
+    p=next((p for p in fg if p.get('name') in names),None) or next((p for p in fg if node_launch(p,names,entry)),None)
+    return p.get('pid') if p else None
+
 # Rust's Identity as the agent's own session reference names it.
 def herdr_identity(pane,pid,agent):
     ref=pane['agent_session']

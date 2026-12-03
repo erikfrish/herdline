@@ -6,6 +6,21 @@ MAX_ROWS = 65535
 SAFE = re.compile(r'[A-Za-z0-9_-]{1,128}')
 class Refused(Exception): pass
 
+NODE_NAMES = ('node', 'node-MainThread', 'nodejs', 'bun')
+ENTRY = ('@letta-ai', 'letta-code', 'letta.js')
+def letta(p):
+    if p.get('name') == 'letta': return True
+    argv = p.get('argv')
+    if p.get('name') not in NODE_NAMES or not isinstance(argv, list): return False
+    script = next((a for a in argv[1:] if isinstance(a, str) and not a.startswith('-')), None)
+    if script is None: return False
+    parts = [x.lower() for x in script.replace('\\', '/').split('/') if x]
+    if not parts: return False
+    stem = parts[-1]
+    for ext in ('.js', '.mjs', '.cjs'):
+        if stem.endswith(ext): stem = stem[:-len(ext)]; break
+    return stem == 'letta' or tuple(parts[-len(ENTRY):]) == ENTRY
+
 def identity():
     got = subprocess.run(['/bin/sh', '-c', report], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=20)
     raw = got.stdout
@@ -14,7 +29,7 @@ def identity():
     pane = json.loads(first)['result']['pane']
     ref = pane.get('agent_session') or {}
     processes = json.loads(process).get('result', {}).get('process_info', {}).get('foreground_processes') or []
-    matches = [p for p in processes if isinstance(p, dict) and p.get('pid') == expect.get('pid') and p.get('name') == 'letta']
+    matches = [p for p in processes if isinstance(p, dict) and p.get('pid') == expect.get('pid') and letta(p)]
     current = {'pane_id':pane['pane_id'], 'terminal_id':pane['terminal_id'], 'pid':expect.get('pid'), 'agent':ref.get('agent'), 'kind':ref.get('kind'), 'path':ref.get('value'), 'source':ref.get('source', 'herdr:letta')}
     if len(matches) != 1 or current != expect: raise Refused('changed')
     return pane.get('agent_status', 'unknown')

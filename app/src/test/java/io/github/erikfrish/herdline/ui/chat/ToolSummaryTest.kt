@@ -29,4 +29,10 @@ class ToolSummaryTest {
     fun plain_text_arguments_keep_their_first_line() {
         assertEquals("ls -la", summary("bash", "\n  ls -la  \nsecond"))
     }
+
+    @Test
+    fun a_tool_titled_with_its_argument_does_not_repeat_it() {
+        assertEquals("", summary("Run ls", """{"command":"ls"}"""))
+        assertEquals("ls", summary("Run", """{"command":"ls"}"""))
+    }
 }

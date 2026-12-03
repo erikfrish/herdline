@@ -16,6 +16,7 @@ import io.github.erikfrish.herdline.core.tsp.TspSpan
 import io.github.erikfrish.herdline.core.tsp.TspTone
 import io.github.erikfrish.herdline.core.tsp.factNumber
 import io.github.erikfrish.herdline.core.tsp.highlighted
+import io.github.erikfrish.herdline.core.tsp.shortModelName
 import io.github.erikfrish.herdline.core.OmpCommand
 import io.github.erikfrish.herdline.core.OmpContext
 import io.github.erikfrish.herdline.core.OmpModel
@@ -33,9 +34,18 @@ class ControlField {
     /** What the field holds now, for the slash list over it. */
     val typed = MutableStateFlow("")
 
+    /** Where the caret is, for the `@` word under it. */
+    val cursor = MutableStateFlow(0)
+
     /** Text a tap on the slash list puts into the field. */
     val inserts = MutableSharedFlow<String>(extraBufferCapacity = 1)
+
+    /** A part of the field's text a tap on the file list swaps. */
+    val edits = MutableSharedFlow<FieldEdit>(extraBufferCapacity = 1)
 }
+
+/** The text of [start] until [end] becomes [text]; the caret goes after it. */
+data class FieldEdit(val start: Int, val end: Int, val text: String)
 
 private val fields = WeakHashMap<OmpControl, ControlField>()
 
@@ -102,6 +112,63 @@ fun slashCompletion(typed: String, commands: List<OmpCommand>, builtins: List<Sl
 private fun highlightQuery(name: String, query: String): List<TspSpan> {
     val at = if (query.isEmpty()) -1 else name.lowercase().indexOf(query.lowercase())
     return if (at < 0) listOf(TspSpan(name)) else highlighted(name, listOf(at until at + query.length))
+}
+
+/** The `@word` under the caret: where it starts and what follows its `@`. */
+data class MentionWord(val start: Int, val prefix: String)
+
+/** The word ending at [cursor] when it starts with `@`; null otherwise. */
+fun mentionWord(text: String, cursor: Int): MentionWord? {
+    val end = cursor.coerceIn(0, text.length)
+    var start = end
+    while (start > 0 && !text[start - 1].isWhitespace()) start--
+    if (start >= end || text[start] != '@') return null
+    return MentionWord(start, text.substring(start + 1, end))
+}
+
+private const val MENTIONS_SHOWN = 50
+
+/** Where [query] sits in [path]: 0 a path prefix, 1 a file name prefix, 2 inside the file name, 3 inside the path; null no match. */
+private fun fileRank(path: String, query: String): Int? {
+    if (query.isEmpty()) return 0
+    val p = path.lowercase()
+    val q = query.lowercase()
+    val name = p.substringAfterLast('/')
+    return when {
+        p.startsWith(q) -> 0
+        name.startsWith(q) -> 1
+        q in name -> 2
+        q in p -> 3
+        else -> null
+    }
+}
+
+/**
+ * The file list for the `@` word's [prefix] over the host's [files], best matches first (shallow and short on a tie),
+ * at most 50. A name with a blank in it can't be one mention word, so it is left out.
+ */
+fun mentionCompletion(prefix: String, files: List<String>): TspCompletion? {
+    val ranked = files.withIndex().filter { (_, f) -> f.none(Char::isWhitespace) }
+        .mapNotNull { (i, f) -> fileRank(f, prefix)?.let { Triple(it, i, f) } }
+        .sortedWith(compareBy({ it.first }, { it.third.count { c -> c == '/' } }, { it.third.length }, { it.second }))
+        .take(MENTIONS_SHOWN)
+    if (ranked.isEmpty()) return null
+    val items = ranked.map { (_, _, path) ->
+        val name = path.substringAfterLast('/')
+        val at = if (prefix.isEmpty()) -1 else name.lowercase().indexOf(prefix.lowercase())
+        TspCompletionItem(
+            path, "file", if (at < 0) listOf(TspSpan(name)) else highlighted(name, listOf(at until at + prefix.length)),
+            path.substringBeforeLast('/', "").takeIf { it.isNotEmpty() }?.let { listOf(TspSpan("$it/", "muted")) }.orEmpty(), null, true,
+        )
+    }
+    return TspCompletion("mention", items, items.first().id, null)
+}
+
+/** What a tapped file does to the field: the `@word` becomes `@path ` (no second space where one follows). */
+fun mentionEdit(text: String, word: MentionWord, cursor: Int, path: String): FieldEdit {
+    val end = cursor.coerceIn(word.start, text.length)
+    val spaced = text.getOrNull(end)?.isWhitespace() == true
+    return FieldEdit(word.start, end, if (spaced) "@$path" else "@$path ")
 }
 
 /** The text the field takes for a tapped slash item: its id is `/name`. */
@@ -229,12 +296,15 @@ fun modelPicker(models: OmpModels, query: String, scope: String?): TspPicker {
 }
 
 /**
- * The chip's label, as Tern draws it: the provider muted, then the model's id. A long pair gives up the
- * provider, never the id; a model without an id falls back to its name.
+ * The chip's label, as the omp-native bar draws it: the model's display name, a long one without its trailing
+ * parenthetical ([shortModelName]). A model with no name of its own (blank, or just its id) shows as Tern does:
+ * the provider muted, then the id; a long pair gives up the provider, never the id.
  */
 fun modelChipSpans(models: OmpModels?): List<TspSpan>? {
     val m = models?.current ?: return null
-    val id = m.id.ifBlank { m.name }
+    val name = m.name.trim()
+    if (name.isNotEmpty() && name != m.id) return shortModelName(listOf(TspSpan(name, "accent")))
+    val id = m.id.ifBlank { name }
     if (id.isBlank()) return null
     return if (m.provider.isNotBlank() && m.provider.length + 1 + id.length <= 26) listOf(TspSpan(m.provider + "/", "muted"), TspSpan(id, "accent")) else listOf(TspSpan(id, "accent"))
 }

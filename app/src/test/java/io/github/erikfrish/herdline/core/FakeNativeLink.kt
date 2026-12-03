@@ -30,8 +30,10 @@ internal open class FakeNativeLink : NativeLink {
     override fun tspSend(session: Long, pane: String, messageJson: String) = false
     override fun tspClose(session: Long, pane: String) {}
     override fun ompControl(session: Long, request: String) = "{}"
+    override fun hostFiles(session: Long, request: String) = """{"ok":true,"files":[],"truncated":false}"""
     override fun ingress(session: Long, requestJson: String) = "{}"
     override fun agentLaunchers(session: Long) = "{}"
     override fun startAgent(session: Long, requestJson: String) = "{}"
+    override fun restartAgent(session: Long, pane: String) = "{}"
     override fun ompChatIntegration(session: Long, action: String) = "{}"
 }

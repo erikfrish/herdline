@@ -275,7 +275,8 @@ fun GlassButton(
 }
 
 /**
- * A single-choice segmented button row; each segment keeps its `segment:<label>` tag.
+ * A single-choice segmented button row; each segment keeps its `<tag>:<label>` test tag
+ * (`segment:` by default; a second row of the same labels on one screen takes its own).
  * A label never cuts: it wraps, and every segment takes the tallest one's height.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -285,6 +286,7 @@ fun GlassSegmented(
     selected: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    tag: String = "segment",
 ) {
     SingleChoiceSegmentedButtonRow(modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
         options.forEachIndexed { index, label ->
@@ -293,7 +295,7 @@ fun GlassSegmented(
                 selected = index == selected,
                 onClick = { onSelect(index) },
                 shape = SegmentedButtonDefaults.itemShape(index, options.size),
-                modifier = Modifier.fillMaxHeight().pressScale(press, 0.92f).testTag("segment:$label"),
+                modifier = Modifier.fillMaxHeight().pressScale(press, 0.92f).testTag("$tag:$label"),
                 interactionSource = press,
                 label = { Text(label, textAlign = TextAlign.Center) },
             )

@@ -721,7 +721,8 @@ fun SessionScreen(
     }
     // A completion of the pane on screen says nothing new, and a question goes once answered (BN-1 §3).
     val blockedPanes = view?.agents?.filter { it.status == AgentStatus.Blocked }?.mapTo(HashSet()) { it.pane }
-    LaunchedEffect(banners, viewedPane, blockedPanes) { banners = banners.settle(viewedPane, blockedPanes) }
+    val askingInChat = chatPane?.takeIf { chatMode }
+    LaunchedEffect(banners, viewedPane, blockedPanes, askingInChat) { banners = banners.settle(viewedPane, blockedPanes, askingInChat) }
     // Rotating closes the banner shown; it doesn't come back (BN-1 §4).
     var bannerOrientation by remember { mutableIntStateOf(orientation) }
     LaunchedEffect(orientation) {
@@ -1822,7 +1823,7 @@ fun SessionScreen(
                             )
                         }
                         // Over the terminal's top edge, under the tab row: an overlay that never resizes the grid (BN-1).
-                        val note = banners.settle(viewedPane, blockedPanes).shown
+                        val note = banners.settle(viewedPane, blockedPanes, askingInChat).shown
                         val notePane = note?.pane?.takeIf { pane -> view?.panes?.any { it.id == pane } == true }
                         // First in source order, so a banner draws over the card.
                         val cardTab = tab?.let { view?.tabTitle(it.id) }.orEmpty()

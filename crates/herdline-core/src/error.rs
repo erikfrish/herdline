@@ -56,7 +56,7 @@ pub enum Error {
     KeyEncrypted,
     #[error("no such session")]
     NoSession,
-    #[error("the pane is not an OMP agent with a session file")]
+    #[error("the pane is not an agent with a session Herdline can read")]
     NoTranscript,
     #[error("not connected to a daemon yet")]
     NotReady,

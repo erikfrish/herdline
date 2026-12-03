@@ -22,6 +22,8 @@ export interface PendingDialog {
 	at: number;
 	/** Resolves the dialog with Herdline's answers; false when they do not fit its questions. */
 	answer: (answers: DialogAnswer[]) => boolean;
+	/** Closes the dialog as Esc does in the terminal: no result. */
+	cancel: () => void;
 }
 
 /** The object in [object]'s prototype chain that has [name] of its own. */
@@ -135,6 +137,9 @@ export class DialogBook {
 				resolve(result);
 				return true;
 			},
+			// OMP's dialogs settle with `undefined` when dismissed; the `ask` tool turns that into
+			// its cancelled tool result.
+			cancel: () => resolve(undefined),
 		});
 		// The terminal closes its dialog without settling it when the user abandons it (Esc, a
 		// message typed over it) or the caller's signal aborts: either way it is over, unanswered.

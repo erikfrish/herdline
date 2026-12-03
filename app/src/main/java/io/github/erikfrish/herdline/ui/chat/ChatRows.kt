@@ -109,6 +109,7 @@ import io.github.erikfrish.herdline.core.MarkerKind
 import io.github.erikfrish.herdline.core.StopRefused
 import io.github.erikfrish.herdline.core.TranscriptBlock
 import io.github.erikfrish.herdline.core.TranscriptDetachment
+import io.github.erikfrish.herdline.core.TranscriptImage
 import io.github.erikfrish.herdline.core.TranscriptSteer
 import io.github.erikfrish.herdline.ui.components.ChatIcon
 import io.github.erikfrish.herdline.ui.components.CopyIcon
@@ -183,7 +184,7 @@ internal fun AgentLabel(colors: ChatColors, tabTitle: String?, agent: String) {
     Text(
         buildAnnotatedString {
             append(agent)
-            if (!tabTitle.isNullOrBlank()) {
+            if (!tabTitle.isNullOrBlank() && !tabTitle.equals(agent, ignoreCase = true)) {
                 withStyle(ChatType.meta.toSpanStyle().copy(color = colors.dim)) { append(" · $tabTitle") }
             }
         },
@@ -384,7 +385,7 @@ internal fun LatestPill(count: Int, colors: ChatColors, modifier: Modifier, comp
  * OMP took it in, [below] what is still unknown about it.
  */
 @Composable
-private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifier: Modifier = Modifier, pale: Boolean = false, tag: String = "chat:user", above: String? = null, below: String? = null, actions: (@Composable () -> Unit)? = null) {
+private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifier: Modifier = Modifier, pale: Boolean = false, tag: String = "chat:user", above: String? = null, below: String? = null, images: List<TranscriptImage> = emptyList(), actions: (@Composable () -> Unit)? = null) {
     // The row ends on the prose edge, so a bubble never sits far right of the reply.
     BoxWithConstraints(modifier.widthIn(max = ProseMaxWidth).fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
         // The small corner points at the end edge, where the turn sits; it mirrors in RTL.
@@ -392,7 +393,7 @@ private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifie
         val bubbleWidth = minOf(maxWidth * 0.85f, BubbleMaxWidth)
         Column(horizontalAlignment = Alignment.End) {
             above?.let { Text(it, style = ChatType.meta.copy(color = colors.muted), modifier = Modifier.padding(bottom = 4.dp).testTag("chat:steer")) }
-            Box(
+            if (text.isNotBlank()) Box(
                 Modifier
                     .widthIn(max = bubbleWidth)
                     .alpha(if (pale) 0.6f else 1f)
@@ -403,6 +404,11 @@ private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifie
                     .testTag(tag),
             ) {
                 Markdown(text, colors, dense = dense)
+            }
+            if (images.isNotEmpty()) {
+                Row(Modifier.padding(top = 6.dp).widthIn(max = bubbleWidth).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    images.forEach { ChatImageThumb(it, colors) }
+                }
             }
             below?.let { Text(it, style = ChatType.meta.copy(color = colors.muted), modifier = Modifier.padding(top = 4.dp).testTag("chat:outgoing_doubt")) }
             actions?.invoke()
@@ -429,8 +435,8 @@ internal fun ChatRow(item: ChatItem, colors: ChatColors, expanded: MutableMap<St
     when (item) {
         // The row ends on the prose edge, so a bubble never sits far right of the reply.
         is ChatItem.User -> UserBubble(
-            item.text, colors, dense,
-            actions = onPrefill?.let { prefill -> { UserActions(item.text, colors, prefill) } },
+            item.text, colors, dense, images = item.images,
+            actions = onPrefill?.takeIf { item.text.isNotBlank() }?.let { prefill -> { UserActions(item.text, colors, prefill) } },
             // Already in the history: how OMP took it in, never a queue it still waits in.
             above = item.steer?.let { stringResource(if (it == TranscriptSteer.Live) R.string.chat_steer_live else R.string.chat_steer_steering) },
         )
@@ -453,7 +459,7 @@ internal fun ChatRow(item: ChatItem, colors: ChatColors, expanded: MutableMap<St
         }
         is ChatItem.Boundary -> HistoryBoundary(colors)
         is ChatItem.Marker -> MarkerRow(item, colors)
-        is ChatItem.Image -> Box(Modifier.widthIn(max = ProseMaxWidth).fillMaxWidth(), contentAlignment = if (item.fromUser) Alignment.CenterEnd else Alignment.CenterStart) {
+        is ChatItem.Image -> Box(Modifier.widthIn(max = ProseMaxWidth).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
             ChatImageThumb(item.image, colors)
         }
     }
@@ -698,7 +704,8 @@ private fun ToolRow(item: ChatItem.Tool, colors: ChatColors, expanded: MutableMa
                 } else if (result != null && result.text.isNotBlank()) {
                     val all = expanded["more:" + item.key] == true
                     val (tail, earlier) = remember(result.text) { outputTail(result.text, TOOL_TAIL_LINES) }
-                    ToolOutput(if (all) result.text.trimEnd('\n') else tail, colors)
+                    val shown = if (all) result.text.trimEnd('\n') else tail
+                    if (remember(shown) { isUnifiedDiff(shown) }) DiffBlock(shown, colors) else ToolOutput(shown, colors)
                     if (!all && earlier > 0) {
                         val total = earlier + TOOL_TAIL_LINES
                         Disclosure(pluralStringResource(R.plurals.chat_show_all_lines, total, total), colors) { expanded["more:" + item.key] = true }

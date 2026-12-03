@@ -215,6 +215,7 @@ fn the_op_names_are_the_ones_the_app_and_the_extension_use() {
         ControlOp::Context,
         ControlOp::Dialogs,
         ControlOp::Answer,
+        ControlOp::Cancel,
     ]
     .into_iter()
     .map(op_name)

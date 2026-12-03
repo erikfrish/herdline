@@ -19,6 +19,7 @@ pub(crate) mod modes;
 pub(crate) mod omp_discovery;
 mod present;
 mod pump;
+pub(crate) mod restart;
 pub(crate) mod tsp;
 pub(crate) mod view;
 pub(crate) mod wire;
@@ -62,6 +63,9 @@ const COMMAND_CAPACITY: usize = 64;
 const TEMPLATES_WAIT: Duration = Duration::from_secs(15);
 /// `terminal.run` of a template answers once its first message went.
 const START_WAIT: Duration = Duration::from_secs(90);
+/// How long a restart waits for the agent to quit, and then to be back.
+const RESTART_WAIT: Duration = Duration::from_secs(15);
+const RESTART_POLL: Duration = Duration::from_millis(250);
 const READ_WAIT: Duration = Duration::from_secs(10);
 /// A failed TSP open is not retried sooner than this.
 const TSP_RETRY: Duration = Duration::from_secs(2);
@@ -573,6 +577,12 @@ impl Core {
     /// Blocks on the host.
     pub fn omp_control(&self, request: &str) -> Result<String> {
         chat::omp_control(self, serde_json::from_str(request)?)
+    }
+
+    /// The files under a host folder for the composer's `@` completion, as
+    /// JSON; see [`chat::host_files`]. Blocks on the host.
+    pub fn host_files(&self, request: &str) -> Result<String> {
+        chat::host_files(self, request)
     }
 
     fn id(&self, kind: &str) -> String {
@@ -1219,6 +1229,75 @@ impl Core {
                 .to_owned(),
         };
         Ok(json!({"started": false, "reason": reason}).to_string())
+    }
+
+    /// The live core record of `terminal`, read fresh from the core.
+    fn record(&self, terminal: &str) -> Option<Value> {
+        let reply = self
+            .ask("terminal.list", json!({}), None, READ_WAIT)
+            .ok()??;
+        reply["result"]["terminals"]
+            .as_array()?
+            .iter()
+            .find(|record| record["address"].as_str() == Some(terminal))
+            .cloned()
+    }
+
+    /// Wait up to [`RESTART_WAIT`] for `terminal`'s record to satisfy `done`.
+    fn await_record(&self, terminal: &str, done: impl Fn(&Value) -> bool) -> bool {
+        let deadline = std::time::Instant::now() + RESTART_WAIT;
+        loop {
+            if self.record(terminal).is_some_and(|record| done(&record)) {
+                return true;
+            }
+            if std::time::Instant::now() >= deadline || self.shared.stop.load(Ordering::Acquire) {
+                return false;
+            }
+            thread::sleep(RESTART_POLL);
+        }
+    }
+
+    /// Type `text` and Enter into `pane`'s `terminal` (`terminal.send`),
+    /// fenced on the pane still showing that terminal; whether the core took it.
+    fn type_line(&self, pane: &str, terminal: &str, text: &str, force: bool) -> bool {
+        let sent = self.ask(
+            "terminal.send",
+            json!({"terminal": terminal, "text": text, "force": force}),
+            Some((pane.to_owned(), terminal.to_owned())),
+            READ_WAIT,
+        );
+        matches!(sent, Ok(Some(reply)) if reply["error"].is_null())
+    }
+
+    /// Restart the OMP in `pane` so it loads the current hook: `/exit`, then
+    /// its exact original command line typed into the shell it was started
+    /// from. Preconditions: see [`restart::plan`]. Blocks up to about 30 s.
+    pub fn restart_agent(&self, pane: &str) -> Result<String> {
+        use restart::{Reason, Reply};
+        let refused = |reason| Ok(Reply::Refused { reason }.json());
+        let Some(core) = self.instance(pane) else {
+            return refused(Reason::NotOmp);
+        };
+        let terminal = core.identity.terminal_id;
+        let Some(record) = self.record(&terminal) else {
+            return refused(Reason::UnknownCommand);
+        };
+        let plan = match restart::plan(&record, core.identity.agent == crate::agent::Agent::Omp) {
+            Ok(plan) => plan,
+            Err(reason) => return refused(reason),
+        };
+        if !self.type_line(pane, &terminal, "/exit", false)
+            || !self.await_record(&terminal, |record| restart::at_shell(record, &plan))
+        {
+            return refused(Reason::DidNotExit);
+        }
+        let line = restart::command_line(&plan.argv);
+        if !self.type_line(pane, &terminal, &line, true)
+            || !self.await_record(&terminal, |record| restart::agent_running(record, &plan))
+        {
+            return refused(Reason::DidNotStart);
+        }
+        Ok(Reply::Ok.json())
     }
 
     pub fn check_liveness(&self) {

@@ -21,6 +21,8 @@ data class AskQuestion(
     val recommended: Set<String>,
     /** What the question starts with: a form's checked options or a text field's value. */
     val initial: AskDraft = AskDraft(),
+    /** Text above a form field that is not its label; none for an ask tool question. */
+    val description: String? = null,
 ) {
     val isText: Boolean get() = options.isEmpty() && text != null
 }
@@ -66,6 +68,7 @@ object OmpAsk {
                     id = qid,
                     question = q.optString("question"),
                     header = q.nonEmptyOrNull("header"),
+                    description = q.nonEmptyOrNull("description"),
                     options = opts,
                     multi = q.optBoolean("multi"),
                     other = q.optBoolean("other"),
@@ -140,4 +143,22 @@ object OmpAsk {
      * so it stays locked for this dialog (as the ingress forms do) rather than answering twice.
      */
     fun canSubmit(ready: Boolean, sending: Boolean, uncertain: Boolean): Boolean = ready && !sending && !uncertain
+
+    /** The steps of a card for [questions]: one per question, then a Review when there are several. */
+    fun steps(questions: Int): Int = if (questions > 1) questions + 1 else 1
+
+    fun isReview(questions: Int, step: Int): Boolean = questions > 1 && step == questions
+
+    /** Whether the user may go on from question [step]: the question has no [problem]. The Review step has none. */
+    fun stepProblem(dialog: AskDialog, drafts: Map<String, AskDraft>, step: Int): AskProblem? {
+        val q = dialog.questions.getOrNull(step) ?: return null
+        return problem(q, drafts[q.id] ?: q.initial)
+    }
+
+    /** What the Review shows for one answer: picked labels in the options' order, then the typed own answer. */
+    fun summary(q: AskQuestion, d: AskDraft): String {
+        if (q.isText) return d.text.trim()
+        val picked = q.options.map { it.label }.filter { it in d.selected }
+        return (if (d.otherOn && d.other.isNotBlank()) picked + d.other.trim() else picked).joinToString(", ")
+    }
 }

@@ -89,3 +89,150 @@ pub(crate) fn omp_control(host: &impl ChatHost, request: ingress::Control) -> Re
         None => Ok(ingress::control_failed("instance_unknown")),
     }
 }
+
+/// Most file names one listing carries.
+const FILES_MAX: usize = 2000;
+const FILE_NAME_MAX: usize = 1024;
+const FILES_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+/// Room for [`FILES_MAX`] long names; the host's own `head` is the real cap.
+const FILES_BYTES: usize = 1 << 20;
+
+/// What the composer's `@` completion lists: the files under `cwd`, read-only
+/// and bounded. A git work tree lists its tracked and unignored files; any
+/// other folder its files at most three folders down.
+fn files_command(cwd: &str) -> String {
+    let script = format!(
+        "exec 2>/dev/null; cd {} || exit 3; \
+         if git rev-parse --is-inside-work-tree >/dev/null; then \
+         git ls-files --cached --others --exclude-standard; \
+         else find . -maxdepth 4 -type f -not -path '*/.git/*' | sed 's|^\\./||'; fi \
+         | head -n {}",
+        herdr_client::shell_quote(cwd),
+        FILES_MAX + 1,
+    );
+    format!("sh -c {}", herdr_client::shell_quote(&script))
+}
+
+/// The JSON of a listing from the command's output: `{"ok":true,"files":[…],
+/// "truncated":bool}`, or `{"ok":false,"reason"}`.
+fn files_reply(output: &crate::ssh::Output) -> String {
+    if output.exit_status != Some(0) {
+        return ingress::control_failed(if output.exit_status == Some(3) {
+            "no_folder"
+        } else {
+            "unavailable"
+        });
+    }
+    let text = String::from_utf8_lossy(&output.tail);
+    let mut files: Vec<&str> = text
+        .lines()
+        .filter(|name| {
+            !name.is_empty() && name.len() <= FILE_NAME_MAX && !name.contains(char::is_control)
+        })
+        .collect();
+    let truncated = files.len() > FILES_MAX;
+    files.truncate(FILES_MAX);
+    serde_json::json!({"ok": true, "files": files, "truncated": truncated}).to_string()
+}
+
+/// The files of `request`'s `{"cwd": "/absolute/folder"}` on the host, as JSON;
+/// see [`files_reply`]. Blocks on the host: call it from a background thread.
+pub(crate) fn host_files(host: &impl ChatHost, request: &str) -> Result<String> {
+    #[derive(serde::Deserialize)]
+    struct Request {
+        cwd: String,
+    }
+    let Request { cwd } = serde_json::from_str(request)?;
+    if !cwd.starts_with('/') || cwd.len() > 4096 || cwd.contains(char::is_control) {
+        return Ok(ingress::control_failed("bad_request"));
+    }
+    let Some(exec) = host.exec() else {
+        return Ok(ingress::control_failed("not_connected"));
+    };
+    let output = exec.run(files_command(&cwd), FILES_WAIT, FILES_BYTES)?;
+    Ok(files_reply(&output))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ssh::Output;
+    use serde_json::{Value, json};
+
+    fn listed(cwd: &std::path::Path) -> Value {
+        let exec = Exec::local(vec![(
+            "PATH".into(),
+            std::env::var("PATH").unwrap_or_default(),
+        )]);
+        let output = exec
+            .run(
+                files_command(&cwd.to_string_lossy()),
+                FILES_WAIT,
+                FILES_BYTES,
+            )
+            .unwrap_or(Output {
+                exit_status: None,
+                tail: Vec::new(),
+            });
+        serde_json::from_str(&files_reply(&output)).unwrap_or_default()
+    }
+
+    #[test]
+    fn a_folder_lists_its_files_three_folders_down_and_skips_dot_git() {
+        let root = std::env::temp_dir().join(format!("hl-files-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let deep = root.join("a/b/c/d");
+        std::fs::create_dir_all(&deep).unwrap_or_default();
+        for file in ["top.txt", "a/one.rs", "a/b/c/three.rs", "a/b/c/d/four.rs"] {
+            std::fs::write(root.join(file), "x").unwrap_or_default();
+        }
+        std::fs::create_dir_all(root.join("sp ace")).unwrap_or_default();
+        std::fs::write(root.join("sp ace/it's.md"), "x").unwrap_or_default();
+        let reply = listed(&root);
+        let mut files: Vec<String> = reply["files"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|f| f.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default();
+        files.sort();
+        assert_eq!(
+            files,
+            ["a/b/c/three.rs", "a/one.rs", "sp ace/it's.md", "top.txt"]
+        );
+        assert_eq!(reply["truncated"], false);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_missing_folder_and_a_failed_command_are_told_apart() {
+        let missing = listed(std::path::Path::new("/nonexistent-hl-folder"));
+        assert_eq!(missing, json!({"ok": false, "reason": "no_folder"}));
+        let failed = Output {
+            exit_status: Some(1),
+            tail: Vec::new(),
+        };
+        assert_eq!(
+            serde_json::from_str::<Value>(&files_reply(&failed)).unwrap_or_default(),
+            json!({"ok": false, "reason": "unavailable"})
+        );
+    }
+
+    #[test]
+    fn a_listing_is_capped_and_odd_names_are_left_out() {
+        let mut tail = String::new();
+        for n in 0..=FILES_MAX {
+            tail.push_str(&format!("f{n}\n"));
+        }
+        tail.push_str("bad\tname\n\n");
+        let reply: Value = serde_json::from_str(&files_reply(&Output {
+            exit_status: Some(0),
+            tail: tail.into_bytes(),
+        }))
+        .unwrap_or_default();
+        assert_eq!(reply["files"].as_array().map(Vec::len), Some(FILES_MAX));
+        assert_eq!(reply["truncated"], true);
+    }
+}

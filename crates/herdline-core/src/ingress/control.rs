@@ -38,6 +38,10 @@ pub enum ControlOp {
     Dialogs,
     /// The answers to one of them.
     Answer,
+    /// Closing one of them as Esc does.
+    Cancel,
+    /// The control caps the extension advertises now.
+    Caps,
 }
 
 impl ControlOp {
@@ -53,11 +57,16 @@ impl ControlOp {
             // ops of a send-capable OMP.
             Self::Dialogs => "ask_dialogs",
             Self::Answer => "ask_answer",
+            Self::Cancel => "ask_cancel",
+            Self::Caps => "caps",
         }
     }
 
     fn changes(self) -> bool {
-        matches!(self, Self::SetModel | Self::SetThinking | Self::Answer)
+        matches!(
+            self,
+            Self::SetModel | Self::SetThinking | Self::Answer | Self::Cancel
+        )
     }
 }
 
@@ -80,7 +89,7 @@ pub struct Control {
     /// `set_thinking`: one of OMP's levels.
     #[serde(default)]
     pub level: Option<String>,
-    /// `answer`: the dialog's id (from `dialogs`) and one answer per question:
+    /// `answer` and `cancel`: the dialog's id (from `dialogs`); `answer` also one answer per question:
     /// `[{id, selected: [label...], other?, note?}]`.
     #[serde(default)]
     pub dialog: Option<String>,
@@ -125,6 +134,9 @@ pub(super) fn line(request: &Control, endpoint: &Endpoint) -> Option<String> {
             let level = request.level.as_deref().filter(|level| token(level, 1))?;
             line.insert("level".into(), json!(level));
         }
+        ControlOp::Cancel => {
+            line.insert("dialog".into(), json!(name(&request.dialog)?));
+        }
         ControlOp::Answer => {
             line.insert("dialog".into(), json!(name(&request.dialog)?));
             let answers = request.answers.as_ref().and_then(Value::as_array)?;
@@ -136,7 +148,11 @@ pub(super) fn line(request: &Control, endpoint: &Endpoint) -> Option<String> {
             }
             line.insert("answers".into(), Value::Array(answers.clone()));
         }
-        ControlOp::Commands | ControlOp::Models | ControlOp::Context | ControlOp::Dialogs => {}
+        ControlOp::Commands
+        | ControlOp::Models
+        | ControlOp::Context
+        | ControlOp::Dialogs
+        | ControlOp::Caps => {}
     }
     Some(Value::Object(line).to_string())
 }
@@ -158,7 +174,8 @@ fn shape(op: ControlOp) -> (Required, &'static [&'static str]) {
         ),
         ControlOp::Context => (&[("context", is_object_or_null)], &[]),
         ControlOp::Dialogs => (&[("dialogs", Value::is_array)], &[]),
-        ControlOp::Answer => (&[], &[]),
+        ControlOp::Caps => (&[("caps", Value::is_array)], &[]),
+        ControlOp::Answer | ControlOp::Cancel => (&[], &[]),
         ControlOp::SetModel => (&[], &[]),
         ControlOp::SetThinking => (&[], &["thinking"]),
     }
@@ -218,7 +235,8 @@ pub fn control(
         Discovery::Unusable(_) => return Ok(failed("unavailable")),
         Discovery::Refused(_) => return Ok(failed("instance_changed")),
     };
-    if !endpoint.caps.iter().any(|cap| cap == request.op.name()) {
+    // `caps` is the one request every extension answers.
+    if request.op != ControlOp::Caps && !endpoint.caps.iter().any(|cap| cap == request.op.name()) {
         return Ok(failed("unsupported"));
     }
     let Some(line) = line(&request, &endpoint) else {

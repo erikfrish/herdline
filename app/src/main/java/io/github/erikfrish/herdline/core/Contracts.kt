@@ -18,9 +18,9 @@ object Contracts {
     val HOOK_ENTRY_POINTS: List<String> = listOf("herdline-core.ts", "herdline-ingress.ts")
     val LABEL_KEYS: List<String> = listOf("herdline.agent", "herdline.session_file", "herdline.session_id", "herdline.pid", "herdline.parent")
     val REFUSAL_REASONS: List<String> = listOf("instance_changed", "dialog_open", "collab", "collab_state_unknown", "too_large", "unsupported_type", "empty", "dropped", "agent_working", "agent_idle", "unsupported")
-    val WIRE_OPS_CONTROL: List<String> = listOf("commands", "models", "set_model", "set_thinking", "context", "ask_dialogs", "ask_answer")
+    val WIRE_OPS_CONTROL: List<String> = listOf("commands", "models", "set_model", "set_thinking", "context", "ask_dialogs", "ask_answer", "ask_cancel")
     val WIRE_OPS_FULL: List<String> = listOf("status", "withdraw", "dialogs", "dialog_submit", "abort")
     val WIRE_OPS_BASIC: List<String> = listOf("send_basic", "status")
     val APP_OPS_INGRESS: List<String> = listOf("send", "status", "state", "withdraw", "dialogs", "dialog_submit", "dialog_cancel", "abort", "promote", "children")
-    val APP_OPS_CONTROL: List<String> = listOf("commands", "models", "set_model", "set_thinking", "context", "dialogs", "answer")
+    val APP_OPS_CONTROL: List<String> = listOf("commands", "models", "set_model", "set_thinking", "context", "dialogs", "answer", "cancel", "caps")
 }

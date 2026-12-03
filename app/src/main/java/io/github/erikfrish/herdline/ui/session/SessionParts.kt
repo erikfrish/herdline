@@ -847,8 +847,8 @@ internal fun SessionColumn(side: Dp?, modifier: Modifier, onRoom: (Int) -> Unit,
 @Composable
 internal fun ReadOnlyFooter(agent: String, accent: Color, sendReason: String? = null, subline: String? = null) {
     val colors = chatColors(accent)
-    // Where the card says why Send is not here (§3.5), that line, read as is.
-    val spoken = (sendReason ?: stringResource(R.string.chat_readonly_footer_spoken, agent)) + subline?.let { "\n$it" }.orEmpty()
+    // One quiet line on screen; why Send is not here (§3.5) is read out with it, not printed as a paragraph.
+    val spoken = stringResource(R.string.chat_readonly_footer_spoken, agent) + sendReason?.let { "\n$it" }.orEmpty() + subline?.let { "\n$it" }.orEmpty()
     Column(
         Modifier
             .fillMaxWidth()
@@ -859,7 +859,7 @@ internal fun ReadOnlyFooter(agent: String, accent: Color, sendReason: String? = 
             .clearAndSetSemantics { contentDescription = spoken }
             .testTag("chat:readonly"),
     ) {
-        Text(sendReason ?: stringResource(R.string.chat_readonly_footer), style = ChatType.body.copy(color = colors.muted))
+        Text(stringResource(R.string.chat_readonly_footer), style = ChatType.body.copy(color = colors.muted))
         subline?.let { Text(it, style = ChatType.meta.copy(color = colors.muted), modifier = Modifier.testTag("chat:readonly:subline")) }
     }
 }

@@ -110,6 +110,21 @@ fun markdownBlocks(text: String): List<MdBlock> {
     while (index < lines.size) {
         val line = lines[index]
         val fence = line.trimStart()
+        // A fence inside a quote ("> ```go" … "> ```", as Quote writes a reply's code) is that code.
+        val quotedFence = line.takeIf { it.startsWith(">") }?.replace(QUOTE_MARKS, "")?.trimStart()
+            ?.takeIf { it.startsWith("```") || it.startsWith("~~~") }
+        if (quotedFence != null) {
+            flush()
+            val marker = quotedFence.take(3)
+            val code = mutableListOf<String>()
+            index++
+            while (index < lines.size && lines[index].startsWith(">") && !lines[index].replace(QUOTE_MARKS, "").trimStart().startsWith(marker)) {
+                code += lines[index++].replaceFirst(Regex("^(\\s*> ?)+"), "")
+            }
+            blocks += MdBlock.Code(quotedFence.drop(3).trim(), code.joinToString("\n"))
+            if (index < lines.size && lines[index].startsWith(">")) index++
+            continue
+        }
         if (fence.startsWith("```") || fence.startsWith("~~~")) {
             flush()
             val marker = fence.take(3)

@@ -23,6 +23,7 @@ class ToolStatusTest {
             "Tool \"edit\" is blocked by user policy.\nTo allow: remove \"tools.approval.edit: deny\" from config.",
             "Tool execution was blocked by an extension",
             "Tool execution was blocked by a hook",
+            "Ask tool was cancelled by the user",
         ).forEach { assertEquals(it, ToolState.Denied, state(it)) }
     }
 

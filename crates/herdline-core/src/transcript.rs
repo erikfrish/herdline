@@ -1577,26 +1577,74 @@ impl Agent {
     /// for some agents the other names they run as.
     fn foreground_pid(self, process: &Value) -> Option<u32> {
         match self {
-            Self::Hermes => hermes::PROCESS_NAMES
-                .iter()
-                .find_map(|name| foreground_pid(process, name)),
-            Self::Kilo => kilo::PROCESS_NAMES
-                .iter()
-                .find_map(|name| foreground_pid(process, name)),
+            Self::Hermes => foreground_pid(process, &hermes::PROCESS_NAMES, &[]),
+            Self::Kilo => foreground_pid(process, &kilo::PROCESS_NAMES, &[]),
             Self::MastraCode => mastracode::pid(process),
             Self::Kimi => kimi::foreground_pid(process),
-            _ => foreground_pid(process, self.name()),
+            Self::Qwen => {
+                foreground_pid(process, &["qwen"], &["@qwen-code", "qwen-code", "cli.js"])
+            }
+            Self::Copilot => {
+                foreground_pid(process, &["copilot"], &["@github", "copilot", "index.js"])
+            }
+            _ => foreground_pid(process, &[self.name()], &[]),
         }
     }
 }
 
-/// The pane's foreground process that answers to `name`; OMP stays the only
-/// agent whose blob store a media read may ever touch.
-fn foreground_pid(process: &Value, name: &str) -> Option<u32> {
-    process["result"]["process_info"]["foreground_processes"]
-        .as_array()?
-        .iter()
-        .find(|process| process["name"] == name)?["pid"]
+/// Process names Herdr reports for a Node main thread (`comm`): plain
+/// `node`, Node 26's `node-MainThread`, and the other runtimes that launch
+/// an npm agent entry.
+pub(crate) const NODE_NAMES: [&str; 4] = ["node", "node-MainThread", "nodejs", "bun"];
+
+/// Whether `process` is a Node runtime whose script (the first argument after
+/// argv\[0\] that is no option) is the agent: its file stem is one of `names`
+/// (`.../bin/qwen`, `.../letta.js`), or its path ends in the npm package
+/// `entry`, ASCII case folded. Session ownership is checked separately.
+pub(crate) fn node_launch(process: &Value, names: &[&str], entry: &[&str]) -> bool {
+    if !NODE_NAMES.iter().any(|name| process["name"] == *name) {
+        return false;
+    }
+    let Some(script) = process["argv"].as_array().and_then(|argv| {
+        argv.iter()
+            .skip(1)
+            .filter_map(Value::as_str)
+            .find(|arg| !arg.starts_with('-'))
+    }) else {
+        return false;
+    };
+    let parts: Vec<&str> = script
+        .split(['/', '\\'])
+        .filter(|part| !part.is_empty())
+        .collect();
+    let Some(last) = parts.last() else {
+        return false;
+    };
+    let stem = last
+        .strip_suffix(".js")
+        .or_else(|| last.strip_suffix(".mjs"))
+        .or_else(|| last.strip_suffix(".cjs"))
+        .unwrap_or(last);
+    names.iter().any(|name| stem.eq_ignore_ascii_case(name))
+        || (!entry.is_empty()
+            && parts.len() >= entry.len()
+            && parts[parts.len() - entry.len()..]
+                .iter()
+                .zip(entry)
+                .all(|(part, want)| part.eq_ignore_ascii_case(want)))
+}
+
+/// The pane's foreground process that is the agent: the first one named in
+/// `names`, else the first Node launch of it ([`node_launch`]). OMP stays the
+/// only agent whose blob store a media read may ever touch.
+pub(crate) fn foreground_pid(process: &Value, names: &[&str], entry: &[&str]) -> Option<u32> {
+    let all = process["result"]["process_info"]["foreground_processes"].as_array()?;
+    all.iter()
+        .find(|process| names.iter().any(|name| process["name"] == *name))
+        .or_else(|| {
+            all.iter()
+                .find(|process| node_launch(process, names, entry))
+        })?["pid"]
         .as_u64()
         .and_then(|pid| u32::try_from(pid).ok())
 }

@@ -154,14 +154,13 @@
     <string name="chat_state_expanded">expanded</string>
     <!-- Above a session the pane's agent moved to: /new, /clear, a resume or fork. -->
     <string name="chat_new_session_divider">New session in this pane</string>
-    <string name="chat_footer_last_reply">Last recorded reply</string>
-    <string name="chat_footer_reply_cost">Reply %1$s</string>
     <string name="chat_footer_cached">Cached</string>
-    <string name="chat_footer_details">Session details</string>
-    <string name="chat_footer_provenance">Model and usage belong to the last recorded assistant message, not a live setting or a session total. The directory is the pane’s last reported directory. Unavailable values are omitted.</string>
+    <string name="chat_usage_title">Context and cost</string>
+    <string name="chat_usage_context">Context: %1$s of %2$s tokens %3$s</string>
+    <string name="chat_usage_context_tokens">Context: %1$s tokens</string>
+    <string name="chat_usage_window">Context window: %1$s tokens</string>
+    <string name="chat_usage_session_cost">Session cost: %1$s</string>
     <string name="chat_footer_provider">Provider: %1$s</string>
     <string name="chat_footer_model">Model: %1$s</string>
-    <string name="chat_footer_directory">Directory: %1$s</string>
     <string name="chat_footer_tokens">Last reply tokens — input: %1$d · output: %2$d · total: %3$d</string>
-    <string name="chat_footer_tokens_short">%1$s tokens</string>
 </resources>
