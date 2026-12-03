@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10215,
-    "versionName": "0.6.161",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.161/herdline-0.6.161.apk",
-    "sha256": "30879765040cf28214ed757d21d71ed2d4e2c86441bf8eb45a3e778c40e149c0",
-    "size": 28464618,
+    "versionCode": 10216,
+    "versionName": "0.6.162",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.162/herdline-0.6.162.apk",
+    "sha256": "1d18b0a5d30ea701d55ea94dc79f0c642fe0da216c4fbc2d0acf99458d18a290",
+    "size": 28829626,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against sandboxed herdr-core and classic Herdr labs with mock agents; no live-host QA"
+      "reason": "Emulator-checked against a sandboxed herdr-core, classic Herdr and a mock agent; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- Chat questions look and work like omp-native ones: one question per step with Review, a description line, the form's own defaults, Note, Hide and Cancel.\n- The composer names the model the short way, shows model and cost for every agent, opens context and cost on a tap, and completes @files from the pane's folder.\n- Diffs are coloured, your images sit inside your message, and the tool rows and agent label no longer repeat themselves.\n- An OMP session started before the Herdline hook was updated offers \"Restart session\": OMP quits and resumes the same session, and Chat then sends without the terminal.\n- No banner over a question already open in Chat; a queued message shows once; a cancelled question reads as declined, not failed.\n- Chat reads Qwen, Copilot, Letta and other agents run through Node; read-only agents show one quiet line.",
-      "zh": "- 聊天中的提问与 omp-native 一致：逐题作答并可复查，显示说明、表单默认值，支持备注、隐藏和取消。\n- 输入栏显示简短的模型名，所有智能体都显示模型和费用，点按可查看上下文与费用，并可从窗格目录补全 @文件。\n- 差异着色显示，你的图片在消息内，工具行和智能体标签不再重复。\n- 在 Herdline 钩子更新前启动的 OMP 会话会提供“重启会话”：OMP 退出并恢复同一会话，之后聊天无需终端即可发送。\n- 聊天中已打开的问题不再弹横幅；排队消息只显示一次；取消的问题显示为已拒绝而非失败。\n- 聊天可读取经 Node 运行的 Qwen、Copilot、Letta 等智能体；只读智能体只显示一行简短提示。"
+      "en": "- Pi gets the same Chat as OMP: send and steer without the terminal, Stop, model, thinking level, context and its extensions' questions.\n- OpenCode and Kilo get the model picker, effort and context meter in Chat.\n- Claude Code: install the Herdline hook from Chat to answer its permission prompts and questions from the phone; Claude's own prompt stays the fallback. Claude also gets the context meter.\n- New tab lists every agent installed on the computer, and the OMP native panel where that mod is installed.\n- A question no longer flashes \"answer in the terminal\" before its card appears.\n- Chat keeps working after OMP moves to a new session file when it compacts; an older session offers Restart session, which resumes the session OMP is on now.",
+      "zh": "- Pi 拥有与 OMP 相同的聊天：无需终端即可发送和引导，支持停止、模型、思考等级、上下文及其扩展的提问。\n- OpenCode 和 Kilo 在聊天中提供模型选择、推理强度和上下文用量。\n- Claude Code：可在聊天中安装 Herdline 钩子，在手机上回答权限请求和提问；Claude 自己的提示仍作为后备。Claude 也显示上下文用量。\n- 新建标签页列出电脑上已安装的所有智能体，安装了 OMP native 模组时还可创建其面板。\n- 提问卡片出现前不再闪现“请在终端中回答”。\n- OMP 压缩上下文并切换到新会话文件后聊天仍可用；旧会话会提供“重启会话”，恢复 OMP 当前所在的会话。"
     }
   }
 }
