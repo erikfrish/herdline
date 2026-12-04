@@ -4,10 +4,10 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10225,
-    "versionName": "0.6.171",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.171/herdline-0.6.171.apk",
-    "sha256": "41e0f55f6358da9f06900cbcfc8fd524b9eef17f7fd7f76b1443dab208821779",
+    "versionCode": 10226,
+    "versionName": "0.6.172",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.172/herdline-0.6.172.apk",
+    "sha256": "f6071ace2d78abbea0b1bbde53b1eb9ad29945b367224a3860355987feb19ecf",
     "size": 29610390,
     "minSdk": 29,
     "qa": {
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Try new home screens: Settings › Layout › Home (experiment) — Agents | Places with Jump search, a Board, or One list with an Inbox. Default stays as before.\n- Under each reply: Copy, time, duration, tokens and cost; tap the line for in/out, cache, time to first token and speed.\n- Stop now shows once: in the composer when it is empty, on the Working line while you type a steer.\n- A message steered into a running turn reads as a normal message once the agent takes it.\n- Tablets: one centred chat column and a single navigation panel.",
-      "zh": "- 试用新的主页：设置 › 布局 › 主页（实验）——“代理 | 位置”加跳转搜索、看板，或单一列表加收件箱。默认保持不变。\n- 每条回复下方：复制、时间、耗时、令牌数和费用；点按该行可查看输入/输出、缓存、首字延迟和速度。\n- “停止”只显示一次：输入框为空时在输入框中，输入引导消息时在“工作中”一行。\n- 插入正在进行的回复的消息，在代理接收后显示为普通消息。\n- 平板：聊天居中为一栏，只有一个导航面板。"
+      "en": "- Home variants now really switch: with B, C or D the app opens on that home, it is the first button in the bottom bar, and leaving a session returns there.\n- Inbox: events you swipe away stay hidden after restarting the app.\n- Agent rows no longer repeat the same name twice; on tablets the rail highlights the right item while a session is open.\n- The copy icon under a reply lines up with the text.",
+      "zh": "- 主页变体现在真正生效：选择 B、C 或 D 后，应用会在该主页打开，它是底栏的第一个按钮，离开会话也会回到这里。\n- 收件箱：滑走的事件在重启应用后仍保持隐藏。\n- 代理行不再重复同一名称；平板上打开会话时，侧栏会高亮正确的项目。\n- 回复下方的复制图标与文字对齐。"
     }
   }
 }
