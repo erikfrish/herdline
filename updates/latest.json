@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10227,
-    "versionName": "0.6.173",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.173/herdline-0.6.173.apk",
-    "sha256": "a349b7441779421bc8201903a69ebd36d08f8eecb7d6cb7376f9b2370d97ab46",
-    "size": 29760654,
+    "versionCode": 10228,
+    "versionName": "0.6.174",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.174/herdline-0.6.174.apk",
+    "sha256": "72a48494a17eebf23709474cd54e79a3779b952835320c1844af9f0ccb82d2b3",
+    "size": 29761598,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against a sandboxed herdr-core and a mock agent; no live-host QA"
+      "reason": "Emulator-checked against a sandboxed herdr-core, a sandboxed Tern daemon and a mock agent; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- New navigation: the session is the main screen. Everything else lives in a drawer — open it with ☰, the tab title, or a swipe right in Chat (in the terminal, from the left edge).\n- The drawer has Jump search, a Needs you section, and every host's workspaces and tabs with their status and agent; Hosts, Add host and Settings sit at its bottom.\n- The app reopens the pane you looked at last.\n- The bottom bar, the Agents screen, the Tabs sheet and the tablet side panel are gone; tablets use the same drawer.",
-      "zh": "- 新导航：会话就是主屏幕。其他内容都在抽屉里——点按 ☰、标签标题，或在聊天中向右滑动（终端中从左边缘滑动）即可打开。\n- 抽屉中有跳转搜索、“需要你”分区，以及每个主机的工作区和标签及其状态和代理；底部有主机、添加主机和设置。\n- 应用会重新打开你上次查看的窗格。\n- 底栏、代理屏幕、标签页面板和平板侧边栏已移除；平板使用同一个抽屉。"
+      "en": "- Tern support (read-only preview): add a host as Tern to see its sessions, tabs and panes in the drawer, with each pane's live terminal snapshot. Typing, chat and tab actions on Tern come next.",
+      "zh": "- 支持 Tern（只读预览）：将主机添加为 Tern，即可在抽屉中查看其会话、标签和窗格，并显示每个窗格的实时终端快照。在 Tern 上输入、聊天和标签操作将在后续提供。"
     }
   }
 }
