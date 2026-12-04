@@ -1184,7 +1184,6 @@ fun SessionScreen(
                 val sessionWidth = if (wide) windowWidth - (if (settings.sidebarOpen) SidebarWidth else SidebarRailWidth) - 1.dp else windowWidth
                 val sideComposer = sideComposerWidthDp(sessionWidth.value, typingShort)?.dp?.takeIf { !composerHidden }
                 // The terminal hears the column's height under the header as it is measured, before its own layout.
-                androidx.compose.runtime.CompositionLocalProvider(LocalOutageStrip provides (outage.strip && state is Connection.State.Disconnected)) {
                 SessionColumn(sideComposer, Modifier.fillMaxSize().background(chromeColor).imePadding(), onRoom = { terminal?.chatRoomPx = it }) {
                     // The palette's own container behind the header, lent to the glass controls on it: no hue
                     // laid over it, since most palettes' primaries are teal or green (Catppuccin, Gruvbox, Everforest).
@@ -1428,7 +1427,7 @@ fun SessionScreen(
                         Modifier
                             .fillMaxWidth()
                             .height(1.dp)
-                            .background(accent.copy(alpha = 0.6f)),
+                            .background(MaterialTheme.colorScheme.outlineVariant),
                     )
                     // Nothing in Chat or Terminal draws above this box, under the
                     // tab row and its accent line: overscroll stretch and bubble
@@ -1818,8 +1817,8 @@ fun SessionScreen(
                                 ExtraKeysRow(
                                     keys = remember(settings.extraKeys) { extraKeysFrom(settings.extraKeys) },
                                     latched = latched,
-                                    accent = accent,
-                                    background = chromeColor,
+                                    keyboardShown = imeVisible,
+                                    onToggleKeyboard = { if (imeVisible) terminal?.hideKeyboard() else { rawKeys = true; terminal?.showKeyboard() } },
                                     onLatch = { latched = it; terminal?.latchedMeta = it },
                                     onKey = { code, repeat -> terminal?.sendKey(code, 0, 0, repeat) },
                                     onText = { typedOnce = true; connection.text(focusedPane, it) },
@@ -1926,7 +1925,6 @@ fun SessionScreen(
                             } else null,
                         )
                     }
-                }
                 }
             }
         }

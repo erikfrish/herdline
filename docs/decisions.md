@@ -251,20 +251,22 @@ stays. Closing the keyboard brings the rows back. In the same windows the ⋮
 menu lists Settings and Disconnect… first, so both are reachable without
 scrolling; other widths keep the order above.
 
-Extra keys (`ui/terminal/ExtraKeys.kt`) default to fourteen keys in two rows
-of seven, placed as on a hardware keyboard, so thumbs find them without
-looking: Tab Esc Home ↑ End / ⌫ over Ctrl Alt ← ↓ → | ⏎. Ctrl is bottom left
-with Tab above it and Esc beside Tab; the arrows are an inverted T, ↑
-directly above ↓. A saved row exactly equal to an old default (0.6.22's flat
-fourteen, or the sixteen before it) is that default, not a choice, and
-migrates once; any other saved row, a reordered default included, is the
-user's and is kept. Reset gives the new default. A row too narrow for its
-caps with 5 dp gaps first tightens to 2 dp gaps while every cap stays 48 dp,
-so the default fits a 360 dp phone whole; only a longer custom row scrolls.
-The one-row panel of a sideways phone typing (QF-6) is refused when the two
-rows stack ↑ over ↓, since one row would turn that pair sideways: the default
-stays two 48 dp rows there, and a custom set without that pair still gets one
-row.
+Extra keys (`ui/terminal/ExtraKeys.kt`) are a tray of two lines of 7 or 8
+caps (44 dp wide and tall, 4–6 dp gaps, 8 dp margins) on `surfaceContainer`
+with a 1 dp `outlineVariant` top rule, and further pages a swipe or a tap on
+the page dots away. By default page one is Esc Tab Ctrl Alt ⇧ ↑ ⌫ ⌨ over / - |
+~ ← ↓ → ↵ (↑ directly above ↓), page two Home End PgUp PgDn Del _ ` and the
+image key. ⌨ shows or hides the soft keyboard. Ctrl, Alt and ⇧ latch:
+`secondaryContainer`, a dot, and TalkBack reads On/Off; ↵ is `primaryContainer`.
+Only the exact default set has hand-placed lines; any other set (a reordered
+default included) fills line after line in its saved order, so its first keys
+stay on page one, and every enabled key is on some page. A saved row equal to an
+old default (the sixteen keys, 0.6.22's fourteen, the 7 × 2 or the 10 × 2 grid,
+the last with or without added keys) is that default, not a choice, and
+migrates once to the new default, which holds all their keys; any other saved
+row keeps its order and every key and gains only ⌨ at its end, once
+(`extra_keys_layout` in settings marks the migration). The one-line panel of a
+sideways phone typing (QF-6) holds up to 12 keys a line.
 
 Titles: a tab is named by its Herdr name, which stays put while agents
 retitle. A pane is named by its agent's task title, else its label, its

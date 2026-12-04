@@ -4,8 +4,8 @@
     <string name="composer_menu">More actions</string>
     <string name="composer_message">Message %1$s</string>
     <string name="composer_message_empty">Message…</string>
-    <string name="composer_hint_working">Steer or queue…</string>
-    <string name="composer_hint_offline">Offline — draft kept</string>
+    <string name="composer_hint_working">Queue a message…</string>
+    <string name="composer_hint_offline">Offline · draft kept</string>
     <string name="composer_insert_no_enter">Insert without Enter</string>
     <string name="composer_insert_no_enter_help">Puts the text at the prompt; you press Enter</string>
     <string name="composer_larger_editor">Larger editor</string>
@@ -29,12 +29,12 @@
     <string name="composer_move_here">Move here</string>
     <string name="composer_open_terminal">Open Terminal</string>
     <string name="composer_pending">Handed to Herdr, waiting for its answer…</string>
-    <string name="composer_offline">Draft kept · nothing sends while offline</string>
+    <string name="composer_offline">Offline · draft kept</string>
     <string name="composer_uncertain">Not confirmed: it may already be in the pane. Nothing was resent.</string>
     <string name="composer_in_pane">In the pane\'s input box, not yet in the session\'s history. Not confirmed as sent; nothing was resent.</string>
     <!-- An OMP steer was typed into the pane and Enter pressed while the agent worked. It now waits in OMP's own queue until the agent's next step; Herdline confirms it only when it appears in the session history. "Not confirmed yet" must stay: it may still never arrive. Keep "nothing was resent" as in composer_in_pane. -->
     <string name="composer_steer_entered">Entered as a steer: OMP takes it at its next step. Not confirmed yet; nothing was resent.</string>
-    <string name="composer_offline_held">Offline · last delivery not confirmed · nothing sends</string>
+    <string name="composer_offline_held">Offline · last delivery not confirmed</string>
     <string name="composer_check_description">Check the pane for the message</string>
     <string name="composer_locked_line">Locked: not confirmed. Unlock to edit.</string>
     <string name="composer_locked_description">Draft, locked, delivery not confirmed</string>
@@ -203,7 +203,7 @@
     <string name="ingress_promote_failed">Couldn\'t steer it: it may still be waiting as a follow-up.</string>
     <!-- A Withdraw or Steer tap on a queued request, on its way to the agent: the tap was taken, its answer follows. -->
     <string name="ingress_queue_asking">Asking the agent…</string>
-    <string name="restart_older_hook">Restart OMP to get live updates</string>
+    <string name="restart_older_hook">Restart OMP to send</string>
     <string name="restart_session">Restart session</string>
     <string name="restart_confirm">The agent quits and resumes this same session with the new hook. History is kept.</string>
     <string name="restart_confirm_action">Restart</string>
@@ -216,4 +216,5 @@
     <string name="restart_reason_did_not_start">The agent quit but did not start again. Check the terminal.</string>
     <string name="restart_reason_session_unknown">Not restarted: it is unclear which session is open here, so it could come back on another.</string>
     <string name="restart_reason_failed">Couldn\'t restart the session.</string>
+    <string name="composer_hint_steer">Steer the current run…</string>
 </resources>

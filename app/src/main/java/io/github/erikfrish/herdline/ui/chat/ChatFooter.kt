@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -236,6 +237,22 @@ internal fun WorkingStrip(working: WorkingFooterState, cached: Boolean, colors: 
             if (cached) Text(stringResource(R.string.chat_footer_cached), style = ChatType.meta.copy(color = colors.blocked), maxLines = 1)
             working.since?.let { since ->
                 Text(turnClock(now - since), style = ChatType.meta.copy(color = colors.dim, fontFeatureSettings = "tnum"), maxLines = 1, modifier = Modifier.testTag("chat:working_clock"))
+            }
+            // Stop stays reachable whatever is typed: a tonal pill, 32 dp drawn in a 48 dp target.
+            working.onStop?.takeIf { !working.stopping }?.let { stop ->
+                val label = stringResource(R.string.chat_stop_run)
+                Box(
+                    Modifier.heightIn(min = 48.dp).clip(CircleShape).clickable(onClickLabel = label, role = androidx.compose.ui.semantics.Role.Button, onClick = stop).testTag("chat:stop_pill"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        Modifier.heightIn(min = 32.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape).padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(10.dp).background(MaterialTheme.colorScheme.onSurface, androidx.compose.foundation.shape.RoundedCornerShape(2.dp)))
+                        Text(stringResource(R.string.chat_stop), style = ChatType.button.copy(color = MaterialTheme.colorScheme.onSurface), maxLines = 1)
+                    }
+                }
             }
         }
         val note = when {

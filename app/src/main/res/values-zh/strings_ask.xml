@@ -15,9 +15,13 @@
     <string name="ask_show">显示问题</string>
     <string name="ask_review">确认</string>
     <string name="ask_note_hint">备注（可选）</string>
-    <string name="ask_hide">隐藏</string>
-    <string name="ask_note">备注</string>
     <string name="ask_back">返回</string>
-    <string name="ask_cancel">取消</string>
     <string name="ask_next">下一步</string>
+    <string name="ask_hide">收起</string>
+    <string name="ask_add_note">添加备注</string>
+    <string name="ask_deny">拒绝</string>
+    <string name="ask_dismiss">取消提问并停止本回合</string>
+    <string name="ask_more">更多</string>
+    <string name="ask_header_approval">需要批准</string>
+    <string name="ask_header_question">来自代理的问题</string>
 </resources>

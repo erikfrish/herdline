@@ -520,8 +520,9 @@ internal fun Editor(
     val primary: Notice? = when (model) {
         null -> null
         // The session's offline strip already says the host is unreachable: one notice, not two.
-        is ComposerNotice.Offline -> if (!model.held && LocalOutageStrip.current) null else Notice(
+        is ComposerNotice.Offline -> Notice(
             stringResource(if (model.held) R.string.composer_offline_held else R.string.composer_offline),
+            warning = model.held,
         )
         ComposerNotice.Pending -> Notice(stringResource(R.string.composer_pending), warning = false)
         is ComposerNotice.SteerWorking -> Notice(
@@ -837,7 +838,9 @@ internal fun Editor(
         fieldHint = fieldHint(
             offline = binding == Binding.Offline,
             working = face != SlotFace.Send || outbox?.takeIf { reading }?.of(key.pane)?.workingFooter?.takeIf { !it.stopping } != null,
+            queues = face == SlotFace.Queue,
         ),
+        cardOpen = reading && control?.dialogs?.collectAsState()?.value?.isNotEmpty() == true,
         tspBar = when {
             tspOn && tspLive != null -> {
                 { TspBarParts(tspComposer(tspView.dock), tspLive, rememberTspColors(accent)) }

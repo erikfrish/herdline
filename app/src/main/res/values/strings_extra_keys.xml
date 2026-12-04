@@ -3,7 +3,7 @@
     <!-- How TalkBack reads a latched (On) or released (Off) Ctrl / Alt extra key. -->
     <string name="extra_key_latch_on">On</string>
     <string name="extra_key_latch_off">Off</string>
-    <!-- How TalkBack reads the extra keys whose caps show only a glyph (← ↓ ↑ → ⏎ ⌫). Keys with a printed name (Ctrl, Home, …) are read as printed. -->
+    <!-- How TalkBack reads the extra keys whose caps show only a glyph (← ↓ ↑ → ↵ ⌫ ⇧ ⌨). Keys with a printed name (Ctrl, Home, …) are read as printed. -->
     <string name="extra_key_spoken_left">Arrow left</string>
     <string name="extra_key_spoken_down">Arrow down</string>
     <string name="extra_key_spoken_up">Arrow up</string>
@@ -11,6 +11,14 @@
     <string name="extra_key_spoken_enter">Enter</string>
     <string name="extra_key_spoken_backspace">Backspace</string>
     <string name="extra_key_spoken_shift">Shift</string>
+    <!-- The keyboard key: names what it does now. -->
+    <string name="extra_key_spoken_keyboard">Keyboard</string>
+    <string name="extra_key_show_keyboard">Show keyboard</string>
+    <string name="extra_key_hide_keyboard">Hide keyboard</string>
+    <!-- The page dots under the keys: tap for the next page; the state reads "Page 1 of 2". -->
+    <string name="extra_keys_page">Page %1$d of %2$d</string>
+    <string name="extra_keys_more">More keys</string>
+    <string name="extra_keys_main">Main keys</string>
     <!-- The image key: picks a photo or file, uploads it to the host and types its path in the terminal. -->
     <string name="extra_key_spoken_image">Upload a photo or file</string>
     <string name="terminal_upload_progress">Uploading to the host…</string>

@@ -72,7 +72,7 @@
     <string name="chat_message_actions">Message actions</string>
     <string name="chat_select_text">Select text</string>
     <string name="chat_select_done">Done selecting</string>
-    <string name="chat_context_meter">%1$s of %2$s</string>
+    <string name="chat_context_meter">%1$s · %2$s</string>
     <string name="chat_copy">Copy</string>
     <string name="chat_copied">Copied</string>
     <string name="chat_quote">Quote in reply</string>
@@ -169,4 +169,7 @@
     <string name="chat_footer_model">Model: %1$s</string>
     <string name="chat_footer_tokens">Last reply tokens — input: %1$d · output: %2$d · total: %3$d</string>
     <string name="tsp_effort_description">Thinking effort: %1$s. Tap to change.</string>
+    <string name="chat_tool_waiting">waiting</string>
+    <string name="chat_waiting_approval">Waiting for approval</string>
+    <string name="chat_stop_run">Stop the current run</string>
 </resources>

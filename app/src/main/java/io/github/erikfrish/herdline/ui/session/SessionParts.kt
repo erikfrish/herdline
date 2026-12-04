@@ -399,8 +399,18 @@ internal fun PlaceButton(
                 Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ConnectionGlyph(state, Modifier.size(8.dp))
-                PlaceLine(workspace, null, marked, desktopElsewhere, desktop, halo, Modifier.testTag("session:context"))
+                ConnectionGlyph(state, Modifier.size(8.dp), lostIsError = true)
+                PlaceLine(workspace, null, marked, desktopElsewhere, desktop, halo, Modifier.weight(1f, fill = false).testTag("session:context"))
+                // The loss survives the strip being dismissed: said in words, not only by the dot.
+                if (state is Connection.State.Disconnected) {
+                    Text(
+                        "· " + stringResource(R.string.session_offline),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = 1,
+                        modifier = Modifier.testTag("session:offline"),
+                    )
+                }
             }
         }
         if (onRename != null && onClose != null) TabMenu(menu, onDismiss = { menu = false }, onRename = onRename, onClose = onClose)

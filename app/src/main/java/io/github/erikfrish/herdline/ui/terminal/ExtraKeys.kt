@@ -1,33 +1,35 @@
 /* Part of Bellterm, Copyright (c) 2026 Terry Wang, Apache-2.0. Modified for Herdline, 2026: Herdline identity and app changes. */
 package io.github.erikfrish.herdline.ui.terminal
 
-import io.github.erikfrish.herdline.data.DEFAULT_EXTRA_KEY_IDS
-import androidx.compose.ui.unit.Dp
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.ui.semantics.isTraversalGroup
-import androidx.compose.ui.semantics.traversalIndex
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.view.KeyEvent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,43 +42,39 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import io.github.erikfrish.herdline.R
-import kotlin.math.floor
-import kotlin.math.roundToInt
-import android.graphics.Paint
-import android.graphics.Typeface
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.erikfrish.herdline.R
+import io.github.erikfrish.herdline.data.DEFAULT_EXTRA_KEY_IDS
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.floor
+import kotlin.math.min
 
 /** What one extra key does. */
 sealed interface ExtraKey {
@@ -88,20 +86,22 @@ sealed interface ExtraKey {
     data class Action(override val label: String, val run: () -> Unit) : ExtraKey
     /** Picks a photo or file, stages it on the host and types its path (docs/attachments.md). */
     data class Attach(override val label: String) : ExtraKey
+    /** Shows or hides the soft keyboard: the one key that is about the phone, not the host. */
+    data class Keyboard(override val label: String) : ExtraKey
 }
 
-/** Every key the row can hold, by a stable ID saved in settings. */
+/** Every key the panel can hold, by a stable ID saved in settings. */
 val AllExtraKeys: Map<String, ExtraKey> = linkedMapOf(
     "esc" to ExtraKey.Key("Esc", KeyEvent.KEYCODE_ESCAPE),
     "tab" to ExtraKey.Key("Tab", KeyEvent.KEYCODE_TAB),
     "ctrl" to ExtraKey.Modifier("Ctrl", KeyEvent.META_CTRL_ON),
     "alt" to ExtraKey.Modifier("Alt", KeyEvent.META_ALT_ON),
-    "shift" to ExtraKey.Modifier("Shf", KeyEvent.META_SHIFT_ON),
+    "shift" to ExtraKey.Modifier("⇧", KeyEvent.META_SHIFT_ON),
     "left" to ExtraKey.Key("←", KeyEvent.KEYCODE_DPAD_LEFT, repeats = true),
     "down" to ExtraKey.Key("↓", KeyEvent.KEYCODE_DPAD_DOWN, repeats = true),
     "up" to ExtraKey.Key("↑", KeyEvent.KEYCODE_DPAD_UP, repeats = true),
     "right" to ExtraKey.Key("→", KeyEvent.KEYCODE_DPAD_RIGHT, repeats = true),
-    "enter" to ExtraKey.Key("⏎", KeyEvent.KEYCODE_ENTER),
+    "enter" to ExtraKey.Key("↵", KeyEvent.KEYCODE_ENTER),
     "backspace" to ExtraKey.Key("⌫", KeyEvent.KEYCODE_DEL, repeats = true),
     "del" to ExtraKey.Key("Del", KeyEvent.KEYCODE_FORWARD_DEL, repeats = true),
     "pipe" to ExtraKey.Text("|", "|"),
@@ -115,187 +115,126 @@ val AllExtraKeys: Map<String, ExtraKey> = linkedMapOf(
     "pgup" to ExtraKey.Key("PgUp", KeyEvent.KEYCODE_PAGE_UP, repeats = true),
     "pgdn" to ExtraKey.Key("PgDn", KeyEvent.KEYCODE_PAGE_DOWN, repeats = true),
     "image" to ExtraKey.Attach("Image"),
+    "keyboard" to ExtraKey.Keyboard("⌨"),
 )
 
 /** The keys for saved [ids], in their order; unknown IDs from older builds are skipped. */
 fun extraKeysFrom(ids: List<String>): List<ExtraKey> = ids.mapNotNull(AllExtraKeys::get)
 
-/**
- * The panel's rows: [rowsOf] rows of as even a length as keys allow, filled in
- * saved order. The default takes 7 + 7; a custom set of many keys stays visible
- * in the same two rows and lets the wider one scroll (HG-EXK). One row (QF-6,
- * a landscape phone typing) is refused when the two rows put Up directly above
- * Down: flattening would turn that pair sideways, so the user's geometry wins.
- */
-internal fun extraKeyRows(keys: List<ExtraKey>, rowsOf: Int = 2): List<List<ExtraKey>> {
-    if (keys.isEmpty()) return emptyList()
-    if (rowsOf == 1 && stacksUpOverDown(split(keys, 2))) return split(keys, 2)
-    return split(keys, rowsOf)
-}
-
-private fun split(keys: List<ExtraKey>, rowsOf: Int): List<List<ExtraKey>> {
-    val rows = rowsOf.coerceIn(1, keys.size)
-    val short = keys.size % rows
-    val per = keys.size / rows
-    var at = 0
-    return (0 until rows).map { row ->
-        keys.subList(at, at + per + if (row < short) 1 else 0).also { at += per + if (row < short) 1 else 0 }
-    }
-}
-
-/** Whether some column of [rows] has Up in the first row and Down right under it. */
-private fun stacksUpOverDown(rows: List<List<ExtraKey>>): Boolean {
-    val (top, bottom) = rows.takeIf { it.size == 2 } ?: return false
-    return top.indices.any { i ->
-        (top[i] as? ExtraKey.Key)?.keyCode == KeyEvent.KEYCODE_DPAD_UP &&
-            (bottom.getOrNull(i) as? ExtraKey.Key)?.keyCode == KeyEvent.KEYCODE_DPAD_DOWN
-    }
-}
-
-private val KeyShape = RoundedCornerShape(12.dp) // = shapes.medium
-
-/**
- * A cap label's style, drawn and measured alike. It sets the whole style, so
- * the theme's body line height (24 sp, 126 px at font scale 2.0) is not
- * inherited: under it the text box outgrew a 36 dp cap, the glyph sat low in
- * that taller line and lost its bottom, while the fit rule ([fitsFull])
- * measured the font's own line and passed it.
- */
-private val KeyLabelStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-
-/**
- * The narrowest cap: ten caps a row fit a 360 dp phone with 2 dp gaps, as
- * Termrover's do. The row stays 48 dp high, so the target is still a thumb's.
- */
-internal const val MIN_CAP = 32f
-
-/** Every row a hand can thumb without peeking, whatever the cap shrinks to. */
-private val KeyRowHeight = 48.dp
-
-/**
- * The cap width, in dp, for a row that scrolls in a [viewport] dp wide: as
- * many whole caps of at least [min] as fit, then the next one cut in half at
- * the edge, so the row itself shows there is more (QF-6b). Never under [min].
- */
-internal fun scrollingCapWidth(viewport: Float, gap: Float, min: Float = MIN_CAP): Float {
-    val whole = floor((viewport - min / 2) / (min + gap)).toInt()
-    // Too narrow for one cap and half of the next: the plain target, no cue claimed.
-    if (whole < 1) return min
-    return (viewport - whole * gap) / (whole + 0.5f)
-}
-
-/** The gaps and outer padding of the panel, in dp. */
-private val KeyGap = 5.dp
-private val KeyRowPad = 6.dp
-
-/** One row's caps: their width and the gap between them, in dp, and whether the row scrolls. */
-internal data class CapLayout(val width: Float, val gap: Float, val scrolls: Boolean)
-
-/**
- * How a row of [count] caps sits in a panel [panel] dp wide. Caps fill the row
- * with the 5 dp gap while each stays [MIN_CAP] wide. Narrower than that, the
- * gap tightens to 2 dp if every cap then fits, so the ten-key default fits a
- * 360 dp phone whole (KEY-LAYOUT R1). Only past that does the row scroll, a
- * long custom set's case, and never under [MIN_CAP].
- */
-internal fun capLayout(panel: Float, count: Int): CapLayout {
-    val inner = panel - KeyRowPad.value * 2
-    val roomy = (inner - KeyGap.value * (count - 1)) / count
-    if (roomy >= MIN_CAP) return CapLayout(roomy, KeyGap.value, scrolls = false)
-    // A hair of slack, so a width that fits exactly in dp is not lost to float rounding.
-    val tight = (inner - TightKeyGap * (count - 1)) / count
-    if (tight >= MIN_CAP - 0.01f) return CapLayout(tight.coerceAtLeast(MIN_CAP), TightKeyGap, scrolls = false)
-    return CapLayout(scrollingCapWidth(inner, KeyGap.value), KeyGap.value, scrolls = true)
-}
-
-private const val TightKeyGap = 2f
-
-/**
- * [layout] in the whole pixels it is drawn in at [density] px per dp. Each cap
- * and gap is laid out as a whole pixel, rounded on its own, so seven caps of
- * 138.5 px each became 139 px and the row ran 3 px past its viewport, cutting
- * the last cap's edge. A row that does not scroll keeps its [count] caps and
- * [gaps] gaps within [room] px: the caps give up their fraction, and where a
- * [MIN_CAP] cap leaves no more, the gaps give up a pixel. A cap is never
- * narrower than [MIN_CAP].
- */
-internal fun snapped(layout: CapLayout, density: Float, room: Int, count: Int, gaps: Int = count - 1): CapLayout {
-    // A hair of slack, so a width that is whole in pixels is not lost to float rounding.
-    fun whole(dp: Float) = floor(dp * density + 0.001f).toInt()
-    var gap = (layout.gap * density).roundToInt()
-    val min = whole(MIN_CAP)
-    if (layout.scrolls) return CapLayout(whole(layout.width).coerceAtLeast(min) / density, gap / density, scrolls = true)
-    val cap = minOf(whole(layout.width), (room - gap * gaps) / count).coerceAtLeast(min)
-    if (gaps > 0 && cap * count + gap * gaps > room) gap = ((room - cap * count) / gaps).coerceAtLeast(0)
-    return CapLayout(cap / density, gap / density, scrolls = false)
-}
-
-/** The default grid's columns: its twenty keys in two rows of ten. */
-private const val GridColumns = 10
-
-/** The space between the grid and the added keys beside it, a 1 dp divider in its middle. */
-private val ClusterGap = 8.dp
-
 private val DefaultExtraKeys: List<ExtraKey> = extraKeysFrom(DEFAULT_EXTRA_KEY_IDS)
 
-/**
- * Whether saved [ids] are the default plus keys added after it: the first
- * twenty exactly [DEFAULT_EXTRA_KEY_IDS], in order, then any others. Such a
- * set keeps the default grid and its relations, its extra keys drawn apart;
- * any other set is the user's own order. Only a prefix
- * check: nothing is near enough, and the saved list is never rewritten to fit.
- */
-internal fun isDefaultBased(ids: List<String>): Boolean =
-    ids.size >= DEFAULT_EXTRA_KEY_IDS.size && ids.subList(0, DEFAULT_EXTRA_KEY_IDS.size) == DEFAULT_EXTRA_KEY_IDS
+/** Whether [keys] are exactly the default set, in the default order: the one set that has a hand-placed layout. */
+internal fun isDefaultKeySet(keys: List<ExtraKey>): Boolean = keys == DefaultExtraKeys
 
-/** The panel's keys: the [grid] rows, and for a default-based set the keys added after the default. */
-internal data class KeyPanel(val grid: List<List<ExtraKey>>, val extras: List<ExtraKey>)
+// ---------------------------------------------------------------------------------------------
+// Layout: how many keys a line holds, what size they are, and which keys sit on which page.
+// ---------------------------------------------------------------------------------------------
+
+/** The narrowest cap and the tallest row a thumb can hit (Material's 48 dp row less the 4 dp between rows). */
+internal const val MIN_CAP_DP = 44f
+internal const val MAX_CAP_DP = 72f
+internal const val OUTER_MARGIN_DP = 8f
+internal const val ROOMY_GAP_DP = 6f
+internal const val TIGHT_GAP_DP = 4f
+
+/** A phone's two lines hold 7 or 8 keys; never fewer than 5, even where 44 dp caps no longer fit. */
+internal const val MIN_COLUMNS = 5
+internal const val PHONE_COLUMNS = 8
+
+/** One line of a sideways phone typing, where the keyboard leaves room for a single row. */
+internal const val FLAT_COLUMNS = 12
+
+/** How many keys a line of a panel [panelDp] wide holds: as many [MIN_CAP_DP] caps as fit, [PHONE_COLUMNS] at most for two lines. */
+internal fun keyColumns(panelDp: Float, linesPerPage: Int): Int {
+    val fit = floor((panelDp - 2 * OUTER_MARGIN_DP + TIGHT_GAP_DP) / (MIN_CAP_DP + TIGHT_GAP_DP)).toInt()
+    return fit.coerceIn(MIN_COLUMNS, if (linesPerPage == 1) FLAT_COLUMNS else PHONE_COLUMNS)
+}
+
+/** A cap's width and the gap between caps, in dp. */
+internal data class CapLayout(val width: Float, val gap: Float)
 
 /**
- * The panel for [keys], as saved. A default-based set ([isDefaultBased], by its
- * keys) is the 10 × 2 default grid whatever [rowsOf] says, plus its extras;
- * any other set is [extraKeyRows] in saved order, with no extras.
+ * The caps of a line of [columns] in a panel [panelDp] wide: a 6 dp gap while
+ * every cap stays [MIN_CAP_DP], else 4 dp. A cap never grows past [MAX_CAP_DP]
+ * (the line is then centred); it is under [MIN_CAP_DP] only where [keyColumns]
+ * had to hold [MIN_COLUMNS] on a panel too narrow for them.
  */
-internal fun extraKeyPanel(keys: List<ExtraKey>, rowsOf: Int = 2): KeyPanel {
-    val base = DefaultExtraKeys.size
-    if (keys.size >= base && keys.subList(0, base) == DefaultExtraKeys) {
-        return KeyPanel(listOf(keys.subList(0, GridColumns), keys.subList(GridColumns, base)), keys.drop(base))
-    }
-    return KeyPanel(extraKeyRows(keys, rowsOf), emptyList())
+internal fun capLayout(panelDp: Float, columns: Int): CapLayout {
+    val inner = panelDp - 2 * OUTER_MARGIN_DP
+    val roomy = (inner - ROOMY_GAP_DP * (columns - 1)) / columns
+    if (roomy >= MIN_CAP_DP) return CapLayout(min(roomy, MAX_CAP_DP), ROOMY_GAP_DP)
+    return CapLayout((inner - TIGHT_GAP_DP * (columns - 1)) / columns, TIGHT_GAP_DP)
+}
+
+/** The panel's pages: each a list of lines, each a list of keys. */
+internal typealias KeyPages = List<List<List<ExtraKey>>>
+
+/**
+ * The default set's hand-placed lines by id, for the widths that have one:
+ * 8 keys on two lines (page one: Esc Tab Ctrl Alt ⇧ ↑ ⌫ ⌨ over / - | ~ ← ↓ → ↵,
+ * ↑ directly above ↓; page two: paging, Del, _ ` and the image key at the edge),
+ * 7 on two lines (the same, but ⌨ leads the second line and | ~ go to page two),
+ * and 12 on one line. Any other width has none and fills row by row.
+ */
+private val EightWide = listOf(
+    listOf("esc", "tab", "ctrl", "alt", "shift", "up", "backspace", "keyboard"),
+    listOf("slash", "dash", "pipe", "tilde", "left", "down", "right", "enter"),
+    listOf("home", "end", "pgup", "pgdn", "del", "underscore", "backtick", "image"),
+)
+private val SevenWide = listOf(
+    listOf("esc", "tab", "ctrl", "alt", "shift", "up", "backspace"),
+    listOf("keyboard", "slash", "dash", "enter", "left", "down", "right"),
+    listOf("pipe", "tilde", "underscore", "backtick", "home", "end", "pgup"),
+    listOf("pgdn", "del", "image"),
+)
+private val TwelveWide = listOf(
+    listOf("esc", "tab", "ctrl", "alt", "shift", "left", "down", "up", "right", "backspace", "enter", "keyboard"),
+    listOf("slash", "dash", "pipe", "tilde", "underscore", "backtick", "home", "end", "pgup", "pgdn", "del", "image"),
+)
+
+private fun defaultLines(columns: Int, linesPerPage: Int): List<List<String>>? = when {
+    linesPerPage == 1 && columns >= FLAT_COLUMNS -> TwelveWide
+    linesPerPage == 2 && columns == 8 -> EightWide
+    linesPerPage == 2 && columns == 7 -> SevenWide
+    else -> null
 }
 
 /**
- * The cap layout when the default grid and [extras] added keys share one
- * line, the keys in ceil(n / 2) columns two high after an 8 dp separator, or
- * null when that does not fit [panel] dp with [MIN_CAP] caps and 2 dp gaps.
- * Grid and extras share one cap width.
+ * [keys] as pages of [linesPerPage] lines of at most [columns] keys. The
+ * default set takes its hand-placed lines where it has them; any other set,
+ * the user's own order included, fills line after line in saved order, so
+ * what is first stays on the first page. Every key is on exactly one page.
  */
-internal fun besideLayout(panel: Float, extras: Int): CapLayout? {
-    val columns = GridColumns + (extras + 1) / 2
-    val gaps = columns - 2
-    val inner = panel - KeyRowPad.value * 2 - ClusterGap.value
-    val roomy = (inner - KeyGap.value * gaps) / columns
-    if (roomy >= MIN_CAP) return CapLayout(roomy, KeyGap.value, scrolls = false)
-    val tight = (inner - TightKeyGap * gaps) / columns
-    return if (tight >= MIN_CAP - 0.01f) CapLayout(tight.coerceAtLeast(MIN_CAP), TightKeyGap, scrolls = false) else null
+internal fun extraKeyPages(keys: List<ExtraKey>, columns: Int, linesPerPage: Int): KeyPages {
+    val lines = defaultLines(columns, linesPerPage)?.takeIf { isDefaultKeySet(keys) }
+        ?.map { line -> line.map { AllExtraKeys.getValue(it) } }
+        ?: keys.chunked(columns)
+    return lines.chunked(linesPerPage)
 }
 
-/**
- * The added keys' rows above the grid, ten a row on the grid's columns, so
- * they wrap instead of scrolling. With 23 keys in [AllExtraKeys] a
- * default-based set has at most 3 extras, so one row.
- */
-internal fun extraRowsAbove(extras: List<ExtraKey>): List<List<ExtraKey>> = extras.chunked(GridColumns)
+// ---------------------------------------------------------------------------------------------
+// Labels: what a cap says, in full or in its short form where a large font leaves no room.
+// ---------------------------------------------------------------------------------------------
 
 /**
  * How TalkBack reads the caps whose glyphs name nothing, by label, so every
  * cap with the glyph reads the same; any other cap reads its label as printed.
+ * The keyboard key reads its action instead (shown or hidden), see [ExtraKey.Keyboard].
  */
 internal val SpokenNames: Map<String, Int> = mapOf(
     "←" to R.string.extra_key_spoken_left, "↓" to R.string.extra_key_spoken_down,
     "↑" to R.string.extra_key_spoken_up, "→" to R.string.extra_key_spoken_right,
-    "⏎" to R.string.extra_key_spoken_enter, "⌫" to R.string.extra_key_spoken_backspace,
-    "Shf" to R.string.extra_key_spoken_shift, "Image" to R.string.extra_key_spoken_image,
+    "↵" to R.string.extra_key_spoken_enter, "⌫" to R.string.extra_key_spoken_backspace,
+    "⇧" to R.string.extra_key_spoken_shift, "⌨" to R.string.extra_key_spoken_keyboard,
+    "Image" to R.string.extra_key_spoken_image,
+)
+
+/** The drawn glyph of a cap, by label; the caps without one print their label. */
+private val KeyIcons: Map<String, Int> = mapOf(
+    "↑" to R.drawable.ic_key_up, "↓" to R.drawable.ic_key_down,
+    "←" to R.drawable.ic_key_left, "→" to R.drawable.ic_key_right,
+    "↵" to R.drawable.ic_key_enter, "⌫" to R.drawable.ic_key_backspace,
+    "⇧" to R.drawable.ic_key_shift, "Image" to R.drawable.ic_attachment_image,
 )
 
 /** Keys that change form together, so a pair never reads "⇱ … End". */
@@ -304,11 +243,10 @@ internal enum class LabelGroup { Modifiers, LineEnds, Pages, Editing }
 /** A key's short form: its keycap [glyph], and the [alt] text where the font lacks it. */
 internal data class ShortLabel(val group: LabelGroup, val glyph: String, val alt: String)
 
-/** The short forms by full label; arrows, ⏎, ⌫ and one-character keys have none and never switch. */
+/** The short forms by full label; drawn glyphs, ⇧ and one-character keys have none and never switch. */
 internal val ShortLabels: Map<String, ShortLabel> = mapOf(
     "Ctrl" to ShortLabel(LabelGroup.Modifiers, "⌃", "^"),
     "Alt" to ShortLabel(LabelGroup.Modifiers, "⌥", "Al"),
-    "Shf" to ShortLabel(LabelGroup.Modifiers, "⇧", "Sh"),
     "Home" to ShortLabel(LabelGroup.LineEnds, "⇱", "Hm"),
     "End" to ShortLabel(LabelGroup.LineEnds, "⇲", "En"),
     "PgUp" to ShortLabel(LabelGroup.Pages, "⇞", "PU"),
@@ -340,255 +278,296 @@ internal fun labelFor(full: String, short: Set<LabelGroup>, hasGlyph: (String) -
     return if (glyphs) form.glyph else form.alt
 }
 
+// ---------------------------------------------------------------------------------------------
+// The panel
+// ---------------------------------------------------------------------------------------------
+
+private val KeyShape = RoundedCornerShape(12.dp) // = shapes.medium
+
 /**
- * The panel of keys a phone keyboard lacks, drawn as two compact rows (one
- * on a landscape phone typing) — Gboard-sized caps on 48dp rows — above the keyboard in raw input.
- * A default-based set ([extraKeyPanel]) keeps the default grid and shows its
- * added keys beside it when they fit ([besideLayout]), else in rows above it on
- * the grid's columns ([extraRowsAbove]), wrapping and never scrolling. Ctrl and
- * Alt latch for the next key or character, as on Termux; arrows and paging
- * keys repeat while held and stop at the moment the cap is released. A latched
- * modifier fills with the session's [accent] and carries a bar under its
- * label, so the latch shows without colour; TalkBack reads it as a switch, On
- * or Off, so the next key is never silently Ctrl+key.
+ * A cap label's style, drawn and measured alike. It sets the whole style, so
+ * the theme's body line height is not inherited: under it the text box
+ * outgrew the cap and the glyph lost its bottom.
+ */
+private val KeyLabelStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+
+/** The cap's height; the row around it is 4 dp taller (2 dp on a compact screen), so a thumb's miss lands on a gap. */
+private val CapHeight = 44.dp
+
+/**
+ * The panel of keys a phone keyboard lacks, above the keyboard in raw input:
+ * a tray of two lines of 7 or 8 caps (one line on a landscape phone typing)
+ * on `surfaceContainer`, its top edge a 1 dp `outlineVariant` rule. What does
+ * not fit one page is on the next, a swipe or a tap on the dots away
+ * ([extraKeyPages]); every key the user has enabled is on some page. Ctrl, Alt
+ * and ⇧ latch for the next key or character, as on Termux, and show it:
+ * `secondaryContainer` with a dot, and TalkBack reads them as a switch, On or
+ * Off, so the next key is never silently Ctrl+key. Return is `primaryContainer`.
+ * Arrows and paging keys repeat while held and stop at the moment the cap is
+ * released. The ⌨ key shows the keyboard, or hides it while it is up.
  */
 @Composable
 fun ExtraKeysRow(
     keys: List<ExtraKey>,
     latched: Int,
-    accent: Color,
-    background: Color,
     onLatch: (Int) -> Unit,
     onKey: (keyCode: Int, repeat: Boolean) -> Unit,
     onText: (String) -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
-    /** Rows a custom set splits into: two, or one on a landscape phone typing (QF-6, `extraKeyRowCount`). */
+    /** Lines a page holds: two, or one on a landscape phone typing (QF-6, `extraKeyRowCount`). */
     rowsOf: Int = 2,
     /** The image key: pick a photo or file for the terminal. */
     onAttach: () -> Unit = {},
+    /** Whether the soft keyboard is up, for the ⌨ key's glyph and name. */
+    keyboardShown: Boolean = false,
+    /** The ⌨ key: hide the keyboard while it is up, else show it. */
+    onToggleKeyboard: () -> Unit = {},
 ) {
-    val haptics = LocalHapticFeedback.current
+    val outline = MaterialTheme.colorScheme.outlineVariant
     val scope = rememberCoroutineScope()
-    val onSurface = MaterialTheme.colorScheme.onSurface
-    val latchOn = stringResource(R.string.extra_key_latch_on)
-    val latchOff = stringResource(R.string.extra_key_latch_off)
-    // On a latched cap: whichever of ink or white reads better on this accent (WCAG
-    // contrast, from luminance alone), so a mid-tone accent like brass never gets white.
-    val onAccent = remember(accent) {
-        val ink = Color(0xFF10151C)
-        val l = accent.luminance() + 0.05f
-        if (l / (ink.luminance() + 0.05f) >= 1.05f / l) ink else Color.White
-    }
-    // One cap: its own press state, latch look and TalkBack switch or button.
-    val cap: @Composable (ExtraKey, Dp, Boolean, String) -> Unit = { key, width, scrolls, shown ->
-        val active = key is ExtraKey.Modifier && latched and key.meta != 0
-        var down by remember { mutableStateOf(false) }
-        val scale by animateFloatAsState(if (down) 0.88f else 1f, spring(dampingRatio = 0.5f, stiffness = 900f), label = "key")
-        val fill by animateColorAsState(
-            when {
-                active -> accent
-                down -> onSurface.copy(alpha = 0.16f)
-                else -> onSurface.copy(alpha = 0.07f)
-            },
-            label = "keyFill",
-        )
-        val labelColor = if (active) onAccent else onSurface
-        val spoken = SpokenNames[key.label]?.let { stringResource(it) } ?: key.label
-        val hit = Modifier
-            .width(width)
-            .height(KeyRowHeight)
-            .testTag("key:${key.label}")
-            .semantics {
-                contentDescription = spoken
-                if (key is ExtraKey.Modifier) {
-                    role = Role.Switch
-                    toggleableState = ToggleableState(active)
-                    stateDescription = if (active) latchOn else latchOff
-                } else {
-                    role = Role.Button
-                }
-                onClick {
-                    when (key) {
-                        is ExtraKey.Key -> onKey(key.keyCode, false)
-                        is ExtraKey.Text -> onText(key.text)
-                        is ExtraKey.Modifier -> onLatch(latched xor key.meta)
-                        is ExtraKey.Action -> key.run()
-                        is ExtraKey.Attach -> onAttach()
-                    }
-                    true
-                }
-            }
-        val gesture = when (key) {
-            is ExtraKey.Key -> if (key.repeats) {
-                hit.pointerInput(key, scrolls) {
-                    awaitEachGesture {
-                        awaitFirstDown()
-                        down = true
-                        try {
-                            // In a row that scrolls, the first send (and its buzz) waits
-                            // for the release or the hold, so a drag only scrolls.
-                            if (!scrolls) {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onKey(key.keyCode, false)
-                            }
-                            var held = false
-                            val repeat = scope.launch {
-                                delay(400)
-                                held = true
-                                if (scrolls) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onKey(key.keyCode, false)
-                                    delay(60)
-                                }
-                                while (true) {
-                                    onKey(key.keyCode, true)
-                                    delay(60)
-                                }
-                            }
-                            val up = try {
-                                waitForUpOrCancellation()
-                            } finally {
-                                // Up, a scroll stealing the gesture, or this row
-                                // leaving composition: the held job never outlives the hold.
-                                repeat.cancel()
-                            }
-                            if (scrolls && !held && up != null) {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onKey(key.keyCode, false)
-                            }
-                        } finally {
-                            down = false
-                        }
-                    }
-                }
-            } else {
-                hit.press(key, { down = it }) { onKey(key.keyCode, false) }
-            }
-            is ExtraKey.Text -> hit.press(key, { down = it }) { onText(key.text) }
-            is ExtraKey.Modifier -> hit.press(key to latched, { down = it }) {
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                onLatch(latched xor key.meta)
-            }
-            is ExtraKey.Action -> hit.press(key, { down = it }) { key.run() }
-            is ExtraKey.Attach -> hit.press(key, { down = it }) { onAttach() }
-        }
-        Box(gesture, contentAlignment = Alignment.Center) {
-            Box(
-                Modifier
-                    .height(if (compact) 36.dp else 40.dp)
-                    .width(width)
-                    .graphicsLayer { scaleX = scale; scaleY = scale }
-                    .clip(KeyShape)
-                    .background(fill)
-                    .border(0.5.dp, onSurface.copy(alpha = if (active) 0f else 0.08f), KeyShape)
-                    .drawBehind {
-                        if (!active) return@drawBehind
-                        // The latch's non-colour mark: a short bar under the label,
-                        // drawn only, so the cap keeps its size.
-                        val bar = Size(size.width * 0.4f, 2.dp.toPx())
-                        drawRoundRect(
-                            labelColor,
-                            Offset((size.width - bar.width) / 2, size.height - bar.height - 4.dp.toPx()),
-                            bar,
-                            CornerRadius(bar.height / 2),
-                        )
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                // The measured form ([labelFor]) in the measured style; the clip is only a guard.
-                if (key is ExtraKey.Attach) {
-                    Icon(painterResource(R.drawable.ic_attachment_image), contentDescription = null, tint = labelColor, modifier = Modifier.size(18.dp))
-                } else Text(
-                    shown,
-                    style = KeyLabelStyle,
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                    color = labelColor,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Clip,
-                )
-            }
-        }
-    }
-    // A row of caps; one that scrolls takes a drag that starts on a cap and sends nothing.
-    val capRow: @Composable (List<ExtraKey>, CapLayout, Modifier, (ExtraKey) -> String) -> Unit = { row, layout, rowModifier, shown ->
-        Row(
-            rowModifier.horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(layout.gap.dp),
-        ) {
-            for (key in row) cap(key, layout.width.dp, layout.scrolls, shown(key))
-        }
-    }
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val glyphs = remember { Paint().apply { typeface = Typeface.MONOSPACE } }
-    val extrasLabel = stringResource(R.string.section_extra_keys)
+    val rowHeight = if (compact) CapHeight + 2.dp else CapHeight + 4.dp
     BoxWithConstraints(
         Modifier
             .fillMaxWidth()
-            .background(background)
-            .drawBehind { drawRect(onSurface.copy(alpha = 0.08f), size = size.copy(height = 1.dp.toPx())) }
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .drawBehind { drawRect(outline, size = size.copy(height = 1.dp.toPx())) }
             .then(modifier)
             .testTag("extra_keys"),
     ) {
         val panelWidth = maxWidth.value
-        val panel = remember(keys, rowsOf) { extraKeyPanel(keys, rowsOf) }
-        val padded = Modifier.fillMaxWidth().padding(horizontal = KeyRowPad, vertical = 4.dp).semantics { isTraversalGroup = true }
-        // TalkBack reads the grid row by row first, then the added keys.
-        val gridOrder = Modifier.semantics { isTraversalGroup = true; traversalIndex = 0f }
-        val extrasOrder = Modifier.semantics { isTraversalGroup = true; traversalIndex = 1f; contentDescription = extrasLabel }
-        // The rows' width in whole pixels, inside the padding as it is drawn.
-        val room = constraints.maxWidth - 2 * with(density) { KeyRowPad.roundToPx() }
-        val row: (Int) -> CapLayout = { count -> snapped(capLayout(panelWidth, count), density.density, room, count) }
-        val beside = if (panel.extras.isEmpty()) null else besideLayout(panelWidth, panel.extras.size)?.let { layout ->
-            val columns = GridColumns + (panel.extras.size + 1) / 2
-            snapped(layout, density.density, room - with(density) { ClusterGap.roundToPx() }, columns, gaps = columns - 2)
-        }
-        val grid = row(GridColumns)
-        // Every cap this panel draws, and the narrowest of them: one form per group panel-wide.
-        val widths = when {
-            panel.extras.isEmpty() -> panel.grid.map { row(it.size).width }
-            beside != null -> listOf(beside.width)
-            else -> listOf(grid.width)
-        }
-        val capHeight = if (compact) 36.dp else 40.dp
-        val short = remember(panel, widths, capHeight, density) {
-            // Bold, the latched weight, so a latch never flips the form.
+        val columns = keyColumns(panelWidth, rowsOf)
+        val pages = remember(keys, columns, rowsOf) { extraKeyPages(keys, columns, rowsOf) }
+        if (pages.isEmpty()) return@BoxWithConstraints
+        val layout = capLayout(panelWidth, columns)
+        val lineWidth = (layout.width * columns + layout.gap * (columns - 1)).dp
+        val pager = rememberPagerState { pages.size }
+        // One form per label group panel-wide: Bold, the latched weight, so a latch never flips the form.
+        val short = remember(pages, layout.width, density) {
             val style = KeyLabelStyle.copy(fontWeight = FontWeight.Bold)
-            val capWidthPx = with(density) { (widths.minOrNull() ?: 0f).dp.toPx() }
-            val capHeightPx = with(density) { capHeight.toPx() }
+            val capWidthPx = with(density) { layout.width.dp.toPx() }
+            val capHeightPx = with(density) { CapHeight.toPx() }
             val inset = with(density) { 1.dp.toPx() }
-            shortGroups((panel.grid.flatten() + panel.extras).filter { it !is ExtraKey.Attach }.map { it.label }) { full ->
+            shortGroups(pages.flatten().flatten().map { it.label }) { full ->
                 val size = measurer.measure(full, style, softWrap = false, maxLines = 1, density = density).size
                 fitsFull(size.width.toFloat(), size.height.toFloat(), capWidthPx, capHeightPx, inset)
             }
         }
         val shown: (ExtraKey) -> String = { key -> labelFor(key.label, short) { glyphs.hasGlyph(it) } }
-        when {
-            panel.extras.isEmpty() -> Column(padded) {
-                // Caps fill the row when it holds few keys; a row too wide for
-                // the screen (a long custom set) scrolls sideways, never taller,
-                // and no cap is ever narrower than [MIN_CAP] ([capLayout]).
-                for (line in panel.grid) capRow(line, row(line.size), Modifier.fillMaxWidth(), shown)
-            }
-            beside != null -> Row(padded, verticalAlignment = Alignment.CenterVertically) {
-                // The grid, an 8 dp separator, then the added keys two rows high, column by column.
-                Column(gridOrder) { for (row in panel.grid) capRow(row, beside, Modifier, shown) }
-                Box(Modifier.width(ClusterGap).height(KeyRowHeight * 2), contentAlignment = Alignment.Center) {
-                    Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
+        val paged = pages.size > 1
+        val moreLabel = stringResource(if (pager.currentPage == pages.size - 1) R.string.extra_keys_main else R.string.extra_keys_more)
+        val pageState = stringResource(R.string.extra_keys_page, pager.currentPage + 1, pages.size)
+        Column(Modifier.fillMaxWidth().semantics { isTraversalGroup = true }) {
+            HorizontalPager(
+                state = pager,
+                modifier = Modifier.fillMaxWidth().padding(top = if (compact) 2.dp else 4.dp).height(rowHeight * pages.maxOf { it.size }),
+            ) { page ->
+                Box(Modifier.fillMaxWidth().padding(horizontal = OUTER_MARGIN_DP.dp), contentAlignment = Alignment.TopCenter) {
+                    Column(Modifier.widthIn(max = lineWidth)) {
+                        for (line in pages[page]) {
+                            Row(
+                                Modifier.fillMaxWidth().height(rowHeight),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(layout.gap.dp),
+                            ) {
+                                for (key in line) {
+                                    KeyCap(
+                                        key = key,
+                                        shown = shown(key),
+                                        latched = latched,
+                                        // On a page that swipes, a first send waits for the release or the hold, so a swipe only pages.
+                                        pages = paged,
+                                        keyboardShown = keyboardShown,
+                                        rowHeight = rowHeight,
+                                        onLatch = onLatch,
+                                        onKey = onKey,
+                                        onText = onText,
+                                        onAttach = onAttach,
+                                        onToggleKeyboard = onToggleKeyboard,
+                                    )
+                                }
+                                // A short line keeps its columns: the spare slots are empty, not stretched caps.
+                                repeat(columns - line.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                    }
                 }
-                Row(extrasOrder, horizontalArrangement = Arrangement.spacedBy(beside.gap.dp)) {
-                    for (column in panel.extras.chunked(2)) Column { for (key in column) cap(key, beside.width.dp, false, shown(key)) }
+            }
+            if (paged) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(20.dp)
+                        .clickable(onClickLabel = moreLabel, role = Role.Button) {
+                            scope.launch { pager.animateScrollToPage((pager.currentPage + 1) % pages.size) }
+                        }
+                        .semantics { contentDescription = pageState; stateDescription = pageState }
+                        .testTag("extra_keys:pages"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val on = MaterialTheme.colorScheme.onSurfaceVariant
+                        repeat(pages.size) { page ->
+                            Box(Modifier.size(6.dp).clip(CircleShape).background(if (page == pager.currentPage) on else outline))
+                        }
+                    }
+                }
+            } else {
+                Spacer(Modifier.height(if (compact) 2.dp else 4.dp))
+            }
+        }
+    }
+}
+
+/** One cap: its own press state, latch look and TalkBack switch or button. A slot of its line, one [weight] wide. */
+@Composable
+private fun RowScope.KeyCap(
+    key: ExtraKey,
+    shown: String,
+    latched: Int,
+    pages: Boolean,
+    keyboardShown: Boolean,
+    rowHeight: Dp,
+    onLatch: (Int) -> Unit,
+    onKey: (keyCode: Int, repeat: Boolean) -> Unit,
+    onText: (String) -> Unit,
+    onAttach: () -> Unit,
+    onToggleKeyboard: () -> Unit,
+) {
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val colors = MaterialTheme.colorScheme
+    val latchOn = stringResource(R.string.extra_key_latch_on)
+    val latchOff = stringResource(R.string.extra_key_latch_off)
+    val active = key is ExtraKey.Modifier && latched and key.meta != 0
+    val enter = key is ExtraKey.Key && key.keyCode == KeyEvent.KEYCODE_ENTER
+    var down by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (down) 0.92f else 1f, spring(dampingRatio = 0.5f, stiffness = 900f), label = "key")
+    val (rest, ink) = when {
+        active -> colors.secondaryContainer to colors.onSecondaryContainer
+        enter -> colors.primaryContainer to colors.onPrimaryContainer
+        else -> colors.surfaceContainerHighest to colors.onSurface
+    }
+    val fill by animateColorAsState(if (down) ink.copy(alpha = 0.16f).compositeOver(rest) else rest, label = "keyFill")
+    val spoken = when (key) {
+        is ExtraKey.Keyboard -> stringResource(if (keyboardShown) R.string.extra_key_hide_keyboard else R.string.extra_key_show_keyboard)
+        else -> SpokenNames[key.label]?.let { stringResource(it) } ?: key.label
+    }
+    val latchDot = colors.primary
+    val hit = Modifier
+        .weight(1f)
+        .height(rowHeight)
+        .testTag("key:${key.label}")
+        .semantics {
+            contentDescription = spoken
+            if (key is ExtraKey.Modifier) {
+                role = Role.Switch
+                toggleableState = ToggleableState(active)
+                stateDescription = if (active) latchOn else latchOff
+            } else {
+                role = Role.Button
+            }
+            onClick {
+                when (key) {
+                    is ExtraKey.Key -> onKey(key.keyCode, false)
+                    is ExtraKey.Text -> onText(key.text)
+                    is ExtraKey.Modifier -> onLatch(latched xor key.meta)
+                    is ExtraKey.Action -> key.run()
+                    is ExtraKey.Attach -> onAttach()
+                    is ExtraKey.Keyboard -> onToggleKeyboard()
+                }
+                true
+            }
+        }
+    val gesture = when (key) {
+        is ExtraKey.Key -> if (key.repeats) {
+            hit.pointerInput(key, pages) {
+                awaitEachGesture {
+                    awaitFirstDown()
+                    down = true
+                    try {
+                        // On a page that swipes, the first send (and its buzz) waits
+                        // for the release or the hold, so a swipe only pages.
+                        if (!pages) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onKey(key.keyCode, false)
+                        }
+                        var held = false
+                        val repeat = scope.launch {
+                            delay(400)
+                            held = true
+                            if (pages) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onKey(key.keyCode, false)
+                                delay(60)
+                            }
+                            while (true) {
+                                onKey(key.keyCode, true)
+                                delay(60)
+                            }
+                        }
+                        val up = try {
+                            waitForUpOrCancellation()
+                        } finally {
+                            // Up, a swipe stealing the gesture, or this cap
+                            // leaving composition: the held job never outlives the hold.
+                            repeat.cancel()
+                        }
+                        if (pages && !held && up != null) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onKey(key.keyCode, false)
+                        }
+                    } finally {
+                        down = false
+                    }
                 }
             }
-            else -> Column(padded) {
-                // No room beside (portrait, split screen, typing included): the added keys
-                // wrap in rows above the grid, on its caps and columns.
-                Column(extrasOrder) { for (row in extraRowsAbove(panel.extras)) capRow(row, grid, Modifier.fillMaxWidth(), shown) }
-                Column(gridOrder) { for (row in panel.grid) capRow(row, grid, Modifier.fillMaxWidth(), shown) }
+        } else {
+            hit.press(key, { down = it }) { onKey(key.keyCode, false) }
+        }
+        is ExtraKey.Text -> hit.press(key, { down = it }) { onText(key.text) }
+        is ExtraKey.Modifier -> hit.press(key to latched, { down = it }) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            onLatch(latched xor key.meta)
+        }
+        is ExtraKey.Action -> hit.press(key, { down = it }) { key.run() }
+        is ExtraKey.Attach -> hit.press(key, { down = it }) { onAttach() }
+        is ExtraKey.Keyboard -> hit.press(key to keyboardShown, { down = it }) { onToggleKeyboard() }
+    }
+    Box(gesture, contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(CapHeight)
+                .graphicsLayer { scaleX = scale; scaleY = scale }
+                .clip(KeyShape)
+                .background(fill)
+                .drawBehind {
+                    if (!active) return@drawBehind
+                    // The latch's non-colour mark: a dot under the label, drawn only, so the cap keeps its size.
+                    drawCircle(latchDot, 2.dp.toPx(), Offset(size.width / 2, size.height - 6.dp.toPx()))
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            val icon = when (key) {
+                is ExtraKey.Keyboard -> if (keyboardShown) R.drawable.ic_key_keyboard_hide else R.drawable.ic_key_keyboard
+                else -> KeyIcons[key.label]
             }
+            // The measured form ([labelFor]) in the measured style; the clip is only a guard.
+            if (icon != null) {
+                Icon(painterResource(icon), contentDescription = null, tint = ink, modifier = Modifier.size(20.dp))
+            } else Text(
+                shown,
+                style = KeyLabelStyle,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                color = ink,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip,
+            )
         }
     }
 }
@@ -600,7 +579,7 @@ private fun Modifier.press(key: Any, onPressed: (Boolean) -> Unit, onTap: () -> 
             onPressed(true)
             val released = tryAwaitRelease()
             onPressed(false)
-            // A cap that lost its press to a scroll sends nothing.
+            // A cap that lost its press to a swipe sends nothing.
             if (released) onTap()
         },
     )

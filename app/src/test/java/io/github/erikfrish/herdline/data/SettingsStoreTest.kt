@@ -64,22 +64,23 @@ class SettingsStoreTest {
     }
 
     @Test
-    fun anOldDefaultExtraKeyRowTakesTheNewDefaultAndACustomOneStays() {
-        // The sixteen-key default, 0.6.22's flat fourteen and the 7 × 2 grid: each is the default again, written back once.
+    fun anOldDefaultExtraKeyRowTakesTheNewDefaultAndACustomOneKeepsItsKeys() {
+        // The sixteen-key default, 0.6.22's flat fourteen, the 7 × 2 grid and the 10 × 2 grid: each is the default again, written back once.
         for (old in listOf(
             "esc,tab,ctrl,alt,left,down,up,right,pipe,dash,slash,tilde,home,end,pgup,pgdn",
             "esc,tab,ctrl,left,down,up,right,alt,enter,backspace,pipe,slash,home,end",
             "tab,esc,home,up,end,slash,backspace,ctrl,alt,left,down,right,pipe,enter",
+            "esc,shift,alt,tilde,home,end,pgup,up,pgdn,backspace,tab,ctrl,slash,dash,image,pipe,left,down,right,enter",
         )) {
             val prefs = MemoryPrefs().apply { values["extra_keys"] = old }
             assertEquals(old, Settings().extraKeys, SettingsStore(prefs).settings.value.extraKeys)
             assertEquals(old, Settings().extraKeys.joinToString(","), prefs.values["extra_keys"])
         }
-        // A row the user changed keeps its order and contents, even the 0.6.22 keys with two swapped.
+        // A row the user changed keeps its order and contents, and gains only the keyboard key the old builds lacked.
         for (custom in listOf("pgup,pgdn,esc", "tab,esc,ctrl,left,down,up,right,alt,enter,backspace,pipe,slash,home,end")) {
             val customPrefs = MemoryPrefs().apply { values["extra_keys"] = custom }
-            assertEquals(custom.split(","), SettingsStore(customPrefs).settings.value.extraKeys)
-            assertEquals(custom, customPrefs.values["extra_keys"])
+            assertEquals("$custom,keyboard".split(","), SettingsStore(customPrefs).settings.value.extraKeys)
+            assertEquals("$custom,keyboard", customPrefs.values["extra_keys"])
         }
     }
 

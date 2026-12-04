@@ -943,12 +943,15 @@ private val DESTRUCTIVE = Regex(
 /** Whether [command] deletes or overwrites for good, so no answer to it is "recommended". */
 internal fun destructiveCommand(command: String): Boolean = DESTRUCTIVE.containsMatchIn(command)
 
-/** A command as code: monospace on a tinted block, never wrapped into the prose. */
+/** A command as code: monospace on a tinted block, never wrapped into the prose. A [destructive] one has an error-tinted accent on its start edge. */
 @Composable
-internal fun CommandBlock(command: String, colors: ChatColors, modifier: Modifier = Modifier) {
+internal fun CommandBlock(command: String, colors: ChatColors, modifier: Modifier = Modifier, destructive: Boolean = false) {
+    val accent = colors.err
     Box(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(colors.hover).horizontalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 10.dp).testTag("chat:command"),
+        modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(colors.hover)
+            .let { if (destructive) it.drawBehind { drawRect(accent, size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height)) } else it }
+            .horizontalScroll(rememberScrollState())
+            .padding(start = if (destructive) 15.dp else 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp).testTag("chat:command"),
     ) {
         Text(command, color = colors.text, fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 18.sp, softWrap = false)
     }

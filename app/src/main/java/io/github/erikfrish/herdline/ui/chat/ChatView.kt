@@ -951,6 +951,8 @@ private fun ChatContent(
                             pill && dense -> CompactPillSize + DensePillGap * 2
                             pill -> 56.dp
                             dense -> 2.dp
+                            // A question card open: 8 dp between it and the composer.
+                            footerByEditor && (askDialogs.isNotEmpty() || dialogs.isNotEmpty()) -> 8.dp
                             footerByEditor -> 0.dp
                             else -> 12.dp
                         },

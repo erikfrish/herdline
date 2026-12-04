@@ -204,4 +204,28 @@ class OmpAskTest {
         with.reset()
         assertFalse(with.canCancelAsk.value)
     }
+
+    private val approval: AskDialog = ((OmpAsk.dialogs("""{"ok":true,"dialogs":[{"id":"a1","questions":[
+        {"id":"approve","question":"Approve this command?","description":"The agent wants to run: rm -rf build/","options":[{"label":"Allow once"},{"label":"Deny"}],"other":true,"recommended":0,"initial":{"selected":["Allow once"]}}]}]}""")) as OmpReply.Ok).value.single()
+
+    @Test
+    fun anApprovalStartsWithNoChoiceAndSubmitWaitsForOne() {
+        // The host checked "Allow once"; the phone does not take that as an answer.
+        assertEquals(listOf("Allow once"), approval.questions[0].initial.selected)
+        val fresh = withoutApprovalDefaults(approval)
+        assertTrue(fresh.questions[0].initial.selected.isEmpty())
+        assertFalse(OmpAsk.ready(fresh, emptyMap()))
+        assertNull(OmpAsk.answers(fresh, emptyMap()))
+        val q = fresh.questions[0]
+        assertTrue(OmpAsk.ready(fresh, mapOf(q.id to OmpAsk.toggle(q, AskDraft(), "Allow once"))))
+    }
+
+    @Test
+    fun denyIsTheOptionThatRefusesAndAQuestionnaireKeepsItsDefaults() {
+        assertEquals("Deny", denyOption(approval.questions[0]))
+        assertNull(denyOption(dialog.questions[0]))
+        assertFalse(isApproval(dialog.questions[0]))
+        // Nothing but approvals is rewritten.
+        assertEquals(dialog, withoutApprovalDefaults(dialog))
+    }
 }

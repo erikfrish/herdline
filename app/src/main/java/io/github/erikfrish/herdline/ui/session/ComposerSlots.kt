@@ -7,26 +7,31 @@ import io.github.erikfrish.herdline.ui.components.NoticeAction
  * the slot's [SlotFace]; Stop takes the slot while a turn can be stopped and nothing is typed, so the
  * button never goes away and never changes place.
  */
-internal enum class PrimaryAction { Send, Queue, Steer, Stop }
+internal enum class PrimaryAction { Send, Queue, Steer, Stop, None }
 
-/** The primary action for the slot's [face]: Stop while the turn can be [canStop]ped and the field is empty. */
+/**
+ * The primary action for the slot's [face]: Stop while the turn can be [canStop]ped and the field is empty;
+ * with nothing typed, Steer and Queue have nothing to deliver, so the slot shows nothing rather than a dead button.
+ */
 internal fun primaryAction(face: SlotFace, canStop: Boolean, hasText: Boolean): PrimaryAction = when {
     canStop && !hasText -> PrimaryAction.Stop
-    face == SlotFace.Steer -> PrimaryAction.Steer
-    face == SlotFace.Queue -> PrimaryAction.Queue
+    face == SlotFace.Steer -> if (hasText) PrimaryAction.Steer else PrimaryAction.None
+    face == SlotFace.Queue -> if (hasText) PrimaryAction.Queue else PrimaryAction.None
     else -> PrimaryAction.Send
 }
 
 /** What the empty field says about the state it is in. */
-internal enum class FieldHint { Message, WorkingQueue, Offline }
+internal enum class FieldHint { Message, WorkingSteer, WorkingQueue, Offline }
 
 /**
- * The placeholder's state: offline outranks working, since a draft typed offline is kept, not queued;
- * while the agent [working], typing steers or queues behind it.
+ * The placeholder's state: offline outranks working, since a draft typed offline is kept, not queued.
+ * While the agent works, the words follow what the slot's tap really does: [queues] only where the verb is
+ * Queue; otherwise typing steers the running turn.
  */
-internal fun fieldHint(offline: Boolean, working: Boolean): FieldHint = when {
+internal fun fieldHint(offline: Boolean, working: Boolean, queues: Boolean): FieldHint = when {
     offline -> FieldHint.Offline
-    working -> FieldHint.WorkingQueue
+    working && queues -> FieldHint.WorkingQueue
+    working -> FieldHint.WorkingSteer
     else -> FieldHint.Message
 }
 

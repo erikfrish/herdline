@@ -4,8 +4,8 @@ package io.github.erikfrish.herdline.data
 import android.content.Context
 import android.content.SharedPreferences
 import io.github.erikfrish.herdline.data.DEFAULT_EXTRA_KEY_IDS
-import io.github.erikfrish.herdline.data.GRID_DEFAULT_EXTRA_KEY_IDS
-import io.github.erikfrish.herdline.data.PREVIOUS_DEFAULT_EXTRA_KEY_IDS
+import io.github.erikfrish.herdline.data.EXTRA_KEYS_LAYOUT
+import io.github.erikfrish.herdline.data.migratedExtraKeys
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -159,11 +159,6 @@ data class Settings(
     }
 }
 
-/** The sixteen-key default of the builds before the fourteen-key one; a saved row equal to it migrates to the default. */
-private val LEGACY_EXTRA_KEYS = listOf(
-    "esc", "tab", "ctrl", "alt", "left", "down", "up", "right", "pipe", "dash", "slash", "tilde", "home", "end", "pgup", "pgdn",
-)
-
 class SettingsStore internal constructor(private val prefs: SharedPreferences) {
     constructor(context: Context) : this(context.getSharedPreferences("settings", Context.MODE_PRIVATE))
 
@@ -188,12 +183,12 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences) {
             density = enumOf("density", d.density),
             accent = prefs.getInt("accent", d.accent),
             extraKeys = ids("extra_keys")?.let { saved ->
-                // A row saved by an old default (the sixteen keys, 0.6.22's flat fourteen, or the 7 × 2 grid) is that
-                // default, not a custom set: it takes today's default once, written back so this runs once.
-                // Any other row, a reordered default included, is the user's and is kept.
-                if (saved == LEGACY_EXTRA_KEYS || saved == PREVIOUS_DEFAULT_EXTRA_KEY_IDS || saved == GRID_DEFAULT_EXTRA_KEY_IDS) {
-                    prefs.edit().putString("extra_keys", d.extraKeys.joinToString(",")).apply()
-                    d.extraKeys
+                // A row saved before the paged panel is read once for it (migratedExtraKeys): an old default takes today's
+                // default, any other row is the user's and keeps every key; written back with the layout version, so this runs once.
+                if (prefs.getInt("extra_keys_layout", 0) < EXTRA_KEYS_LAYOUT) {
+                    migratedExtraKeys(saved).also {
+                        prefs.edit().putString("extra_keys", it.joinToString(",")).putInt("extra_keys_layout", EXTRA_KEYS_LAYOUT).apply()
+                    }
                 } else saved
             } ?: d.extraKeys,
             showExtraKeys = prefs.getBoolean("show_extra_keys", d.showExtraKeys),
@@ -243,6 +238,7 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences) {
             .putString("density", next.density.name)
             .putInt("accent", next.accent)
             .putString("extra_keys", next.extraKeys.joinToString(","))
+            .putInt("extra_keys_layout", EXTRA_KEYS_LAYOUT)
             .putBoolean("show_extra_keys", next.showExtraKeys)
             .putString("layout_mode", next.layoutMode.name)
             .putBoolean("sidebar_open", next.sidebarOpen)

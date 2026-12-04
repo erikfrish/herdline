@@ -653,8 +653,13 @@ internal fun NewSessionDivider(colors: ChatColors) {
 }
 
 @Composable
-private fun ToolGlyph(state: ToolState, colors: ChatColors) {
+private fun ToolGlyph(state: ToolState, colors: ChatColors, waiting: Boolean = false) {
     Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+        // An ask that waits for the user is paused, not working: a still glyph, never a turning arc.
+        if (waiting && state == ToolState.Running) {
+            Icon(Icons.Default.Lock, stringResource(R.string.chat_tool_waiting), Modifier.size(14.dp), tint = colors.blocked)
+            return@Box
+        }
         when (state) {
             ToolState.Running -> {
                 val spoken = stringResource(R.string.chat_tool_running)
@@ -686,13 +691,13 @@ private fun ToolRow(item: ChatItem.Tool, colors: ChatColors, expanded: MutableMa
     val exit = remember(result) { result?.let(::exitCode)?.takeIf { it != 0 } }
     val open = expanded[item.key] ?: (state == ToolState.Failed)
     val toggle = { expanded[item.key] = !open }
-    val summary = item.summary()
+    val summary = if (item.name == ASK_TOOL && state == ToolState.Running) stringResource(R.string.chat_waiting_approval) else item.summary()
     val spoken = listOfNotNull(
         // The name and what it worked on read as one phrase: "run_terminal_cmd: ls".
         if (summary.isBlank()) item.name else "${item.name}: $summary",
         stringResource(
             when (state) {
-                ToolState.Running -> R.string.chat_tool_running
+                ToolState.Running -> if (item.name == ASK_TOOL) R.string.chat_tool_waiting else R.string.chat_tool_running
                 ToolState.Failed -> R.string.chat_tool_failed
                 ToolState.Denied -> R.string.chat_tool_denied
                 ToolState.Done -> R.string.chat_tool_done
@@ -715,7 +720,7 @@ private fun ToolRow(item: ChatItem.Tool, colors: ChatColors, expanded: MutableMa
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            ToolGlyph(state, colors)
+            ToolGlyph(state, colors, waiting = item.name == ASK_TOOL)
             Text(item.name, style = ChatType.toolName.copy(color = colors.text), maxLines = 1)
             Text(
                 summary,

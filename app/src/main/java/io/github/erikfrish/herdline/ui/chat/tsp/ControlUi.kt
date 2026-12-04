@@ -139,20 +139,21 @@ fun OmpFileOver(control: OmpControl, files: HostFiles, cwd: String?, c: TspColor
 }
 
 /**
- * The context meter as one pill, "5% of 200K", after a small ring: the model pill's twin (32 dp outline in
- * a 48 dp touch target) in the composer's second row. A tap opens the usage sheet. While the agent has not
- * published its numbers the session's [cost], when known, takes the pill's place; with neither, nothing.
+ * The context meter as quiet text, "5% · 200K", after a small ring: read-only telemetry, so no pill border,
+ * yet still a 48 dp target that opens the usage sheet. 8 dp from what precedes it. While the agent has not
+ * published its numbers the session's [cost], when known, takes its place; with neither, nothing.
  */
 @Composable
 fun ContextMeterChip(context: OmpContext?, c: TspColors, cost: String?, onClick: () -> Unit) {
     val meter = remember(context) { contextMeter(context) }
     if (meter == null && cost == null) return
     Box(
-        Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick).testTag(if (meter != null) "tsp:meter" else "tsp:cost"),
+        Modifier.padding(start = 8.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick)
+            .testTag(if (meter != null) "tsp:meter" else "tsp:cost"),
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            Modifier.heightIn(min = 32.dp).border(1.dp, c.outline, CircleShape).padding(horizontal = 10.dp),
+            Modifier.padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
             if (meter != null) {

@@ -15,13 +15,18 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -93,9 +98,6 @@ internal fun rememberOutage(
     return outage
 }
 
-/** Whether the session's outage strip is up, so the composer does not say the same loss again. */
-internal val LocalOutageStrip = androidx.compose.runtime.compositionLocalOf { false }
-
 /** M3's emphasized-decelerate curve, as AgentBanner slides in with. */
 private val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 
@@ -144,15 +146,13 @@ internal fun OutageStrip(
             modifier = Modifier.fillMaxWidth().testTag(tag),
         ) {
             val edge = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.25f)
-            Row(
-                // Without buttons the words keep the start's 16 dp from the edge too.
+            val ink = MaterialTheme.colorScheme.onErrorContainer
+            // Two rows: what happened and the close; then what is known with the actions, all in the strip's own ink.
+            Column(
                 Modifier
                     // A hairline under the strip: a shadow alone does not show on a dark page.
                     .drawBehind { drawRect(edge, topLeft = Offset(0f, size.height - 1.dp.toPx()), size = Size(size.width, 1.dp.toPx())) }
-                    .heightIn(min = 48.dp)
-                    .padding(start = 16.dp, end = if (onRetry == null && onDismiss == null) 16.dp else 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    .padding(start = 16.dp, end = 4.dp, bottom = 4.dp),
             ) {
                 AnimatedContent(
                     targetState = title to detail,
@@ -165,7 +165,6 @@ internal fun OutageStrip(
                         }
                     },
                     label = "outage-text",
-                    modifier = Modifier.weight(1f),
                 ) { (shownTitle, shownDetail) ->
                     // The words fading out are not read again: only the new ones are announced,
                     // in full even where the strip cuts them, since the cause is at the end. Text
@@ -175,7 +174,7 @@ internal fun OutageStrip(
                     val spoken = listOfNotNull(shownTitle, shownDetail?.takeIf { it.isNotBlank() }).joinToString("\n")
                     Column(
                         Modifier
-                            .padding(vertical = 6.dp)
+                            .fillMaxWidth()
                             .clearAndSetSemantics {
                                 if (!leaving) {
                                     text = AnnotatedString(spoken)
@@ -183,42 +182,63 @@ internal fun OutageStrip(
                                 }
                             },
                     ) {
-                        Text(shownTitle, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Warning, null, Modifier.size(16.dp))
+                            Text(
+                                shownTitle,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(start = 8.dp).weight(1f),
+                            )
+                            // Reserves the close button's place, which sits over it.
+                            Spacer(Modifier.width(if (onDismiss != null) 48.dp else 12.dp))
+                        }
                         if (!shownDetail.isNullOrBlank()) {
-                            // Two lines: a reason such as an SSH error reads to its end.
                             Text(
                                 shownDetail,
                                 style = MaterialTheme.typography.bodySmall,
+                                color = ink.copy(alpha = 0.8f),
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(end = 12.dp),
                             )
                         }
                     }
                 }
-                if (reason != null) {
-                    TextButton(onClick = { showReason = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("$tag:details")) {
-                        Text(stringResource(R.string.outage_details))
+                val actionColors = ButtonDefaults.textButtonColors(contentColor = ink)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                    if (reason != null) {
+                        TextButton(
+                            onClick = { showReason = true },
+                            colors = actionColors,
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("$tag:details"),
+                        ) { Text(stringResource(R.string.outage_details)) }
                     }
-                }
-                if (onRetry != null) {
-                    TextButton(
-                        onClick = onRetry,
-                        enabled = !retrying,
-                        modifier = Modifier.heightIn(min = 48.dp).testTag("$tag:retry"),
-                    ) {
+                    if (onRetry != null) {
                         if (retrying) {
+                            // An attempt is already under way: no button to start another, only that it runs.
                             val label = stringResource(R.string.outage_retrying)
-                            CircularProgressIndicator(
-                                Modifier.size(16.dp).semantics { contentDescription = label },
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                            )
+                            Row(
+                                Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp).testTag("$tag:retry"),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                CircularProgressIndicator(Modifier.size(14.dp).semantics { contentDescription = label }, strokeWidth = 2.dp, color = ink)
+                                Text(label, style = MaterialTheme.typography.labelLarge)
+                            }
                         } else {
-                            Text(stringResource(R.string.outage_retry))
+                            TextButton(
+                                onClick = onRetry,
+                                colors = actionColors,
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("$tag:retry"),
+                            ) { Text(stringResource(R.string.outage_retry)) }
                         }
                     }
                 }
-                if (onDismiss != null) {
+            }
+            if (onDismiss != null) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopEnd) {
                     IconButton(onClick = onDismiss, modifier = Modifier.testTag("$tag:dismiss")) {
                         Icon(Icons.Default.Close, stringResource(R.string.outage_dismiss))
                     }

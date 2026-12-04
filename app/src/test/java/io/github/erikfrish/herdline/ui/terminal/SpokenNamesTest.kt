@@ -8,9 +8,9 @@ class SpokenNamesTest {
 
     @Test
     fun everyKeyWhoseCapIsNoWordHasItsOwnNameAndTheRestReadTheirLabel() {
-        // Glyph-only caps, the icon-only image key, and Shift's three-letter "Shf".
+        // Glyph-only caps (arrows, ↵, ⌫, ⇧, ⌨) and the icon-only image key; punctuation reads as typed.
         val unspoken = AllExtraKeys.values
-            .filter { (it is ExtraKey.Key && it.label.none(Char::isLetterOrDigit)) || it is ExtraKey.Attach || it.label == "Shf" }
+            .filter { (it !is ExtraKey.Text && it.label.none(Char::isLetterOrDigit)) || it is ExtraKey.Attach }
             .map { it.label }
         // Exactly those, each with a resource of its own: a key added later needs a name, and no two read alike.
         assertEquals(unspoken.toSet(), SpokenNames.keys)

@@ -17,18 +17,22 @@ class ComposerSlotsTest {
         assertEquals(PrimaryAction.Send, primaryAction(SlotFace.Send, canStop = true, hasText = true))
         assertEquals(PrimaryAction.Steer, primaryAction(SlotFace.Steer, canStop = true, hasText = true))
         assertEquals(PrimaryAction.Queue, primaryAction(SlotFace.Queue, canStop = true, hasText = true))
-        // Nothing to stop: the slot is the verb, text or not.
+        // Nothing to stop: Send stays, and Steer or Queue with nothing typed show no dead button.
         assertEquals(PrimaryAction.Send, primaryAction(SlotFace.Send, canStop = false, hasText = false))
-        assertEquals(PrimaryAction.Steer, primaryAction(SlotFace.Steer, canStop = false, hasText = false))
+        assertEquals(PrimaryAction.None, primaryAction(SlotFace.Steer, canStop = false, hasText = false))
+        assertEquals(PrimaryAction.None, primaryAction(SlotFace.Queue, canStop = false, hasText = false))
+        assertEquals(PrimaryAction.Steer, primaryAction(SlotFace.Steer, canStop = false, hasText = true))
     }
 
     @Test
     fun theHintNamesTheStateAndOfflineOutranksWorking() {
-        assertEquals(FieldHint.Message, fieldHint(offline = false, working = false))
-        assertEquals(FieldHint.WorkingQueue, fieldHint(offline = false, working = true))
-        assertEquals(FieldHint.Offline, fieldHint(offline = true, working = false))
+        assertEquals(FieldHint.Message, fieldHint(offline = false, working = false, queues = false))
+        // Only a Queue verb may say queue; otherwise typing steers.
+        assertEquals(FieldHint.WorkingSteer, fieldHint(offline = false, working = true, queues = false))
+        assertEquals(FieldHint.WorkingQueue, fieldHint(offline = false, working = true, queues = true))
+        assertEquals(FieldHint.Offline, fieldHint(offline = true, working = false, queues = false))
         // A draft typed offline is kept, not queued, whatever the agent was doing.
-        assertEquals(FieldHint.Offline, fieldHint(offline = true, working = true))
+        assertEquals(FieldHint.Offline, fieldHint(offline = true, working = true, queues = true))
     }
 
     @Test

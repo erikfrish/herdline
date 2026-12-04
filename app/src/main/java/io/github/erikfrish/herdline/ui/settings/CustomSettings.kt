@@ -124,7 +124,8 @@ import io.github.erikfrish.herdline.ui.glass.IconBadge
 import io.github.erikfrish.herdline.ui.terminal.AllExtraKeys
 import io.github.erikfrish.herdline.data.DEFAULT_EXTRA_KEY_IDS
 import io.github.erikfrish.herdline.ui.terminal.SpokenNames
-import io.github.erikfrish.herdline.ui.terminal.isDefaultBased
+import io.github.erikfrish.herdline.ui.terminal.extraKeysFrom
+import io.github.erikfrish.herdline.ui.terminal.isDefaultKeySet
 import io.github.erikfrish.herdline.ui.chat.chatPalette
 import io.github.erikfrish.herdline.ui.theme.HerdlineTheme
 import io.github.erikfrish.herdline.ui.theme.LocalCompact
@@ -381,15 +382,9 @@ internal fun LazyListScope.extraKeySettings(store: SettingsStore, settings: Sett
                     )
                 }
                 // Which layout rule applies to the saved list; the list itself is never rewritten.
-                val known = settings.extraKeys.filter(AllExtraKeys::containsKey)
                 Box(Modifier.padding(horizontal = 18.dp, vertical = 10.dp).testTag("settings:keys_layout")) {
                     Help(
-                        if (isDefaultBased(known)) {
-                            val extra = known.size - DEFAULT_EXTRA_KEY_IDS.size
-                            pluralStringResource(R.plurals.extra_keys_layout_default, extra, extra)
-                        } else {
-                            stringResource(R.string.extra_keys_layout_custom)
-                        },
+                        stringResource(if (isDefaultKeySet(extraKeysFrom(settings.extraKeys))) R.string.extra_keys_layout_default else R.string.extra_keys_layout_custom),
                         stringResource(R.string.section_extra_keys),
                     )
                 }

@@ -66,13 +66,39 @@ import androidx.compose.ui.text.AnnotatedString
 import io.github.erikfrish.herdline.core.OmpAsk
 import io.github.erikfrish.herdline.core.OmpControl
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextButton
+
+/** A single-choice question that asks leave to run a command: the answer is the user's to give, never a default. */
+internal fun isApproval(q: AskQuestion): Boolean = !q.isText && !q.multi && commandAsk(q.description) != null
+
+/** [dialog] with every approval unanswered and required, whatever the host marked as checked. */
+internal fun withoutApprovalDefaults(dialog: AskDialog): AskDialog =
+    if (dialog.questions.none(::isApproval)) dialog
+    else dialog.copy(questions = dialog.questions.map { q ->
+        if (isApproval(q)) q.copy(required = true, initial = q.initial.copy(selected = emptyList(), otherOn = false)) else q
+    })
+
+/** The label of the option that refuses, when the question has one. */
+internal fun denyOption(q: AskQuestion): String? =
+    q.options.firstOrNull { o -> o.label.trim().let { it.startsWith("deny", ignoreCase = true) || it.startsWith("reject", ignoreCase = true) } }?.label
 
 /**
  * An `ask` of an ordinary OMP as the omp-native card draws it: a tab per question and a Review, one question per step,
- * an optional note, and the actions Hide / Note / Back / Next or Submit. Hide folds it to a chip that reopens it.
+ * an optional note, and the actions Back / Next or Submit. An approval starts with no choice, so Submit waits for one,
+ * and has Deny at the start of its footer, which answers the Deny option at once. The header's collapse folds the card
+ * to a chip that reopens it; its menu holds Dismiss, which closes the ask as Esc does in the terminal: the agent's
+ * turn ends, which is not what Deny does (Deny answers and the agent carries on).
  */
 @Composable
-fun OmpAskCard(dialog: AskDialog, control: OmpControl, c: TspColors, modifier: Modifier = Modifier) {
+fun OmpAskCard(asked: AskDialog, control: OmpControl, c: TspColors, modifier: Modifier = Modifier) {
+    val dialog = remember(asked) { withoutApprovalDefaults(asked) }
     val drafts = remember(dialog.id) { mutableStateMapOf<String, AskDraft>() }
     var sending by remember(dialog.id) { mutableStateOf(false) }
     var refused by remember(dialog.id) { mutableStateOf<AskRefusal?>(null) }
@@ -82,6 +108,7 @@ fun OmpAskCard(dialog: AskDialog, control: OmpControl, c: TspColors, modifier: M
     var step by rememberSaveable(dialog.id) { mutableIntStateOf(0) }
     var hidden by rememberSaveable(dialog.id) { mutableStateOf(false) }
     var noteOpen by rememberSaveable(dialog.id, step) { mutableStateOf(false) }
+    var menu by remember(dialog.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val canCancel by control.canCancelAsk.collectAsState()
     val chat = c.chat
@@ -94,7 +121,57 @@ fun OmpAskCard(dialog: AskDialog, control: OmpControl, c: TspColors, modifier: M
     val at = step.coerceIn(0, steps - 1)
     val review = OmpAsk.isReview(n, at)
     val last = at == steps - 1
+    fun submit(answers: org.json.JSONArray) {
+        sending = true
+        refused = null
+        scope.launch {
+            val reason = control.answer(dialog.id, answers)
+            sending = false
+            if (reason != null) {
+                refusedReason = reason
+                refused = OmpAsk.refusal(reason)
+                if (refused == AskRefusal.Uncertain) uncertain = true
+            }
+            control.refreshDialogs()
+        }
+    }
     ChatCard(chat, modifier.testTag("ask:card")) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(if (dialog.questions.any(::isApproval)) R.string.ask_header_approval else R.string.ask_header_question),
+                color = c.muted, style = ChatType.label, modifier = Modifier.weight(1f),
+            )
+            if (canCancel) {
+                Box {
+                    IconButton({ menu = true }, Modifier.testTag("ask:menu")) {
+                        Icon(Icons.Default.MoreVert, stringResource(R.string.ask_more), tint = c.muted)
+                    }
+                    DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.ask_dismiss)) },
+                            enabled = !sending && !uncertain,
+                            modifier = Modifier.testTag("ask:cancel"),
+                            onClick = {
+                                menu = false
+                                sending = true
+                                scope.launch {
+                                    val reason = control.cancelAsk(dialog.id)
+                                    sending = false
+                                    if (reason != null && reason != "gone") {
+                                        refusedReason = reason
+                                        refused = OmpAsk.refusal(reason)
+                                    }
+                                    control.refreshDialogs()
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+            IconButton({ hidden = true }, Modifier.testTag("ask:hide")) {
+                Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.ask_hide), tint = c.muted)
+            }
+        }
         if (n > 1) {
             val reviewLabel = stringResource(R.string.ask_review)
             val labels = remember(dialog, reviewLabel) { dialog.questions.mapIndexed { i, q -> q.header ?: (i + 1).toString() } + reviewLabel }
@@ -109,6 +186,10 @@ fun OmpAskCard(dialog: AskDialog, control: OmpControl, c: TspColors, modifier: M
                     value = draft.note, onValueChange = { drafts[q.id] = draft.copy(note = it) }, modifier = Modifier.fillMaxWidth().testTag("ask:note"),
                     placeholder = { Text(stringResource(R.string.ask_note_hint)) }, textStyle = MaterialTheme.typography.bodyMedium, minLines = 2,
                 )
+            } else {
+                TextButton({ noteOpen = true }, Modifier.heightIn(min = 48.dp).testTag("ask:note_toggle")) {
+                    Text(stringResource(R.string.ask_add_note), color = c.muted, style = ChatType.button)
+                }
             }
         } else {
             Review(dialog, drafts, c)
@@ -120,48 +201,27 @@ fun OmpAskCard(dialog: AskDialog, control: OmpControl, c: TspColors, modifier: M
             AskRefusal.Uncertain -> stringResource(R.string.ask_refused_uncertain)
             AskRefusal.Other -> stringResource(R.string.ask_refused_other) + " ($refusedReason)"
         }, color = chat.err, fontSize = 13.sp, modifier = Modifier.testTag("ask:refused")) }
-        ChatActions {
-            ChatButton({ hidden = true }, chat, Modifier.testTag("ask:hide"), ChatButtonKind.Quiet) { ChatButtonText(stringResource(R.string.ask_hide)) }
-            if (canCancel) {
-                ChatButton(
+        val deny = q?.takeIf { n == 1 }?.let(::denyOption)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            when {
+                deny != null && q != null -> ChatButton(
                     {
-                        sending = true
-                        scope.launch {
-                            val reason = control.cancelAsk(dialog.id)
-                            sending = false
-                            if (reason != null && reason != "gone") {
-                                refusedReason = reason
-                                refused = OmpAsk.refusal(reason)
-                            }
-                            control.refreshDialogs()
-                        }
+                        val denied = drafts + (q.id to OmpAsk.toggle(q, drafts[q.id] ?: q.initial, deny))
+                        drafts[q.id] = denied.getValue(q.id)
+                        OmpAsk.answers(dialog, denied)?.let(::submit)
                     },
-                    chat, Modifier.testTag("ask:cancel"), ChatButtonKind.Quiet, enabled = !sending && !uncertain,
-                ) { ChatButtonText(stringResource(R.string.ask_cancel)) }
+                    chat, Modifier.testTag("ask:deny"), ChatButtonKind.Secondary, enabled = !sending && !uncertain,
+                ) { ChatButtonText(stringResource(R.string.ask_deny)) }
+                at > 0 -> ChatButton({ step = at - 1 }, chat, Modifier.testTag("ask:back")) { ChatButtonText(stringResource(R.string.ask_back)) }
+                else -> Spacer(Modifier.width(1.dp))
             }
-            if (!review) ChatButton({ noteOpen = !noteOpen }, chat, Modifier.testTag("ask:note_toggle"), ChatButtonKind.Quiet) { ChatButtonText(stringResource(R.string.ask_note)) }
-            if (at > 0) ChatButton({ step = at - 1 }, chat, Modifier.testTag("ask:back")) { ChatButtonText(stringResource(R.string.ask_back)) }
             if (!last) {
                 ChatButton({ step = at + 1 }, chat, Modifier.testTag("ask:next"), ChatButtonKind.Primary, enabled = OmpAsk.stepProblem(dialog, drafts, at) == null) {
                     ChatButtonText(stringResource(R.string.ask_next))
                 }
             } else {
                 ChatButton(
-                    onClick = {
-                        val answers = OmpAsk.answers(dialog, drafts) ?: return@ChatButton
-                        sending = true
-                        refused = null
-                        scope.launch {
-                            val reason = control.answer(dialog.id, answers)
-                            sending = false
-                            if (reason != null) {
-                                refusedReason = reason
-                                refused = OmpAsk.refusal(reason)
-                                if (refused == AskRefusal.Uncertain) uncertain = true
-                            }
-                            control.refreshDialogs()
-                        }
-                    },
+                    onClick = { OmpAsk.answers(dialog, drafts)?.let(::submit) },
                     colors = chat, modifier = Modifier.testTag("ask:submit"), kind = ChatButtonKind.Primary,
                     enabled = OmpAsk.canSubmit(ready, sending, uncertain),
                 ) { ChatButtonText(stringResource(R.string.ask_submit)) }
@@ -197,13 +257,13 @@ private fun QuestionView(q: AskQuestion, draft: AskDraft, c: TspColors, showHead
         Text(q.question, color = c.text, style = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium))
         // A command the agent wants to run is code, not prose; a destructive one is never "recommended".
         val command = commandAsk(q.description)
+        val destructive = command?.let { destructiveCommand(it.command) } == true
         if (command != null) {
             Text(command.lead, color = c.muted, style = ChatType.aside, modifier = Modifier.testTag("ask:description"))
-            CommandBlock(command.command, c.chat)
+            CommandBlock(command.command, c.chat, destructive = destructive)
         } else {
             q.description?.let { Text(it, color = c.muted, style = ChatType.aside, modifier = Modifier.testTag("ask:description")) }
         }
-        val destructive = command?.let { destructiveCommand(it.command) } == true
         if (q.isText) {
             OutlinedTextField(
                 value = draft.text, onValueChange = { change(draft.copy(text = it)) }, modifier = Modifier.fillMaxWidth(),

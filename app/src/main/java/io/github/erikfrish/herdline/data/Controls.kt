@@ -78,22 +78,30 @@ fun savedControls(shown: List<String>?, known: List<String>?, catalogue: List<St
 fun hiddenCount(shown: List<String>, catalogue: List<String>): Int = catalogue.count { it !in shown }
 
 /**
- * The panel's default: twenty keys, ten a row, laid out as Termrover lays
- * its two rows. Modifiers on the left (Esc, Shift, Alt over Tab, Ctrl), the
- * paging keys around an inverted-T of arrows on the right, Up directly above
- * Down, and Backspace top right over Enter (KEY-LAYOUT).
+ * The panel's default: every key, in pages of two rows. Page one is the hand's
+ * own set: Esc Tab Ctrl Alt ⇧ ↑ ⌫ and the keyboard toggle over / - | ~ ← ↓ →
+ * and Return, ↑ directly above ↓. Page two holds what is reached less often:
+ * Home End PgUp PgDn, Del, _ ` and the image key at the bottom edge. The panel
+ * draws it by table ([extraKeyPages]), so a narrower phone moves keys to page
+ * two without breaking the arrows' shape.
  */
 val DEFAULT_EXTRA_KEY_IDS: List<String> = listOf(
-    "esc", "shift", "alt", "tilde", "home", "end", "pgup", "up", "pgdn", "backspace",
-    "tab", "ctrl", "slash", "dash", "image", "pipe", "left", "down", "right", "enter",
+    "esc", "tab", "ctrl", "alt", "shift", "up", "backspace", "keyboard",
+    "slash", "dash", "pipe", "tilde", "left", "down", "right", "enter",
+    "home", "end", "pgup", "pgdn", "del", "underscore", "backtick", "image",
 )
 
 /**
- * Earlier defaults: the fourteen-key 0.6.x one up to 0.6.22, arrows in one
- * flat run, and the 7 × 2 grid after it. A saved row exactly equal to one of
- * them is that default, not a choice, and migrates to [DEFAULT_EXTRA_KEY_IDS];
- * any other saved row is the user's and is kept.
+ * Earlier defaults: the sixteen keys before 0.6.x's fourteen, the fourteen in
+ * one flat run, the 7 × 2 grid, and the 10 × 2 grid. A saved row equal to the
+ * first three, or starting with the last (it may have had keys added), is that
+ * default, not a choice, and migrates to [DEFAULT_EXTRA_KEY_IDS], which holds
+ * all of their keys; any other saved row is the user's and is kept
+ * ([migratedExtraKeys]).
  */
+val LEGACY_EXTRA_KEY_IDS: List<String> = listOf(
+    "esc", "tab", "ctrl", "alt", "left", "down", "up", "right", "pipe", "dash", "slash", "tilde", "home", "end", "pgup", "pgdn",
+)
 val PREVIOUS_DEFAULT_EXTRA_KEY_IDS: List<String> = listOf(
     "esc", "tab", "ctrl", "left", "down", "up", "right",
     "alt", "enter", "backspace", "pipe", "slash", "home", "end",
@@ -102,3 +110,25 @@ val GRID_DEFAULT_EXTRA_KEY_IDS: List<String> = listOf(
     "tab", "esc", "home", "up", "end", "slash", "backspace",
     "ctrl", "alt", "left", "down", "right", "pipe", "enter",
 )
+val TEN_BY_TWO_EXTRA_KEY_IDS: List<String> = listOf(
+    "esc", "shift", "alt", "tilde", "home", "end", "pgup", "up", "pgdn", "backspace",
+    "tab", "ctrl", "slash", "dash", "image", "pipe", "left", "down", "right", "enter",
+)
+
+/** The layout generation saved beside the key list: 2 is the paged panel with the keyboard toggle. */
+const val EXTRA_KEYS_LAYOUT = 2
+
+/**
+ * A key list saved before [EXTRA_KEYS_LAYOUT] 2, read for the paged panel. An
+ * old default becomes [DEFAULT_EXTRA_KEY_IDS]. Any other list is the user's
+ * order and keeps every key; it only gains the keyboard toggle, which no
+ * earlier build had, at its end. An empty list (every key off) stays empty.
+ */
+fun migratedExtraKeys(saved: List<String>): List<String> = when {
+    saved.isEmpty() -> saved
+    saved == LEGACY_EXTRA_KEY_IDS || saved == PREVIOUS_DEFAULT_EXTRA_KEY_IDS || saved == GRID_DEFAULT_EXTRA_KEY_IDS ||
+        (saved.size >= TEN_BY_TWO_EXTRA_KEY_IDS.size && saved.subList(0, TEN_BY_TWO_EXTRA_KEY_IDS.size) == TEN_BY_TWO_EXTRA_KEY_IDS) ->
+        DEFAULT_EXTRA_KEY_IDS
+    "keyboard" in saved -> saved
+    else -> saved + "keyboard"
+}

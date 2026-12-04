@@ -288,14 +288,14 @@ private class LastLink {
  * once. Tagged `session:state:<State>`.
  */
 @Composable
-fun ConnectionGlyph(state: Connection.State, modifier: Modifier = Modifier) {
+fun ConnectionGlyph(state: Connection.State, modifier: Modifier = Modifier, lostIsError: Boolean = false) {
     val link = state.link()
     val text = LocalThemeTokens.current.statusText
     // statusText has no Lost colour, so the ring takes the neutral role, as Idle does.
     val color = when (link) {
         Link.Up -> text.done
         Link.Trying -> MaterialTheme.colorScheme.primary
-        Link.Lost -> MaterialTheme.colorScheme.onSurfaceVariant
+        Link.Lost -> if (lostIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
         Link.Failed -> MaterialTheme.colorScheme.error
     }
     val spoken = connectionSpoken(state)

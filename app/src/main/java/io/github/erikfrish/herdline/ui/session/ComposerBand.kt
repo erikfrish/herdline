@@ -190,6 +190,8 @@ internal fun ComposerBand(
     noticeLine: NoticeLine? = null,
     /** What the empty field says of the state: working (steer or queue) or offline (draft kept). */
     fieldHint: FieldHint = FieldHint.Message,
+    /** A card over the composer waits for an answer: the field shows no caret meanwhile. */
+    cardOpen: Boolean = false,
 ) {
     val requester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -214,29 +216,32 @@ internal fun ComposerBand(
     val motion = motionAllowed()
     val sendSlot: @Composable () -> Unit = {
         AnimatedContent(
-            targetState = primaryAction(face, canStop = onStop != null, hasText = hasText) == PrimaryAction.Stop,
+            targetState = primaryAction(face, canStop = onStop != null, hasText = hasText),
             transitionSpec = {
                 if (motion) (scaleIn(glide(), initialScale = 0.6f) + fadeIn(tween(120))) togetherWith (scaleOut(tween(100), targetScale = 0.6f) + fadeOut(tween(100)))
                 else fadeIn(tween(0)) togetherWith fadeOut(tween(0))
             },
             label = "sendOrStop",
-        ) { stops ->
-            if (stops) {
-                StopButton { tick(); onStop?.invoke() }
-            } else Box(
-                Modifier
-                    .heightIn(min = 48.dp)
-                    .widthIn(min = 48.dp)
-                    // The accessibility node must say what the visuals say: a
-                    // greyed Send is disabled even though the tap target stays
-                    // clickable so the precheck notice explains the refusal
-                    // (lab.3 D5).
-                    .semantics { if (!sendEnabled) disabled() }
-                    .clickable(enabled = sendEnabled, onClickLabel = sendHint, role = Role.Button) { tick(); onSend() }
-                    .testTag("composer:send"),
-                contentAlignment = Alignment.Center,
-            ) {
-                SendFace(sendEnabled, accent, face, sends)
+        ) { action ->
+            when (action) {
+                PrimaryAction.Stop -> StopButton { tick(); onStop?.invoke() }
+                // Nothing to deliver and nothing to stop: no dead button, the slot keeps its width.
+                PrimaryAction.None -> Box(Modifier.size(48.dp))
+                else -> Box(
+                    Modifier
+                        .heightIn(min = 48.dp)
+                        .widthIn(min = 48.dp)
+                        // The accessibility node must say what the visuals say: a
+                        // greyed Send is disabled even though the tap target stays
+                        // clickable so the precheck notice explains the refusal
+                        // (lab.3 D5).
+                        .semantics { if (!sendEnabled) disabled() }
+                        .clickable(enabled = sendEnabled, onClickLabel = sendHint, role = Role.Button) { tick(); onSend() }
+                        .testTag("composer:send"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SendFace(sendEnabled, accent, face, sends)
+                }
             }
         }
     }
@@ -363,7 +368,7 @@ internal fun ComposerBand(
             onValueChange = onValueChange,
             readOnly = readOnly,
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-            cursorBrush = SolidColor(accent),
+            cursorBrush = SolidColor(if (cardOpen) Color.Transparent else accent),
             // Enter writes a newline here; only the buttons deliver.
             keyboardOptions = KeyboardOptions(
                 capitalization = KeyboardCapitalization.Sentences,
@@ -467,6 +472,7 @@ internal fun ComposerBand(
                                     when (fieldHint) {
                                         FieldHint.Offline -> stringResource(R.string.composer_hint_offline)
                                         FieldHint.WorkingQueue -> stringResource(R.string.composer_hint_working)
+                                        FieldHint.WorkingSteer -> stringResource(R.string.composer_hint_steer)
                                         FieldHint.Message -> if (rowBlank) hint else stringResource(R.string.composer_message_empty)
                                     },
                                     style = MaterialTheme.typography.bodyLarge,
@@ -769,8 +775,8 @@ private fun SendButton(enabled: Boolean, accent: Color, hint: String?, face: Slo
 }
 
 /**
- * Stop the running turn: a round slot where Send sits, in the neutral high-contrast ink (onSurface fill, a
- * surface square), so it never reads as the accent's Send.
+ * Stop the running turn: a round tonal slot where Send sits (surfaceContainerHighest, a square in onSurface),
+ * quiet next to the filled primary action and never the accent's Send.
  */
 @Composable
 private fun StopButton(onStop: () -> Unit) {
@@ -778,12 +784,12 @@ private fun StopButton(onStop: () -> Unit) {
         Modifier
             .heightIn(min = 48.dp)
             .widthIn(min = 48.dp)
-            .clickable(onClickLabel = stringResource(R.string.chat_stop), role = Role.Button, onClick = onStop)
+            .clickable(onClickLabel = stringResource(R.string.chat_stop_run), role = Role.Button, onClick = onStop)
             .testTag("composer:stop"),
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.onSurface, CircleShape), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(13.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(3.dp)))
+        Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(13.dp).background(MaterialTheme.colorScheme.onSurface, RoundedCornerShape(3.dp)))
         }
     }
 }
@@ -834,24 +840,10 @@ private fun ComposerNoticeLine(line: NoticeLine, accent: Color) {
 private fun SendFace(enabled: Boolean, accent: Color, face: SlotFace, sends: Int) {
     val allowed = motionAllowed()
     val onSurface = MaterialTheme.colorScheme.onSurface
-    val steers = face == SlotFace.Steer
-    val fillTarget = when {
-        steers && enabled -> accent.copy(alpha = 0.16f)
-        steers -> Color.Transparent
-        enabled -> accent
-        else -> onSurface.copy(alpha = 0.08f)
-    }
-    // Steer's ink is onSurface: the accent over its own 16% tint falls under
-    // 4.5:1 in several themes, and the border carries the accent instead.
-    val inkTarget = when {
-        steers && enabled -> onSurface
-        steers -> onSurface.copy(alpha = 0.38f)
-        enabled -> Color.White
-        else -> onSurface.copy(alpha = DISABLED_ALPHA)
-    }
+    val fillTarget = if (enabled) accent else onSurface.copy(alpha = 0.12f)
+    val inkTarget = if (enabled) Color.White else onSurface.copy(alpha = DISABLED_ALPHA)
     val fill by animateColorAsState(fillTarget, motionSpec(allowed, glide()), label = "sendFill")
     val ink by animateColorAsState(inkTarget, motionSpec(allowed, glide()), label = "sendInk")
-    val edge by animateColorAsState(if (enabled) accent else onSurface.copy(alpha = 0.12f), motionSpec(allowed, glide()), label = "steerEdge")
     val pop = remember { Animatable(1f) }
     // Read only by the effects, so a change never recomposes the face.
     val shown = remember { mutableStateOf<Boolean?>(null) }
@@ -889,15 +881,8 @@ private fun SendFace(enabled: Boolean, accent: Color, face: SlotFace, sends: Int
         alpha = fade.value
     }
     when (face) {
-        // Send's own 40 dp circle with Steer's mark: a word made the button wider and squeezed the field.
-        SlotFace.Steer -> Box(
-            popped
-                .size(40.dp)
-                .background(fill, CircleShape)
-                .border(1.5.dp, edge, CircleShape)
-                .testTag("composer:steer"),
-            contentAlignment = Alignment.Center,
-        ) {
+        // Steer is the filled primary like Send, with its own mark; its accessible label says what it does.
+        SlotFace.Steer -> Box(popped.size(40.dp).background(fill, CircleShape).testTag("composer:steer"), contentAlignment = Alignment.Center) {
             Icon(SteerGlyph, stringResource(R.string.composer_steer), tint = ink, modifier = Modifier.size(20.dp).then(flicked))
         }
         SlotFace.Queue -> Box(

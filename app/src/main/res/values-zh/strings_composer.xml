@@ -4,8 +4,8 @@
     <string name="composer_menu">更多操作</string>
     <string name="composer_message">发消息给 %1$s</string>
     <string name="composer_message_empty">消息…</string>
-    <string name="composer_hint_working">引导或排队…</string>
-    <string name="composer_hint_offline">离线 — 草稿已保留</string>
+    <string name="composer_hint_working">排队发送一条消息…</string>
+    <string name="composer_hint_offline">离线 · 草稿已保留</string>
     <string name="composer_insert_no_enter">插入（不按 Enter）</string>
     <string name="composer_insert_no_enter_help">把文字放到提示符处，由你按 Enter</string>
     <string name="composer_larger_editor">大编辑器</string>
@@ -24,7 +24,7 @@
     <string name="composer_move_here">移到这里</string>
     <string name="composer_open_terminal">打开终端</string>
     <string name="composer_pending">已交给 Herdr，正在等待其应答…</string>
-    <string name="composer_offline">草稿已保留 · 离线时不会发送任何内容</string>
+    <string name="composer_offline">离线 · 草稿已保留</string>
     <string name="composer_uncertain">未确认：它可能已在窗格中。没有重新发送。</string>
     <string name="composer_in_pane">已在窗格的输入框中，但会话历史中还没有。未确认已发送；没有重新发送。</string>
     <string name="composer_steer_entered">已作为引导输入：OMP 会在下一步接收。尚未确认；没有重新发送。</string>
@@ -89,7 +89,7 @@
     <string name="ingress_unsupported_summary">发送被拒绝，不会输入窗格。</string>
     <string name="ingress_details">详情</string>
     <string name="ingress_details_title">聊天为何无法发送</string>
-    <string name="restart_older_hook">重启 OMP 以获得实时更新</string>
+    <string name="restart_older_hook">重启 OMP 后才能发送</string>
     <string name="restart_session">重启会话</string>
     <string name="restart_confirm">智能体会退出，并用新钩子恢复同一会话。历史记录会保留。</string>
     <string name="restart_confirm_action">重启</string>
@@ -102,4 +102,5 @@
     <string name="restart_reason_did_not_start">智能体已退出但没有重新启动，请查看终端。</string>
     <string name="restart_reason_session_unknown">未重启：无法确定此处打开的是哪个会话，重启后可能回到别的会话。</string>
     <string name="restart_reason_failed">无法重启会话。</string>
+    <string name="composer_hint_steer">引导当前运行…</string>
 </resources>
