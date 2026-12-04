@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10224,
-    "versionName": "0.6.170",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.170/herdline-0.6.170.apk",
-    "sha256": "a7264d0d99777346755633e712b3e028c92ecc9dc443d52d74e9455f991cec8b",
-    "size": 29518002,
+    "versionCode": 10225,
+    "versionName": "0.6.171",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.171/herdline-0.6.171.apk",
+    "sha256": "41e0f55f6358da9f06900cbcfc8fd524b9eef17f7fd7f76b1443dab208821779",
+    "size": 29610390,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Approvals start with nothing chosen: pick Allow once, Deny or Other, then Submit. Destructive commands are marked; Hide is a collapse icon.\n- While the agent works, Stop sits on the Working line; with text typed, the main button steers the current run.\n- Offline and restart reasons show inside the composer, and the header says Offline.\n- Model and context chips are spaced and easier to tap; context reads \"4% · 200K\".\n- New terminal key bar: two pages of larger keys, a keyboard show/hide key, and visible Ctrl/Alt/Shift latch. Your key list is kept.",
-      "zh": "- 审批默认不预选：先选择\"允许一次\"、\"拒绝\"或\"其他\"，再提交。危险命令会被标出；\"隐藏\"改为折叠图标。\n- 代理工作时，\"停止\"位于\"工作中\"一行；输入文字后，主按钮用于引导当前运行。\n- 离线和需要重启的原因显示在输入框内，标题栏显示\"离线\"。\n- 模型和上下文标签间距更大、更易点按；上下文显示为\"4% · 200K\"。\n- 新的终端按键栏：两页更大的按键、显示/隐藏键盘键，以及可见的 Ctrl/Alt/Shift 锁定状态。你的按键列表会保留。"
+      "en": "- Try new home screens: Settings › Layout › Home (experiment) — Agents | Places with Jump search, a Board, or One list with an Inbox. Default stays as before.\n- Under each reply: Copy, time, duration, tokens and cost; tap the line for in/out, cache, time to first token and speed.\n- Stop now shows once: in the composer when it is empty, on the Working line while you type a steer.\n- A message steered into a running turn reads as a normal message once the agent takes it.\n- Tablets: one centred chat column and a single navigation panel.",
+      "zh": "- 试用新的主页：设置 › 布局 › 主页（实验）——“代理 | 位置”加跳转搜索、看板，或单一列表加收件箱。默认保持不变。\n- 每条回复下方：复制、时间、耗时、令牌数和费用；点按该行可查看输入/输出、缓存、首字延迟和速度。\n- “停止”只显示一次：输入框为空时在输入框中，输入引导消息时在“工作中”一行。\n- 插入正在进行的回复的消息，在代理接收后显示为普通消息。\n- 平板：聊天居中为一栏，只有一个导航面板。"
     }
   }
 }
