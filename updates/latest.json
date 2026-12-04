@@ -4,19 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10133,
-    "versionName": "0.6.87",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.87/herdline-0.6.87.apk",
-    "sha256": "abd00f32c908e8d3a36061a19f00409d98e3ad7f403c572580cf28c1fe2d456c",
-    "size": 26033959,
+    "versionCode": 10224,
+    "versionName": "0.6.170",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.170/herdline-0.6.170.apk",
+    "sha256": "a7264d0d99777346755633e712b3e028c92ecc9dc443d52d74e9455f991cec8b",
+    "size": 29518002,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Focused emulator QA (Android 17 / API 37) on QA candidates: 10132 image-send cleanup PASS; 10133 fresh-install Mono notification PASS, no large icon, independent of Dusk launcher choice. Upgrade may retain old icon; cause unconfirmed. No full or physical-phone QA; Samsung and Done untested; signed release runtime not separately tested."
+      "reason": "Emulator-checked against a sandboxed herdr-core and a mock agent; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "Herdline 0.6.87 (Experimental)\n\n- Sending an image from the composer now clears the draft once OMP has received it. Previously, OMP's leading [Image #N, WxH] marker made Herdline treat the turn as not landed and keep the draft.\n- Notifications use one fixed neutral Mono app identity on every launcher icon choice. Notifications no longer carry a large icon. Your launcher icon choice is unchanged. Status glyphs and privacy are unchanged.\n\nKnown issue: after upgrading from an earlier version, the notification card may keep showing the previous app icon. The cause is not yet confirmed; it is under investigation. A fresh install shows the Mono icon.\n\nVerification: focused emulator QA (Android 17, API 37):\n- the 0.6.87 (10132) image-send cleanup passed;\n- on 10133, a fresh-install notification shows the Mono icon, with no large icon on any notification;\n- the notification icon does not change with the selected launcher icon (Dusk checked).\nThis is not a full or physical-phone QA pass. Samsung devices and the Done notification were not tested. The signed release runtime was not separately tested."
+      "en": "- Approvals start with nothing chosen: pick Allow once, Deny or Other, then Submit. Destructive commands are marked; Hide is a collapse icon.\n- While the agent works, Stop sits on the Working line; with text typed, the main button steers the current run.\n- Offline and restart reasons show inside the composer, and the header says Offline.\n- Model and context chips are spaced and easier to tap; context reads \"4% · 200K\".\n- New terminal key bar: two pages of larger keys, a keyboard show/hide key, and visible Ctrl/Alt/Shift latch. Your key list is kept.",
+      "zh": "- 审批默认不预选：先选择\"允许一次\"、\"拒绝\"或\"其他\"，再提交。危险命令会被标出；\"隐藏\"改为折叠图标。\n- 代理工作时，\"停止\"位于\"工作中\"一行；输入文字后，主按钮用于引导当前运行。\n- 离线和需要重启的原因显示在输入框内，标题栏显示\"离线\"。\n- 模型和上下文标签间距更大、更易点按；上下文显示为\"4% · 200K\"。\n- 新的终端按键栏：两页更大的按键、显示/隐藏键盘键，以及可见的 Ctrl/Alt/Shift 锁定状态。你的按键列表会保留。"
     }
   }
 }
