@@ -54,8 +54,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import io.github.erikfrish.herdline.core.shortPlace
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -123,10 +125,6 @@ import io.github.erikfrish.herdline.ui.session.spokenTab
 import io.github.erikfrish.herdline.data.SessionKey
 import io.github.erikfrish.herdline.data.SessionPlace
 import io.github.erikfrish.herdline.core.paneWhere
-import kotlinx.coroutines.launch
-
-/** The search field's index in the hosts list, after the update banner. */
-private const val SEARCH_ITEM = 1
 
 /** Where the nodes screen can send the user. */
 interface NodesNavigation {
@@ -151,7 +149,6 @@ fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation) {
     var deleting by remember { mutableStateOf<Node?>(null) }
     var help by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
-    val scope = rememberCoroutineScope()
     // Measured, not assumed: a larger font scale makes Add node taller than 56 dp.
     var fabHeight by remember { mutableStateOf(56.dp) }
     val density = LocalDensity.current
@@ -292,7 +289,7 @@ fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation) {
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            listOf(connection.node.title, view?.paneWhere(agent.pane).orEmpty())
+                            listOf(connection.node.title, shortPlace(view?.paneWhere(agent.pane).orEmpty()))
                                 .filter { it.isNotEmpty() }
                                 .joinToString(" · "),
                             style = MaterialTheme.typography.bodySmall,
@@ -326,16 +323,6 @@ fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation) {
             item(key = "more:header") { SectionHeader(stringResource(R.string.section_more)) }
             item(key = "more") {
                 Group {
-                    ItemRow(
-                        stringResource(R.string.search_nodes),
-                        onClick = {
-                            searching = true
-                            scope.launch { list.animateScrollToItem(SEARCH_ITEM) }
-                        },
-                        leading = { Icon(Icons.Default.Search, null) },
-                        modifier = Modifier.testTag("footer:search"),
-                    )
-                    GlassDivider()
                     ItemRow(
                         stringResource(R.string.import_ssh_config),
                         onClick = navigation::importConfig,
@@ -661,11 +648,13 @@ private fun NodeCard(
  * the pane the user last looked at. Tapping it re-attaches without a second
  * tap on the host card.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ReturnCard(connection: Connection, saved: SessionPlace?, onOpen: () -> Unit) {
     val view = connection.view.collectAsState().value
     val state = connection.state.collectAsState().value
     val host = connection.node.title
+    var details by remember { mutableStateOf(false) }
     val tabId = view?.let { shown -> sessionEntry(shown, saved)?.tab ?: shown.focusedTab }
     val place = tabId?.let { view.spokenTab(it, host) }
     val title = place?.title ?: host
@@ -678,7 +667,7 @@ private fun ReturnCard(connection: Connection, saved: SessionPlace?, onOpen: () 
             .clip(GroupShape)
             // The same card surface as the node groups below, so it reads as a card, not loose text.
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .clickable(onClick = onOpen)
+            .combinedClickable(onClick = onOpen, onLongClick = { details = true })
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -693,7 +682,7 @@ private fun ReturnCard(connection: Connection, saved: SessionPlace?, onOpen: () 
                 Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text(
-                listOfNotNull(place?.workspace, host).distinct().joinToString(" · "),
+                shortPlace(listOfNotNull(place?.workspace, host).distinct().joinToString(" · ")),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -708,5 +697,13 @@ private fun ReturnCard(connection: Connection, saved: SessionPlace?, onOpen: () 
             is Connection.State.SettingUp -> Pill(stringResource(R.string.herdr_setup_pill), MaterialTheme.colorScheme.secondary, dot = true)
             else -> {}
         }
+    }
+    if (details) {
+        AlertDialog(
+            onDismissRequest = { details = false },
+            confirmButton = { TextButton(onClick = { details = false }) { Text(stringResource(R.string.close)) } },
+            title = { Text(title) },
+            text = { Text(listOfNotNull(place?.workspace, host).distinct().joinToString("\n")) },
+        )
     }
 }

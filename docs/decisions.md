@@ -937,6 +937,26 @@ create opens the exact returned root tab; with focus off, only an explicit
 Open navigates there. Runtime acceptance is recorded per candidate rather
 than inferred from compilation or these decisions.
 
+## Slash commands from Chat
+
+A `/command` from the composer is not a message. OMP's public extension API
+has no call that runs one (`sendUserMessage` skips command handling, and a
+built-in exists only in the TUI's submit path), so the hook's `run_command`
+op puts the line into OMP's composer and presses Enter, which is what typing
+it does. OMP's `input` event proves it was taken, and the op answers then.
+Chat settles the send on that answer, never on a user entry in the history,
+and a session-changing command (`/new`, `/resume`, `/fork`) leaves an empty
+draft that follows the pane's new session, with no restart notice.
+
+The op refuses what would not run as a command: an unknown name (it would
+reach the model as text), a command that needs the terminal itself
+(`omp_terminal_only` in the contract), a draft or dialog already in the
+terminal, and, for a command that sends a prompt, a working agent; an
+extension command runs at any time. Pi has no composer to press: its
+extension commands run through `sendUserMessage` with command expansion and
+the rest is `unsupported`. `unsupported`, from an older extension too, makes
+Chat type the command into the pane, settled on the pane's receipt alone.
+
 ## Verified against
 
 These were checked against OMP 18.18.3 in a test Herdr session:

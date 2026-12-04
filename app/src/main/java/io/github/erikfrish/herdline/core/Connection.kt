@@ -620,6 +620,12 @@ class Connection internal constructor(
         deliverAs: String,
     ): IngressSend = ingress.send(target, id, text, attachments, deliverAs)
 
+    /**
+     * Runs slash command [name] with [args] on exactly [target]'s instance through OMP's own submit
+     * path. Only [CommandRun.Unsupported] lets the caller type it into the pane instead, as a command.
+     */
+    suspend fun ingressCommand(target: ComposerTarget, name: String, args: String): CommandRun = ingress.command(target, name, args)
+
     /** What OMP recorded for request [id]; asks without sending anything. */
     suspend fun ingressStatus(target: ComposerTarget, id: String): Result<IngressSend> = ingress.status(target, id)
 

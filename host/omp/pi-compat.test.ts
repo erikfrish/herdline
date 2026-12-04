@@ -31,8 +31,10 @@ async function setup() {
 	const pi = {
 		on: (name: string, handler: Handler) => handlers.set(name, [...(handlers.get(name) ?? []), handler]),
 		appendEntry: (customType: string, data: unknown) => entries.push({ type: "custom", customType, data }),
-		sendUserMessage: (content: unknown, options: { deliverAs?: string } = {}) => {
+		sendUserMessage: (content: unknown, options: { deliverAs?: string; expandPromptTemplates?: boolean } = {}) => {
 			state.sent.push({ content, options });
+			// A command Pi runs at once: no turn, no queue.
+			if (options.expandPromptTemplates) return;
 			const text = messageText(content);
 			void (async () => {
 				await fire("input", { text, source: "extension", streamingBehavior: state.idle ? undefined : options.deliverAs });
@@ -42,7 +44,10 @@ async function setup() {
 				} else state.pending++;
 			})();
 		},
-		getCommands: () => [{ name: "review", description: "Review", source: "prompt" }],
+		getCommands: () => [
+			{ name: "review", description: "Review", source: "prompt" },
+			{ name: "hello", description: "Say hello", source: "extension" },
+		],
 		setModel: async (model: (typeof MODELS)[number]) => ((state.model = model), true),
 		getThinkingLevel: () => state.thinking,
 		setThinkingLevel: (level: string) => void (state.thinking = level),
@@ -85,7 +90,7 @@ async function setup() {
 
 test("pi's sidecar offers exactly what its API supports", async () => {
 	const s = await setup();
-	expect(s.sidecar.caps).toEqual(["send_basic", "steer_basic", "commands", "models", "set_model", "set_thinking", "context", "ask_dialogs", "ask_answer", "ask_cancel"]);
+	expect(s.sidecar.caps).toEqual(["send_basic", "steer_basic", "commands", "models", "set_model", "set_thinking", "context", "ask_dialogs", "ask_answer", "ask_cancel", "run_command"]);
 	expect(s.sidecar.ops).toEqual(["abort"]);
 	expect(s.sidecar.unsupported).toContain("getQueuedMessages");
 });
@@ -127,7 +132,8 @@ test("a send while pi works is a steer, accepted once pi shows it pending", asyn
 	const s = await setup();
 	s.state.idle = false;
 	const reply = await s.ask({ op: "send_basic", text: "steer me", deliverAs: "steer" }, ID);
-	expect(reply).toMatchObject({ id: ID, outcome: "accepted", state: { idle: false, queued: [] } });
+	// The basic profile lists the steers it sent itself until pi shows them in the session.
+	expect(reply).toMatchObject({ id: ID, outcome: "accepted", state: { idle: false, queued: [{ requestId: ID, text: "steer me", queue: "steering" }] } });
 	expect(s.state.sent).toEqual([{ content: "steer me", options: { deliverAs: "steer" } }]);
 	// A prompt into a working agent is refused, as the basic profile says.
 	expect(await s.ask({ op: "send_basic", text: "x", deliverAs: "prompt" })).toMatchObject({ outcome: "refused", reason: "agent_working" });
@@ -168,7 +174,18 @@ test("models, thinking and context come from pi's registry, current model and le
 	expect(await s.ask({ op: "set_thinking", level: "xhigh" })).toMatchObject({ ok: true, thinking: "xhigh" });
 	expect(await s.ask({ op: "set_thinking", level: "minimal" })).toMatchObject({ ok: false, reason: "bad_level" });
 	expect(await s.ask({ op: "context" })).toMatchObject({ ok: true, context: { tokens: 10, contextWindow: 1000 } });
-	expect(await s.ask({ op: "commands" })).toMatchObject({ ok: true, commands: [{ name: "review", source: "prompt" }] });
+	expect(await s.ask({ op: "commands" })).toMatchObject({ ok: true, commands: [{ name: "review", source: "prompt" }, { name: "hello", source: "extension" }] });
+});
+
+test("run_command: pi runs an extension command through its own expansion, and leaves the rest to the pane", async () => {
+	const s = await setup();
+	expect(await s.ask({ op: "run_command", name: "hello", args: "there" })).toEqual({ id: OTHER, ok: true });
+	expect(s.state.sent).toEqual([{ content: "/hello there", options: { expandPromptTemplates: true } }]);
+	// A prompt command or a built-in is not Pi's to run from here: the pane takes it, as with an older hook.
+	expect(await s.ask({ op: "run_command", name: "review" })).toEqual({ id: OTHER, ok: false, reason: "unsupported" });
+	expect(await s.ask({ op: "run_command", name: "compact" })).toEqual({ id: OTHER, ok: false, reason: "unsupported" });
+	expect(await s.ask({ op: "run_command", name: "nothing" })).toEqual({ id: OTHER, ok: false, reason: "unknown_command" });
+	expect(s.state.sent).toHaveLength(1);
 });
 
 test("a select dialog an extension opens is answered from the phone, and closes the terminal's", async () => {

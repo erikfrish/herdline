@@ -33,11 +33,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -89,6 +93,9 @@ internal fun rememberOutage(
     return outage
 }
 
+/** Whether the session's outage strip is up, so the composer does not say the same loss again. */
+internal val LocalOutageStrip = androidx.compose.runtime.compositionLocalOf { false }
+
 /** M3's emphasized-decelerate curve, as AgentBanner slides in with. */
 private val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 
@@ -110,6 +117,7 @@ private val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 internal fun OutageStrip(
     title: String,
     detail: String?,
+    reason: String? = null,
     retrying: Boolean,
     onRetry: (() -> Unit)?,
     onDismiss: (() -> Unit)?,
@@ -117,6 +125,7 @@ internal fun OutageStrip(
     tag: String = "outage",
 ) {
     val motion = motionAllowed()
+    var showReason by remember { mutableStateOf(false) }
     val shown = remember { MutableTransitionState(!motion).apply { targetState = true } }
     AnimatedVisibility(
         visibleState = shown,
@@ -130,11 +139,18 @@ internal fun OutageStrip(
         Surface(
             color = MaterialTheme.colorScheme.errorContainer,
             contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            // Laid over the transcript: the shadow separates the strip from the messages scrolling under it.
+            shadowElevation = 3.dp,
             modifier = Modifier.fillMaxWidth().testTag(tag),
         ) {
+            val edge = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.25f)
             Row(
                 // Without buttons the words keep the start's 16 dp from the edge too.
-                Modifier.heightIn(min = 48.dp).padding(start = 16.dp, end = if (onRetry == null && onDismiss == null) 16.dp else 4.dp),
+                Modifier
+                    // A hairline under the strip: a shadow alone does not show on a dark page.
+                    .drawBehind { drawRect(edge, topLeft = Offset(0f, size.height - 1.dp.toPx()), size = Size(size.width, 1.dp.toPx())) }
+                    .heightIn(min = 48.dp)
+                    .padding(start = 16.dp, end = if (onRetry == null && onDismiss == null) 16.dp else 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -179,6 +195,11 @@ internal fun OutageStrip(
                         }
                     }
                 }
+                if (reason != null) {
+                    TextButton(onClick = { showReason = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("$tag:details")) {
+                        Text(stringResource(R.string.outage_details))
+                    }
+                }
                 if (onRetry != null) {
                     TextButton(
                         onClick = onRetry,
@@ -204,6 +225,14 @@ internal fun OutageStrip(
                 }
             }
         }
+    }
+    if (showReason && reason != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showReason = false },
+            confirmButton = { TextButton(onClick = { showReason = false }) { Text(stringResource(R.string.close)) } },
+            title = { Text(stringResource(R.string.outage_details)) },
+            text = { Text(reason) },
+        )
     }
 }
 

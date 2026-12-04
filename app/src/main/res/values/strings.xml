@@ -52,17 +52,17 @@
     <string name="settings">Settings</string>
     <string name="keys">Keys &amp; certificates</string>
     <string name="known_hosts">Known hosts</string>
-    <string name="nodes">Nodes</string>
+    <string name="nodes">Hosts</string>
     <string name="no_group">No group</string>
     <string name="ungrouped">Ungrouped</string>
-    <string name="search_nodes">Search nodes</string>
-    <string name="add_node">Add node</string>
-    <string name="edit_node">Edit node</string>
+    <string name="search_nodes">Search hosts</string>
+    <string name="add_node">Add host</string>
+    <string name="edit_node">Edit host</string>
     <string name="delete_node_title">Delete %1$s?</string>
-    <string name="delete_node_text">Only the saved node is removed. Herdr and everything running on the host are untouched; nodes that jumped through it will connect directly.</string>
-    <string name="no_nodes_title">No nodes yet</string>
+    <string name="delete_node_text">Only the saved host is removed. Herdr and everything running on the host are untouched; hosts that jumped through it will connect directly.</string>
+    <string name="no_nodes_title">No hosts yet</string>
     <string name="no_nodes_text">Add a host that runs Herdr, or import the hosts in your ~/.ssh/config.</string>
-    <string name="no_matches">No nodes match</string>
+    <string name="no_matches">No hosts match</string>
     <string name="clear">Clear</string>
     <string name="via_jump">via %1$s</string>
     <string name="certificate">Certificate</string>
@@ -87,7 +87,7 @@
     <string name="identity">Key</string>
     <string name="jump_host">Jump host</string>
     <string name="jump_none">None (connect directly)</string>
-    <string name="jump_help">Herdline connects to the jump host first and reaches this node through it, as ssh -J does. Jump hosts can have jump hosts of their own.</string>
+    <string name="jump_help">Herdline connects to the jump host first and reaches this host through it, as ssh -J does. Jump hosts can have jump hosts of their own.</string>
     <string name="group">Group</string>
     <string name="group_help">Type a new group, pick one from the list, or leave blank.</string>
     <string name="keepalive">Keepalive (seconds)</string>
@@ -100,7 +100,7 @@
     <string name="password_saved_help">A password is saved. Type a new one to replace it.</string>
     <string name="password_unsaved_help">Saved encrypted on this device. Leave blank to be asked each time you connect.</string>
     <string name="forget_password">Forget saved password</string>
-    <string name="route_missing_jump">The jump host of %1$s was deleted. Edit the node to choose another.</string>
+    <string name="route_missing_jump">The jump host of %1$s was deleted. Edit the host to choose another.</string>
     <string name="route_loop">The jump hosts of %1$s form a loop.</string>
     <string name="route_too_long">A route may have at most %1$d hops.</string>
     <string name="key_unreadable">A key on this route could not be read. Check Keys &amp; certificates.</string>
@@ -183,7 +183,7 @@
     <string name="close_pane_text">Herdr ends the program running in it.</string>
     <string name="close_workspace_title">Close workspace “%1$s”?</string>
     <string name="close_workspace_text">Herdr ends every program in its tabs. The files on disk are not touched.</string>
-    <string name="import_help">Paste your OpenSSH client configuration or choose the file. Each Host alias becomes a node; ProxyJump becomes jump hosts. Keys named by IdentityFile stay on the computer: import them under Keys &amp; certificates.</string>
+    <string name="import_help">Paste your OpenSSH client configuration or choose the file. Each Host alias becomes a host; ProxyJump becomes jump hosts. Keys named by IdentityFile stay on the computer: import them under Keys &amp; certificates.</string>
     <string name="choose_file">Choose file</string>
     <string name="import_unreadable">That file could not be read.</string>
     <string name="import_default_user">User for hosts without one</string>
@@ -195,12 +195,12 @@
     <string name="import_skipped">Not applied: %1$s</string>
     <string name="import_group">ssh config</string>
     <plurals name="import_nodes">
-        <item quantity="one">Import %1$d node</item>
-        <item quantity="other">Import %1$d nodes</item>
+        <item quantity="one">Import %1$d host</item>
+        <item quantity="other">Import %1$d hosts</item>
     </plurals>
     <string name="import_none">No Host aliases found.</string>
     <string name="device_key_name">This device</string>
-    <string name="keys_help">Keys sign you in to nodes. The device key was generated on this device; imported keys are decrypted once and stored encrypted by the Android Keystore. Attach an OpenSSH certificate to a key for hosts that trust a user CA.</string>
+    <string name="keys_help">Keys sign you in to hosts. The device key was generated on this device; imported keys are decrypted once and stored encrypted by the Android Keystore. Attach an OpenSSH certificate to a key for hosts that trust a user CA.</string>
     <string name="identities">Keys</string>
     <string name="add_key">Add key</string>
     <string name="generate_key">Generate a new key</string>
@@ -217,8 +217,8 @@
     <string name="attach_certificate">Attach certificate</string>
     <string name="manage_certificate">Certificate</string>
     <plurals name="used_by_nodes">
-        <item quantity="one">Used by %1$d node</item>
-        <item quantity="other">Used by %1$d nodes</item>
+        <item quantity="one">Used by %1$d host</item>
+        <item quantity="other">Used by %1$d hosts</item>
     </plurals>
     <string name="certificate_valid">Certificate valid</string>
     <string name="certificate_invalid">Certificate expired or mismatched</string>
@@ -270,12 +270,12 @@
     <string name="help">Help</string>
     <string name="visit_website">Open on GitHub</string>
     <plurals name="attached_hosts">
-        <item quantity="one">Attached to %d node</item>
-        <item quantity="other">Attached to %d nodes</item>
+        <item quantity="one">Attached to %d host</item>
+        <item quantity="other">Attached to %d hosts</item>
     </plurals>
     <plurals name="node_count">
-        <item quantity="one">%1$d node</item>
-        <item quantity="other">%1$d nodes</item>
+        <item quantity="one">%1$d host</item>
+        <item quantity="other">%1$d hosts</item>
     </plurals>
     <string name="chat_claude_hook_hint">Answer Claude\'s permission prompts from the phone</string>
     <string name="chat_gemini_launcher_hint">Read Gemini\'s sessions in Chat</string>

@@ -8,8 +8,8 @@
     <string name="hc_reason_terminal_lost">This pane’s terminal is gone on the host, so there is nothing to type into. Close the pane.</string>
     <string name="hc_reason_terminal_finished">The program in this pane has ended, so there is nothing to type into. Close the pane, or open a new tab.</string>
     <string name="hc_reason_terminal_starting">herdr-core has not started this pane’s program yet. Typing turns on once it runs.</string>
-    <string name="hc_reason_unsupported_backend">Not supported by this node’s server type, so nothing was done.</string>
-    <string name="hc_reason_invalid_session">herdr-core refuses this node’s hc session name. Edit the node and choose another, or leave it empty for the default session.</string>
+    <string name="hc_reason_unsupported_backend">Not supported by this host’s server type, so nothing was done.</string>
+    <string name="hc_reason_invalid_session">herdr-core refuses this host’s session name. Edit the host and choose another, or leave it empty for the default session.</string>
     <string name="hc_reason_core_restarted">herdr-core restarted on the host. Panes were read afresh; the phone’s own choices of pane were dropped.</string>
     <string name="hc_reason_conflict">The workspace changed on the host at the same time, so this change was not made. Try again.</string>
     <string name="hc_reason_uncertain">The link dropped before herdr-core answered: this change may or may not have been made. Check before trying again.</string>
@@ -20,7 +20,7 @@
     <!-- herdr-core connection states. -->
     <string name="host_state_no_core">herdr-core not found</string>
     <string name="hc_missing_title">No herdr-core on the host</string>
-    <string name="hc_missing_text">No herdr-core answered on this host for this node’s hc session.\n\nInstall herdr-core on the host yourself, then tap Reconnect. Herdline does not install it.</string>
+    <string name="hc_missing_text">No herdr-core answered on this host for this session.\n\nInstall herdr-core on the host yourself, then tap Reconnect. Herdline does not install it.</string>
     <string name="hc_incompatible_title">Update herdr-core on the host</string>
     <string name="hc_incompatible_text">herdr-core on this host is %1$s, which Herdline cannot use.\n\nUpdate herdr-core on the host yourself, then tap Reconnect. Herdline does not update it.</string>
 

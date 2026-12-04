@@ -16,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
@@ -47,6 +48,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Badge
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -86,11 +88,13 @@ import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
@@ -195,13 +199,16 @@ internal fun AgentLabel(colors: ChatColors, tabTitle: String?, agent: String) {
     )
 }
 
+/** Whether a reply carries the "⋯" button: the newest does, and so does any with no metrics line to long-press, so Copy and Quote stay reachable. */
+internal fun replyHasMore(metrics: String?, last: Boolean): Boolean = last || metrics == null
+
 /**
- * The quiet line under a finished reply: Copy (the turn's text with its
- * Markdown), and for the newest reply its recorded model and, when it cost
- * anything, its cost ([meta]).
+ * Under a finished reply: its time and duration, small and quiet ([metrics]). A long press on that line, or the
+ * one "⋯" the newest reply ([last]) carries, opens the rest: the full [details], Copy (the turn's text with its
+ * Markdown), Quote, and for the newest reply its recorded model and, when it cost anything, its cost ([meta]).
  */
 @Composable
-internal fun CopyReply(reply: String, colors: ChatColors, meta: ChatFooterData? = null, onQuote: ((String) -> Unit)? = null, metrics: String? = null) {
+internal fun CopyReply(reply: String, colors: ChatColors, meta: ChatFooterData? = null, onQuote: ((String) -> Unit)? = null, metrics: String? = null, details: String? = null, last: Boolean = false) {
     val context = LocalContext.current
     val facts = remember(meta) {
         listOfNotNull(
@@ -210,47 +217,67 @@ internal fun CopyReply(reply: String, colors: ChatColors, meta: ChatFooterData? 
         ).joinToString(" · ").ifEmpty { null }
     }
     val tick = rememberTick()
+    var open by remember { mutableStateOf(false) }
     // The tap answers in place: a check and "Copied" for a moment, then Copy again.
     var copied by remember { mutableStateOf(0) }
     LaunchedEffect(copied) { if (copied > 0) { kotlinx.coroutines.delay(1500); copied = 0 } }
+    val toggle = { tick(); open = !open }
+    val moreLabel = stringResource(R.string.chat_reply_more)
     Column {
-    metrics?.let {
-        Text(
-            it, style = ChatType.meta.copy(color = colors.dim, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 11.sp), maxLines = 2,
-            modifier = Modifier.padding(start = 4.dp, top = 4.dp).testTag("chat:reply_metrics"),
-        )
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Row(
-            Modifier
-                .heightIn(min = 48.dp)
-                .clip(CircleShape)
-                .clickable(role = Role.Button) {
-                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("reply", reply))
-                    tick()
-                    copied++
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            metrics?.let {
+                Text(
+                    it, style = ChatType.meta.copy(color = colors.dim, fontSize = 12.sp), maxLines = 1,
+                    modifier = Modifier
+                        .padding(start = 4.dp, top = 4.dp, bottom = 4.dp)
+                        .pointerInput(Unit) { detectTapGestures(onLongPress = { toggle() }) }
+                        .semantics { onLongClick(moreLabel) { toggle(); true } }
+                        .testTag("chat:reply_metrics"),
+                )
+            }
+            if (replyHasMore(metrics, last)) {
+                Spacer(Modifier.weight(1f))
+                QuietAction(Icons.Default.MoreVert, moreLabel, colors, "chat:reply_more") { toggle() }
+            }
+        }
+        AnimatedVisibility(open) {
+            Column {
+                details?.let {
+                    Text(it, style = ChatType.meta.copy(color = colors.dim, fontSize = 12.sp), maxLines = 3, modifier = Modifier.padding(start = 4.dp, bottom = 2.dp).testTag("chat:reply_details"))
                 }
-                .padding(horizontal = 4.dp)
-                .testTag("chat:copy_reply"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            androidx.compose.animation.AnimatedContent(copied > 0, label = "copied") { done ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (done) Icon(Icons.Default.Check, null, Modifier.size(15.dp), tint = colors.done)
-                    else Icon(CopyIcon, null, Modifier.size(15.dp), tint = colors.muted)
-                    Text(stringResource(if (done) R.string.chat_copied else R.string.chat_copy), style = ChatType.action.copy(color = colors.muted))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button) {
+                                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("reply", reply))
+                                tick()
+                                copied++
+                            }
+                            .padding(horizontal = 4.dp)
+                            .testTag("chat:copy_reply"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        androidx.compose.animation.AnimatedContent(copied > 0, label = "copied") { done ->
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (done) Icon(Icons.Default.Check, null, Modifier.size(15.dp), tint = colors.done)
+                                else Icon(CopyIcon, null, Modifier.size(15.dp), tint = colors.muted)
+                                Text(stringResource(if (done) R.string.chat_copied else R.string.chat_copy), style = ChatType.action.copy(color = colors.muted))
+                            }
+                        }
+                    }
+                    onQuote?.let { quote -> QuietAction(QuoteIcon, stringResource(R.string.chat_quote), colors, "chat:quote") { tick(); quote(quoted(reply)) } }
+                    facts?.let {
+                        Text(
+                            it, style = ChatType.meta.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = 8.dp).testTag("chat:reply_meta"),
+                        )
+                    }
                 }
             }
         }
-        onQuote?.let { quote -> QuietAction(QuoteIcon, stringResource(R.string.chat_quote), colors, "chat:quote") { tick(); quote(quoted(reply)) } }
-        facts?.let {
-            Text(
-                it, style = ChatType.meta.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 8.dp).testTag("chat:reply_meta"),
-            )
-        }
-    }
     }
 }
 
@@ -270,22 +297,34 @@ private fun QuietAction(icon: androidx.compose.ui.graphics.vector.ImageVector, l
 }
 
 /**
- * Under the user's newest message: Copy, and Edit, which puts its text back
- * in the composer to change and send again; nothing is sent by the tap.
+ * Under a user message a long press opened: Copy, and, while the message is not still in flight ([onPrefill] is
+ * null then), Edit, which puts its text back in the composer to change and send again; nothing is sent by the tap.
  */
 @Composable
-private fun UserActions(text: String, colors: ChatColors, onPrefill: (String) -> Unit) {
+private fun UserActions(text: String, colors: ChatColors, onPrefill: ((String) -> Unit)?, selecting: Boolean, onSelect: () -> Unit) {
     val context = LocalContext.current
     val tick = rememberTick()
     var copied by remember { mutableStateOf(0) }
     LaunchedEffect(copied) { if (copied > 0) { kotlinx.coroutines.delay(1500); copied = 0 } }
-    Row(Modifier.testTag("chat:user_actions")) {
+    Row(Modifier.testTag("chat:user_actions"), verticalAlignment = Alignment.CenterVertically) {
         QuietAction(if (copied > 0) Icons.Default.Check else CopyIcon, stringResource(if (copied > 0) R.string.chat_copied else R.string.chat_copy), colors, "chat:copy_user") {
             context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("message", text))
             tick()
             copied++
         }
-        QuietAction(Icons.Default.Edit, stringResource(R.string.chat_edit_message), colors, "chat:edit_user") { tick(); onPrefill(text) }
+        if (onPrefill != null) QuietAction(Icons.Default.Edit, stringResource(R.string.chat_edit_message), colors, "chat:edit_user") { tick(); onPrefill(text) }
+        val select = stringResource(if (selecting) R.string.chat_select_done else R.string.chat_select_text)
+        Box(
+            Modifier
+                .heightIn(min = 48.dp)
+                .clip(CircleShape)
+                .clickable(role = Role.Button) { tick(); onSelect() }
+                .padding(horizontal = 10.dp)
+                .testTag("chat:select_user"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(select, style = ChatType.action.copy(color = colors.muted))
+        }
     }
 }
 
@@ -385,8 +424,12 @@ internal fun LatestPill(count: Int, colors: ChatColors, modifier: Modifier, comp
  * OMP took it in, [below] what is still unknown about it.
  */
 @Composable
-private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifier: Modifier = Modifier, pale: Boolean = false, tag: String = "chat:user", above: String? = null, below: String? = null, images: List<TranscriptImage> = emptyList(), actions: (@Composable () -> Unit)? = null) {
+private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifier: Modifier = Modifier, pale: Boolean = false, tag: String = "chat:user", above: String? = null, below: String? = null, images: List<TranscriptImage> = emptyList(), actions: (@Composable (selecting: Boolean, toggleSelect: () -> Unit) -> Unit)? = null) {
     // The row ends on the prose edge, so a bubble never sits far right of the reply.
+    var actionsOpen by remember { mutableStateOf(false) }
+    var selecting by remember { mutableStateOf(false) }
+    val tick = rememberTick()
+    val actionsLabel = stringResource(R.string.chat_message_actions)
     BoxWithConstraints(modifier.widthIn(max = ProseMaxWidth).fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
         // The small corner points at the end edge, where the turn sits; it mirrors in RTL.
         val shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomEnd = 6.dp, bottomStart = 18.dp)
@@ -400,10 +443,17 @@ private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifie
                     .clip(shape)
                     .background(colors.userBubble)
                     .border(1.dp, colors.bubbleEdge, shape)
+                    .let { m ->
+                        // One gesture, one menu: the bubble's own actions answer a long press, and its text is
+                        // selectable only after "Select text", so the system toolbar never opens over them.
+                        if (actions == null || selecting) m
+                        else m.pointerInput(Unit) { detectTapGestures(onLongPress = { tick(); actionsOpen = !actionsOpen }) }
+                            .semantics { onLongClick(actionsLabel) { actionsOpen = !actionsOpen; true } }
+                    }
                     .padding(horizontal = 16.dp, vertical = 10.dp)
                     .testTag(tag),
             ) {
-                Markdown(text, colors, dense = dense)
+                Markdown(text, colors, dense = dense, selectable = actions == null || selecting)
             }
             if (images.isNotEmpty()) {
                 Row(Modifier.padding(top = 6.dp).widthIn(max = bubbleWidth).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -411,7 +461,7 @@ private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifie
                 }
             }
             below?.let { Text(it, style = ChatType.meta.copy(color = colors.muted), modifier = Modifier.padding(top = 4.dp).testTag("chat:outgoing_doubt")) }
-            actions?.invoke()
+            if (actionsOpen) actions?.invoke(selecting) { selecting = !selecting }
         }
     }
 }
@@ -436,7 +486,7 @@ internal fun ChatRow(item: ChatItem, colors: ChatColors, expanded: MutableMap<St
         // The row ends on the prose edge, so a bubble never sits far right of the reply.
         is ChatItem.User -> UserBubble(
             item.text, colors, dense, images = item.images,
-            actions = onPrefill?.takeIf { item.text.isNotBlank() }?.let { prefill -> { UserActions(item.text, colors, prefill) } },
+            actions = item.text.takeIf { it.isNotBlank() }?.let { text -> { selecting, toggle -> UserActions(text, colors, onPrefill, selecting, toggle) } },
             // Already in the history: how OMP took it in, never a queue it still waits in.
             above = item.steer?.let { stringResource(if (it == TranscriptSteer.Live) R.string.chat_steer_live else R.string.chat_steer_steering) },
         )
@@ -1211,7 +1261,8 @@ internal fun DetachedStrip(detachment: TranscriptDetachment, checking: Boolean, 
     Surface(
         color = MaterialTheme.colorScheme.secondaryContainer,
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        modifier = Modifier.fillMaxWidth().testTag("chat:detached"),
+        shadowElevation = 3.dp,
+        modifier = Modifier.fillMaxWidth().zIndex(1f).testTag("chat:detached"),
     ) {
         Row(
             Modifier.heightIn(min = 48.dp).padding(start = if (dense) 12.dp else 16.dp, end = 4.dp),

@@ -54,8 +54,15 @@ fun metricDuration(ms: Long): String {
     }
 }
 
-/** `16:50 · Δ 20m16s · in 2.9K · out 1.8K · cache 235K · ttft 7.8s · 95.7 tok/s`; unknown parts left out, null with nothing to say. */
-fun metricsLine(m: ReplyMetrics, zone: ZoneId = ZoneId.systemDefault()): String? {
+/**
+ * The line under a reply. By default just the time and how long it took (`16:50 · 20m16s`); [full] adds the tokens:
+ * `16:50 · Δ 20m16s · in 2.9K · out 1.8K · cache 235K · ttft 7.8s · 95.7 tok/s`; unknown parts left out, null with nothing to say.
+ */
+fun metricsLine(m: ReplyMetrics, zone: ZoneId = ZoneId.systemDefault(), full: Boolean = false): String? {
+    if (!full) {
+        val took = m.durationMs?.takeIf { it > 0 }?.let(::metricDuration) ?: return null
+        return (listOfNotNull(clock(m, zone)) + took).joinToString(" · ")
+    }
     val tps = m.tokensPerSecond
     val said = m.input > 0 || m.output > 0
     val facts = listOfNotNull(
@@ -66,11 +73,13 @@ fun metricsLine(m: ReplyMetrics, zone: ZoneId = ZoneId.systemDefault()): String?
         m.ttftMs?.takeIf { it > 0 }?.let { "ttft ${metricDuration(it)}" },
         tps?.let { (if (it >= 100) Math.round(it).toString() else "%.1f".format(Locale.ROOT, it)) + " tok/s" },
     )
-    // A bare time says nothing the message doesn't already.
-    if (facts.isEmpty()) return null
-    val time = m.at?.let { java.time.format.DateTimeFormatter.ofPattern("HH:mm").format(Instant.ofEpochMilli(it).atZone(zone)) }
-    return (listOfNotNull(time) + facts).joinToString(" · ")
+    // A bare time says nothing the message doesn't already, and a bare duration only repeats the short line.
+    if (facts.size == 1 && m.durationMs?.let { it > 0 } == true || facts.isEmpty()) return null
+    return (listOfNotNull(clock(m, zone)) + facts).joinToString(" · ")
 }
+
+private fun clock(m: ReplyMetrics, zone: ZoneId): String? =
+    m.at?.let { java.time.format.DateTimeFormatter.ofPattern("HH:mm").format(Instant.ofEpochMilli(it).atZone(zone)) }
 
 private fun sum(usages: List<TranscriptUsage>, at: Long?): ReplyMetrics? {
     if (usages.isEmpty()) return null
@@ -100,7 +109,7 @@ fun turnMetrics(entries: List<TranscriptEntry>): List<ReplyMetrics?> {
 }
 
 /** Each reply's metrics line by the key [turnReplies] gives it. */
-fun replyMetricLines(lines: List<ChatLine>, entries: List<TranscriptEntry>, zone: ZoneId = ZoneId.systemDefault()): Map<String, String> {
+fun replyMetricLines(lines: List<ChatLine>, entries: List<TranscriptEntry>, zone: ZoneId = ZoneId.systemDefault(), full: Boolean = false): Map<String, String> {
     val turns = turnMetrics(entries)
     val out = HashMap<String, String>()
     var turn = 0
@@ -108,7 +117,7 @@ fun replyMetricLines(lines: List<ChatLine>, entries: List<TranscriptEntry>, zone
         val item = (line as? ChatLine.Single)?.item
         if (item is ChatItem.User) turn++
         val next = (lines.getOrNull(i + 1) as? ChatLine.Single)?.item
-        if (i == lines.lastIndex || next is ChatItem.User) turns.getOrNull(turn)?.let { m -> metricsLine(m, zone)?.let { out[line.key] = it } }
+        if (i == lines.lastIndex || next is ChatItem.User) turns.getOrNull(turn)?.let { m -> metricsLine(m, zone, full)?.let { out[line.key] = it } }
     }
     return out
 }

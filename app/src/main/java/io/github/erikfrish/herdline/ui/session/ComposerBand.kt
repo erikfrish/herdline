@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.input.pointer.pointerInput
@@ -237,7 +238,14 @@ internal fun ComposerBand(
         .heightIn(min = fit.bandMin.dp, max = if (tspBar == null) fit.bandMax.dp else androidx.compose.ui.unit.Dp.Infinity)
         .clip(shape)
         // A held draft's field is read-only and looks it (R1).
-        .background(if (locked) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+        // Light: the surface itself (white), so the composer stands off the page; dark keeps its faint lift.
+        .background(
+            when {
+                locked -> MaterialTheme.colorScheme.surfaceContainerLow
+                MaterialTheme.colorScheme.surface.luminance() > 0.5f -> MaterialTheme.colorScheme.surface
+                else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+            },
+        )
         .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f), shape)
         .padding(start = 4.dp, end = 4.dp, top = fit.bandTop.dp, bottom = fit.band.dp)
     val fieldRow: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
@@ -960,6 +968,14 @@ internal fun reasonRes(reason: String): Int =
         "dialog_open" -> R.string.reason_dialog_open
         "collab" -> R.string.reason_collab
         "collab_state_unknown" -> R.string.reason_collab_state_unknown
+        // A slash command from Chat (ingress-control.ts `run_command`).
+        "terminal_only" -> R.string.reason_terminal_only
+        "composer_busy" -> R.string.reason_composer_busy
+        "not_submitted" -> R.string.reason_not_submitted
+        "unknown_command" -> R.string.reason_unknown_command
+        "bad_args" -> R.string.reason_bad_args
+        "command_attachments" -> R.string.reason_command_attachments
+        "command_uncertain" -> R.string.reason_command_uncertain
         "unsupported_type" -> R.string.reason_unsupported_type
         "empty" -> R.string.reason_empty
         "dropped" -> R.string.reason_dropped

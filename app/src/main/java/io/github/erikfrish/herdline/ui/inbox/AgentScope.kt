@@ -23,6 +23,8 @@ data class InboxRow(
     val where: String,
     val status: AgentStatus,
     val scope: ScopeKey,
+    /** The agent's own name (omp, claude…), which leads its row. */
+    val agent: String? = null,
 )
 
 /** A workspace offered in the filter menu. */
@@ -102,6 +104,7 @@ fun agentRows(hosts: List<HostSnapshot>): List<InboxRow> {
                 where = view.paneWhere(agent.pane),
                 status = agent.status,
                 scope = ScopeKey(host.node.id, host.node.session, workspace),
+                agent = agent.displayName,
             )
         }
     }

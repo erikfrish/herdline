@@ -1206,6 +1206,7 @@ fun SessionScreen(
                     onToggle = ::toggleSidebar,
                     onWorkspace = actions.workspace,
                     modifier = Modifier.width(if (settings.sidebarOpen) SidebarWidth else SidebarRailWidth).fillMaxHeight(),
+                    hostOffline = state is Connection.State.Disconnected,
                 ) { switcher(Modifier.fillMaxSize()) }
                 Box(Modifier.width(1.dp).fillMaxHeight().background(accent.copy(alpha = 0.35f)))
             }
@@ -1214,6 +1215,7 @@ fun SessionScreen(
                 val sessionWidth = if (wide) windowWidth - (if (settings.sidebarOpen) SidebarWidth else SidebarRailWidth) - 1.dp else windowWidth
                 val sideComposer = sideComposerWidthDp(sessionWidth.value, typingShort)?.dp?.takeIf { !composerHidden }
                 // The terminal hears the column's height under the header as it is measured, before its own layout.
+                androidx.compose.runtime.CompositionLocalProvider(LocalOutageStrip provides (outage.strip && state is Connection.State.Disconnected)) {
                 SessionColumn(sideComposer, Modifier.fillMaxSize().background(chromeColor).imePadding(), onRoom = { terminal?.chatRoomPx = it }) {
                     // The palette's own container behind the header, lent to the glass controls on it: no hue
                     // laid over it, since most palettes' primaries are teal or green (Catppuccin, Gruvbox, Everforest).
@@ -1265,7 +1267,7 @@ fun SessionScreen(
                                             }
                                         }
                                         if (headerMode != null && displayReading?.let { chatOnly(displayView, it) } != true) {
-                                            ModeSwitch(chat = headerMode, chatAvailable = headerMode || chatPane != null, accent = accent, compact = compactMode, onMode = ::chooseMode)
+                                            ModeSwitch(chat = headerMode, chatAvailable = headerMode || chatPane != null, compact = compactMode, onMode = ::chooseMode)
                                         }
                                         Box {
                                             GlassIconButton(
@@ -1339,6 +1341,7 @@ fun SessionScreen(
                                                 }
                                             },
                                             unseen = unseenTabs,
+                                            hostOffline = state is Connection.State.Disconnected,
                                             onTab = ::chooseTab,
                                             onRename = { prompt = Prompt.RenameTab(it.id, it.label) },
                                             onClose = { prompt = Prompt.CloseTab(it.id, it.label) },
@@ -1781,16 +1784,17 @@ fun SessionScreen(
                         val stripNow = if (stripShown && stripSince != null) {
                             OutageWords(
                                 title = if (stripLost != null) {
-                                    stringResource(R.string.outage_saved_at, outageTime(stripSince))
+                                    stringResource(R.string.outage_cant_reach, node.title)
                                 } else {
                                     stringResource(R.string.outage_reconnecting)
                                 },
                                 detail = if (stripLost != null) {
-                                    stringResource(R.string.outage_not_connected, coreReasonText(stripLost.reason))
+                                    stringResource(R.string.outage_saved_at, outageTime(stripSince))
                                 } else {
                                     stringResource(R.string.outage_last_live, outageTime(stripSince))
                                 },
                                 retrying = stripLost == null,
+                                reason = stripLost?.let { stringResource(R.string.outage_not_connected, coreReasonText(it.reason)) },
                             )
                         } else {
                             null
@@ -1810,6 +1814,7 @@ fun SessionScreen(
                                     OutageStrip(
                                         title = words.title,
                                         detail = words.detail,
+                                        reason = words.reason,
                                         retrying = words.retrying,
                                         onRetry = ::retry,
                                         onDismiss = { outage = outage.dismiss() },
@@ -2023,6 +2028,7 @@ fun SessionScreen(
                             } else null,
                         )
                     }
+                }
                 }
             }
         }

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="editor_discard_title">放弃更改？</string>
-    <string name="editor_discard_text">对此节点的修改尚未保存。</string>
+    <string name="editor_discard_text">对此主机的修改尚未保存。</string>
     <string name="editor_discard">放弃</string>
     <string name="editor_keep_editing">继续编辑</string>
     <string name="editor_save_needs">保存前请修正：%1$s</string>
@@ -14,7 +14,7 @@
     <string name="backend_herdr_core">herdr-core</string>
     <string name="backend_herdr_help">此主机上的经典 Herdr 守护进程。</string>
     <string name="backend_herdr_core_help">与 herdr-app 共享的 herdr-core：相同的空间、标签页、终端和智能体。手机上的焦点仅在本机生效。不支持桌面模组。</string>
-    <string name="backend_unknown_help">此节点保存的服务端类型（%1$s）本应用无法识别。在你选择 Herdr 或 herdr-core 之前不会连接。</string>
-    <string name="hc_session">hc 会话</string>
+    <string name="backend_unknown_help">此主机保存的服务端类型（%1$s）本应用无法识别。在你选择 Herdr 或 herdr-core 之前不会连接。</string>
+    <string name="hc_session">主机上的会话名称</string>
     <string name="hc_session_help">留空即 default。不能是 . 或 ..，不能包含控制字符或 / \\ : * ? \" &lt; &gt; |</string>
 </resources>

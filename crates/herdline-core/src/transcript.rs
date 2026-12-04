@@ -1343,10 +1343,11 @@ printf '@@pane\n'
     };
     script.push_str(&format!(
         r#"home=$(realpath -- "$HOME") || exit {EXIT_UNCONFINED}
-real=$({resolve} <<'HERDLINE_RESOLVE'
+hl_resolver=$(cat <<'HERDLINE_RESOLVE'
 {resolver}
 HERDLINE_RESOLVE
-) || {{ status=$?; if [ "$status" -eq 12 ]; then printf '\n@@file 0 0\n@@data\n'; exit 0; fi; [ "$status" -eq {EXIT_OUTSIDE_HOME} ] && exit {EXIT_OUTSIDE_HOME}; exit {EXIT_UNCONFINED}; }}
+)
+real=$(printf '%s\n' "$hl_resolver" | {resolve}) || {{ status=$?; if [ "$status" -eq 12 ]; then printf '\n@@file 0 0\n@@data\n'; exit 0; fi; [ "$status" -eq {EXIT_OUTSIDE_HOME} ] && exit {EXIT_OUTSIDE_HOME}; exit {EXIT_UNCONFINED}; }}
 [ -f "$real" ] || exit {EXIT_NO_FILE}
 size=$(wc -c < "$real") || exit {EXIT_NO_FILE}
 size=$((size))
@@ -1459,10 +1460,7 @@ fn blob_store(source: BackendSource<'_>, pane: &str, pid: u32) -> String {
         BackendSource::Probe(_) => r#"python3 - --core-blob-store '[]' "$home""#.to_owned(),
     };
     format!(
-        r#"store=$({resolve} <<'HERDLINE_RESOLVE'
-{RESOLVER}
-HERDLINE_RESOLVE
-) || {{ status=$?; [ "$status" -eq {EXIT_UNCONFINED} ] && exit {EXIT_UNCONFINED}; exit {EXIT_NO_STORE}; }}
+        r#"store=$(printf '%s\n' "$hl_resolver" | {resolve}) || {{ status=$?; [ "$status" -eq {EXIT_UNCONFINED} ] && exit {EXIT_UNCONFINED}; exit {EXIT_NO_STORE}; }}
 [ -n "$store" ] || exit {EXIT_NO_STORE}
 "#
     )

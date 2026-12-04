@@ -276,7 +276,11 @@ pub(super) fn run(exec: &Exec, session: &str, pane: &str) -> Result<String> {
         return refused(Reason::DidNotExit);
     }
     let current = report.session.as_deref().unwrap_or_default();
-    let line = restart::command_line(&restart::follow(plan.agent, &plan.argv, current));
+    let (argv, fresh) = restart::relaunch(plan.agent, &plan.argv, current, |file| {
+        exec.run(sh(&restart::exists_script(file)), CALL_WAIT, 64)
+            .is_ok_and(|output| output.exit_status == Some(1))
+    });
+    let line = restart::command_line(&argv);
     if !type_line(exec, session, pane, &line)
         || !await_record(exec, session, pane, START_WAIT, |record| {
             restart::agent_running(record, &plan)
@@ -284,7 +288,7 @@ pub(super) fn run(exec: &Exec, session: &str, pane: &str) -> Result<String> {
     {
         return refused(Reason::DidNotStart);
     }
-    Ok(Reply::Ok.json())
+    Ok(Reply::Ok { fresh }.json())
 }
 
 #[cfg(test)]

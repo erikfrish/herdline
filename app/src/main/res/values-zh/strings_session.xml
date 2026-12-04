@@ -20,10 +20,12 @@
     <string name="other_tabs_changed">其他标签页有变化</string>
     <string name="other_tab_held">另一个标签页的发送未确认</string>
     <string name="session_panes">窗格</string>
-    <string name="outage_saved_at">显示的是 %1$s 保存的内容</string>
+    <string name="outage_saved_at">显示的是 %1$s 保存的内容。草稿已保留，暂不发送。</string>
     <string name="outage_reconnecting">正在重新连接…</string>
     <string name="outage_last_live">最后在线于 %1$s</string>
     <string name="outage_not_connected">未连接：%1$s</string>
+    <string name="outage_cant_reach">无法连接 %1$s，正在重试…</string>
+    <string name="outage_details">详情</string>
     <string name="outage_retry">重试</string>
     <string name="outage_retrying">正在重试</string>
     <string name="outage_dismiss">隐藏此提示</string>

@@ -254,7 +254,7 @@ private fun GroupHeader(group: TspPickerRow.Group, columns: List<TspColumn>, c: 
     }
 }
 
-private fun factWidth(c: TspColumn) = if (c.format == "price") 64.dp else 44.dp
+private fun factWidth(c: TspColumn) = if (c.format == "price") 92.dp else 44.dp
 
 @Composable
 private fun PickerRow(item: TspPickerItem, columns: List<TspColumn>, c: TspColors, onPick: () -> Unit) {

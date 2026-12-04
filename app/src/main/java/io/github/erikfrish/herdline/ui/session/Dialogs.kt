@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -18,6 +20,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -120,7 +123,6 @@ private fun NewTabDialog(
     var label by remember { mutableStateOf("") }
     var launchers by remember { mutableStateOf<List<AgentLauncher>>(emptyList()) }
     var selected by remember { mutableStateOf<String?>(null) }
-    var choosing by remember { mutableStateOf(false) }
     var discovering by remember { mutableStateOf(true) }
     var discoveryError by remember { mutableStateOf<HostError?>(null) }
     var creating by remember { mutableStateOf(false) }
@@ -171,23 +173,10 @@ private fun NewTabDialog(
                     modifier = Modifier.fillMaxWidth().testTag("new_tab:label"),
                 )
                 Text(stringResource(R.string.new_tab_program), style = MaterialTheme.typography.labelLarge)
-                Box {
-                    TextButton(onClick = { choosing = true }, enabled = !attempted, modifier = Modifier.testTag("new_tab:program")) {
-                        Text(launchers.firstOrNull { it.kind == selected }?.let { launcherLabel(it) } ?: stringResource(R.string.new_tab_shell))
-                    }
-                    GlassMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.new_tab_shell)) },
-                            onClick = { selected = null; choosing = false },
-                            modifier = Modifier.testTag("new_tab:shell"),
-                        )
-                        launchers.forEach { launcher ->
-                            DropdownMenuItem(
-                                text = { Text(launcherLabel(launcher)) },
-                                onClick = { selected = launcher.kind; choosing = false },
-                                modifier = Modifier.testTag("new_tab:kind:${launcher.kind}"),
-                            )
-                        }
+                Column(Modifier.selectableGroup().testTag("new_tab:program")) {
+                    StartOption(stringResource(R.string.new_tab_shell), selected == null, !attempted, "new_tab:shell") { selected = null }
+                    launchers.forEach { launcher ->
+                        StartOption(launcherLabel(launcher), selected == launcher.kind, !attempted, "new_tab:kind:${launcher.kind}") { selected = launcher.kind }
                     }
                 }
                 Text(
@@ -215,6 +204,21 @@ private fun NewTabDialog(
             TextButton(onClick = onDone, enabled = !creating) { Text(stringResource(android.R.string.cancel)) }
         },
     )
+}
+
+/** One start choice of the New tab dialog: a whole-row radio, so Shell and every launcher read as options. */
+@Composable
+private fun StartOption(label: String, selected: Boolean, enabled: Boolean, tag: String, onSelect: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        RadioButton(selected = selected, onClick = null, enabled = enabled)
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+    }
 }
 
 /** One environment row of the New workspace form, as typed. */

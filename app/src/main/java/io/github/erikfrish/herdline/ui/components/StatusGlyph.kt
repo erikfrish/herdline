@@ -1,6 +1,8 @@
 package io.github.erikfrish.herdline.ui.components
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -19,7 +21,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -50,14 +54,13 @@ fun statusSpoken(status: AgentStatus): String? = when (status) {
 }
 
 /** The outline a status or link is drawn as; each one tells itself apart in grayscale and when still. */
-internal enum class GlyphShape { None, Arc, Disc, SmallDisc, Diamond, Ring, Cross }
+internal enum class GlyphShape { None, Arc, Disc, Dot, Check, Alert, Dashed, Ring, Cross }
 
 internal fun AgentStatus.shape(): GlyphShape = when (this) {
-    AgentStatus.Unknown -> GlyphShape.None
-    AgentStatus.Working -> GlyphShape.Arc
-    AgentStatus.Done -> GlyphShape.Disc
-    AgentStatus.Idle -> GlyphShape.SmallDisc
-    AgentStatus.Blocked -> GlyphShape.Diamond
+    AgentStatus.Unknown, AgentStatus.Idle -> GlyphShape.None
+    AgentStatus.Working -> GlyphShape.Dot
+    AgentStatus.Done -> GlyphShape.Check
+    AgentStatus.Blocked -> GlyphShape.Alert
 }
 
 /**
@@ -70,14 +73,16 @@ internal fun bumps(before: AgentStatus?, now: AgentStatus): Boolean =
     before != null && before != now && (now == AgentStatus.Blocked || now == AgentStatus.Done)
 
 /**
- * An agent's status as a shape, never colour or motion alone: Working is an
- * open arc (turning while motion is allowed, still otherwise), Done a filled
- * circle, Idle a smaller neutral circle, Blocked a diamond, Unknown nothing.
- * A change to Blocked or Done bumps the shape once. It occupies [slot] (at
- * least [size]), so rows keep their 24 dp column with `slot = 24.dp`; motion
- * is drawn only (graphicsLayer), never laid out. On a selected row pass that
- * row's content colour as [tint]. The spoken status is its state description,
- * which a merged row or tab reads with its own label.
+ * An agent's status as a shape, never colour or motion alone: Working is the
+ * accent dot with a soft pulse (still when motion is off or the animator
+ * scale is 0), Blocked an amber ring with "!", Done the accent check, Idle and
+ * Unknown nothing, and [offline] (its host is unreachable) a muted dashed
+ * ring that overrides the status. A change to Blocked or Done bumps the
+ * shape once. It occupies [slot] (at least [size]), so rows keep their 24 dp
+ * column with `slot = 24.dp`; motion is drawn only (graphicsLayer), never
+ * laid out. On a selected row pass that row's content colour as [tint]. The
+ * spoken status is its state description, which a merged row or tab reads
+ * with its own label.
  */
 @Composable
 fun StatusGlyph(
@@ -86,13 +91,16 @@ fun StatusGlyph(
     modifier: Modifier = Modifier,
     slot: Dp = size,
     tint: Color = Color.Unspecified,
+    offline: Boolean = false,
 ) {
-    val spoken = statusSpoken(status)
+    val spoken = if (offline) stringResource(R.string.connection_lost) else statusSpoken(status)
     val text = LocalThemeTokens.current.statusText
+    val scheme = MaterialTheme.colorScheme
     val color = tint.takeOrElse {
-        when (status) {
-            AgentStatus.Idle -> MaterialTheme.colorScheme.onSurfaceVariant
-            else -> text.of(status)
+        when {
+            offline -> scheme.onSurfaceVariant
+            status == AgentStatus.Blocked -> text.blocked
+            else -> scheme.primary
         }
     }
     val motion = motionAllowed()
@@ -118,13 +126,61 @@ fun StatusGlyph(
             scaleX = bump.value
             scaleY = bump.value
         }
-        when (status.shape()) {
-            // A square rotated 45°: its 0.9 × size side gives the circle's visual weight.
-            GlyphShape.Diamond -> Box(shape.size(size * 0.9f).rotate(45f).background(color))
-            GlyphShape.SmallDisc -> Box(shape.size(size * 0.7f).clip(CircleShape).background(color))
-            GlyphShape.Disc -> Box(shape.size(size).clip(CircleShape).background(color))
+        when (if (offline) GlyphShape.Dashed else status.shape()) {
+            GlyphShape.Dot -> Pulse(color, shape.size(size * 0.8f), pulsing = motion)
+            GlyphShape.Check -> Mark(color, shape.size(size), GlyphShape.Check)
+            GlyphShape.Alert -> Mark(color, shape.size(size), GlyphShape.Alert)
+            GlyphShape.Dashed -> Mark(color, shape.size(size), GlyphShape.Dashed)
             GlyphShape.Arc -> Arc(color, shape.size(size), turning = motion)
+            GlyphShape.Disc -> Box(shape.size(size).clip(CircleShape).background(color))
             GlyphShape.None, GlyphShape.Ring, GlyphShape.Cross -> Unit
+        }
+    }
+}
+
+/** The Working dot: a soft alpha pulse read in the layer only; steady when [pulsing] is false. */
+@Composable
+private fun Pulse(color: Color, modifier: Modifier, pulsing: Boolean) {
+    val alpha = if (pulsing) {
+        rememberInfiniteTransition(label = "pulse").animateFloat(
+            initialValue = 1f,
+            targetValue = 0.45f,
+            animationSpec = infiniteRepeatable(tween(1000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "alpha",
+        )
+    } else {
+        null
+    }
+    Box(modifier.graphicsLayer { this.alpha = alpha?.value ?: 1f }.clip(CircleShape).background(color))
+}
+
+/** The stroked shapes: the check, the amber ring with "!", and the dashed ring of an unreachable host. */
+@Composable
+private fun Mark(color: Color, modifier: Modifier, shape: GlyphShape) {
+    Canvas(modifier) {
+        val stroke = (size.minDimension * 0.16f).coerceIn(1.5.dp.toPx(), 2.dp.toPx())
+        val w = size.width
+        val h = size.height
+        when (shape) {
+            GlyphShape.Check -> drawPath(
+                Path().apply {
+                    moveTo(w * 0.12f, h * 0.54f)
+                    lineTo(w * 0.40f, h * 0.80f)
+                    lineTo(w * 0.88f, h * 0.22f)
+                },
+                color,
+                style = Stroke(stroke * 1.2f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+            GlyphShape.Alert -> {
+                drawCircle(color, radius = (size.minDimension - stroke) / 2, style = Stroke(stroke))
+                drawLine(color, Offset(w / 2, h * 0.28f), Offset(w / 2, h * 0.56f), stroke, StrokeCap.Round)
+                drawCircle(color, radius = stroke * 0.6f, center = Offset(w / 2, h * 0.74f))
+            }
+            else -> drawCircle(
+                color,
+                radius = (size.minDimension - stroke) / 2,
+                style = Stroke(stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(stroke * 1.6f, stroke * 1.6f))),
+            )
         }
     }
 }
@@ -238,7 +294,7 @@ fun ConnectionGlyph(state: Connection.State, modifier: Modifier = Modifier) {
     // statusText has no Lost colour, so the ring takes the neutral role, as Idle does.
     val color = when (link) {
         Link.Up -> text.done
-        Link.Trying -> text.working
+        Link.Trying -> MaterialTheme.colorScheme.primary
         Link.Lost -> MaterialTheme.colorScheme.onSurfaceVariant
         Link.Failed -> MaterialTheme.colorScheme.error
     }

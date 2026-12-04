@@ -47,7 +47,7 @@ enum class StartFilter { All, NeedsYou, Working, Ready }
 enum class TabsView { List, TwoColumns, Rails }
 
 /** A settings page that can go back to its defaults on its own. */
-enum class ResetScope { Appearance, Terminal, Composer, Layout, Notifications }
+enum class ResetScope { Appearance, Terminal, Layout, Notifications }
 
 /** App preferences, observed by the UI and applied live. */
 data class Settings(
@@ -109,8 +109,6 @@ data class Settings(
             ResetScope.Appearance -> copy(
                 themeMode = d.themeMode,
                 appTheme = d.appTheme,
-                darkScheme = d.darkScheme,
-                lightScheme = d.lightScheme,
                 uiScale = d.uiScale,
                 density = d.density,
                 accent = d.accent,
@@ -119,12 +117,14 @@ data class Settings(
             ResetScope.Terminal -> copy(
                 font = d.font,
                 fontSize = d.fontSize,
+                darkScheme = d.darkScheme,
+                lightScheme = d.lightScheme,
+                terminalSuggestions = d.terminalSuggestions,
                 vibrateOnBell = d.vibrateOnBell,
                 keepScreenOn = d.keepScreenOn,
                 extraKeys = d.extraKeys,
                 showExtraKeys = d.showExtraKeys,
             )
-            ResetScope.Composer -> copy(terminalSuggestions = d.terminalSuggestions)
             ResetScope.Layout -> copy(
                 layoutMode = d.layoutMode,
                 sidebarOpen = d.sidebarOpen,

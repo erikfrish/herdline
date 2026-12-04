@@ -67,6 +67,18 @@ class ChatTargetTest {
     }
 
     @Test
+    fun aRestartedCoreServerReturnsToTheSavedTabWhileThatTabStillHoldsThePane() {
+        // The server's pid and run are new; the holder kept the terminals and their tab labels.
+        val saved = SessionPlace("core-c1-42+boot:1:2-7", "t2", "p3")
+        val restarted = view(listOf(pane("p1", "t1", true), pane("p2", "t2"), pane("p3", "t2")), boot = "core-c1-77+boot:1:9-1")
+        assertEquals("p3", sessionEntry(restarted, saved)?.id)
+        // The pane left that tab, or another core answers: the desktop's focus, as for any new run.
+        val moved = restarted.copy(panes = listOf(pane("p1", "t1", true), pane("p3", "t3")), tabs = restarted.tabs + Tab("t3", "w1", 3, "t3", false, false, AgentStatus.Idle))
+        assertEquals("p1", sessionEntry(moved, saved)?.id)
+        assertEquals("p1", sessionEntry(restarted.copy(boot = "core-c2-77-1"), saved)?.id)
+    }
+
+    @Test
     fun reopenDoesNotSelectTerminalBeforeTheSavedChatIsValidated() {
         val saved = SessionPlace("b1", "t2", "p2")
         assertNull(sessionEntry(null, saved))

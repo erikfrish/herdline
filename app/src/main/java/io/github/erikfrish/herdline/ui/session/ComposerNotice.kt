@@ -168,6 +168,13 @@ internal fun composerNotice(f: NoticeFacts): ComposerNotice? = when {
 }
 
 /**
+ * Whether the slot may still say Send is being checked when [model] drew
+ * nothing. Offline it may not: nothing is checked while the host is out of
+ * reach, and the outage strip that took the Offline notice already says so.
+ */
+internal fun silentHoldAllowed(model: ComposerNotice?): Boolean = model !is ComposerNotice.Offline
+
+/**
  * One notice in the single slot above the field: one sentence, ≤2 actions.
  * [warning] is false for a confirmation or a step in progress, which says
  * nothing is wrong. [cause] is the refusal code a plain reason notice says.

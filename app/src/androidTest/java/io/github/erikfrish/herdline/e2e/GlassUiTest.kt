@@ -79,8 +79,9 @@ class GlassUiTest {
     fun t2_addEditDeleteNode() {
         need(By.res("add_node")).click()
         need(By.res("field:name"))
-        assertFalse("save starts disabled", need(By.res("save")).isEnabled)
-        // QF-8: one Save; while it is off, its reason is on screen.
+        assertFalse("no reason before the first Save", device.hasObject(By.res("save:blocked")))
+        need(By.res("save")).click()
+        // QF-8: one Save; after a refused Save its reason is on screen.
         assertEquals("one Save while blocked", 1, device.findObjects(By.text(string(R.string.save))).size)
         assertTrue(
             "the blocked reason shows",

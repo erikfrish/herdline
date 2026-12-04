@@ -521,7 +521,8 @@ internal fun Editor(
     )
     val primary: Notice? = when (model) {
         null -> null
-        is ComposerNotice.Offline -> Notice(
+        // The session's offline strip already says the host is unreachable: one notice, not two.
+        is ComposerNotice.Offline -> if (!model.held && LocalOutageStrip.current) null else Notice(
             stringResource(if (model.held) R.string.composer_offline_held else R.string.composer_offline),
         )
         ComposerNotice.Pending -> Notice(stringResource(R.string.composer_pending), warning = false)
@@ -692,7 +693,7 @@ internal fun Editor(
             "pane_sized_elsewhere" -> {
                 val moves = reading && desktop != key.pane
                 Notice(
-                    reasonText(code) + " " + stringResource(if (moves) R.string.fit_pane_moves_desktop else R.string.fit_pane_crops_desktop),
+                    reasonText(code),
                     NoticeAction(
                         stringResource(if (moves) R.string.composer_fit_pane_moves else R.string.composer_fit_pane),
                         tag = "composer:fit_pane",
@@ -705,7 +706,7 @@ internal fun Editor(
         }
         ComposerNotice.OlderHook -> Notice(
             stringResource(R.string.restart_older_hook),
-            NoticeAction(stringResource(R.string.restart_session), tag = "composer:restart_session") { restartAsk = true },
+            NoticeAction(stringResource(R.string.restart_confirm_action), tag = "composer:restart_session") { restartAsk = true },
             warning = false,
         )
         ComposerNotice.RestartRunning -> Notice(stringResource(R.string.restart_running), warning = false)
@@ -729,7 +730,7 @@ internal fun Editor(
     val slotEnabled = if (face == SlotFace.Steer) steerEnabled else sendEnabled
     val slotGate = if (face == SlotFace.Steer) check?.steer else check?.send
     val notice = primary ?: when (val hold = silentSendHold(slotEnabled, holdsDraft, controller.sending, draft.unsettled, resizingReason(slotGate?.takeIf { !it.ok }?.reason)).takeUnless {
-        reading && !mismatched && panel is QueuePanel.Unsupported
+        !silentHoldAllowed(model) || reading && !mismatched && panel is QueuePanel.Unsupported
     }) {
         // Never a silent dead slot: while a reason settles, or the tap is
         // being checked, the slot says so in its own verb (lab.8 Chat
@@ -755,7 +756,7 @@ internal fun Editor(
             besideNotice(panel, noticeCause(refusal, steadyPrecheck, notice?.cause)),
             withdrawing,
             controller.withdrawNote,
-            controller::withdraw,
+            controller::withdraw.takeIf { withdrawOffered(probe) },
             onPromote = if (agentNamed(draft.agent, Harness.queueAgents)) controller::promote else null,
         )
     }
@@ -854,7 +855,7 @@ internal fun Editor(
             }
             // Any other agent in Chat: the model its last reply recorded and the session's cost, read-only.
             !tspOn && barControl == null && chatKept?.history?.entries?.let { chatFooterData(it).model } != null -> {
-                { ChatReadOnlyBar(chatKept?.history?.entries, rememberTspColors(accent)) }
+                { ChatReadOnlyBar(chatKept?.history?.entries, chatKept?.history?.context, rememberTspColors(accent)) }
             }
             else -> null
         },

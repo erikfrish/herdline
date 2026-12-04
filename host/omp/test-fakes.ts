@@ -40,6 +40,12 @@ export function fakeOmp(options: { hooks?: boolean; control?: boolean; ask?: boo
 		dialogOpen: false,
 		collab: false as boolean | "throw" | "missing",
 		dialogs: [] as unknown[],
+		// The composer's text, and what Enter does with it: OMP's input event, then its own dispatch.
+		editor: "",
+		pressed: [] as string[],
+		// False: the Enter never reaches OMP's submit path.
+		takesEnter: true,
+		submitted: [] as string[],
 		submits: [] as { dialogId: string; answer: unknown }[],
 		// Runs inside each flush, after it logged: a test can fail it or change the world meanwhile.
 		onFlush: (): void => {},
@@ -98,7 +104,21 @@ export function fakeOmp(options: { hooks?: boolean; control?: boolean; ask?: boo
 			control.thinking = level;
 		};
 	}
-	const ui: { [key: string]: unknown } = { hasOpenDialog: () => omp.dialogOpen };
+	const ui: { [key: string]: unknown } = {
+		hasOpenDialog: () => omp.dialogOpen,
+		setEditorText: (text: string) => {
+			omp.editor = text;
+		},
+		getEditorText: () => omp.editor,
+	};
+	const press = (data: string) => {
+		omp.pressed.push(data);
+		if (data !== "\r" || !omp.takesEnter) return;
+		const text = omp.editor;
+		omp.editor = "";
+		omp.submitted.push(text);
+		queueMicrotask(() => void fire("input", { type: "input", text, source: "interactive" }));
+	};
 	const sessionManager: { [key: string]: unknown } = {
 		getSessionId: () => "s1",
 		getSessionFile: () => "/home/u/.omp/sessions/s1.jsonl",
@@ -113,6 +133,7 @@ export function fakeOmp(options: { hooks?: boolean; control?: boolean; ask?: boo
 	};
 	// OMP's UI: the handler context sees it through a proxy of the one object the tools use.
 	ctx.hasUI = true;
+	ctx.mode = "tui";
 	if (options.ask !== false) {
 		Object.assign(ui, { formDialog: dialogCall("form"), askDialog: dialogCall("ask") });
 	} else if (options.ask === false) {
@@ -157,6 +178,7 @@ export function fakeOmp(options: { hooks?: boolean; control?: boolean; ask?: boo
 		control,
 		native,
 		ui,
+		press,
 		pi: pi as unknown as ExtensionAPI,
 		ctx: ctx as unknown as ExtensionContext,
 		log,
@@ -176,7 +198,7 @@ export async function setup(options: { hooks?: boolean; control?: boolean; ask?:
 	fs.mkdirSync(runtimeDir, { mode: 0o700 });
 	fs.mkdirSync(stagingRoot, { recursive: true });
 	const fake = fakeOmp(options);
-	const ingress = install(fake.pi, { runtimeDir, stagingRoot, pid: PID, observeMs: 50, admitMs: 200 });
+	const ingress = install(fake.pi, { runtimeDir, stagingRoot, pid: PID, observeMs: 50, admitMs: 200, press: fake.press, commandMs: 100 });
 	await ingress.publish(fake.ctx);
 	cleanup.push(async () => {
 		await ingress.unpublish();

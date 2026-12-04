@@ -1811,3 +1811,41 @@ fn host_prelude_matches_the_rust_node_rule() {
         );
     }
 }
+
+/// One exec argument is at most 128 KiB (`MAX_ARG_STRLEN`): the longest script, an OMP blob image read on a
+/// core terminal (the claim checker and the resolver both used twice), once ran past it and the host answered
+/// "Argument list too long", so no image of a Chat showed.
+#[test]
+fn a_core_blob_image_script_fits_one_exec_argument() {
+    let core = Core {
+        identity: Identity {
+            pane_id: "w1:p1".into(),
+            terminal_id: "t9".into(),
+            pid: Some(42),
+            path: "/home/u/.omp/agent/sessions/a.jsonl".into(),
+            ..Identity::default()
+        },
+        session_id: "s".into(),
+        argv: vec!["omp".into(), "--model".into(), "x".into()],
+        status: "idle".into(),
+        session: "/run/user/1000/hc".into(),
+        run: Some("0".repeat(32) + ":1:2"),
+        host_state: None,
+        resolved: None,
+    };
+    let hash = "a".repeat(64);
+    let text = format!(
+        "/bin/sh -c {}",
+        shell_quote(&script(
+            BackendSource::Core(&core),
+            "w1:p1",
+            Some(Fetch::Image {
+                path: &core.identity.path,
+                offset: 0,
+                len: 400,
+                blob: Some((&hash, 42)),
+            }),
+        ))
+    );
+    assert!(text.len() < 120_000, "{} bytes", text.len());
+}

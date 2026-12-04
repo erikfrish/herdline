@@ -32,7 +32,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { randomBytes } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
-import { Control } from "./ingress-control";
+import { Commands, Control } from "./ingress-control";
 import { DialogBook } from "./ingress-intercept";
 import { Journal } from "./ingress-records";
 import { holdsRole, isSubagent, ownsRole } from "./ingress-roles";
@@ -80,6 +80,7 @@ export class Ingress {
 	readonly #journal: Journal;
 	readonly #sender: Sender;
 	readonly #control: Control;
+	readonly #commands: Commands;
 
 	constructor(raw: ExtensionAPI, options: IngressOptions) {
 		const compat = adapt(raw);
@@ -91,7 +92,8 @@ export class Ingress {
 		this.#book = new DialogBook(pi, compat.flavor === "pi");
 		this.#journal = new Journal(pi, current);
 		this.#sender = new Sender(pi, options, this.#journal, this.#book, this.#subagents, current);
-		this.#control = new Control(pi, this.#book, (published, given) => this.#same(published, given));
+		this.#commands = new Commands(pi, options.press, options.commandMs, compat.command);
+		this.#control = new Control(pi, this.#book, (published, given) => this.#same(published, given), this.#commands);
 	}
 
 	#same(published: Published, given: unknown): boolean {
@@ -102,7 +104,13 @@ export class Ingress {
 	#caps(ctx: ExtensionContext): Cap[] {
 		const caps = controlCaps(this.#pi, ctx);
 		if (this.#book.intercept(ctx)) caps.push("ask_dialogs", "ask_answer", "ask_cancel");
+		if (this.#commands.can(ctx)) caps.push("run_command");
 		return caps;
+	}
+
+	/** OMP's `input` event: a submitted line, which a command waiting to be taken looks for. */
+	inputSubmitted(text: string): void {
+		this.#commands.seen(text);
 	}
 
 	/** The sidecar's path while one is published. */
@@ -319,6 +327,7 @@ export function install(pi: ExtensionAPI, options: IngressOptions): Ingress {
 	pi.on("turn_start", (_event, ctx) => follow(ctx));
 	pi.on("session_compact", (_event, ctx) => follow(ctx));
 	pi.on("queue_update", event => ingress.queueUpdated(event));
+	pi.on("input", event => ingress.inputSubmitted(event.text));
 	pi.on("ui_dialog_open", (_event, ctx) => ingress.dialogsChanged(ctx));
 	pi.on("ui_dialog_close", (_event, ctx) => ingress.dialogsChanged(ctx));
 	pi.on("message_end", event => {

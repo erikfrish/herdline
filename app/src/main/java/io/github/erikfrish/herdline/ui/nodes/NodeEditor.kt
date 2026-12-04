@@ -8,7 +8,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -105,6 +108,8 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
         color != startColor || keepAlive != (initial?.keepAlive ?: 15).toString() ||
         password.isNotEmpty() || forgetPassword
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
+    // The reasons only follow a Save that was refused, never a form nobody has touched yet.
+    var attempted by rememberSaveable { mutableStateOf(false) }
     val leave: () -> Unit = {
         if (dirty) {
             confirmDiscard = true
@@ -120,7 +125,7 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
         sessionLabel.takeUnless { sessionValid },
         stringResource(R.string.keepalive).takeIf { keepAliveValue == null },
     )
-    val blockedText = if (blocked.isEmpty()) null else stringResource(R.string.editor_save_needs, blocked.joinToString(", "))
+    val blockedText = if (blocked.isEmpty() || !attempted) null else stringResource(R.string.editor_save_needs, blocked.joinToString(", "))
 
     fun save() {
         val saved = (initial ?: Node(name = "", address = "", user = "")).copy(
@@ -171,9 +176,8 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
         actions = {
             GlassButton(
                 stringResource(R.string.save),
-                onClick = ::save,
+                onClick = { if (valid) save() else attempted = true },
                 primary = true,
-                enabled = valid,
                 icon = Icons.Default.Check,
                 // The bottom reason hides under the keyboard; TalkBack hears it on this one too.
                 modifier = Modifier
@@ -207,7 +211,7 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
                 // Scaffold's bottom padding is the blocked reason's measured height
                 // when Save is off, else the nav bar inset; 16 dp more so the last
                 // field ends fully above it at scroll end, not flush under its edge.
-                .padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 16.dp),
+                .padding(top = padding.calculateTopPadding(), bottom = maxOf(padding.calculateBottomPadding(), WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()) + 16.dp),
         ) {
             Group {
                 Row(
@@ -311,7 +315,10 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
                 GlassField(
                     session, { session = it.trim() },
                     label = { Text(sessionLabel) },
-                    supportingText = { Text(stringResource(if (backend == Backend.HerdrCore) R.string.hc_session_help else R.string.host_session_help)) },
+                    // The rules show only once the name broke them.
+                    supportingText = if (backend == Backend.HerdrCore && sessionValid) null else {
+                        { Text(stringResource(if (backend == Backend.HerdrCore) R.string.hc_session_help else R.string.host_session_help)) }
+                    },
                     singleLine = true,
                     isError = !sessionValid,
                     modifier = Modifier.fillMaxWidth(),

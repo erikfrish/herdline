@@ -56,6 +56,7 @@ fun SessionSidebar(
     onToggle: () -> Unit,
     onWorkspace: (Workspace) -> Unit,
     modifier: Modifier = Modifier,
+    hostOffline: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     Column(modifier.background(menuColor()).statusBarsPadding().navigationBarsPadding().testTag("session:sidebar")) {
@@ -66,22 +67,22 @@ fun SessionSidebar(
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (open) content() else WorkspaceRail(workspaces, onWorkspace)
+            if (open) content() else WorkspaceRail(workspaces, onWorkspace, hostOffline)
         }
     }
 }
 
 @Composable
-private fun WorkspaceRail(workspaces: List<Workspace>, onWorkspace: (Workspace) -> Unit) {
+private fun WorkspaceRail(workspaces: List<Workspace>, onWorkspace: (Workspace) -> Unit, hostOffline: Boolean) {
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         items(workspaces, key = { it.id }) { workspace ->
-            RailItem(workspace, onClick = { onWorkspace(workspace) })
+            RailItem(workspace, hostOffline, onClick = { onWorkspace(workspace) })
         }
     }
 }
 
 @Composable
-private fun RailItem(workspace: Workspace, onClick: () -> Unit) {
+private fun RailItem(workspace: Workspace, hostOffline: Boolean, onClick: () -> Unit) {
     val name = workspace.label.ifEmpty { workspace.number.toString() }
     val spoken = statusLabel(workspace.status)?.let { stringResource(R.string.rail_workspace, name, it) } ?: name
     val indicator = if (workspace.focused) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
@@ -102,6 +103,6 @@ private fun RailItem(workspace: Workspace, onClick: () -> Unit) {
             style = MaterialTheme.typography.labelLarge,
             color = if (workspace.focused) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Box(Modifier.align(Alignment.TopEnd)) { StatusDot(workspace.status, small = true) }
+        Box(Modifier.align(Alignment.TopEnd)) { StatusDot(workspace.status, small = true, offline = hostOffline) }
     }
 }

@@ -57,17 +57,17 @@
     <string name="settings">设置</string>
     <string name="keys">密钥与证书</string>
     <string name="known_hosts">已信任的主机</string>
-    <string name="nodes">节点</string>
+    <string name="nodes">主机</string>
     <string name="no_group">不分组</string>
     <string name="ungrouped">未分组</string>
-    <string name="search_nodes">搜索节点</string>
-    <string name="add_node">添加节点</string>
-    <string name="edit_node">编辑节点</string>
+    <string name="search_nodes">搜索主机</string>
+    <string name="add_node">添加主机</string>
+    <string name="edit_node">编辑主机</string>
     <string name="delete_node_title">删除 %1$s？</string>
-    <string name="delete_node_text">只删除保存的节点。主机上的 Herdr 及其运行的程序不受影响；以它为跳板的节点将改为直连。</string>
-    <string name="no_nodes_title">还没有节点</string>
+    <string name="delete_node_text">只删除保存的主机。主机上的 Herdr 及其运行的程序不受影响；以它为跳板的主机将改为直连。</string>
+    <string name="no_nodes_title">还没有主机</string>
     <string name="no_nodes_text">添加一台运行 Herdr 的主机，或从 ~/.ssh/config 导入主机。</string>
-    <string name="no_matches">没有匹配的节点</string>
+    <string name="no_matches">没有匹配的主机</string>
     <string name="clear">清除</string>
     <string name="via_jump">经 %1$s</string>
     <string name="certificate">证书</string>
@@ -91,7 +91,7 @@
     <string name="identity">密钥</string>
     <string name="jump_host">跳板机</string>
     <string name="jump_none">无（直接连接）</string>
-    <string name="jump_help">Herdline 先连接跳板机，再经由它到达本节点，与 ssh -J 相同。跳板机本身也可以再经过跳板机。</string>
+    <string name="jump_help">Herdline 先连接跳板机，再经由它到达本主机，与 ssh -J 相同。跳板机本身也可以再经过跳板机。</string>
     <string name="group">分组</string>
     <string name="group_help">输入新分组、从列表中选择已有分组，或留空。</string>
     <string name="keepalive">保活间隔（秒）</string>
@@ -104,7 +104,7 @@
     <string name="password_saved_help">已保存密码。输入新密码可替换它。</string>
     <string name="password_unsaved_help">加密保存在本设备上。留空则每次连接时询问。</string>
     <string name="forget_password">忘记已保存的密码</string>
-    <string name="route_missing_jump">%1$s 的跳板机已被删除，请编辑节点重新选择。</string>
+    <string name="route_missing_jump">%1$s 的跳板机已被删除，请编辑主机重新选择。</string>
     <string name="route_loop">%1$s 的跳板机形成了循环。</string>
     <string name="route_too_long">路由最多 %1$d 跳。</string>
     <string name="key_unreadable">路由上的某把密钥无法读取，请检查“密钥与证书”。</string>
@@ -187,7 +187,7 @@
     <string name="close_pane_text">Herdr 会结束其中运行的程序。</string>
     <string name="close_workspace_title">关闭工作区“%1$s”？</string>
     <string name="close_workspace_text">Herdr 会结束其所有标签页中的程序。磁盘上的文件不受影响。</string>
-    <string name="import_help">粘贴 OpenSSH 客户端配置，或选择配置文件。每个 Host 别名成为一个节点，ProxyJump 成为跳板机。IdentityFile 指向的密钥仍在电脑上，请在“密钥与证书”中导入。</string>
+    <string name="import_help">粘贴 OpenSSH 客户端配置，或选择配置文件。每个 Host 别名成为一个主机，ProxyJump 成为跳板机。IdentityFile 指向的密钥仍在电脑上，请在“密钥与证书”中导入。</string>
     <string name="choose_file">选择文件</string>
     <string name="import_unreadable">无法读取该文件。</string>
     <string name="import_default_user">未指定用户名时使用</string>
@@ -198,11 +198,11 @@
     <string name="import_skipped">未应用：%1$s</string>
     <string name="import_group">ssh 配置</string>
     <plurals name="import_nodes">
-        <item quantity="other">导入 %1$d 个节点</item>
+        <item quantity="other">导入 %1$d 个主机</item>
     </plurals>
     <string name="import_none">没有找到 Host 别名。</string>
     <string name="device_key_name">本机密钥</string>
-    <string name="keys_help">密钥用于登录节点。本机密钥在本设备上生成；导入的密钥只解密一次，之后由 Android Keystore 加密保存。若主机信任某个用户 CA，可为密钥附加 OpenSSH 证书。</string>
+    <string name="keys_help">密钥用于登录主机。本机密钥在本设备上生成；导入的密钥只解密一次，之后由 Android Keystore 加密保存。若主机信任某个用户 CA，可为密钥附加 OpenSSH 证书。</string>
     <string name="identities">密钥</string>
     <string name="add_key">添加密钥</string>
     <string name="generate_key">生成新密钥</string>
@@ -219,7 +219,7 @@
     <string name="attach_certificate">附加证书</string>
     <string name="manage_certificate">证书</string>
     <plurals name="used_by_nodes">
-        <item quantity="other">%1$d 个节点在用</item>
+        <item quantity="other">%1$d 个主机在用</item>
     </plurals>
     <string name="certificate_valid">证书有效</string>
     <string name="certificate_invalid">证书已过期或不匹配</string>
@@ -269,23 +269,21 @@
     <string name="help">帮助</string>
     <string name="visit_website">在 GitHub 上打开</string>
     <plurals name="attached_hosts">
-        <item quantity="other">已附着到 %d 个节点</item>
+        <item quantity="other">已附着到 %d 个主机</item>
     </plurals>
     <plurals name="node_count">
-        <item quantity="other">%1$d 个节点</item>
+        <item quantity="other">%1$d 个主机</item>
     </plurals>
     <string name="reason_editor_list_below">输入框下方显示了其他内容。请在终端中查看，然后再次发送。</string>
     <string name="reason_editor_dialog_open">程序正在提问：请在终端中回答。未发送任何内容。</string>
     <string name="reason_editor_covered">输入框上覆盖了其他内容。请在终端中关闭它，然后再次发送。未发送任何内容。</string>
     <string name="reason_editor_top_missing">输入框的顶部不在屏幕上。请收起键盘或使用更小的字号，然后再次发送。未发送任何内容。</string>
     <string name="reason_editor_resizing">窗格正在调整大小。请稍后再次发送。</string>
-    <string name="reason_pane_sized_elsewhere">Herdr 按另一块屏幕调整了此窗格的大小，输入框不在此视图中。未发送任何内容。</string>
-    <string name="composer_fit_pane">适配此手机</string>
+    <string name="reason_pane_sized_elsewhere">此标签页是按你的桌面屏幕调整的大小。</string>
+    <string name="composer_fit_pane">适配手机</string>
     <string name="composer_fit_pane_moves">在此适配（会移动桌面焦点）</string>
     <string name="composer_fit_pane_spoken">让 %1$s 适配此手机。之后桌面上只显示它的一部分。</string>
     <string name="composer_fit_pane_moves_spoken">让 %1$s 适配此手机。这会把桌面焦点移到 %1$s，并只显示其一部分。</string>
-    <string name="fit_pane_crops_desktop">在此适配后，桌面上只显示它的一部分。</string>
-    <string name="fit_pane_moves_desktop">在此适配还会把桌面焦点移到它，并只显示其一部分。</string>
     <string name="reason_editor_none">此窗格中未绘制输入框。请打开终端，确认程序处于输入提示符下，然后再次发送。未发送任何内容。</string>
     <string name="reason_editor_unrecognized">无法读取输入框。请在终端中查看，然后再次发送。未发送任何内容。</string>
     <string name="reason_editor_caret_unseen">无法确认代理处于输入提示处：此版本的 Herdr 未传递代理的输入光标。未发送任何内容。</string>
@@ -433,6 +431,13 @@
     <string name="reason_core_image_needs_ingress">此会话需要兼容的 OMP 聊天控制才能发送图片。草稿已保留，未发送任何内容。</string>
     <string name="reason_dialog_open">OMP 有问题或对话框未关闭。如果聊天中提供了回答控件，请在聊天中回答；否则请在终端中回答。未发送任何内容。</string>
     <string name="reason_collab">OMP 正处于协作会话中，聊天无法发送到其中。未发送任何内容。</string>
+    <string name="reason_terminal_only">此命令会打开只能在终端中操作的界面，请在终端中运行。未发送任何内容。</string>
+    <string name="reason_composer_busy">终端的输入框中有文字，请先在终端中清空。未发送任何内容。</string>
+    <string name="reason_not_submitted">OMP 未接受该命令，命令未运行。</string>
+    <string name="reason_unknown_command">OMP 没有这个命令。未发送任何内容。</string>
+    <string name="reason_bad_args">命令的参数必须在同一行。未发送任何内容。</string>
+    <string name="reason_command_attachments">命令不能带文件，请先移除。未发送任何内容。</string>
+    <string name="reason_command_uncertain">不确定 OMP 是否已运行该命令。再次发送前请先在终端中查看。</string>
     <string name="reason_collab_state_unknown">OMP 无法确定此会话是否处于协作共享中，因此聊天不会发送到其中。未发送任何内容。</string>
     <string name="reason_unsupported_type">OMP 不接受其中一个文件：类型或存放位置不符。未发送任何内容。</string>
     <string name="reason_empty">没有可发送的内容：既无文字也无图片。</string>
@@ -444,9 +449,7 @@
     <string name="ingress_uncertain">未确认：代理可能已将其排入队列。没有重新发送。</string>
     <string name="ingress_check_description">询问代理是否已收到该消息</string>
     <string name="ingress_check_unknown">仍然未知：代理没有该消息的确定记录。没有重新发送。</string>
-    <string name="ingress_queue_title">代理队列中等待的消息</string>
-    <string name="ingress_queue_steering">引导</string>
-    <string name="ingress_queue_follow_up">后续</string>
+    <string name="ingress_queue_title">已排队 · 本步骤后发送</string>
     <string name="ingress_queue_no_text">（仅图片）</string>
     <string name="ingress_queue_desktop">来自桌面</string>
     <string name="ingress_withdraw">撤回</string>
@@ -526,7 +529,7 @@
     <string name="chat_image_unreadable">无法安全读取此图片。</string>
     <string name="chat_steer_steering">引导消息</string>
     <string name="chat_steer_live">已并入进行中的回复</string>
-    <string name="chat_outgoing_unconfirmed">尚未出现在记录中</string>
+    <string name="chat_outgoing_unconfirmed">已排队 · 本步骤后发送</string>
     <string name="chat_copied">已复制</string>
     <string name="chat_quote">引用回复</string>
     <string name="chat_edit_message">编辑后重新发送</string>

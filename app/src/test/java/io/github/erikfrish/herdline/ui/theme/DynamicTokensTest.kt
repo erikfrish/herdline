@@ -122,20 +122,22 @@ class DynamicTokensTest {
     @Test
     fun statusReadsOnEveryTierAtHighContrast() {
         listOf(
-            Triple("amber dark high", amberDarkHigh, true) to listOf(0xFF659DF7, 0xFFF2A93B, 0xFF3FB868, 0xFFF07D6D),
-            Triple("violet light high", violetLightHigh, false) to listOf(0xFF2762C0, 0xFF8D5A00, 0xFF20723C, 0xFFB1392A),
+            Triple("amber dark high", amberDarkHigh, true) to listOf(null, 0xFFF2A93B, 0xFF3FB868, 0xFFF07D6D),
+            Triple("violet light high", violetLightHigh, false) to listOf(null, 0xFF8D5A00, 0xFF20723C, 0xFFB1392A),
         ).forEach { (fixture, raw) ->
             val (name, scheme, dark) = fixture
             val tokens = AppPalettes.dynamicTokens(scheme, dark)
             val text = tokens.statusText
             val words = listOf(text.working, text.blocked, text.done, tokens.chat.err)
-            words.zip(raw).forEach { (word, from) ->
+            words.zip(raw).forEach { (word, fixed) ->
+                // Working is the wallpaper's own accent; the rest are Herdline's fixed meanings.
+                val from = fixed?.let { Color(it) } ?: scheme.primary
                 scheme.tiers().forEach { tier ->
                     val ratio = contrast(word, tier)
                     assertTrue("$name $word is ${"%.2f".format(ratio)} on $tier", ratio >= 4.5f)
                 }
                 // Moved only along its own hue, so Working never drifts into another status.
-                assertTrue("$name $word left the hue of ${Color(from)}", hueShift(word, Color(from)) <= 10f)
+                assertTrue("$name $word left the hue of $from", hueShift(word, from) <= 10f)
             }
             // Idle and Lost are the neutral glyph: the guarded onSurfaceVariant.
             scheme.tiers().forEach { tier -> assertTrue("$name idle on $tier", contrast(text.idle, tier) >= 3f) }
@@ -148,7 +150,8 @@ class DynamicTokensTest {
         assertEquals(amberLight.primary, tokens.material.primary)
         assertEquals(amberLight.onSurfaceVariant, tokens.material.onSurfaceVariant)
         assertEquals(amberLight.outline, tokens.material.outline)
-        assertEquals(Color(0xFF2762C0), tokens.statusText.working)
+        // Working is the scheme's own accent, not a status blue.
+        assertEquals(amberLight.primary, tokens.statusText.working)
         assertEquals(Color(0xFF8D5A00), tokens.statusText.blocked)
         assertEquals(Color(0xFF20723C), tokens.statusText.done)
         assertEquals(Color(0xFFB1392A), tokens.chat.err)

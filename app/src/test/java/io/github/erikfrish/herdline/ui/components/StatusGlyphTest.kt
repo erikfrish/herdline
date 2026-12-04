@@ -9,8 +9,10 @@ import org.junit.Test
 class StatusGlyphTest {
     @Test
     fun everyShownStatusAndLinkHasItsOwnShape() {
-        val shown = AgentStatus.entries.filter { it != AgentStatus.Unknown }.map { it.shape() }
+        // Idle and Unknown draw nothing; every status that does draw has its own shape.
+        val shown = AgentStatus.entries.map { it.shape() }.filter { it != GlyphShape.None }
         assertEquals("statuses without colour", shown.size, shown.toSet().size)
+        assertEquals(GlyphShape.None, AgentStatus.Idle.shape())
         val links = Link.entries.map { it.shape() }
         assertEquals("links without colour", links.size, links.toSet().size)
         // The connecting arc must not read as the lost ring when both stand still.

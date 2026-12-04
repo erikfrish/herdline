@@ -54,8 +54,6 @@ import io.github.erikfrish.herdline.core.OmpModels
 import io.github.erikfrish.herdline.core.TranscriptEntry
 import io.github.erikfrish.herdline.core.TranscriptKind
 import io.github.erikfrish.herdline.core.TranscriptUsage
-import io.github.erikfrish.herdline.ui.chat.tsp.ContextMeterOver
-import io.github.erikfrish.herdline.ui.chat.tsp.OmpMeterOver
 import io.github.erikfrish.herdline.ui.chat.tsp.OmpFileOver
 import io.github.erikfrish.herdline.ui.chat.tsp.OmpSlashOver
 import io.github.erikfrish.herdline.ui.chat.tsp.TspCompletionOver
@@ -136,7 +134,8 @@ internal fun usageFacts(models: OmpModels?, context: OmpContext?, entries: List<
         provider = current?.provider?.takeIf { it.isNotBlank() } ?: recorded?.provider?.takeIf { it.isNotBlank() },
         tokens = context?.tokens, window = window, percent = percent,
         sessionCost = entries?.let { sessionCost(it) }?.takeIf { it > 0 }?.let { replyCost(it) },
-        last = recorded?.usage,
+        // A provider that reports no usage writes zeros: no counts are known, so none are said.
+        last = recorded?.usage?.takeIf { it.input > 0 || it.output > 0 || it.totalTokens > 0 },
     )
 }
 
@@ -302,10 +301,6 @@ internal fun ChatSessionFooter(connection: Connection, pane: String, memory: Cha
             if (working != null) WorkingStrip(working, cached, colors)
         }
         if (tspView.available) TspMeterOver(tspView, tsp, tspColors)
-        // While an ask is open the card is the whole question: no meter under it.
-        val asking by control.dialogs.collectAsState()
-        if (barControl != null && asking.isEmpty()) OmpMeterOver(barControl, history?.entries, tspColors)
-        if (claude) ContextMeterOver(history?.context, null, history?.entries, tspColors)
     }
 }
 

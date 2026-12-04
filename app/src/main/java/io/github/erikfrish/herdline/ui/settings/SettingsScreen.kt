@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.PaddingValues
@@ -121,28 +122,66 @@ import io.github.erikfrish.herdline.ui.theme.dynamicColor
 import io.github.erikfrish.herdline.ui.theme.rememberDynamicTokens
 import io.github.erikfrish.herdline.ui.theme.terminalScheme
 import io.github.erikfrish.herdline.ui.theme.palette
+import io.github.erikfrish.herdline.ui.components.NodeColorNames
+import io.github.erikfrish.herdline.data.LayoutMode
+import io.github.erikfrish.herdline.data.TargetOrder
 import kotlinx.coroutines.launch
 
 /** Shown in every font preview: letters that differ between fonts, then Nerd Font icons. */
 private const val PREVIEW = "0O1lI {}[] =>     "
 
+/** The preview without the Nerd Font icons, for a font that would draw them as empty boxes. */
+private const val PREVIEW_PLAIN = "0O1lI {}[] => -> != <="
+
 /** The pages of Settings, in index order; [reset] is what the page's own reset row restores. */
-internal enum class SettingsSection(val title: Int, val summary: Int, val icon: ImageVector, val tint: Color, val reset: ResetScope?) {
-    Appearance(R.string.section_appearance, R.string.summary_appearance, PaletteIcon, Color(0xFF4A8CF0), ResetScope.Appearance),
-    Terminal(R.string.section_terminal, R.string.summary_terminal, TerminalIcon, Color(0xFF8A8F98), ResetScope.Terminal),
-    Composer(R.string.section_composer, R.string.summary_composer, Icons.Default.Edit, Color(0xFF2F9E9A), ResetScope.Composer),
-    Layout(R.string.section_layout, R.string.summary_layout, Icons.Default.Menu, Color(0xFF9A6CF0), ResetScope.Layout),
-    Notifications(R.string.section_notifications, R.string.summary_notifications, Icons.Default.Notifications, Color(0xFFF2A93B), ResetScope.Notifications),
+internal enum class SettingsSection(val title: Int, val icon: ImageVector, val tint: Color, val reset: ResetScope?) {
+    Appearance(R.string.section_appearance, PaletteIcon, Color(0xFF4A8CF0), ResetScope.Appearance),
+    Terminal(R.string.section_terminal, TerminalIcon, Color(0xFF8A8F98), ResetScope.Terminal),
+    Layout(R.string.section_layout, Icons.Default.Menu, Color(0xFF9A6CF0), ResetScope.Layout),
+    Notifications(R.string.section_notifications, Icons.Default.Notifications, Color(0xFFF2A93B), ResetScope.Notifications),
     // Keys and known hosts are data, deleted one by one; About keeps the global reset.
-    Security(R.string.section_security, R.string.summary_security, Icons.Default.Lock, Color(0xFF3FB868), null),
-    About(R.string.section_about, R.string.summary_about, Icons.Default.Info, Color(0xFF8A8F98), null),
+    Security(R.string.section_security, Icons.Default.Lock, Color(0xFF3FB868), null),
+    About(R.string.section_about, Icons.Default.Info, Color(0xFF8A8F98), null),
+}
+
+/** What the index shows under a section: its current values, not a list of what the page holds. */
+@Composable
+private fun SettingsSection.summaryText(settings: Settings, fontName: String, version: String): String = when (this) {
+    SettingsSection.Appearance -> listOfNotNull(
+        settings.palette.name,
+        stringResource(when (settings.themeMode) {
+            ThemeMode.System -> R.string.theme_system
+            ThemeMode.Light -> R.string.theme_light
+            ThemeMode.Dark -> R.string.theme_dark
+        }),
+        NodeColorNames.getOrNull(settings.accent - 1)?.let { stringResource(it) },
+    ).joinToString(" · ")
+    SettingsSection.Terminal ->
+        stringResource(R.string.summary_terminal_value, fontName, settings.fontSize.toInt(), settings.terminalScheme(LocalThemeTokens.current.dark).name)
+    SettingsSection.Layout -> listOf(
+        stringResource(when (settings.layoutMode) {
+            LayoutMode.Auto -> R.string.layout_auto
+            LayoutMode.Compact -> R.string.layout_compact
+            LayoutMode.Wide -> R.string.layout_wide
+        }),
+        stringResource(when (settings.targetOrder) {
+            TargetOrder.Workspace -> R.string.order_workspace
+            TargetOrder.LastActivity -> R.string.order_last_activity
+        }),
+    ).joinToString(" · ")
+    SettingsSection.Notifications -> listOfNotNull(
+        R.string.notify_short_attention.takeIf { settings.notifyAttention },
+        R.string.notify_short_done.takeIf { settings.notifyDone },
+        R.string.notify_short_connection.takeIf { settings.notifyConnection },
+    ).map { stringResource(it) }.ifEmpty { listOf(stringResource(R.string.settings_off)) }.joinToString(" · ")
+    SettingsSection.Security -> stringResource(R.string.summary_security)
+    SettingsSection.About -> stringResource(R.string.about_text, version)
 }
 
 /** What a section's reset confirmation lists. */
 private fun ResetScope.confirmText(): Int = when (this) {
-    ResetScope.Appearance -> R.string.restore_appearance_confirm
-    ResetScope.Terminal -> R.string.restore_terminal_confirm
-    ResetScope.Composer -> R.string.restore_composer_confirm
+    ResetScope.Appearance -> R.string.restore_appearance_scope
+    ResetScope.Terminal -> R.string.restore_terminal_scope
     ResetScope.Layout -> R.string.restore_layout_confirm
     ResetScope.Notifications -> R.string.restore_notifications_confirm
 }
@@ -198,6 +237,13 @@ fun SettingsScreen(app: HerdlineApp, onBack: (() -> Unit)?, backLabel: String? =
         }
     }
 
+    val fontName = remember(fontChanges, settings.font) { app.fonts.choices().firstOrNull { it.id == settings.font }?.name ?: settings.font }
+    val version = remember {
+        context.packageManager.getPackageInfo(context.packageName, 0).let {
+            context.getString(R.string.updates_version, it.versionName.orEmpty(), it.longVersionCode)
+        }
+    }
+
     fun LazyListScope.appearance() {
         item {
             Group {
@@ -240,18 +286,6 @@ fun SettingsScreen(app: HerdlineApp, onBack: (() -> Unit)?, backLabel: String? =
                             modifier = Modifier.padding(horizontal = 32.dp, vertical = 4.dp),
                         )
                     }
-                }
-            }
-            item { SectionHeader(stringResource(R.string.dark_scheme)) }
-            item {
-                SchemeRow(TerminalSchemes.all.filter { it.dark }, settings.copy(darkScheme = Settings.MATCH_THEME).terminalScheme(true), settings.darkScheme) { id ->
-                    app.settings.update { it.copy(darkScheme = id) }
-                }
-            }
-            item { SectionHeader(stringResource(R.string.light_scheme)) }
-            item {
-                SchemeRow(TerminalSchemes.all.filter { !it.dark }, settings.copy(lightScheme = Settings.MATCH_THEME).terminalScheme(false), settings.lightScheme) { id ->
-                    app.settings.update { it.copy(lightScheme = id) }
                 }
             }
         interfaceSettings(app.settings, settings)
@@ -314,27 +348,48 @@ fun SettingsScreen(app: HerdlineApp, onBack: (() -> Unit)?, backLabel: String? =
                     }
                 }
         }
+            item { SectionHeader(stringResource(R.string.dark_scheme)) }
             item {
-                Group {
+                SchemeRow(TerminalSchemes.all.filter { it.dark }, settings.copy(darkScheme = Settings.MATCH_THEME).terminalScheme(true), settings.darkScheme) { id ->
+                    app.settings.update { it.copy(darkScheme = id) }
+                }
+            }
+            item { SectionHeader(stringResource(R.string.light_scheme)) }
+            item {
+                SchemeRow(TerminalSchemes.all.filter { !it.dark }, settings.copy(lightScheme = Settings.MATCH_THEME).terminalScheme(false), settings.lightScheme) { id ->
+                    app.settings.update { it.copy(lightScheme = id) }
+                }
+            }
+            item {
+                Group(Modifier.padding(top = 12.dp)) {
+                    val bellHelp = stringResource(R.string.vibrate_on_bell_help)
                     ItemRow(
                         title = stringResource(R.string.vibrate_on_bell),
-                        detail = stringResource(R.string.vibrate_on_bell_help),
-                        detailMaxLines = Int.MAX_VALUE,
+                        detail = helpLine(bellHelp),
+                        detailMaxLines = 1,
                         leading = { IconBadge(Icons.Default.Notifications, Color(0xFFF08A3C)) },
                         onClick = { app.settings.update { it.copy(vibrateOnBell = !it.vibrateOnBell) } },
-                        trailing = { Switch(settings.vibrateOnBell, { on -> app.settings.update { it.copy(vibrateOnBell = on) } }) },
+                        trailing = {
+                            if (needsInfo(bellHelp)) InfoButton(bellHelp, stringResource(R.string.vibrate_on_bell))
+                            Switch(settings.vibrateOnBell, { on -> app.settings.update { it.copy(vibrateOnBell = on) } })
+                        },
                     )
                     GlassDivider()
+                    val screenHelp = stringResource(R.string.keep_screen_on_help)
                     ItemRow(
                         title = stringResource(R.string.keep_screen_on),
-                        detail = stringResource(R.string.keep_screen_on_help),
-                        detailMaxLines = Int.MAX_VALUE,
+                        detail = helpLine(screenHelp),
+                        detailMaxLines = 1,
                         leading = { IconBadge(Icons.Default.Face, Color(0xFF4A8CF0)) },
                         onClick = { app.settings.update { it.copy(keepScreenOn = !it.keepScreenOn) } },
-                        trailing = { Switch(settings.keepScreenOn, { on -> app.settings.update { it.copy(keepScreenOn = on) } }) },
+                        trailing = {
+                            if (needsInfo(screenHelp)) InfoButton(screenHelp, stringResource(R.string.keep_screen_on))
+                            Switch(settings.keepScreenOn, { on -> app.settings.update { it.copy(keepScreenOn = on) } })
+                        },
                     )
                 }
         }
+        keyboardSuggestionSettings(app.settings, settings)
         extraKeySettings(app.settings, settings)
     }
 
@@ -343,8 +398,9 @@ fun SettingsScreen(app: HerdlineApp, onBack: (() -> Unit)?, backLabel: String? =
             Group {
                 ItemRow(
                     title = stringResource(R.string.keys),
-                    detail = stringResource(R.string.security_keys_help),
-                    detailMaxLines = Int.MAX_VALUE,
+                    detail = helpLine(stringResource(R.string.security_keys_help)),
+                    detailMaxLines = 1,
+                    trailing = { stringResource(R.string.security_keys_help).let { if (needsInfo(it)) InfoButton(it, stringResource(R.string.keys)) } },
                     leading = { IconBadge(KeyIcon, Color(0xFF3FB868)) },
                     onClick = { child = ChildPage.Keys },
                     chevron = true,
@@ -352,8 +408,9 @@ fun SettingsScreen(app: HerdlineApp, onBack: (() -> Unit)?, backLabel: String? =
                 GlassDivider()
                 ItemRow(
                     title = stringResource(R.string.known_hosts),
-                    detail = stringResource(R.string.security_known_help),
-                    detailMaxLines = Int.MAX_VALUE,
+                    detail = helpLine(stringResource(R.string.security_known_help)),
+                    detailMaxLines = 1,
+                    trailing = { stringResource(R.string.security_known_help).let { if (needsInfo(it)) InfoButton(it, stringResource(R.string.known_hosts)) } },
                     leading = { IconBadge(Icons.Default.Check, Color(0xFF4A8CF0)) },
                     onClick = { child = ChildPage.KnownHosts },
                     chevron = true,
@@ -421,7 +478,7 @@ fun SettingsScreen(app: HerdlineApp, onBack: (() -> Unit)?, backLabel: String? =
                             ItemRow(
                                 title = stringResource(entry.title),
                                 // The dot is never the only cue: About says so in words.
-                                detail = stringResource(if (dot) R.string.about_update_available else entry.summary),
+                                detail = if (dot) stringResource(R.string.about_update_available) else entry.summaryText(settings, fontName, version),
                                 leading = { IconBadge(entry.icon, entry.tint) },
                                 onClick = { section = entry; child = null },
                                 chevron = !wide,
@@ -457,7 +514,7 @@ fun SettingsScreen(app: HerdlineApp, onBack: (() -> Unit)?, backLabel: String? =
                 // Appearance and Terminal pin the preview above their controls.
                 val preview = shown == SettingsSection.Appearance || shown == SettingsSection.Terminal
                 Column(Modifier.fillMaxSize()) {
-                    if (preview) SettingsPreview(app, settings, tall = wide, Modifier.padding(top = padding.calculateTopPadding()))
+                    if (preview) SettingsPreview(app, settings, tall = wide, terminal = shown == SettingsSection.Terminal, modifier = Modifier.padding(top = padding.calculateTopPadding()))
                     if (preview) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     LazyColumn(
                         contentPadding = if (preview) PaddingValues(top = 4.dp, bottom = padding.calculateBottomPadding()) else padding,
@@ -466,7 +523,6 @@ fun SettingsScreen(app: HerdlineApp, onBack: (() -> Unit)?, backLabel: String? =
                         when (shown) {
                             SettingsSection.Appearance -> appearance()
                             SettingsSection.Terminal -> terminal()
-                            SettingsSection.Composer -> composerSettings(app.settings, settings)
                             SettingsSection.Layout -> layoutSettings(app.settings, settings) { child = ChildPage.Controls }
                             SettingsSection.Notifications -> {
                                 notificationSettings(app.settings, settings)
@@ -569,8 +625,7 @@ private fun ThemeRow(selected: String, onSelect: (String) -> Unit) {
             ThemeCard(you, rememberDynamicTokens(dark), you.id == currentId, R.string.theme_material_you_badge) { onSelect(you.id) }
         }
         AppPalettes.all.forEach { palette ->
-            val material = palette == AppPalettes.Herdline || palette == AppPalettes.HerdlineOled || palette == AppPalettes.HerdlineHc
-            ThemeCard(palette, palette.tokens(dark), palette.id == currentId, if (material) R.string.theme_material_badge else null) { onSelect(palette.id) }
+            ThemeCard(palette, palette.tokens(dark), palette.id == currentId) { onSelect(palette.id) }
         }
     }
 }
@@ -730,12 +785,13 @@ private fun FontRow(
     ) {
         RadioButton(selected = selected, onClick = onSelect, enabled = choice.available)
         Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            // The pill wraps under a long name rather than being cut by the row's button.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(3.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 Text(choice.name, style = MaterialTheme.typography.bodyLarge)
                 if (choice.nerd) Pill("Nerd Font", MaterialTheme.colorScheme.tertiary)
             }
             if (family != null) {
-                Text(PREVIEW, fontFamily = family, fontSize = 14.sp, maxLines = 1)
+                Text(if (choice.nerd) PREVIEW else PREVIEW_PLAIN, fontFamily = family, fontSize = 14.sp, maxLines = 1)
             } else {
                 val size = (choice.catalog?.downloadSize ?: 0) / 1_000_000.0
                 Text(

@@ -18,9 +18,11 @@ object Contracts {
     val HOOK_ENTRY_POINTS: List<String> = listOf("herdline-core.ts", "herdline-ingress.ts")
     val LABEL_KEYS: List<String> = listOf("herdline.agent", "herdline.session_file", "herdline.session_id", "herdline.pid", "herdline.parent")
     val REFUSAL_REASONS: List<String> = listOf("instance_changed", "dialog_open", "collab", "collab_state_unknown", "too_large", "unsupported_type", "empty", "dropped", "agent_working", "agent_idle", "unsupported")
-    val WIRE_OPS_CONTROL: List<String> = listOf("commands", "models", "set_model", "set_thinking", "context", "ask_dialogs", "ask_answer", "ask_cancel")
+    val WIRE_OPS_CONTROL: List<String> = listOf("commands", "models", "set_model", "set_thinking", "context", "ask_dialogs", "ask_answer", "ask_cancel", "run_command")
     val WIRE_OPS_FULL: List<String> = listOf("status", "withdraw", "dialogs", "dialog_submit", "abort")
     val WIRE_OPS_BASIC: List<String> = listOf("send_basic", "status")
     val APP_OPS_INGRESS: List<String> = listOf("send", "status", "state", "withdraw", "dialogs", "dialog_submit", "dialog_cancel", "abort", "promote", "children")
-    val APP_OPS_CONTROL: List<String> = listOf("commands", "models", "set_model", "set_thinking", "context", "dialogs", "answer", "cancel", "caps")
+    val APP_OPS_CONTROL: List<String> = listOf("commands", "models", "set_model", "set_thinking", "context", "dialogs", "answer", "cancel", "caps", "run_command")
+    val OMP_BUILTINS: List<String> = listOf("exit", "new", "resume", "reload-plugins", "security", "settings", "setup", "plan", "plan-review", "vibe", "goal", "guided-goal", "loop", "queue", "model", "switch", "fast", "ultrafast", "slow", "skillful", "extended-context", "computer", "ratchet", "prewalk", "modelpreset", "effort", "advisor", "export", "trace", "dump", "share", "collab", "join", "leave", "browser", "copy", "open", "schedule", "todo", "session", "jobs", "usage", "stats", "changelog", "hotkeys", "tools", "context", "extensions", "agents", "git", "local", "hub", "branch", "fork", "tree", "login", "logout", "mcp", "commit", "ssh", "fresh", "clear", "delete", "compact", "shake", "handoff", "pin", "unpin", "btw", "tan", "omfg", "cleanse", "retry", "debug", "memory", "rename", "move", "wt", "add-dir", "remove-dir", "dirs", "restart", "marketplace", "plugins", "skills", "force", "live", "record", "pause", "forget-approvals", "quit", "autoresearch", "green", "review", "annotate", "init")
+    val OMP_TERMINAL_ONLY: List<String> = listOf("exit", "quit", "restart", "settings", "setup", "extensions", "agents", "git", "hub", "local", "branch", "tree", "copy", "debug", "login", "logout", "record")
 }

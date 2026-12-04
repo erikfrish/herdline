@@ -24,11 +24,13 @@ internal class IngressClient(private val c: Connection) {
         down: T,
         id: String = UUID.randomUUID().toString(),
         extra: JSONObject.() -> Unit = {},
+        control: Boolean = false,
         outcome: (call: () -> String) -> T,
     ): T = withContext(c.io) {
         val session = c.liveFor(target)?.takeIf { target.instance != null } ?: return@withContext down
-        val request = ingressRequest(op, target, id).apply(extra)
-        outcome { c.link.ingress(session, request.toString()) }
+        val request = ingressRequest(op, target, id).apply(extra).toString()
+        // The control line, for the ops that need no send hook; the ingress line otherwise.
+        outcome { if (control) c.link.ompControl(session, request) else c.link.ingress(session, request) }
     }
 
     private suspend fun <T> read(
@@ -37,7 +39,7 @@ internal class IngressClient(private val c: Connection) {
         id: String = UUID.randomUUID().toString(),
         extra: JSONObject.() -> Unit = {},
         outcome: (call: () -> String) -> Result<T>,
-    ): Result<T> = call(target, op, Result.failure(notConnected()), id, extra, outcome)
+    ): Result<T> = call(target, op, Result.failure(notConnected()), id, extra, outcome = outcome)
 
     /**
      * Hands [text] and [attachments] to [target]'s instance as request [id];
@@ -95,6 +97,18 @@ internal class IngressClient(private val c: Connection) {
 
     suspend fun cancelDialog(target: Connection.ComposerTarget, dialogId: String): Result<String> =
         read(target, "dialog_cancel", extra = { put("dialogId", dialogId) }) { ingressCancelOutcome(dialogId, it) }
+
+    /**
+     * Runs slash command [name] with [args] on [target]'s instance through the control line, as request
+     * [id]; the one call here that [CommandRun.Unsupported] lets the pane route replace. Never retried.
+     */
+    suspend fun command(target: Connection.ComposerTarget, name: String, args: String, id: String = UUID.randomUUID().toString()): CommandRun {
+        if (target.instance == null) return CommandRun.Unsupported
+        return call(target, "run_command", CommandRun.Refused(NOT_CONNECTED), id, {
+            put("name", name)
+            if (args.isNotEmpty()) put("args", args)
+        }, control = true, outcome = ::commandOutcome)
+    }
 
     suspend fun abort(target: Connection.ComposerTarget): Result<Boolean> =
         read(target, "abort", outcome = ::ingressAbortOutcome)

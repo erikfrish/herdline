@@ -16,7 +16,9 @@ class OlderHookRestartTest {
 
     @Test
     fun replyParsing() {
-        assertTrue(parseRestartReply("""{"outcome":"ok"}""").isSuccess)
+        assertEquals(false, parseRestartReply("""{"outcome":"ok"}""").getOrNull())
+        // A session never written came back as a new one: the draft may follow it.
+        assertEquals(true, parseRestartReply("""{"outcome":"ok","fresh":true}""").getOrNull())
         val refused = parseRestartReply("""{"outcome":"refused","reason":"busy"}""")
         assertEquals(HostError.Refused("busy"), refused.exceptionOrNull()?.hostError)
         assertEquals("busy", restartReason(refused.exceptionOrNull()))

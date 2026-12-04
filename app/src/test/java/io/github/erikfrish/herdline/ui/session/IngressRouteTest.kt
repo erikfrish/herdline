@@ -88,8 +88,12 @@ class IngressRouteTest {
         // Idle sends; no steer_basic means no Steer, however it works.
         assertFalse(endpointSteerReady(true, instance, IngressProbe.Live(idle, steers)))
         assertFalse(endpointSteerReady(true, instance, IngressProbe.Live(working, sendOnly)))
-        // The queue list stays hidden: the basic profile has no queue hooks.
+        // Nothing waiting, no list; a steer it sent is listed, but cannot be withdrawn there.
         assertEquals(QueuePanel.Hidden, queuePanel(IngressProbe.Live(working, steers)))
+        val steered = IngressProbe.Live(working.copy(queued = listOf(IngressQueued("r1", "fix it", QUEUE_STEERING))), steers)
+        assertEquals(QueuePanel.Queue(steered.state.queued), queuePanel(steered))
+        assertFalse(withdrawOffered(steered))
+        assertTrue(withdrawOffered(IngressProbe.Live(working.copy(queued = steered.state.queued))))
         // The slot wears Steer, enabled, on the endpoint route; idle it wears Send.
         val gates = slotGates(
             free = true, sendGate = ComposerCheck.Gate(true, null), check = null, paneWorking = true,

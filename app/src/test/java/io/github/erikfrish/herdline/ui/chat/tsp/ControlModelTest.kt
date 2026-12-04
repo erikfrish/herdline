@@ -100,10 +100,17 @@ class ControlModelTest {
         assertEquals(listOf("/model", "/move", "/remodel"), mo.items.map { it.id })
         assertEquals(listOf(TspSpan("mo", "mark"), TspSpan("del")), mo.items[0].label)
         assertEquals("<x>", mo.items[2].hint)
-        assertEquals("/model", mo.selected)
+        assertNull(mo.selected)
         // letters in order
         assertEquals(listOf("/resume"), slashCompletion("/rsm", emptyList(), builtins)!!.items.map { it.id })
         assertNull(slashCompletion("/zzz", commands, builtins))
+    }
+
+    @Test
+    fun exitSortsLastEvenWhenItMatchesBest() {
+        val b = SlashBuiltins.parse("""[{"name":"exit","description":"Exit","icon":null},{"name":"new","description":"New","icon":null}]""")
+        assertEquals(listOf("/new", "/exit"), slashCompletion("/", emptyList(), b)!!.items.map { it.id })
+        assertEquals(listOf("/exit"), slashCompletion("/ex", emptyList(), b)!!.items.map { it.id })
     }
 
     @Test
@@ -130,6 +137,15 @@ class ControlModelTest {
         ),
         3,
     )
+
+    @Test
+    fun pricesKeepCents() {
+        assertEquals("$0.25·1.25", priceText(0.25, 1.25))
+        assertEquals("$3·15", priceText(3.0, 15.0))
+        assertEquals("$0.3·3.75", priceText(0.3, 3.75))
+        assertEquals("free", priceText(0.0, 0.0))
+        assertNull(priceText(null, 1.0))
+    }
 
     @Test
     fun modelPickerRowsFactsAndCurrent() {
@@ -344,5 +360,19 @@ class ControlModelTest {
         assertEquals(FieldEdit(4, 7, "@src/a.kt "), mentionEdit(text, MentionWord(4, "sr"), 7, "src/a.kt"))
         // Text already follows the word: no second space.
         assertEquals(FieldEdit(4, 7, "@src/a.kt"), mentionEdit("see @sr tail", MentionWord(4, "sr"), 7, "src/a.kt"))
+    }
+
+    @Test
+    fun anUnreachablePaneKeepsTheDisplayNameItsModelHadOnline() {
+        val online = OmpModels(
+            OmpModel("qa-mock", "qa-mock-1", "QA mock", null, false, null, null), null, emptyList(),
+            listOf(OmpModel("qa-mock", "qa-mock-1", "QA mock", null, false, null, null), m("local", "mid"), OmpModel("local", "blank", " ", null, false, null, null)), 3,
+        )
+        // Only a name that differs from the id is worth keeping.
+        assertEquals(mapOf("qa-mock-1" to "QA mock"), modelDisplayNames(online))
+        assertTrue(modelDisplayNames(null).isEmpty())
+        assertEquals("QA mock", recordedModelSpans("qa-mock-1", "QA mock").joinToString("") { it.text })
+        assertEquals("qa-mock-1", recordedModelSpans("qa-mock-1", null).joinToString("") { it.text })
+        assertEquals("qa-mock-1", recordedModelSpans("qa-mock-1", " ").joinToString("") { it.text })
     }
 }

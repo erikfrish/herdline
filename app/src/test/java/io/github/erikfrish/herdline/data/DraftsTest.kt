@@ -262,4 +262,18 @@ class DraftsTest {
         assertEquals("only", appendText("", "only"))
         assertEquals("only", appendText("only", ""))
     }
+
+    @Test
+    fun aRestartTheUserAskedForCarriesTheDraftOnlyToTheSameSession() {
+        val back = alice.copy(pid = 4200)
+        val moved = forAlice.afterRestart("boot-1", "omp", alice, InstanceRead.Read(back).identity)
+        assertEquals(Binding.Bound, moved!!.binding("boot-1", "omp", InstanceRead.Read(back)))
+        assertEquals(back, moved.instance)
+        // Another session file, no read, an unchanged instance or a delivery in flight: the user confirms.
+        assertNull(forAlice.afterRestart("boot-1", "omp", alice, alice.copy(pid = 4200, path = "/h/b.jsonl")))
+        assertNull(forAlice.afterRestart("boot-1", "omp", alice, null))
+        assertNull(forAlice.afterRestart("boot-1", "omp", alice, alice))
+        val inFlight = forAlice.copy(sent = SentRecord("fix the build", "r1", true, SentState.Uncertain, 1L))
+        assertNull(inFlight.afterRestart("boot-1", "omp", alice, back))
+    }
 }

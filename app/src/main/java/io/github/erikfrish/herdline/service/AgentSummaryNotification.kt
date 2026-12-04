@@ -61,6 +61,12 @@ internal object AgentSummaryNotification {
         return builder.setStyle(NotificationCompat.BigTextStyle().bigText(detail)).build()
     }
 
+    /** The nonzero counts as "Working 2 · Idle 1"; empty when every count is 0. */
+    internal fun countsLine(summary: AgentSummary, workingLabel: String, waitingLabel: String, idleLabel: String, format: (String, Int) -> String): String =
+        listOf(workingLabel to summary.working, waitingLabel to summary.waiting, idleLabel to summary.atRest)
+            .filter { it.second > 0 }
+            .joinToString(" · ") { (label, n) -> format(label, n) }
+
     /** The metric the Now Bar leads with: waiting if any, else working if any, else idle. */
     internal fun criticalMetric(summary: AgentSummary): Int = when {
         summary.waiting > 0 -> METRIC_WAITING
@@ -82,14 +88,19 @@ internal object AgentSummaryNotification {
         waitingLabel: String,
         idleLabel: String,
     ): Notification {
-        val metrics = listOf(
-            Notification.Metric(Notification.Metric.FixedInt(summary.working), workingLabel, Notification.SEMANTIC_STYLE_INFO),
-            Notification.Metric(Notification.Metric.FixedInt(summary.waiting), waitingLabel, Notification.SEMANTIC_STYLE_CAUTION),
-            Notification.Metric(Notification.Metric.FixedInt(summary.idle), idleLabel, Notification.SEMANTIC_STYLE_SAFE),
+        // Only the states someone is in; all zero keeps the single idle count rather than an empty card.
+        // Idle counts the finished too, as the counts line does: a done agent is at rest.
+        val all = listOf(
+            METRIC_WORKING to Notification.Metric(Notification.Metric.FixedInt(summary.working), workingLabel, Notification.SEMANTIC_STYLE_INFO),
+            METRIC_WAITING to Notification.Metric(Notification.Metric.FixedInt(summary.waiting), waitingLabel, Notification.SEMANTIC_STYLE_CAUTION),
+            METRIC_IDLE to Notification.Metric(Notification.Metric.FixedInt(summary.atRest), idleLabel, Notification.SEMANTIC_STYLE_SAFE),
         )
+        val counts = listOf(summary.working, summary.waiting, summary.atRest)
+        val shown = all.filter { counts[it.first] > 0 }.ifEmpty { all.filter { it.first == METRIC_IDLE } }
+        val metrics = shown.map { it.second }
         val style = Notification.MetricStyle()
             .setMetrics(metrics)
-            .setCriticalMetric(criticalMetric(summary))
+            .setCriticalMetric(shown.indexOfFirst { it.first == criticalMetric(summary) }.coerceAtLeast(0))
         return Notification.Builder.recoverBuilder(context, builder.build())
             .setStyle(style)
             .build()

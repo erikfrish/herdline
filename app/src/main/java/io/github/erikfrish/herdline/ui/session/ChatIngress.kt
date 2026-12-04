@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -240,6 +241,12 @@ internal fun withdrawEnabled(entry: IngressQueued, withdrawing: String?): Boolea
     entry.requestId != null && withdrawing == null
 
 /**
+ * Whether [probe]'s endpoint can take a queued send back: one on the basic
+ * profile lists the steers it sent, but OMP gives it no withdraw.
+ */
+internal fun withdrawOffered(probe: IngressProbe?): Boolean = (probe as? IngressProbe.Live)?.basic == null
+
+/**
  * Whether a withdraw may start: the request comes back into the editor, so
  * the editor must be empty, with nothing on its way. Otherwise it is
  * refused before the queue is touched, and the request stays queued.
@@ -271,7 +278,8 @@ internal fun IngressQueuePanel(
     panel: QueuePanel,
     withdrawing: String?,
     @StringRes note: Int?,
-    onWithdraw: (IngressQueued) -> Unit,
+    /** Takes a queued send back into the editor; null where the endpoint has no withdraw. */
+    onWithdraw: ((IngressQueued) -> Unit)?,
     /** Steers a queued follow-up into the running turn; null where the runtime has no such verb. */
     onPromote: ((IngressQueued) -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -302,16 +310,11 @@ internal fun IngressQueuePanel(
             panel.entries.forEach { entry ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        stringResource(if (entry.steering) R.string.ingress_queue_steering else R.string.ingress_queue_follow_up),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
                         entry.text.ifEmpty { stringResource(R.string.ingress_queue_no_text) },
                         style = MaterialTheme.typography.bodySmall,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
                     )
                     if (entry.requestId == null) {
                         Text(stringResource(R.string.ingress_queue_desktop), style = MaterialTheme.typography.labelSmall)
@@ -323,11 +326,13 @@ internal fun IngressQueuePanel(
                                 modifier = Modifier.heightIn(min = 48.dp).testTag("ingress:promote"),
                             ) { Text(stringResource(R.string.ingress_promote)) }
                         }
-                        TextButton(
-                            onClick = { onWithdraw(entry) },
-                            enabled = withdrawEnabled(entry, withdrawing),
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("ingress:withdraw"),
-                        ) { Text(stringResource(R.string.ingress_withdraw)) }
+                        if (onWithdraw != null) {
+                            androidx.compose.material3.IconButton(
+                                onClick = { onWithdraw(entry) },
+                                enabled = withdrawEnabled(entry, withdrawing),
+                                modifier = Modifier.testTag("ingress:withdraw"),
+                            ) { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.Close, stringResource(R.string.ingress_withdraw)) }
+                        }
                     }
                 }
             }

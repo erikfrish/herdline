@@ -122,6 +122,14 @@ data class Draft(
         else -> Binding.Bound
     }
 
+    /**
+     * Bound to the agent a restart the user asked for brought back, or null when this draft is
+     * not to move: it names another instance, has a delivery in flight, or the pane came back
+     * on another session than [old]'s, unless that one was never written ([fresh]: nothing was said in it).
+     */
+    fun afterRestart(current: String?, currentAgent: String?, old: TranscriptIdentity, now: TranscriptIdentity?, fresh: Boolean = false): Draft? =
+        if (instance == old && !unsettled && now != null && now != old && (fresh || now.path == old.path)) rebound(current, currentAgent, now) else null
+
     /** Bound to what the pane is now. */
     fun rebound(current: String?, currentAgent: String?, currentInstance: TranscriptIdentity?) =
         copy(boot = current, agent = currentAgent, instance = currentInstance)

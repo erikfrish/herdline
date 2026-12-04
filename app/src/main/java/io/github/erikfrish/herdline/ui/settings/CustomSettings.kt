@@ -35,10 +35,14 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Icon
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
@@ -52,6 +56,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,10 +72,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.text.font.FontFamily
@@ -146,7 +153,7 @@ internal fun LazyListScope.interfaceSettings(store: SettingsStore, settings: Set
                     steps = 8,
                     modifier = Modifier.testTag("settings:ui_scale"),
                 )
-                Help(stringResource(R.string.ui_scale_help))
+                Help(stringResource(R.string.ui_scale_help), stringResource(R.string.ui_scale, Math.round(scale * 100)))
             }
             GlassDivider()
             Choice(
@@ -158,8 +165,8 @@ internal fun LazyListScope.interfaceSettings(store: SettingsStore, settings: Set
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.accent), style = MaterialTheme.typography.titleMedium)
                 ColorPicker(selected = settings.accent - 1) { index -> store.update { it.copy(accent = index + 1) } }
-                Help(stringResource(R.string.accent_help))
-                if (settings.dynamicColor && settings.accent != 0) Help(stringResource(R.string.accent_dynamic_help))
+                Help(stringResource(R.string.accent_help), stringResource(R.string.accent))
+                if (settings.dynamicColor && settings.accent != 0) Help(stringResource(R.string.accent_dynamic_help), stringResource(R.string.accent))
             }
             ItemRow(
                 title = stringResource(R.string.accent_node),
@@ -217,7 +224,7 @@ internal fun LazyListScope.layoutSettings(store: SettingsStore, settings: Settin
             Toggle(stringResource(R.string.hide_shells), null, settings.hideShells) { on -> store.update { it.copy(hideShells = on) } }
             GlassDivider()
             Toggle(stringResource(R.string.hide_idle_done), null, settings.hideIdleDone) { on -> store.update { it.copy(hideIdleDone = on) } }
-            Box(Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) { Help(stringResource(R.string.hide_help)) }
+            Box(Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) { Help(stringResource(R.string.hide_help), stringResource(R.string.section_tabs_list)) }
         }
     }
     item {
@@ -293,7 +300,7 @@ internal fun ControlsScreen(app: HerdlineApp, onBack: () -> Unit, modifier: Modi
                             SheetSections.shows(settings.sheetSections, section),
                         ) { store.update { it.copy(sheetSections = toggled(it.sheetSections, section.id)) } }
                     }
-                    Box(Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) { Help(stringResource(R.string.controls_fixed)) }
+                    Box(Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) { Help(stringResource(R.string.controls_fixed), stringResource(R.string.section_sheet_sections)) }
                 }
             }
             restoreSection(R.string.controls_title) { restoring = true }
@@ -325,10 +332,10 @@ private fun SheetSection.label(): Int = when (this) {
     SheetSection.Filters -> R.string.controls_filters
 }
 
-/** Keyboard suggestions outside the composer. */
-internal fun LazyListScope.composerSettings(store: SettingsStore, settings: Settings) {
+/** Keyboard suggestions, a Terminal setting: whether the terminal's keyboard offers words and corrections. */
+internal fun LazyListScope.keyboardSuggestionSettings(store: SettingsStore, settings: Settings) {
     item {
-        Group {
+        Group(Modifier.padding(top = 12.dp)) {
             Toggle(stringResource(R.string.terminal_suggestions), stringResource(R.string.terminal_suggestions_help), settings.terminalSuggestions) { on ->
                 store.update { it.copy(terminalSuggestions = on) }
             }
@@ -344,7 +351,7 @@ internal fun LazyListScope.extraKeySettings(store: SettingsStore, settings: Sett
             Toggle(stringResource(R.string.show_extra_keys), null, settings.showExtraKeys) { on -> store.update { it.copy(showExtraKeys = on) } }
             if (settings.showExtraKeys) {
                 GlassDivider()
-                Box(Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) { Help(stringResource(R.string.extra_keys_help)) }
+                Box(Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) { Help(stringResource(R.string.extra_keys_help), stringResource(R.string.section_extra_keys)) }
                 // Enabled keys in their order, then the rest in catalogue order.
                 val ids = settings.extraKeys + AllExtraKeys.keys.filter { it !in settings.extraKeys }
                 ids.forEach { id ->
@@ -376,6 +383,7 @@ internal fun LazyListScope.extraKeySettings(store: SettingsStore, settings: Sett
                         } else {
                             stringResource(R.string.extra_keys_layout_custom)
                         },
+                        stringResource(R.string.section_extra_keys),
                     )
                 }
                 GlassDivider()
@@ -442,9 +450,9 @@ internal fun LazyListScope.iconSettings(store: SettingsStore, settings: Settings
                         }
                     }
                 }
-                Help(stringResource(R.string.icon_closes_help))
-                Help(stringResource(R.string.icon_help))
-                Help(stringResource(R.string.icon_fixed))
+                Help(stringResource(R.string.icon_closes_help), stringResource(R.string.section_icon))
+                Help(stringResource(R.string.icon_help), stringResource(R.string.section_icon))
+                Help(stringResource(R.string.icon_fixed), stringResource(R.string.section_icon))
             }
         }
         pending?.let { variant ->
@@ -560,26 +568,21 @@ private const val PREVIEW_CODE = "expires_at"
 private const val PREVIEW_BLOCK = "return token.Refresh(ctx)"
 
 /**
- * A static sample of a session in the current settings, pinned above
- * Appearance and Terminal: built-in text only, never host data. It wears the
- * chosen theme, interface size, density and accent as the screen around it
- * does; the terminal strip uses the terminal font, size and scheme. TalkBack
- * reads the card as one node and skips the sample. With the System mode,
- * Light | Dark previews either variant of the theme and saves nothing.
+ * A static sample in the current settings, pinned above Appearance and
+ * Terminal: built-in text only, never host data. On Appearance it is a chat
+ * session wearing the chosen theme, interface size, density and accent as the
+ * screen around it does; on Terminal ([terminal]) it is a terminal in the
+ * chosen font, size and scheme. TalkBack reads the card as one node and skips
+ * the sample. The variant shown follows the Theme setting, nothing else.
  */
 @Composable
-internal fun SettingsPreview(app: HerdlineApp, settings: Settings, tall: Boolean, modifier: Modifier = Modifier) {
-    val systemDark = isSystemInDarkTheme()
-    var shownDark by remember(settings.themeMode, systemDark) { mutableStateOf(systemDark) }
-    val dark = if (settings.themeMode == ThemeMode.System) shownDark else settings.themeMode.isDark(systemDark)
-    val scheme = settings.terminalScheme(dark)
+internal fun SettingsPreview(app: HerdlineApp, settings: Settings, tall: Boolean, terminal: Boolean, modifier: Modifier = Modifier) {
+    val dark = settings.themeMode.isDark(isSystemInDarkTheme())
     val fontChanges by app.fonts.changes.collectAsState()
     // Spelled out rather than produceState, as in FontRow.
     var family by remember { mutableStateOf<FontFamily?>(null) }
-    LaunchedEffect(settings.font, fontChanges) { family = FontFamily(app.fonts.typefaces(settings.font).regular) }
-    // The interface size scales this screen's sp; the terminal's text does not follow it.
-    val terminal = PreviewTerminal(scheme, family ?: FontFamily.Monospace, (settings.fontSize / settings.uiScale).sp)
-    val description = stringResource(R.string.preview_description)
+    if (terminal) LaunchedEffect(settings.font, fontChanges) { family = FontFamily(app.fonts.typefaces(settings.font).regular) }
+    val description = stringResource(if (terminal) R.string.preview_terminal_description else R.string.preview_description)
     val accent = settings.accent.takeIf { it != 0 }?.let { NodeColors.of(it - 1) }
     Column(modifier.fillMaxWidth()) {
         Row(
@@ -593,40 +596,40 @@ internal fun SettingsPreview(app: HerdlineApp, settings: Settings, tall: Boolean
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f),
             )
-            if (settings.themeMode == ThemeMode.System) {
-                GlassSegmented(
-                    options = listOf(stringResource(R.string.theme_light), stringResource(R.string.theme_dark)),
-                    selected = if (shownDark) 1 else 0,
-                    onSelect = { shownDark = it == 1 },
-                    modifier = Modifier.width(168.dp),
-                    tag = "preview",
+        }
+        if (terminal) {
+            Group(Modifier.padding(top = 4.dp)) {
+                // The interface size scales this screen's sp; the terminal's text does not follow it.
+                TerminalSample(
+                    settings.terminalScheme(dark),
+                    family ?: FontFamily.Monospace,
+                    (settings.fontSize / settings.uiScale).sp,
+                    Modifier.clearAndSetSemantics { contentDescription = description },
                 )
             }
-        }
-        // The variant shown, which under System may be the one not on screen.
-        HerdlineTheme(dark = dark, palette = settings.palette, accent = accent, dynamic = settings.dynamicColor, compact = LocalCompact.current) {
-            Group(Modifier.padding(top = 4.dp).height(if (tall) 400.dp else 168.dp)) {
-                Column(
-                    Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background)
-                        .clipToBounds()
-                        .clearAndSetSemantics { contentDescription = description }
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(if (LocalCompact.current) 4.dp else 6.dp),
-                ) {
-                    PreviewSample(terminal, tall)
+        } else {
+            HerdlineTheme(dark = dark, palette = settings.palette, accent = accent, dynamic = settings.dynamicColor, compact = LocalCompact.current) {
+                Group(Modifier.padding(top = 4.dp).height(if (tall) 400.dp else 168.dp)) {
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
+                            .clipToBounds()
+                            .clearAndSetSemantics { contentDescription = description }
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (LocalCompact.current) 4.dp else 6.dp),
+                    ) {
+                        PreviewSample(tall)
+                    }
                 }
             }
         }
     }
 }
 
-private class PreviewTerminal(val scheme: TerminalScheme, val font: FontFamily, val size: TextUnit)
-
 /** The rows of [SettingsPreview], in the theme around them. */
 @Composable
-private fun PreviewSample(terminal: PreviewTerminal, tall: Boolean) {
+private fun PreviewSample(tall: Boolean) {
     val colors = MaterialTheme.colorScheme
     val tokens = LocalThemeTokens.current
     val chat = chatPalette(tokens.chat, colors.primary)
@@ -697,7 +700,6 @@ private fun PreviewSample(terminal: PreviewTerminal, tall: Boolean) {
             StatusChip(stringResource(R.string.status_error), colors.error, colors.error)
         }
     }
-    PreviewTerminalStrip(terminal, tall)
     if (tall) {
         Text(
             stringResource(R.string.preview_notice),
@@ -745,31 +747,40 @@ private fun StatusChip(label: String, dot: Color, text: Color) {
     }
 }
 
-/** The terminal in its own scheme: a prompt with the cursor, and, tall, a selection and the 16 ANSI colours. */
+/** Program output for [TerminalSample], each line with the ANSI colour it is drawn in (null: the foreground). */
+private val TerminalLines = listOf(
+    "\$ cargo test" to null,
+    "   Compiling herdline v0.4.1" to 2,
+    "warning: unused variable: `tmp`" to 3,
+    "error[E0308]: mismatched types" to 1,
+    "test result: ok. 364 passed" to 2,
+)
+
+/** A terminal in the chosen scheme, font and size: output in the ANSI colours, a selection, a prompt with the cursor, and the 16-colour palette. */
 @Composable
-private fun PreviewTerminalStrip(terminal: PreviewTerminal, tall: Boolean) {
-    val scheme = terminal.scheme
+private fun TerminalSample(scheme: TerminalScheme, font: FontFamily, size: TextUnit, modifier: Modifier = Modifier) {
     fun c(v: Long) = Color(0xff000000 or v)
     Column(
-        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(c(scheme.background)).padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier.fillMaxWidth().background(c(scheme.background)).clipToBounds().padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(3.dp, 14.dp).background(c(scheme.cursor)))
-            Text(PREVIEW_COMMAND, color = c(scheme.foreground), fontFamily = terminal.font, fontSize = terminal.size, maxLines = 1, modifier = Modifier.padding(start = 4.dp))
+        TerminalLines.forEachIndexed { index, (line, ansi) ->
             Text(
-                PREVIEW_OUTPUT,
-                color = c(scheme.ansi[2]),
-                fontFamily = terminal.font,
-                fontSize = terminal.size,
+                line,
+                color = c(ansi?.let { scheme.ansi[it] } ?: scheme.foreground),
+                fontFamily = font,
+                fontSize = size,
                 maxLines = 1,
-                modifier = if (tall) Modifier.background(Color(scheme.selection)) else Modifier,
+                softWrap = false,
+                modifier = if (index == TerminalLines.lastIndex) Modifier.background(Color(scheme.selection)) else Modifier,
             )
         }
-        if (tall) {
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                scheme.ansi.forEach { Box(Modifier.weight(1f).height(8.dp).background(c(it))) }
-            }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("\$ ", color = c(scheme.foreground), fontFamily = font, fontSize = size, maxLines = 1)
+            Box(Modifier.size(8.dp, 16.dp).background(c(scheme.cursor)))
+        }
+        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            scheme.ansi.forEach { Box(Modifier.weight(1f).height(8.dp).background(c(it))) }
         }
     }
 }
@@ -784,9 +795,59 @@ internal fun movedUp(ids: List<String>, id: String): List<String> {
     return ids.toMutableList().also { it[index] = it[index - 1]; it[index - 1] = id }
 }
 
+/**
+ * [text]'s first sentence (or line): what a row shows under its title. The
+ * rest is read behind the info button, so no row carries a paragraph.
+ */
+internal fun helpLine(text: String): String {
+    val end = SentenceEnd.find(text)?.range?.last?.plus(1) ?: text.length
+    return text.substring(0, end).trim()
+}
+
+private val SentenceEnd = Regex("""[.!?](?=\s)|[。！？]|(?=\n)""")
+
+/** One muted line of help, with an info button that opens the whole text when there is more. */
 @Composable
-private fun Help(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun Help(text: String, title: String?) {
+    val line = helpLine(text)
+    var overflow by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            line,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { overflow = it.hasVisualOverflow },
+            modifier = Modifier.weight(1f),
+        )
+        if (line != text || overflow) InfoButton(text, title)
+    }
+}
+
+/** ⓘ: opens [text] in a bottom sheet. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun InfoButton(text: String, title: String?) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Icon(
+        Icons.Default.Info,
+        stringResource(R.string.help_more_info),
+        Modifier
+            .clip(CircleShape)
+            .clickable(role = Role.Button) { open = true }
+            .padding(8.dp)
+            .size(20.dp),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    if (open) {
+        ModalBottomSheet(onDismissRequest = { open = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                title?.let { Text(it, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() }) }
+                Text(text, style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+    }
 }
 
 /** Fixed sample names for the lock-screen preview: never the user's own hosts. */
@@ -814,7 +875,7 @@ private fun LockPreview(lock: LockDetail) {
         Modifier.padding(start = 18.dp, end = 18.dp, bottom = 18.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Help(stringResource(R.string.lock_preview_title))
+        Help(stringResource(R.string.lock_preview_title), stringResource(R.string.lock_detail))
         Column(
             Modifier
                 .fillMaxWidth()
@@ -841,7 +902,7 @@ private fun Choice(title: String?, options: List<String>, selected: Int, help: S
     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         title?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
         GlassSegmented(options = options, selected = selected, onSelect = onSelect)
-        help?.let { Help(it) }
+        help?.let { Help(it, title) }
     }
 }
 
@@ -869,7 +930,7 @@ private fun ChipChoice(title: String, options: List<String>, selected: Int, help
                 )
             }
         }
-        help?.let { Help(it) }
+        help?.let { Help(it, title) }
     }
 }
 
@@ -885,13 +946,19 @@ private fun Toggle(
     // One node per setting: the whole row is the switch, named by its title; the Switch only draws.
     ItemRow(
         title = title,
-        detail = detail,
-        detailMaxLines = Int.MAX_VALUE,
+        detail = detail?.let(::helpLine),
+        detailMaxLines = 1,
         leading = icon?.let { { IconBadge(it, tint) } },
-        trailing = { Switch(checked, onCheckedChange = null) },
+        trailing = {
+            if (detail != null && needsInfo(detail)) InfoButton(detail, title)
+            Switch(checked, onCheckedChange = null)
+        },
         modifier = Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
     )
 }
+
+/** Whether a row's one-line [helpLine] hides something: more sentences, or a line too long for a row beside its control. */
+internal fun needsInfo(detail: String): Boolean = helpLine(detail).let { it != detail || it.length > 36 }
 
 /** The live card's promotion state as Android reports it, re-read whenever Settings resumes. */
 @Composable

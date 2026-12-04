@@ -739,6 +739,7 @@ private fun ChatContent(
     val runs = remember(lines) { lines.completedRuns() }
     val replies = remember(lines) { turnReplies(lines) }
     val metricLines = remember(lines, shown?.entries) { shown?.let { replyMetricLines(lines, it.entries) }.orEmpty() }
+    val metricDetails = remember(lines, shown?.entries) { shown?.let { replyMetricLines(lines, it.entries, full = true) }.orEmpty() }
     // The newest finished reply carries the model and cost in its quiet line (no strip above the editor).
     val lastReply = remember(lines, replies) { lines.lastOrNull { it.key in replies }?.key }
     val titled = remember(lines) { lines.titledKey }
@@ -970,7 +971,7 @@ private fun ChatContent(
                                 when (line) {
                                     is ChatLine.Single -> {
                                         if (line.labelled) AgentLabel(colors, tabTitle.takeIf { line.key == titled }, identity?.agent ?: view?.agentIn(pane)?.agent.orEmpty())
-                                        ChatRow(line.item, colors, expanded, dense, onPrefill = prefill.takeIf { line.item.key == newestUser })
+                                        ChatRow(line.item, colors, expanded, dense, onPrefill = prefill.takeIf { line.item.key == newestUser && status != AgentStatus.Working && status != AgentStatus.Blocked })
                                     }
                                     is ChatLine.ToolGroup -> {
                                         if (line.labelled) AgentLabel(colors, tabTitle.takeIf { line.key == titled }, identity?.agent ?: view?.agentIn(pane)?.agent.orEmpty())
@@ -981,7 +982,7 @@ private fun ChatContent(
                                 // and the short window over the keyboard ([dense]) keeps its rows for the reply itself.
                                 replies[line.key]?.takeIf { !dense && (line.key != lines.last().key || (status != AgentStatus.Working && status != AgentStatus.Blocked)) }?.let { reply ->
                                     // Under an editor the status line carries model and cost; read-only Chat has none, so the reply does.
-                                    CopyReply(reply, colors, footer.takeIf { line.key == lastReply && !footerByEditor }, onQuote = prefill, metrics = metricLines[line.key])
+                                    CopyReply(reply, colors, footer.takeIf { line.key == lastReply && !footerByEditor }, onQuote = prefill, metrics = metricLines[line.key], details = metricDetails[line.key], last = line.key == lastReply)
                                 }
                             }
                         }

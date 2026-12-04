@@ -29,7 +29,8 @@ class AgentSummaryNotificationTest {
         val built = render(AgentSummary(working = 2, waiting = 1, idle = 4, done = 1, unknown = 0, connected = 2, unavailable = 1))
         val style = metricStyle(built)
         val metrics = style.metrics
-        assertEquals(listOf(2, 1, 4), metrics.map { (it.value as Notification.Metric.FixedInt).value })
+        // Idle is every agent at rest: the four idle and the one done.
+        assertEquals(listOf(2, 1, 5), metrics.map { (it.value as Notification.Metric.FixedInt).value })
         assertEquals(listOf(WORKING, WAITING, IDLE), metrics.map { it.label.toString() })
         assertEquals(
             listOf(Notification.SEMANTIC_STYLE_INFO, Notification.SEMANTIC_STYLE_CAUTION, Notification.SEMANTIC_STYLE_SAFE),
@@ -50,6 +51,13 @@ class AgentSummaryNotificationTest {
         assertEquals(WORKING, critical(working = 3, waiting = 0, idle = 2))
         assertEquals(IDLE, critical(working = 0, waiting = 0, idle = 2))
         assertEquals(IDLE, critical(working = 0, waiting = 0, idle = 0))
+    }
+
+    @Test
+    fun onApi37AFinishedAgentCountsAsIdleNotZero() {
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN)
+        val style = metricStyle(render(AgentSummary(working = 0, waiting = 0, idle = 0, done = 1, unknown = 0, connected = 1, unavailable = 0)))
+        assertEquals(listOf(1), style.metrics.map { (it.value as Notification.Metric.FixedInt).value })
     }
 
     @Test

@@ -1,9 +1,10 @@
 /**
  * `caps` and the control requests (slash commands, models, thinking, context,
- * the `ask` dialogs), fenced to this exact instance like a send. Nothing here
- * sends a prompt.
+ * the `ask` dialogs, a slash command to run), fenced to this exact instance like
+ * a send. Nothing here sends a prompt to the model.
  */
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
+import constants from "./herdline-constants.json" with { type: "json" };
 import type { DialogBook } from "./ingress-intercept";
 import { COMMANDS_MAX, CONTROL_OPS, type ControlOp, type Line, MODELS_MAX, type Published, parseAnswers } from "./ingress-wire";
 
@@ -13,11 +14,13 @@ export class Control {
 	readonly #pi: ExtensionAPI;
 	readonly #book: DialogBook;
 	readonly #same: (published: Published, given: unknown) => boolean;
+	readonly #runner: Commands;
 
-	constructor(pi: ExtensionAPI, book: DialogBook, same: (published: Published, given: unknown) => boolean) {
+	constructor(pi: ExtensionAPI, book: DialogBook, same: (published: Published, given: unknown) => boolean, commands: Commands) {
 		this.#pi = pi;
 		this.#book = book;
 		this.#same = same;
+		this.#runner = commands;
 	}
 
 	/** Whether [op] is one of the requests this module answers. */
@@ -39,6 +42,10 @@ export class Control {
 			switch (op as ControlOp) {
 				case "commands":
 					return { id, ok: true, commands: this.#commands() };
+				case "run_command": {
+					const run = await this.#runner.run(ctx, line.name, line.args);
+					return run.ok ? { id, ok: true } : refuse(run.reason);
+				}
 				case "models":
 					return { id, ok: true, ...this.#models(ctx) };
 				case "context": {
@@ -133,5 +140,115 @@ export class Control {
 			items: items.map(describe),
 			total: all.length,
 		};
+	}
+}
+
+/**
+ * `run_command` (class {@link Commands}): a slash command from Chat, run by OMP's own dispatcher.
+ *
+ * `pi.sendUserMessage` skips command handling on purpose, and OMP's public
+ * extension API has no call that runs a command: a built-in exists only in
+ * the TUI's submit path, an extension or prompt command only behind
+ * `session.prompt`. So the command goes through that submit path, as typed:
+ * its text into the composer, then Enter. OMP's `input` event is the proof it
+ * was taken (it fires for every submitted line, built-ins too), and the answer
+ * is sent the moment it comes: a command that rolls the session (`/new`) tears
+ * this endpoint down right after, and what it then does is OMP's own.
+ *
+ * Only a quiet composer takes it (empty, no dialog open), and a
+ * command that sends a prompt (a built-in, a skill, a prompt command) only an
+ * idle agent: an extension command runs at any time, as in the TUI. A name no
+ * command list knows is refused, never typed: an unknown `/word` would go to
+ * the model as a message. A collab guest's composer does not run it (OMP says
+ * so itself): no `input` event comes, and that is `not_submitted`. Pi has no composer to press: its extension commands
+ * run through `sendUserMessage` with command expansion, and everything else
+ * is `unsupported`, which Chat answers by typing into the pane.
+ */
+const BUILTINS: readonly string[] = constants.omp_builtins;
+const TERMINAL_ONLY: readonly string[] = constants.omp_terminal_only;
+const NAME = /^[A-Za-z0-9_:.-]{1,64}$/;
+/** Longest argument text; one line, no control characters (Enter would submit early). */
+export const ARGS_MAX = 8192;
+const CONTROL = /[\u0000-\u001f\u007f]/;
+const SUBMIT_MS = 2000;
+
+export type Run = { ok: true } | { ok: false; reason: string };
+
+/** How Pi runs a line as a command, where it has no composer to press. */
+export type ViaApi = (text: string) => void;
+
+/** The name Chat types for [command]: a skill is `skill:<name>`. */
+function typed(command: { name: string; source: string }): string {
+	return command.source === "skill" && !command.name.startsWith("skill:") ? `skill:${command.name}` : command.name;
+}
+
+export class Commands {
+	readonly #pi: ExtensionAPI;
+	readonly #press: (data: string) => void;
+	readonly #ms: number;
+	readonly #via: ViaApi | undefined;
+	#waiting: { text: string; seen: () => void } | undefined;
+
+	constructor(pi: ExtensionAPI, press: ((data: string) => void) | undefined, ms: number | undefined, via: ViaApi | undefined) {
+		this.#pi = pi;
+		this.#press = press ?? (data => void process.stdin.emit("data", Buffer.from(data)));
+		this.#ms = ms ?? SUBMIT_MS;
+		this.#via = via;
+	}
+
+	/** Whether this OMP can run a command: a composer to type into (TUI only), or Pi's own call. */
+	can(ctx: ExtensionContext): boolean {
+		if (typeof this.#pi.getCommands !== "function") return false;
+		if (this.#via) return true;
+		const mode = (ctx as { mode?: string }).mode;
+		return (
+			(mode === undefined || mode === "tui") &&
+			ctx.hasUI === true &&
+			typeof ctx.ui?.setEditorText === "function" &&
+			typeof ctx.ui?.getEditorText === "function"
+		);
+	}
+
+	/** OMP's `input` event: [text] was submitted. */
+	seen(text: string): void {
+		if (this.#waiting?.text === text) this.#waiting.seen();
+	}
+
+	async run(ctx: ExtensionContext, name: unknown, args: unknown): Promise<Run> {
+		const refuse = (reason: string): Run => ({ ok: false, reason });
+		if (typeof name !== "string" || !NAME.test(name)) return refuse("unknown_command");
+		const rest = args === undefined ? "" : args;
+		if (typeof rest !== "string" || rest.length > ARGS_MAX || CONTROL.test(rest)) return refuse("bad_args");
+		if (!this.can(ctx)) return refuse("unsupported");
+		if (TERMINAL_ONLY.includes(name)) return refuse("terminal_only");
+		const listed = this.#pi.getCommands().find(command => typed(command) === name);
+		if (!listed && !BUILTINS.includes(name)) return refuse("unknown_command");
+		const text = rest.trim() === "" ? `/${name}` : `/${name} ${rest.trim()}`;
+		if (this.#via) {
+			if (listed?.source !== "extension") return refuse("unsupported");
+			this.#via(text);
+			return { ok: true };
+		}
+		if (ctx.ui.hasOpenDialog?.()) return refuse("dialog_open");
+		// An extension command runs at any time; the rest start a prompt or change the session under one.
+		if (listed?.source !== "extension" && !ctx.isIdle()) return refuse("agent_working");
+		if (this.#waiting || ctx.ui.getEditorText() !== "") return refuse("composer_busy");
+		const { promise, resolve } = Promise.withResolvers<boolean>();
+		this.#waiting = { text, seen: () => resolve(true) };
+		const timer = setTimeout(() => resolve(false), this.#ms);
+		try {
+			ctx.ui.setEditorText(text);
+			this.#press("\r");
+			if (await promise) return { ok: true };
+			// Not taken: the line must not wait there for the user's next Enter.
+			if (ctx.ui.getEditorText() === text) ctx.ui.setEditorText("");
+			return refuse("not_submitted");
+		} catch (error) {
+			this.#pi.logger?.warn("herdline-ingress: command not run", { error: String(error) });
+			return refuse("error");
+		} finally {
+			clearTimeout(timer);
+			this.#waiting = undefined;
+		}
 	}
 }

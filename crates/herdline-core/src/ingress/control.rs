@@ -22,6 +22,9 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 const NAME_MAX: usize = 256;
+/// Longest command name and its argument line, as the extension takes them.
+const COMMAND_NAME_MAX: usize = 64;
+const COMMAND_ARGS_MAX: usize = 8192;
 /// Most questions one ask carries.
 const MAX_ANSWERS: usize = 64;
 
@@ -41,6 +44,8 @@ pub enum ControlOp {
     Cancel,
     /// The control caps the extension advertises now.
     Caps,
+    /// A slash command of OMP's list, run by OMP's own dispatcher.
+    RunCommand,
 }
 
 impl ControlOp {
@@ -58,13 +63,14 @@ impl ControlOp {
             Self::Answer => "ask_answer",
             Self::Cancel => "ask_cancel",
             Self::Caps => "caps",
+            Self::RunCommand => "run_command",
         }
     }
 
     fn changes(self) -> bool {
         matches!(
             self,
-            Self::SetModel | Self::SetThinking | Self::Answer | Self::Cancel
+            Self::SetModel | Self::SetThinking | Self::Answer | Self::Cancel | Self::RunCommand
         )
     }
 }
@@ -94,10 +100,23 @@ pub struct Control {
     pub dialog: Option<String>,
     #[serde(default)]
     pub answers: Option<Value>,
+    /// `run_command`: the command's name as the list gives it (`new`, `skill:tdd`), without the slash.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// `run_command`: its arguments, one plain line.
+    #[serde(default)]
+    pub args: Option<String>,
 }
 
 pub(crate) fn failed(reason: &str) -> String {
     json!({"ok": false, "reason": reason}).to_string()
+}
+
+fn command_name(name: &str) -> bool {
+    (1..=COMMAND_NAME_MAX).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_:.-".contains(&b))
 }
 
 fn name(value: &Option<String>) -> Option<&str> {
@@ -147,6 +166,18 @@ pub(super) fn line(request: &Control, endpoint: &Endpoint) -> Option<String> {
             }
             line.insert("answers".into(), Value::Array(answers.clone()));
         }
+        ControlOp::RunCommand => {
+            // The extension checks the name against OMP's lists; only what could never be one is stopped here.
+            let command = request.name.as_deref().filter(|name| command_name(name))?;
+            line.insert("name".into(), json!(command));
+            let args = request.args.as_deref().unwrap_or_default();
+            if args.len() > COMMAND_ARGS_MAX || args.chars().any(char::is_control) {
+                return None;
+            }
+            if !args.is_empty() {
+                line.insert("args".into(), json!(args));
+            }
+        }
         ControlOp::Commands
         | ControlOp::Models
         | ControlOp::Context
@@ -177,6 +208,7 @@ fn shape(op: ControlOp) -> (Required, &'static [&'static str]) {
         ControlOp::Answer | ControlOp::Cancel => (&[], &[]),
         ControlOp::SetModel => (&[], &[]),
         ControlOp::SetThinking => (&[], &["thinking"]),
+        ControlOp::RunCommand => (&[], &[]),
     }
 }
 

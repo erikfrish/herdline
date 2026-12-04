@@ -26,11 +26,14 @@
     <string name="other_tab_held">delivery not confirmed on another tab</string>
     <string name="session_panes">Panes</string>
     <!-- The strip under the header while the screen is what was saved (Collie row 4). %1$s is a clock time. -->
-    <string name="outage_saved_at">Showing what was saved at %1$s</string>
+    <string name="outage_saved_at">Showing what was saved at %1$s. Drafts are kept; nothing sends.</string>
     <string name="outage_reconnecting">Reconnecting…</string>
     <string name="outage_last_live">Last live at %1$s</string>
     <!-- Under the saved-at title: what the link reported, never a guessed cause. %1$s is that report. -->
     <string name="outage_not_connected">Not connected: %1$s</string>
+    <!-- The offline strip's one line: the host's name, then the quiet Details action that shows the raw reason. -->
+    <string name="outage_cant_reach">Can\'t reach %1$s. Retrying…</string>
+    <string name="outage_details">Details</string>
     <string name="outage_retry">Retry</string>
     <string name="outage_retrying">Retrying</string>
     <string name="outage_dismiss">Hide this notice</string>

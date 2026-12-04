@@ -86,6 +86,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.ChatDialog
 import io.github.erikfrish.herdline.core.ChatForm
@@ -925,3 +926,30 @@ private fun fieldColors(colors: ChatColors): TextFieldColors = OutlinedTextField
     errorLabelColor = colors.err,
     errorCursorColor = colors.err,
 )
+
+/** An ask's [description] split into what it says and the one command it quotes after a colon ("The agent wants to run: rm -rf build/"). */
+internal data class CommandAsk(val lead: String, val command: String)
+
+private val COMMAND_ASK = Regex("""^(.*?\b(?:run|runs|execute|executes)\b[^:\n]*):\s*(\S.*)$""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+
+internal fun commandAsk(description: String?): CommandAsk? =
+    description?.let { COMMAND_ASK.matchEntire(it.trim()) }?.let { CommandAsk(it.groupValues[1].trim(), it.groupValues[2].trim()) }
+
+private val DESTRUCTIVE = Regex(
+    """\brm\s+-\w*[rRf]|\bgit\s+push\b.*(--force|\s-f\b)|\bgit\s+(reset\s+--hard|clean\s+-\w*f)|\bDROP\s+(TABLE|DATABASE|SCHEMA)\b|\bmkfs\b|\bdd\s+if=|\bsudo\b|>\s*/dev/""",
+    RegexOption.IGNORE_CASE,
+)
+
+/** Whether [command] deletes or overwrites for good, so no answer to it is "recommended". */
+internal fun destructiveCommand(command: String): Boolean = DESTRUCTIVE.containsMatchIn(command)
+
+/** A command as code: monospace on a tinted block, never wrapped into the prose. */
+@Composable
+internal fun CommandBlock(command: String, colors: ChatColors, modifier: Modifier = Modifier) {
+    Box(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(colors.hover).horizontalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 10.dp).testTag("chat:command"),
+    ) {
+        Text(command, color = colors.text, fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 18.sp, softWrap = false)
+    }
+}

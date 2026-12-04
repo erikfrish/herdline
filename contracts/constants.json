@@ -54,12 +54,14 @@
     "unsupported"
   ],
   "wire_ops": {
-    "control": ["commands", "models", "set_model", "set_thinking", "context", "ask_dialogs", "ask_answer", "ask_cancel"],
+    "control": ["commands", "models", "set_model", "set_thinking", "context", "ask_dialogs", "ask_answer", "ask_cancel", "run_command"],
     "full": ["status", "withdraw", "dialogs", "dialog_submit", "abort"],
     "basic": ["send_basic", "status"]
   },
   "app_ops": {
     "ingress": ["send", "status", "state", "withdraw", "dialogs", "dialog_submit", "dialog_cancel", "abort", "promote", "children"],
-    "control": ["commands", "models", "set_model", "set_thinking", "context", "dialogs", "answer", "cancel", "caps"]
-  }
+    "control": ["commands", "models", "set_model", "set_thinking", "context", "dialogs", "answer", "cancel", "caps", "run_command"]
+  },
+  "omp_builtins": ["exit", "new", "resume", "reload-plugins", "security", "settings", "setup", "plan", "plan-review", "vibe", "goal", "guided-goal", "loop", "queue", "model", "switch", "fast", "ultrafast", "slow", "skillful", "extended-context", "computer", "ratchet", "prewalk", "modelpreset", "effort", "advisor", "export", "trace", "dump", "share", "collab", "join", "leave", "browser", "copy", "open", "schedule", "todo", "session", "jobs", "usage", "stats", "changelog", "hotkeys", "tools", "context", "extensions", "agents", "git", "local", "hub", "branch", "fork", "tree", "login", "logout", "mcp", "commit", "ssh", "fresh", "clear", "delete", "compact", "shake", "handoff", "pin", "unpin", "btw", "tan", "omfg", "cleanse", "retry", "debug", "memory", "rename", "move", "wt", "add-dir", "remove-dir", "dirs", "restart", "marketplace", "plugins", "skills", "force", "live", "record", "pause", "forget-approvals", "quit", "autoresearch", "green", "review", "annotate", "init"],
+  "omp_terminal_only": ["exit", "quit", "restart", "settings", "setup", "extensions", "agents", "git", "hub", "local", "branch", "tree", "copy", "debug", "login", "logout", "record"]
 }

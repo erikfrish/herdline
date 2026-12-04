@@ -101,21 +101,35 @@ fun ItemRow(
     trailing: (@Composable RowScope.() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    ListItem(
-        headlineContent = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        modifier = if (onClick != null) modifier.clickable(onClick = onClick, role = Role.Button) else modifier,
-        supportingContent = detail?.let { { Text(it, maxLines = detailMaxLines, overflow = TextOverflow.Ellipsis) } },
-        leadingContent = leading,
-        trailingContent = if (trailing == null && !chevron) null else {
-            {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    trailing?.invoke(this)
-                    if (chevron) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
-                }
+    val headline: @Composable () -> Unit = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+    val supporting: (@Composable () -> Unit)? = detail?.let { { Text(it, maxLines = detailMaxLines, overflow = TextOverflow.Ellipsis) } }
+    val trailingContent: (@Composable () -> Unit)? = if (trailing == null && !chevron) null else {
+        {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                trailing?.invoke(this)
+                if (chevron) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
             }
-        },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-    )
+        }
+    }
+    val colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+    val tapped = if (onClick != null) modifier.clickable(onClick = onClick, role = Role.Button) else modifier
+    if (supporting != null && trailingContent != null) {
+        // ListItem top-aligns its trailing content once the row has a supporting line;
+        // a row with a detail centres it itself, so switches and chevrons sit mid-row.
+        Row(tapped, verticalAlignment = Alignment.CenterVertically) {
+            ListItem(headlineContent = headline, modifier = Modifier.weight(1f), supportingContent = supporting, leadingContent = leading, colors = colors)
+            Box(Modifier.padding(end = 16.dp)) { trailingContent() }
+        }
+    } else {
+        ListItem(
+            headlineContent = headline,
+            modifier = tapped,
+            supportingContent = supporting,
+            leadingContent = leading,
+            trailingContent = trailingContent,
+            colors = colors,
+        )
+    }
 }
 
 /** The node colour labels, in [NodeColors.all] order, as TalkBack names them. */

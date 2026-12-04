@@ -428,10 +428,9 @@ internal fun PlaceButton(
  * one 25 ms after; anything else ([indicatorSnaps]) puts it there at once.
  */
 @Composable
-internal fun ModeSwitch(chat: Boolean, chatAvailable: Boolean, accent: Color, compact: Boolean, onMode: (Boolean) -> Unit) {
+internal fun ModeSwitch(chat: Boolean, chatAvailable: Boolean, compact: Boolean, onMode: (Boolean) -> Unit) {
     val outline = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
-    val pill = accent.copy(alpha = 0.24f)
-    val ring = MaterialTheme.colorScheme.onSurface
+    val pill = MaterialTheme.colorScheme.secondaryContainer
     val allowed = motionAllowed()
     var chatEdges by remember { mutableStateOf<Edges?>(null) }
     var terminalEdges by remember { mutableStateOf<Edges?>(null) }
@@ -479,14 +478,6 @@ internal fun ModeSwitch(chat: Boolean, chatAvailable: Boolean, accent: Color, co
                 if (w <= 0f) return@drawBehind
                 val r = CornerRadius(size.height / 2)
                 drawRoundRect(pill, Offset(start.value, 0f), Size(w, size.height), r)
-                val s = 2.dp.toPx()
-                drawRoundRect(
-                    ring,
-                    Offset(start.value + s / 2, s / 2),
-                    Size(w - s, size.height - s),
-                    CornerRadius((size.height - s) / 2),
-                    style = Stroke(s),
-                )
             }
             .selectableGroup()
             .testTag("session:mode"),
@@ -517,7 +508,7 @@ private fun ModeSegment(label: String, selected: Boolean, enabled: Boolean, tag:
             .clip(CircleShape)
             // Unavailable says so by shape too, not by the dimming alone: a dashed
             // ring, drawn inside the segment, so it costs no width. A selected one
-            // has the switch's pill ring instead.
+            // has the switch's filled pill instead.
             .then(
                 if (enabled || selected) Modifier else Modifier.drawBehind {
                     val w = 1.dp.toPx()
@@ -536,8 +527,8 @@ private fun ModeSegment(label: String, selected: Boolean, enabled: Boolean, tag:
             .then(if (unavailable != null) Modifier.semantics { stateDescription = unavailable } else Modifier),
         contentAlignment = Alignment.Center,
     ) {
-        // The pill's thick onSurface ring says which mode is on without the fill colour, at no
-        // width: both segments keep labelLarge's one weight, so switching never resizes them.
+        // The filled pill says which mode is on, at no width: both segments keep
+        // labelLarge's one weight, so switching never resizes them.
         // As a glyph, the label is still what TalkBack reads, with the Tab's selected state.
         if (glyph != null) {
             Icon(glyph, label, Modifier.size(20.dp), tint = text)
@@ -788,7 +779,7 @@ internal data class HarnessCardKey(val pane: String?, val program: String?)
 internal data class SessionPresentation(val view: ShellView, val pane: String, val chat: Boolean, val probed: Boolean, val memory: io.github.erikfrish.herdline.ui.chat.ChatMemory)
 
 /** The outage strip's words, kept so the strip leaving does not change them mid-fade. */
-internal data class OutageWords(val title: String, val detail: String, val retrying: Boolean)
+internal data class OutageWords(val title: String, val detail: String, val retrying: Boolean, val reason: String? = null)
 
 /**
  * The session column: what comes before the [ContentSlot] child stacks on

@@ -199,7 +199,7 @@ internal fun TabMenu(expanded: Boolean, onDismiss: () -> Unit, onRename: () -> U
  * A background tab in [unseen] ([rememberUnseenTabs]) gets a dot on its
  * glyph's corner and "changed" until it is selected; the glyph's own bump is
  * the one-off cue. [backdrop] is the colour the row is drawn on, so the dot's
- * halo matches it exactly.
+ * halo matches it exactly. [hostOffline] draws every tab's dot as the offline ring.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -217,6 +217,8 @@ internal fun TabRow(
     tabState: (Tab) -> String? = { null },
     // Required, as the header's: a default would hide a caller that forgot to track it.
     unseen: Set<String>,
+    // The host is unreachable: its tabs' dots all show the offline ring, not a status that cannot be known.
+    hostOffline: Boolean = false,
 ) {
     val list = rememberLazyListState()
     val haptics = LocalHapticFeedback.current
@@ -310,7 +312,7 @@ internal fun TabRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             if (t.status != AgentStatus.Unknown) {
-                                StatusGlyph(t.status, 10.dp, Modifier.unseenMark(mark, 10.dp, haloColor, markColor))
+                                StatusGlyph(t.status, 10.dp, Modifier.unseenMark(mark, 10.dp, haloColor, markColor), offline = hostOffline)
                             } else if (mark) {
                                 // NIT-2: a marked tab whose agent fell to Unknown keeps the mark, on a bare glyph-sized box.
                                 Box(Modifier.size(10.dp).unseenMark(true, 10.dp, haloColor, markColor))

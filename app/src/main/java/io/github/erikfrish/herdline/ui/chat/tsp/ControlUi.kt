@@ -1,6 +1,28 @@
 package io.github.erikfrish.herdline.ui.chat.tsp
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.erikfrish.herdline.R
+import io.github.erikfrish.herdline.data.ModelNames
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,6 +73,9 @@ fun RowScope.OmpControlBar(control: AgentControl, models: OmpModels?, entries: L
     val context by control.context.collectAsState()
     val cost = remember(entries) { sessionCostText(entries) }
     var usage by remember { mutableStateOf(false) }
+    // The names seen while the agent answers, so the same chip reads the same when it cannot be reached.
+    val names = ModelNames.get(LocalContext.current)
+    LaunchedEffect(models) { names.remember(modelDisplayNames(models)) }
     BarParts(
         modelName = modelChipSpans(models),
         effort = models?.takeIf { it.levels.isNotEmpty() }?.let { it.thinking ?: "off" },
@@ -61,6 +86,7 @@ fun RowScope.OmpControlBar(control: AgentControl, models: OmpModels?, entries: L
         onEffort = onEffort,
         onCost = if (cost != null) ({ usage = true }) else null,
     )
+    ContextMeterChip(context, c) { usage = true }
     if (usage) UsageDialog(usageFacts(models, context, entries)) { usage = false }
 }
 
@@ -69,17 +95,19 @@ fun RowScope.OmpControlBar(control: AgentControl, models: OmpModels?, entries: L
  * cost, read-only. Nothing to pick, so no chevron; a tap on the cost opens the usage sheet.
  */
 @Composable
-fun RowScope.ChatReadOnlyBar(entries: List<TranscriptEntry>?, c: TspColors) {
+fun RowScope.ChatReadOnlyBar(entries: List<TranscriptEntry>?, context: OmpContext?, c: TspColors) {
     val data = remember(entries) { entries?.let(::chatFooterData) }
     val cost = remember(entries) { sessionCostText(entries) }
     var usage by remember { mutableStateOf(false) }
+    val names = ModelNames.get(LocalContext.current)
     BarParts(
-        modelName = data?.model?.takeIf { it.isNotBlank() }?.let { listOf(TspSpan(it, "accent")) },
+        modelName = data?.model?.takeIf { it.isNotBlank() }?.let { recordedModelSpans(it, names.nameOf(it)) },
         effort = null, rate = null, cost = cost, c = c,
         onModel = null, onEffort = null,
         onCost = if (cost != null) ({ usage = true }) else null,
     )
-    if (usage) UsageDialog(usageFacts(null, null, entries)) { usage = false }
+    ContextMeterChip(context, c) { usage = true }
+    if (usage) UsageDialog(usageFacts(null, context, entries)) { usage = false }
 }
 
 /** The slash list over the field while a `/word` is typed. */
@@ -106,19 +134,26 @@ fun OmpFileOver(control: OmpControl, files: HostFiles, cwd: String?, c: TspColor
     if (completion != null && word != null) CompletionCard(completion, c) { field.edits.tryEmit(mentionEdit(typed, word, cursor, it)) }
 }
 
-/** The context meter over the field, from the agent's own numbers; a tap opens the usage sheet. */
+/**
+ * The context meter as one label, "5% of 200K", after a small ring: it sits in the composer's bottom row,
+ * and a tap opens the usage sheet. Nothing when the agent has not published its numbers.
+ */
 @Composable
-fun OmpMeterOver(control: AgentControl, entries: List<TranscriptEntry>?, c: TspColors) {
-    val context by control.context.collectAsState()
-    val models by control.models.collectAsState()
-    ContextMeterOver(context, models, entries, c)
-}
-
-/** The same meter from numbers an agent publishes in its transcript (Claude Code), with no control to ask. */
-@Composable
-fun ContextMeterOver(context: OmpContext?, models: OmpModels?, entries: List<TranscriptEntry>?, c: TspColors) {
-    val meter = remember(context) { contextMeter(context) }
-    var usage by remember { mutableStateOf(false) }
-    if (meter != null) MeterLine(meter, c, onClick = { usage = true })
-    if (usage) UsageDialog(usageFacts(models, context, entries)) { usage = false }
+fun ContextMeterChip(context: OmpContext?, c: TspColors, onClick: () -> Unit) {
+    val meter = remember(context) { contextMeter(context) } ?: return
+    val color = c.tone(meter.tone) ?: c.accent
+    val label = if (meter.total.isEmpty()) meter.label else stringResource(R.string.chat_context_meter, meter.label, meter.total)
+    Row(
+        Modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp).testTag("tsp:meter"),
+        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Canvas(Modifier.size(16.dp)) {
+            val stroke = 2.dp.toPx()
+            val inset = stroke / 2
+            val arc = Size(size.width - stroke, size.height - stroke)
+            drawArc(c.hover, 0f, 360f, false, androidx.compose.ui.geometry.Offset(inset, inset), arc, style = Stroke(stroke))
+            drawArc(color, -90f, 360f * meter.value, false, androidx.compose.ui.geometry.Offset(inset, inset), arc, style = Stroke(stroke, cap = StrokeCap.Round))
+        }
+        Text(label, color = c.muted, fontSize = 12.sp, maxLines = 1, softWrap = false)
+    }
 }

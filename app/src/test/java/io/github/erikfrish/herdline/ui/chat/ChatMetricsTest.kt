@@ -36,7 +36,7 @@ class ChatMetricsTest {
         val at = 16 * 3_600_000L + 50 * 60_000L
         val m = ReplyMetrics(at, 20 * 60_000L + 16_000, 2_900, 1_800, 235_000, 7_800)
         // 1800 / ((1_216_000 - 7_800) / 1000) = 1.49 tok/s
-        assertEquals("16:50 · Δ 20m16s · in 2.9K · out 1.8K · cache 235K · ttft 7.8s · 1.5 tok/s", metricsLine(m, utc))
+        assertEquals("16:50 · Δ 20m16s · in 2.9K · out 1.8K · cache 235K · ttft 7.8s · 1.5 tok/s", metricsLine(m, utc, full = true))
     }
 
     @Test
@@ -52,15 +52,33 @@ class ChatMetricsTest {
     @Test
     fun unknownPartsAreLeftOut() {
         val m = ReplyMetrics(3_600_000L * 9, null, 120, 45, null, null)
-        assertEquals("09:00 · in 120 · out 45", metricsLine(m, utc))
-        assertEquals("Δ 1.5s · in 1 · out 2", metricsLine(ReplyMetrics(null, 1_500, 1, 2, 0, null), utc))
-        assertEquals("Δ 11.0s · in 0 · out 1.2K · ttft 1.0s · 120 tok/s", metricsLine(ReplyMetrics(null, 11_000, 0, 1_200, null, 1_000), utc))
+        assertEquals("09:00 · in 120 · out 45", metricsLine(m, utc, full = true))
+        assertEquals("Δ 1.5s · in 1 · out 2", metricsLine(ReplyMetrics(null, 1_500, 1, 2, 0, null), utc, full = true))
+        assertEquals("Δ 11.0s · in 0 · out 1.2K · ttft 1.0s · 120 tok/s", metricsLine(ReplyMetrics(null, 11_000, 0, 1_200, null, 1_000), utc, full = true))
+    }
+
+    @Test
+    fun defaultLineIsTimeAndDurationOnly() {
+        val m = ReplyMetrics(3_600_000L * 9, 2_700, 120, 45, 5, 400)
+        assertEquals("09:00 · 2.7s", metricsLine(m, utc))
+        assertEquals("2.7s", metricsLine(m.copy(at = null), utc))
+        assertNull(metricsLine(m.copy(durationMs = null), utc))
     }
 
     @Test
     fun nothingKnownSaysNothing() {
-        assertNull(metricsLine(ReplyMetrics(1_000, null, 0, 0, null, null), utc))
-        assertNull(metricsLine(ReplyMetrics(null, null, 0, 0, null, null), utc))
+        assertNull(metricsLine(ReplyMetrics(1_000, null, 0, 0, null, null), utc, full = true))
+        assertNull(metricsLine(ReplyMetrics(null, null, 0, 0, null, null), utc, full = true))
+        // The short line already says the time and the duration: the details add nothing.
+        assertNull(metricsLine(ReplyMetrics(1_000, 700, 0, 0, null, null), utc, full = true))
+    }
+
+    @Test
+    fun aReplyWithoutUsageCountsNoTokens() {
+        val unreported = listOf(entry("u1", null, "user"), entry("a1", "u1", "assistant", usage(0, 0, null)))
+        assertNull(usageFacts(null, null, unreported).last)
+        val reported = listOf(entry("u1", null, "user"), entry("a1", "u1", "assistant", usage(12, 3, null)))
+        assertEquals(15L, usageFacts(null, null, reported).last?.totalTokens)
     }
 
     private fun entry(id: String, parent: String?, role: String, usage: TranscriptUsage? = null, at: Long? = null, blocks: List<TranscriptBlock> = listOf(TranscriptBlock.Text(id, false))) =
@@ -95,8 +113,15 @@ class ChatMetricsTest {
         )
         val lines = chatLines(chatItems(entries))
         val replies = turnReplies(lines)
-        val metrics = replyMetricLines(lines, entries, utc)
+        val metrics = replyMetricLines(lines, entries, utc, full = true)
         assertEquals(replies.keys, metrics.keys)
         assertEquals("10:00 · Δ 2.0s · in 100 · out 10 · ttft 0.5s · 6.7 tok/s", metrics.values.single())
+    }
+
+    @Test
+    fun everyReplyHasAWayToItsActions() {
+        assertEquals(true, replyHasMore(null, false))
+        assertEquals(true, replyHasMore("09:00 · 2.7s", true))
+        assertEquals(false, replyHasMore("09:00 · 2.7s", false))
     }
 }

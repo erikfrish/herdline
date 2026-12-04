@@ -19,13 +19,11 @@
     <string name="composer_reuse">Reuse text</string>
     <string name="composer_rebind">Use for this pane</string>
     <string name="composer_open_pane">Open</string>
-    <string name="composer_fit_pane">Fit to this phone</string>
+    <string name="composer_fit_pane">Fit to phone</string>
     <!-- CT-1 §6: case F fits only; case M (Chat, desktop elsewhere) also moves the desktop. -->
     <string name="composer_fit_pane_moves">Fit here (moves the desktop)</string>
     <string name="composer_fit_pane_spoken">Fit %1$s to this phone. The desktop then shows it cropped.</string>
     <string name="composer_fit_pane_moves_spoken">Fit %1$s to this phone. This moves the desktop to %1$s and shows it cropped.</string>
-    <string name="fit_pane_crops_desktop">Fitting it here crops it on the desktop.</string>
-    <string name="fit_pane_moves_desktop">Fitting it here also moves the desktop to it, cropped.</string>
     <string name="composer_move_here">Move here</string>
     <string name="composer_open_terminal">Open Terminal</string>
     <string name="composer_pending">Handed to Herdr, waiting for its answer…</string>
@@ -89,7 +87,7 @@
     <string name="reason_editor_covered">Something is drawn over the input box. Close it in Terminal, then send again. Nothing sent.</string>
     <string name="reason_editor_top_missing">The top of the input box isn\'t on screen. Hide the keyboard or use a smaller text size, then send again. Nothing sent.</string>
     <string name="reason_editor_resizing">The pane is resizing. Send again in a moment.</string>
-    <string name="reason_pane_sized_elsewhere">Herdr sized this pane for another screen, so the input box is off this view. Nothing sent.</string>
+    <string name="reason_pane_sized_elsewhere">This tab is sized for your desktop.</string>
     <string name="reason_editor_none">The input box isn\'t drawn in this pane. Open Terminal and check the program is at its prompt, then send again. Nothing sent.</string>
     <string name="reason_editor_unrecognized">Can\'t read the input box. Check it in Terminal, then send again. Nothing sent.</string>
     <string name="reason_editor_caret_unseen">Can\'t confirm the agent is at its prompt: this Herdr doesn\'t pass on the agent\'s input caret. Nothing sent.</string>
@@ -164,6 +162,13 @@
     <!-- Chat's Send through the OMP endpoint (ChatIngress.kt). -->
     <string name="reason_dialog_open">OMP has a question or dialog open. Answer it in Chat if available, or in Terminal. Nothing sent.</string>
     <string name="reason_collab">OMP is in a collab session, which Chat can\'t send into. Nothing sent.</string>
+    <string name="reason_terminal_only">This command opens a screen only the terminal can drive. Run it there. Nothing sent.</string>
+    <string name="reason_composer_busy">The terminal\'s input box holds text. Clear it there first. Nothing sent.</string>
+    <string name="reason_not_submitted">OMP did not take the command. Nothing ran.</string>
+    <string name="reason_unknown_command">OMP has no such command. Nothing sent.</string>
+    <string name="reason_bad_args">A command\'s arguments must fit on one line. Nothing sent.</string>
+    <string name="reason_command_attachments">A command takes no files. Remove them first. Nothing sent.</string>
+    <string name="reason_command_uncertain">It is not known whether OMP ran the command. Check the terminal before sending it again.</string>
     <string name="reason_collab_state_unknown">OMP can\'t tell whether this session is shared in collab, so Chat won\'t send into it. Nothing sent.</string>
     <string name="reason_unsupported_type">OMP won\'t take one of these files: its type, or where it is stored. Nothing sent.</string>
     <string name="reason_empty">Nothing to send: no text and no images.</string>
@@ -175,9 +180,7 @@
     <string name="ingress_uncertain">Not confirmed: the agent may already have it queued. Nothing was resent.</string>
     <string name="ingress_check_description">Ask the agent whether it has the message</string>
     <string name="ingress_check_unknown">Still unknown: the agent has no settled record of it. Nothing was resent.</string>
-    <string name="ingress_queue_title">Waiting in the agent\'s queue</string>
-    <string name="ingress_queue_steering">Steer</string>
-    <string name="ingress_queue_follow_up">Follow-up</string>
+    <string name="ingress_queue_title">Queued · sends after this step</string>
     <string name="ingress_queue_no_text">(images only)</string>
     <string name="ingress_queue_desktop">From the desktop</string>
     <string name="ingress_withdraw">Withdraw</string>
@@ -198,7 +201,7 @@
     <string name="ingress_promote_failed">Couldn\'t steer it: it may still be waiting as a follow-up.</string>
     <!-- A Withdraw or Steer tap on a queued request, on its way to the agent: the tap was taken, its answer follows. -->
     <string name="ingress_queue_asking">Asking the agent…</string>
-    <string name="restart_older_hook">Older Herdline hook in this session</string>
+    <string name="restart_older_hook">Restart OMP to get live updates</string>
     <string name="restart_session">Restart session</string>
     <string name="restart_confirm">The agent quits and resumes this same session with the new hook. History is kept.</string>
     <string name="restart_confirm_action">Restart</string>

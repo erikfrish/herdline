@@ -5,6 +5,7 @@ import io.github.erikfrish.herdline.core.tsp.TspComposer
 import io.github.erikfrish.herdline.core.tsp.TspLive
 import io.github.erikfrish.herdline.core.tsp.TspMeter
 import io.github.erikfrish.herdline.core.tsp.TspSpan
+import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.tsp.TspView
 import io.github.erikfrish.herdline.core.tsp.chipSplit
 import io.github.erikfrish.herdline.core.tsp.effortGlyph
@@ -44,6 +45,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -116,10 +120,11 @@ fun RowScope.BarParts(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (effort != null) {
+                val described = stringResource(R.string.tsp_effort_description, effort)
                 Text(
                     effortGlyph(effort),
                     Modifier.clip(CircleShape).let { if (onEffort != null) it.clickable(onClick = onEffort) else it }
-                        .padding(horizontal = 4.dp, vertical = 4.dp).testTag("tsp:effort"),
+                        .padding(horizontal = 4.dp, vertical = 4.dp).semantics { contentDescription = described }.testTag("tsp:effort"),
                     color = c.accent, fontSize = 14.sp,
                 )
             }

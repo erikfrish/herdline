@@ -79,11 +79,11 @@ fun ShellView.composerTitle(paneId: String): String {
 }
 
 /**
- * A notification's text for [paneId]: "workspace › tab", then the pane's own
+ * A notification's text for [paneId]: "workspace › tab" (a path shortened to its last segment), then the pane's own
  * title when it says more than the tab's name. Null for a pane not in view.
  */
 fun notificationBody(view: ShellView, paneId: String): String? {
-    val where = view.paneWhere(paneId).ifEmpty { return null }
+    val where = shortPlace(view.paneWhere(paneId)).ifEmpty { return null }
     val title = view.paneTitle(paneId)
     return if (where.endsWith(title)) where else "$where · $title"
 }

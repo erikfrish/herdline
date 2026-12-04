@@ -216,6 +216,7 @@ fn the_op_names_are_the_ones_the_app_and_the_extension_use() {
         ControlOp::Dialogs,
         ControlOp::Answer,
         ControlOp::Cancel,
+        ControlOp::RunCommand,
     ]
     .into_iter()
     .map(op_name)
@@ -237,6 +238,8 @@ fn op_name(op: ControlOp) -> &'static str {
         level: Some("low".into()),
         dialog: Some("d1".into()),
         answers: Some(json!([{"id": "q", "selected": []}])),
+        name: Some("new".into()),
+        args: None,
     };
     let endpoint = Endpoint {
         sidecar: SIDECAR.into(),

@@ -52,6 +52,8 @@ internal data class Pending(
     val receipt: String, val text: String, val submit: Boolean, val connection: Connection, val attachments: Set<String> = emptySet(),
     val watched: Boolean = false, val historyFrom: Long? = null, val to: String? = null,
     val submittedText: String? = null, val submittedImages: Int? = null,
+    /** A slash command typed into the pane: settled on the receipt, so its record is Sent, not Handed. */
+    val command: Boolean = false,
 )
 
 /**

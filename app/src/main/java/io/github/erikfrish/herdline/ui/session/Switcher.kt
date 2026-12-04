@@ -277,7 +277,7 @@ fun Switcher(
     val hereRow = if (reading && here == null) null else hereKey(view, here)
     val desktopRow = hereKey(view, view?.focusedPane).takeIf { reading && it != hereRow }
     val spoken = mapOf(hereRow to readingHere, desktopRow to onDesktop).filterKeys { reading && it != null }
-    val style = RowStyle(accent, pins.toSet(), actions, hereRow, held, view, unseen, spoken, query)
+    val style = RowStyle(accent, pins.toSet(), actions, hereRow, held, view, unseen, spoken, query, hostOffline = state is Connection.State.Disconnected)
     // Split tabs start expanded when they hold the focused or a needs-you pane.
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
     fun startsOpen(tab: SwitchTarget.TabRow): Boolean {
@@ -494,6 +494,7 @@ private class RowStyle(
     val spoken: Map<String?, String> = emptyMap(),
     /** The search typed, whose words each result's title marks. */
     val query: String = "",
+    val hostOffline: Boolean = false,
 ) {
     /** The pane behind [target] whose delivery is unconfirmed, or null; a tab is held when any of its panes is. */
     fun heldPane(target: SwitchTarget): String? = when (target) {
@@ -725,14 +726,14 @@ private fun PlacesRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             itemsIndexed(places, key = { _, target -> target.key }) { _, target ->
-                PlaceChip(target, target.key in pinned, style.accent, style.heldPane(target)) { style.actions.go(target) }
+                PlaceChip(target, target.key in pinned, style.accent, style.heldPane(target), style.hostOffline) { style.actions.go(target) }
             }
         }
     }
 }
 
 @Composable
-private fun PlaceChip(target: SwitchTarget, pinned: Boolean, accent: Color, held: String?, onGo: () -> Unit) {
+private fun PlaceChip(target: SwitchTarget, pinned: Boolean, accent: Color, held: String?, offline: Boolean, onGo: () -> Unit) {
     val dot = when (target) {
         is SwitchTarget.TabRow -> target.agents.singleOrNull()?.status ?: target.tab.status
         is SwitchTarget.PaneRow -> target.agent?.status ?: AgentStatus.Unknown
@@ -755,7 +756,7 @@ private fun PlaceChip(target: SwitchTarget, pinned: Boolean, accent: Color, held
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        StatusGlyph(dot, 8.dp, slot = 24.dp)
+        StatusGlyph(dot, 8.dp, slot = 24.dp, offline = offline)
         Text(
             label,
             style = MaterialTheme.typography.labelLarge,
@@ -914,7 +915,7 @@ private fun TargetRow(
             minHeight = 56.dp,
             // As on a card, a split tab's tap offers its panes; Open in its menu still goes to the whole tab.
             onClick = { if (target.panes > 1 && onToggle != null) onToggle() else style.actions.go(target) },
-            leading = { StatusGlyph(target.tab.status, 10.dp, Modifier.unseenMark(changed != null, 10.dp, halo, markColor), slot = 24.dp, tint = glyphTint) },
+            leading = { StatusGlyph(target.tab.status, 10.dp, Modifier.unseenMark(changed != null, 10.dp, halo, markColor), slot = 24.dp, tint = glyphTint, offline = style.hostOffline) },
             status = target.tab.status,
             held = held,
             changed = changed,
@@ -960,7 +961,7 @@ private fun TargetRow(
             indent = if (flat) 0.dp else 24.dp,
             minHeight = 48.dp,
             onClick = { style.actions.go(target) },
-            leading = { StatusGlyph(target.agent?.status ?: AgentStatus.Unknown, 10.dp, slot = 24.dp, tint = glyphTint) },
+            leading = { StatusGlyph(target.agent?.status ?: AgentStatus.Unknown, 10.dp, slot = 24.dp, tint = glyphTint, offline = style.hostOffline) },
             status = target.agent?.status ?: AgentStatus.Unknown,
             held = held,
             extraState = style.spoken[target.key],
@@ -1130,8 +1131,8 @@ private fun changedLabel(ago: Ago): String = when (ago) {
 @Composable
 private fun heldDescription(status: AgentStatus): String? = statusSpoken(status)
 
-/** The status glyph in the 24 dp column rows use; [small] is the 8 dp rail size, else 10 dp. */
+/** The status glyph in the 24 dp column rows use; [small] is the 8 dp rail size, else 10 dp; [offline] is its host being unreachable. */
 @Composable
-fun StatusDot(status: AgentStatus, small: Boolean = false) {
-    StatusGlyph(status, if (small) 8.dp else 10.dp, slot = 24.dp)
+fun StatusDot(status: AgentStatus, small: Boolean = false, offline: Boolean = false) {
+    StatusGlyph(status, if (small) 8.dp else 10.dp, slot = 24.dp, offline = offline)
 }

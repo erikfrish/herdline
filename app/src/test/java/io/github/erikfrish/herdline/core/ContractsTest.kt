@@ -41,6 +41,17 @@ class ContractsTest {
     }
 
     @Test
+    fun the_builtin_command_names_are_the_bundled_list() {
+        // The extension types only names it knows; the picker offers the bundled list: one set.
+        val bundled = JSONArray(Contracts::class.java.getResourceAsStream("/omp/builtins.json")!!.use { it.readBytes().decodeToString() })
+        val names = List(bundled.length()) { bundled.getJSONObject(it).getString("name") }
+        assertEquals(names, Contracts.OMP_BUILTINS)
+        assertEquals(json.getJSONArray("omp_builtins").strings(), Contracts.OMP_BUILTINS)
+        assertEquals(json.getJSONArray("omp_terminal_only").strings(), Contracts.OMP_TERMINAL_ONLY)
+        org.junit.Assert.assertTrue(Contracts.OMP_BUILTINS.containsAll(Contracts.OMP_TERMINAL_ONLY))
+    }
+
+    @Test
     fun the_image_literals_are_the_contracts() {
         for (mime in Contracts.IMAGE_MIME_TYPES) assertEquals(mime, AttachmentKind.IMAGE, attachmentKind(mime))
         assertEquals(AttachmentKind.FILE, attachmentKind("application/pdf"))

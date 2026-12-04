@@ -37,7 +37,9 @@ export type ControlOp =
 	| "ask_dialogs"
 	| "ask_answer"
 	// Closes one of them as Esc does.
-	| "ask_cancel";
+	| "ask_cancel"
+	// A slash command of the list, run by OMP's own dispatcher (ingress-control.ts).
+	| "run_command";
 export const CONTROL_OPS = constants.wire_ops.control as readonly ControlOp[];
 /** Sending through `pi.sendUserMessage` alone, for an OMP without the queue and dialog hooks. */
 export type Cap = ControlOp | "send_basic" | "steer_basic";
@@ -95,6 +97,10 @@ export interface IngressOptions {
 	admitMs?: number;
 	/** Whether this copy still holds the ingress role; a newer copy in the process takes it over. */
 	owns?: () => boolean;
+	/** Presses a key into the terminal OMP reads (a command's Enter); stdin itself by default. */
+	press?: (data: string) => void;
+	/** How long a pressed command may take to show as submitted. */
+	commandMs?: number;
 }
 
 /** The session this endpoint serves and how Herdline names it. */

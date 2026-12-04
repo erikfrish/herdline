@@ -1549,7 +1549,10 @@ impl Core {
         {
             return refused(Reason::DidNotExit);
         }
-        let line = restart::command_line(&restart::follow(plan.agent, &plan.argv, &current));
+        let (argv, fresh) = restart::relaunch(plan.agent, &plan.argv, &current, |file| {
+            self.missing_file(file)
+        });
+        let line = restart::command_line(&argv);
         if !self.type_line(pane, &terminal, &line, true)
             || !self.await_record(&terminal, RESTART_START_WAIT, |record| {
                 restart::agent_running(record, &plan)
@@ -1557,7 +1560,7 @@ impl Core {
         {
             return refused(Reason::DidNotStart);
         }
-        Ok(Reply::Ok.json())
+        Ok(Reply::Ok { fresh }.json())
     }
 
     /// The session file a bare `agent` in `record`'s folder has open, as the
@@ -1572,6 +1575,15 @@ impl Core {
         let exec = lock(&self.shared.exec).clone()?;
         let output = exec.run(sh(&script), READ_WAIT, 4096).ok()?;
         restart::session_file(std::str::from_utf8(&output.tail).ok()?)
+    }
+
+    /// Whether the host says `file` is not there; a host that cannot be asked says nothing.
+    fn missing_file(&self, file: &str) -> bool {
+        let Some(exec) = lock(&self.shared.exec).clone() else {
+            return false;
+        };
+        exec.run(sh(&restart::exists_script(file)), READ_WAIT, 64)
+            .is_ok_and(|output| output.exit_status == Some(1))
     }
 
     pub fn check_liveness(&self) {

@@ -64,6 +64,8 @@ export interface Compat {
 	api: ExtensionAPI;
 	/** [ctx] as the hook's modules see it. */
 	ctx(ctx: ExtensionContext): ExtensionContext;
+	/** Pi only: runs a line as the command it names; Pi has no composer to type it into. */
+	command?: (text: string) => void;
 }
 
 const SAME: Compat["ctx"] = ctx => ctx;
@@ -155,5 +157,7 @@ export function adapt(pi: ExtensionAPI): Compat {
 		};
 		return Object.create(base, { models: { value: models } }) as ExtensionContext;
 	};
-	return { flavor: "pi", api, ctx };
+	// Pi expands a command in a user message only when told to: an extension command then runs at once.
+	const command = (text: string) => void pi.sendUserMessage(text, { expandPromptTemplates: true } as never);
+	return { flavor: "pi", api, ctx, command };
 }

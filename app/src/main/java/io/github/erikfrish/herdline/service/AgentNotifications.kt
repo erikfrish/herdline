@@ -23,6 +23,10 @@ import io.github.erikfrish.herdline.HerdlineApp
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.core.ShellView
+import io.github.erikfrish.herdline.core.TranscriptBlock
+import io.github.erikfrish.herdline.core.TranscriptKind
+import io.github.erikfrish.herdline.core.TranscriptPage
+import io.github.erikfrish.herdline.core.firstLine
 import io.github.erikfrish.herdline.data.AppLanguages
 import io.github.erikfrish.herdline.data.LockDetail
 import io.github.erikfrish.herdline.ui.MainActivity
@@ -56,6 +60,13 @@ enum class Promotion {
     /** The system marked the posted card as promoted. */
     Promoted,
 }
+
+/** The first line of the newest assistant message of [page] that says anything; null when there is none. */
+internal fun replyLine(page: TranscriptPage): String? =
+    page.entries.asReversed().firstNotNullOfOrNull { entry ->
+        if (entry.kind != TranscriptKind.Message || entry.role != "assistant") return@firstNotNullOfOrNull null
+        entry.blocks.filterIsInstance<TranscriptBlock.Text>().firstNotNullOfOrNull { firstLine(it.text) }
+    }
 
 /**
  * Agent notifications: channels, one slot per (node, pane), the alert

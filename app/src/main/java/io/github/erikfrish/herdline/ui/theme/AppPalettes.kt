@@ -250,7 +250,7 @@ object AppPalettes {
             statusText = HerdlineLightStatusText,
             glass = LightGlass,
             terminalScheme = "herdline-light",
-        ),
+        ).withAccentWorking(),
         dark = ThemeTokens(
             dark = true,
             material = HerdlineDarkMaterial,
@@ -279,8 +279,25 @@ object AppPalettes {
             statusText = HerdlineStatus,
             glass = DarkGlass,
             terminalScheme = "herdline-dark",
-        ),
+        ).withAccentWorking(),
     )
+
+    /** Working is the palette's accent, never a second brand colour; moved along its own hue until it reads on all six page tiers. */
+    private fun ThemeTokens.withAccentWorking(): ThemeTokens {
+        val tiers = with(material) {
+            listOf(background, surfaceContainerLowest, surfaceContainerLow, surfaceContainer, surfaceContainerHigh, surfaceContainerHighest)
+        }
+        val working = ensureContrast(material.primary, tiers, 4.5f, if (dark) Color.White else Color.Black)
+        return ThemeTokens(
+            dark = dark,
+            material = material,
+            chat = chat.copy(working = working),
+            status = status.copy(working = working),
+            statusText = statusText.copy(working = working),
+            glass = glass,
+            terminalScheme = terminalScheme,
+        )
+    }
 
     // The catalogue below was generated from Bellterm's design tokens, which are
     // not part of this repository; these values are now the source.
@@ -303,7 +320,7 @@ object AppPalettes {
         statusText = statusText,
         glass = (if (dark) DarkGlass else LightGlass).copy(menu = menu, snackbar = snackbar, onSnackbar = onSnackbar),
         terminalScheme = terminalScheme,
-    )
+    ).withAccentWorking()
 
     val HerdlineOled = AppPalette(
         id = "herdline-oled",

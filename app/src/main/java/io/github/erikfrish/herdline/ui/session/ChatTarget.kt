@@ -42,10 +42,22 @@ internal fun sessionEntry(view: ShellView?, saved: SessionPlace?, opened: String
     if (view == null || view.boot.isBlank()) return null
     fun pane(id: String?) = view.panes.firstOrNull { it.id == id && view.tabs.any { tab -> tab.id == it.tab } }
     return pane(opened)
-        ?: saved?.takeIf { modeRun(it.boot) == modeRun(view.boot) }?.let { place -> pane(place.pane)?.takeIf { it.tab == place.tab } }
+        ?: saved?.takeIf { samePanes(it.boot, view.boot) }?.let { place -> pane(place.pane)?.takeIf { it.tab == place.tab } }
         ?: pane(view.focusedPane)
         ?: view.focusedTab?.let { tab -> pane(paneForTab(view, tab, emptyMap())) }
 }
+
+/**
+ * Whether a place saved in run [saved] can name the same pane in run [now]: the same run, or a
+ * herdr-core server restarted on the same core, whose holder keeps each terminal's address and
+ * its tab label (the tab must still hold the pane, [sessionEntry]). A Herdr restart reuses pane ids.
+ */
+internal fun samePanes(saved: String, now: String): Boolean =
+    modeRun(saved) == modeRun(now) || coreId(saved)?.let { it == coreId(now) } == true
+
+/** The core id in a herdr-core boot (`core-<id>-<pid>…`, pump.rs), else null. */
+private fun coreId(boot: String): String? =
+    boot.removePrefix("core-").takeIf { it != boot }?.substringBefore('-')?.takeIf { it.isNotEmpty() }
 
 /** A first snapshot can establish topology before an asynchronous core Chat claim settles. */
 internal fun sessionEntryReady(

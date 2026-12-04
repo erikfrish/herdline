@@ -87,7 +87,7 @@
     <string name="ingress_unsupported_summary">发送被拒绝，不会输入窗格。</string>
     <string name="ingress_details">详情</string>
     <string name="ingress_details_title">聊天为何无法发送</string>
-    <string name="restart_older_hook">此会话的 Herdline 钩子较旧</string>
+    <string name="restart_older_hook">重启 OMP 以获得实时更新</string>
     <string name="restart_session">重启会话</string>
     <string name="restart_confirm">智能体会退出，并用新钩子恢复同一会话。历史记录会保留。</string>
     <string name="restart_confirm_action">重启</string>

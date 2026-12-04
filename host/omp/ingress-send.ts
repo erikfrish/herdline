@@ -4,7 +4,8 @@
  * FULL is for an OMP with the queue and dialog hooks: it lists the queue,
  * refuses while a dialog is open, and takes `auto`, `steer` and `followUp`.
  * BASIC is for an OMP with the public API alone (op `send_basic`): it cannot
- * list a queue, watches only this process's own dialogs, and takes `auto`,
+ * list OMP's queue, so it lists the steers it sent itself until each reaches
+ * the session, watches only this process's own dialogs, and takes `auto`,
  * `steer` and `prompt`. Both keep the same fence, durable record and
  * repeated-id rule: nothing is ever sent twice, and a doubt is `uncertain`.
  */
@@ -60,6 +61,8 @@ export class Sender {
 	readonly #current: () => Published | undefined;
 	/** User messages that ended, by their text, for the basic sends waiting to see theirs reach the session. */
 	readonly #basicWaiting = new Map<string, string>();
+	/** Steers a basic send handed to OMP, by request id, with their text: the queue this profile can list. */
+	readonly #basicSteers = new Map<string, string>();
 	readonly #specs: Record<SendProfile, Spec>;
 
 	constructor(
@@ -106,9 +109,17 @@ export class Sender {
 		};
 	}
 
-	/** The state a FULL endpoint tells; a BASIC one tells whether a turn runs, as OMP exposes no queue to list. */
+	/**
+	 * The state a FULL endpoint tells; a BASIC one lists only its own steers still
+	 * waiting, as OMP exposes no queue: an idle agent holds none.
+	 */
 	state(ctx: ExtensionContext, profile: SendProfile): State {
-		if (profile === "BASIC") return { idle: ctx.isIdle(), queued: [], subagents: this.#subagents.snapshot() };
+		if (profile === "BASIC") {
+			const idle = ctx.isIdle();
+			for (const id of this.#basicSteers.keys()) if (idle || this.#journal.endedSeen.has(id)) this.#basicSteers.delete(id);
+			const queued = [...this.#basicSteers].map(([requestId, text]) => ({ requestId, text, queue: "steering" as const }));
+			return { idle, queued, subagents: this.#subagents.snapshot() };
+		}
 		const snapshot = ctx.getQueuedMessages();
 		// Entries already steered into the running turn wait no longer, and cannot be withdrawn.
 		return {
@@ -138,9 +149,15 @@ export class Sender {
 
 	/** A user message with no request id reached message_end: the basic send of that text is in the session. */
 	userMessageEnded(text: string): void {
-		const id = this.#basicWaiting.get(text.trim());
+		const key = text.trim();
+		for (const [id, steer] of this.#basicSteers) {
+			if (steer.trim() !== key) continue;
+			this.#basicSteers.delete(id);
+			break;
+		}
+		const id = this.#basicWaiting.get(key);
 		if (id === undefined) return;
-		this.#basicWaiting.delete(text.trim());
+		this.#basicWaiting.delete(key);
 		this.#journal.ended(id);
 	}
 
@@ -218,6 +235,7 @@ export class Sender {
 				// The call resolves once OMP queued the steer, and not before.
 				const how = await Promise.race([settled, new Promise<"timeout">(r => setTimeout(() => r("timeout"), this.#options.observeMs ?? 2_000))]);
 				result = how === "resolved" ? "accepted" : how === "dropped" ? "dropped" : "uncertain";
+				if (result === "accepted") this.#basicSteers.set(id, text);
 			} else {
 				result = await this.#queuedResult(ctx, id, settled);
 			}

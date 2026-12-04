@@ -10,16 +10,17 @@ import org.json.JSONObject
  * `unknown_command`, `launcher_started`, `did_not_exit`, `did_not_start`, `session_unknown`).
  * Waits on the host for up to about 30 seconds, off the caller's thread.
  */
-suspend fun Connection.restartAgent(pane: String): Result<Unit> = withContext(io) {
+suspend fun Connection.restartAgent(pane: String): Result<Boolean> = withContext(io) {
     val session = link()
     if (session == 0L) return@withContext Result.failure(notConnected())
     hostCall { link.restartAgent(session, pane) }.fold({ parseRestartReply(it) }, { Result.failure(it) })
 }
 
-internal fun parseRestartReply(reply: String): Result<Unit> = hostCall {
+/** Success holds whether the agent came back on a new session, its old one never written (`fresh`). */
+internal fun parseRestartReply(reply: String): Result<Boolean> = hostCall {
     val json = JSONObject(reply)
     when (json.optString("outcome")) {
-        "ok" -> Unit
+        "ok" -> json.optBoolean("fresh")
         "refused" -> throw refused(json.optString("reason").ifEmpty { "unreadable" })
         else -> throw unreadable()
     }

@@ -1066,6 +1066,64 @@ fn control_lines_name_the_instance_and_only_what_they_can_act_on() {
 }
 
 #[test]
+fn a_command_line_carries_the_name_and_one_plain_argument_line_or_nothing() {
+    let run = |extra: Value| control_line(&control_request("run_command", extra));
+    assert_eq!(
+        run(json!({"name": "new"})).unwrap_or_default(),
+        json!({"v": 1, "id": ID, "op": "run_command", "name": "new", "instance": {
+            "sessionId": "s1", "sessionFile": SESSION_FILE, "pid": PID, "nonce": NONCE}})
+    );
+    let with_args = run(json!({"name": "skill:tdd", "args": "the parser"})).unwrap_or_default();
+    assert_eq!(
+        (&with_args["name"], &with_args["args"]),
+        (&json!("skill:tdd"), &json!("the parser"))
+    );
+    // An empty argument line is none: the extension types the bare command.
+    assert_eq!(
+        run(json!({"name": "new", "args": ""})).map(|l| l.get("args").cloned()),
+        Some(None)
+    );
+    for bad in [
+        json!({}),
+        json!({"name": ""}),
+        json!({"name": "new now"}),
+        json!({"name": "../x"}),
+        json!({"name": "/new"}),
+        json!({"name": "n".repeat(65)}),
+        // A newline would submit the line early in the terminal.
+        json!({"name": "compact", "args": "a\nb"}),
+        json!({"name": "compact", "args": "\u{1b}[A"}),
+        json!({"name": "compact", "args": "x".repeat(8193)}),
+    ] {
+        assert_eq!(run(bad.clone()), None, "{bad}");
+    }
+}
+
+#[test]
+fn a_command_answer_is_ran_or_the_extensions_reason() {
+    let reply = |answer: Value| -> Value {
+        serde_json::from_str(&control::answer_reply(ControlOp::RunCommand, &answer))
+            .unwrap_or_default()
+    };
+    assert_eq!(
+        reply(json!({"id": ID, "ok": true, "junk": 1})),
+        json!({"ok": true})
+    );
+    for reason in [
+        "terminal_only",
+        "composer_busy",
+        "agent_working",
+        "not_submitted",
+        "unknown_command",
+    ] {
+        assert_eq!(
+            reply(json!({"id": ID, "ok": false, "reason": reason})),
+            json!({"ok": false, "reason": reason})
+        );
+    }
+}
+
+#[test]
 fn control_answers_pass_on_only_the_shape_each_op_defines() {
     let reply = |op: ControlOp, answer: Value| -> Value {
         serde_json::from_str(&control::answer_reply(op, &answer)).unwrap_or_default()

@@ -5,7 +5,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import io.github.erikfrish.herdline.core.shortPlace
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -157,14 +161,21 @@ fun InboxScreen(app: HerdlineApp, onOpen: (nodeId: String, pane: String) -> Unit
                     // Wraps rather than scrolls, so every chip and its count reads in full.
                     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         StatusChip(stringResource(R.string.filter_all), filter == SwitcherFilter.All, null) { filter = SwitcherFilter.All }
-                        StatusChip(stringResource(R.string.filter_needs_you, scoped.needsYou()), filter == SwitcherFilter.NeedsYou, AgentStatus.Blocked) {
-                            filter = SwitcherFilter.NeedsYou
+                        // A state nobody is in has no chip, unless it is the one chosen.
+                        if (scoped.needsYou() > 0 || filter == SwitcherFilter.NeedsYou) {
+                            StatusChip(stringResource(R.string.filter_needs_you, scoped.needsYou()), filter == SwitcherFilter.NeedsYou, AgentStatus.Blocked) {
+                                filter = SwitcherFilter.NeedsYou
+                            }
                         }
-                        StatusChip(stringResource(R.string.filter_working, scoped.working()), filter == SwitcherFilter.Working, AgentStatus.Working) {
-                            filter = SwitcherFilter.Working
+                        if (scoped.working() > 0 || filter == SwitcherFilter.Working) {
+                            StatusChip(stringResource(R.string.filter_working, scoped.working()), filter == SwitcherFilter.Working, AgentStatus.Working) {
+                                filter = SwitcherFilter.Working
+                            }
                         }
-                        StatusChip(stringResource(R.string.filter_ready, scoped.ready()), filter == SwitcherFilter.Ready, null) {
-                            filter = SwitcherFilter.Ready
+                        if (scoped.ready() > 0 || filter == SwitcherFilter.Ready) {
+                            StatusChip(stringResource(R.string.filter_ready, scoped.ready()), filter == SwitcherFilter.Ready, null) {
+                                filter = SwitcherFilter.Ready
+                            }
                         }
                     }
                 }
@@ -359,9 +370,12 @@ private fun Empty(text: String) {
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun InboxItem(row: InboxRow, onOpen: () -> Unit) {
     val press = remember { MutableInteractionSource() }
+    var details by remember { mutableStateOf(false) }
+    val place = shortPlace(row.where)
     // Each agent on its own card, as Hosts' node cards are: rows read as places to go, not loose text.
     Box(
         Modifier
@@ -374,13 +388,13 @@ private fun InboxItem(row: InboxRow, onOpen: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .pressScale(press, 0.97f)
-            .clickable(interactionSource = press, indication = LocalIndication.current, onClick = onOpen)
+            .combinedClickable(interactionSource = press, indication = LocalIndication.current, onClick = onOpen, onLongClick = { details = true })
             .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.clearAndSetSemantics { }) { StatusGlyph(row.status, 10.dp) }
             Text(
-                row.title,
+                row.agent ?: row.title,
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -392,7 +406,7 @@ private fun InboxItem(row: InboxRow, onOpen: () -> Unit) {
         }
         Spacer(Modifier.size(2.dp))
         Text(
-            listOfNotNull(row.host, row.where.takeIf { it.isNotEmpty() }).joinToString(" · "),
+            listOfNotNull(row.title.takeIf { row.agent != null }, row.host, place.takeIf { it.isNotEmpty() }).joinToString(" · "),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -400,5 +414,13 @@ private fun InboxItem(row: InboxRow, onOpen: () -> Unit) {
             overflow = TextOverflow.MiddleEllipsis,
         )
     }
+    }
+    if (details) {
+        AlertDialog(
+            onDismissRequest = { details = false },
+            confirmButton = { TextButton(onClick = { details = false }) { Text(stringResource(R.string.close)) } },
+            title = { Text(row.agent ?: row.title) },
+            text = { Text(listOfNotNull(row.title, row.host, row.where.takeIf { it.isNotEmpty() }).joinToString("\n")) },
+        )
     }
 }

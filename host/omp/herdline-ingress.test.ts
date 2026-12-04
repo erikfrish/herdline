@@ -601,7 +601,7 @@ describe("publishing", () => {
 			"submitDialog",
 			"flush",
 		]);
-		expect(s.sidecar.caps).toEqual(["send_basic", "steer_basic", "commands", "models", "set_model", "set_thinking", "context", "ask_dialogs", "ask_answer", "ask_cancel"]);
+		expect(s.sidecar.caps).toEqual(["send_basic", "steer_basic", "commands", "models", "set_model", "set_thinking", "context", "ask_dialogs", "ask_answer", "ask_cancel", "run_command"]);
 		expect(s.sidecar.ops).toBeUndefined();
 		expect(fs.statSync(s.ingress.socket as string).mode & 0o777).toBe(0o600);
 		// What needs a missing hook is refused exactly as with no endpoint: nothing is sent.
@@ -619,7 +619,7 @@ describe("publishing", () => {
 	test("an OMP with none of the control calls lists no caps and answers each request unsupported", async () => {
 		const s = await setup({ control: false, ask: false });
 		expect(s.sidecar.caps).toEqual(["send_basic", "steer_basic"]);
-		for (const op of ["commands", "models", "set_model", "set_thinking", "context", "ask_dialogs", "ask_answer", "ask_cancel"]) {
+		for (const op of ["commands", "models", "set_model", "set_thinking", "context", "ask_dialogs", "ask_answer", "ask_cancel", "run_command"]) {
 			expect(await s.ask({ op })).toEqual({ id: OTHER, ok: false, reason: "unsupported" });
 		}
 		expect(await s.ask({ op: "caps" })).toEqual({ id: OTHER, ok: true, caps: ["send_basic", "steer_basic"] });
@@ -757,6 +757,23 @@ describe("a basic send, for an OMP without the queue and dialog hooks", () => {
 		expect(s.sent).toHaveLength(1);
 	});
 
+	test("its steer is listed as waiting until its user message reaches the session, and never once the agent is idle", async () => {
+		const s = await setup({ hooks: false });
+		s.omp.idle = false;
+		s.omp.onSend = () => Promise.resolve();
+		const waiting = { queued: [{ requestId: ID, text: "hello", queue: "steering" }] };
+		expect(await basic(s)).toMatchObject({ outcome: "accepted", state: waiting });
+		expect(await s.ask({ op: "status" })).toMatchObject({ state: waiting });
+		await s.fire("message_end", { message: { role: "user", content: "hello" } });
+		expect(await s.ask({ op: "status" })).toMatchObject({ state: { idle: false, queued: [] } });
+		// One OMP took with its id, and one a finished turn left behind, wait no longer either.
+		expect(await basic(s, { id: "2f8e7c1a-2b3d-4e5f-8a9b-0c1d2e3f4a5b", text: "two" })).toMatchObject({ state: { queued: [{ requestId: "2f8e7c1a-2b3d-4e5f-8a9b-0c1d2e3f4a5b" }] } });
+		await s.fire("message_end", { message: { role: "user", content: "two", requestId: "2f8e7c1a-2b3d-4e5f-8a9b-0c1d2e3f4a5b" } });
+		expect(await basic(s, { id: "3f8e7c1a-2b3d-4e5f-8a9b-0c1d2e3f4a5b", text: "three" })).toMatchObject({ state: { queued: [{ requestId: "3f8e7c1a-2b3d-4e5f-8a9b-0c1d2e3f4a5b" }] } });
+		s.omp.idle = true;
+		expect(await s.ask({ op: "status" })).toMatchObject({ state: { idle: true, queued: [] } });
+	});
+
 	test("never goes into the wrong state: a prompt to a working agent, a steer to an idle one, an open dialog", async () => {
 		const s = await setup({ hooks: false });
 		s.omp.idle = false;
@@ -791,5 +808,110 @@ describe("a basic send, for an OMP without the queue and dialog hooks", () => {
 		expect(await basic(s)).toMatchObject({ outcome: "uncertain" });
 		expect(await basic(s)).toMatchObject({ outcome: "uncertain" });
 		expect(s.sent).toHaveLength(1);
+	});
+});
+
+describe("run_command", () => {
+	const run = (s: Awaited<ReturnType<typeof setup>>, name: unknown, args?: unknown) => s.ask({ op: "run_command", name, args });
+
+	test("a built-in or an extension command goes through OMP's own submit path, as typed, and is answered once taken", async () => {
+		const s = await setup();
+		s.omp.idle = true;
+		expect(s.sidecar.caps).toContain("run_command");
+		expect(await run(s, "new")).toEqual({ id: OTHER, ok: true });
+		expect(await run(s, "compact", "  keep the plan ")).toEqual({ id: OTHER, ok: true });
+		expect(s.omp.submitted).toEqual(["/new", "/compact keep the plan"]);
+		expect(s.omp.pressed).toEqual(["\r", "\r"]);
+		expect(s.omp.editor).toBe("");
+		// Nothing went to the model as a message.
+		expect(s.sent).toHaveLength(0);
+	});
+
+	test("a skill is named skill:<name>; a prompt or extension command by its listed name", async () => {
+		const s = await setup();
+		s.omp.idle = true;
+		const commands = [
+			{ name: "review", source: "prompt" },
+			{ name: "deploy", source: "extension" },
+			{ name: "tdd", source: "skill" },
+		];
+		(s.pi as unknown as { getCommands: () => unknown }).getCommands = () => commands;
+		expect(await run(s, "skill:tdd", "go")).toEqual({ id: OTHER, ok: true });
+		expect(await run(s, "tdd")).toMatchObject({ ok: false, reason: "unknown_command" });
+		expect(await run(s, "deploy", "prod")).toEqual({ id: OTHER, ok: true });
+		expect(s.omp.submitted).toEqual(["/skill:tdd go", "/deploy prod"]);
+	});
+
+	test("a name no list knows is never typed: it would reach the model as a message", async () => {
+		const s = await setup();
+		s.omp.idle = true;
+		for (const name of ["nope", "", "new now", undefined, 5, "../x"]) {
+			expect(await run(s, name)).toMatchObject({ ok: false, reason: "unknown_command" });
+		}
+		expect(s.omp.pressed).toEqual([]);
+	});
+
+	test("what needs the terminal itself is refused, in words the app can say", async () => {
+		const s = await setup();
+		s.omp.idle = true;
+		for (const name of ["exit", "quit", "restart", "settings", "tree"]) {
+			expect(await run(s, name)).toEqual({ id: OTHER, ok: false, reason: "terminal_only" });
+		}
+		expect(s.omp.pressed).toEqual([]);
+	});
+
+	test("arguments are one plain line: a newline would submit early", async () => {
+		const s = await setup();
+		s.omp.idle = true;
+		expect(await run(s, "compact", "a\nb")).toMatchObject({ ok: false, reason: "bad_args" });
+		expect(await run(s, "compact", "\u001b[A")).toMatchObject({ ok: false, reason: "bad_args" });
+		expect(await run(s, "compact", 7)).toMatchObject({ ok: false, reason: "bad_args" });
+		expect(await run(s, "compact", "x".repeat(8193))).toMatchObject({ ok: false, reason: "bad_args" });
+		expect(s.omp.pressed).toEqual([]);
+	});
+
+	test("only a quiet composer takes it: no draft, no dialog, and an idle agent unless the command is the extension's own", async () => {
+		const s = await setup();
+		(s.pi as unknown as { getCommands: () => unknown }).getCommands = () => [{ name: "deploy", source: "extension" }];
+		s.omp.idle = false;
+		expect(await run(s, "new")).toEqual({ id: OTHER, ok: false, reason: "agent_working" });
+		// An extension command runs at any time, as typed into the TUI.
+		expect(await run(s, "deploy")).toEqual({ id: OTHER, ok: true });
+		s.omp.idle = true;
+		s.omp.editor = "half a thought";
+		expect(await run(s, "new")).toEqual({ id: OTHER, ok: false, reason: "composer_busy" });
+		expect(s.omp.editor).toBe("half a thought");
+		s.omp.editor = "";
+		s.omp.dialogOpen = true;
+		expect(await run(s, "new")).toEqual({ id: OTHER, ok: false, reason: "dialog_open" });
+		s.omp.dialogOpen = false;
+		expect(s.omp.submitted).toEqual(["/deploy"]);
+	});
+
+	test("an Enter OMP never submitted is not 'ran': the line is taken back out of the composer", async () => {
+		const s = await setup();
+		s.omp.idle = true;
+		s.omp.takesEnter = false;
+		expect(await run(s, "new")).toEqual({ id: OTHER, ok: false, reason: "not_submitted" });
+		expect(s.omp.editor).toBe("");
+		// And a second one is free to go.
+		s.omp.takesEnter = true;
+		expect(await run(s, "new")).toEqual({ id: OTHER, ok: true });
+	});
+
+	test("one command at a time", async () => {
+		const s = await setup();
+		s.omp.idle = true;
+		s.omp.takesEnter = false;
+		const first = run(s, "new");
+		expect(await run(s, "compact")).toMatchObject({ ok: false, reason: "composer_busy" });
+		expect(await first).toMatchObject({ reason: "not_submitted" });
+	});
+
+	test("another instance is refused, and an OMP with no composer to type into offers no such cap", async () => {
+		const s = await setup();
+		s.omp.idle = true;
+		expect(await s.ask({ op: "run_command", name: "new" }, { ...s.instance, nonce: "other" })).toEqual({ id: OTHER, ok: false, reason: "instance_changed" });
+		expect(s.omp.pressed).toEqual([]);
 	});
 });

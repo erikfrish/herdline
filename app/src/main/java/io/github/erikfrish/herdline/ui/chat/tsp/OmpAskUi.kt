@@ -54,6 +54,9 @@ import io.github.erikfrish.herdline.ui.chat.ChatPill
 import io.github.erikfrish.herdline.ui.chat.ChatSpace
 import io.github.erikfrish.herdline.ui.chat.ChatStepTabs
 import io.github.erikfrish.herdline.ui.chat.ChatType
+import io.github.erikfrish.herdline.ui.chat.CommandBlock
+import io.github.erikfrish.herdline.ui.chat.commandAsk
+import io.github.erikfrish.herdline.ui.chat.destructiveCommand
 import io.github.erikfrish.herdline.ui.chat.chatChoiceColors
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -192,7 +195,15 @@ private fun QuestionView(q: AskQuestion, draft: AskDraft, c: TspColors, showHead
             if (q.required && OmpAsk.problem(q, draft) != null) Text(stringResource(R.string.ask_required), color = c.dim, fontSize = 11.sp)
         }
         Text(q.question, color = c.text, style = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium))
-        q.description?.let { Text(it, color = c.muted, style = ChatType.aside, modifier = Modifier.testTag("ask:description")) }
+        // A command the agent wants to run is code, not prose; a destructive one is never "recommended".
+        val command = commandAsk(q.description)
+        if (command != null) {
+            Text(command.lead, color = c.muted, style = ChatType.aside, modifier = Modifier.testTag("ask:description"))
+            CommandBlock(command.command, c.chat)
+        } else {
+            q.description?.let { Text(it, color = c.muted, style = ChatType.aside, modifier = Modifier.testTag("ask:description")) }
+        }
+        val destructive = command?.let { destructiveCommand(it.command) } == true
         if (q.isText) {
             OutlinedTextField(
                 value = draft.text, onValueChange = { change(draft.copy(text = it)) }, modifier = Modifier.fillMaxWidth(),
@@ -210,7 +221,7 @@ private fun QuestionView(q: AskQuestion, draft: AskDraft, c: TspColors, showHead
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(ChatSpace.xs)) {
             for (o in q.options) {
                 AgentChoiceRow(
-                    AnnotatedString(o.label), o.description?.let { AnnotatedString(it) }, o.label in draft.selected, q.multi, enabled = true, recommended = o.label in q.recommended, colors = tone,
+                    AnnotatedString(o.label), o.description?.let { AnnotatedString(it) }, o.label in draft.selected, q.multi, enabled = true, recommended = !destructive && o.label in q.recommended, colors = tone,
                 ) { change(OmpAsk.toggle(q, draft, o.label)) }
             }
             if (q.other) {

@@ -25,7 +25,11 @@ import io.github.erikfrish.herdline.data.AppLanguages
 import io.github.erikfrish.herdline.data.LockDetail
 import io.github.erikfrish.herdline.data.Settings
 import io.github.erikfrish.herdline.ui.MainActivity
+import io.github.erikfrish.herdline.core.TranscriptRead
+import io.github.erikfrish.herdline.core.isChatAgent
 import io.github.erikfrish.herdline.core.notificationBody
+import io.github.erikfrish.herdline.core.transcriptRequest
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -176,6 +180,12 @@ class ConnectionService : Service() {
                 )
                 if (route == NoteSurface.System) {
                     val view = connection.view.value
+                    // A finished agent says what it did: its reply's first line, when the transcript can be read in time.
+                    val reply = if (!event.attention && event.pane != null && isChatAgent(view?.agentIn(event.pane)?.agent)) {
+                        withTimeoutOrNull(REPLY_WAIT_MS) {
+                            connection.transcript(transcriptRequest(event.pane, null, TranscriptRead.Tail)).getOrNull()
+                        }?.let(::replyLine)
+                    } else null
                     notes.post(
                         nodeId = connection.node.id,
                         node = connection.node.title,
@@ -184,7 +194,7 @@ class ConnectionService : Service() {
                         title = readableTitle(event.title) ?: connection.node.title,
                         // Herdr's body names tabs by number, so two agents read the
                         // same (lab.3 D6); the Herdr path and the pane's task tell them apart.
-                        body = event.pane?.let { pane -> view?.let { notificationBody(it, pane) } } ?: event.body,
+                        body = reply ?: event.pane?.let { pane -> view?.let { notificationBody(it, pane) } } ?: event.body,
                         attention = event.attention,
                         lock = settings.lockDetail,
                     )
@@ -376,7 +386,8 @@ class ConnectionService : Service() {
         val working = local.getString(R.string.live_summary_working)
         val waiting = local.getString(R.string.live_summary_waiting)
         val idle = local.getString(R.string.live_summary_idle)
-        val counts = local.getString(R.string.live_summary_counts, summary.working, summary.waiting, summary.atRest)
+        // A state nobody is in is left out; with none left the line is the scope alone.
+        val counts = AgentSummaryNotification.countsLine(summary, working, waiting, idle) { label, n -> local.getString(R.string.live_summary_count, label, n) }
         val scope = buildList {
             if (summary.unavailable > 0) add(local.resources.getQuantityString(R.plurals.live_summary_unavailable, summary.unavailable, summary.unavailable))
             add(local.getString(when {
@@ -392,7 +403,7 @@ class ConnectionService : Service() {
             summary.partial -> R.string.live_summary_partial
             else -> R.string.live_summary_title
         })
-        val detail = if (summary.available) "$counts\n$scope" else scope
+        val detail = if (summary.available && counts.isNotEmpty()) "$counts\n$scope" else scope
         val chip = when {
             !summary.available -> ""
             summary.partial -> local.getString(R.string.live_summary_chip_partial)
@@ -449,6 +460,8 @@ class ConnectionService : Service() {
     }
 
     companion object {
+        /** How long a finished agent's notification waits for its reply's first line. */
+        private const val REPLY_WAIT_MS = 1500L
         internal const val NOTIFICATION_ID = 1
         private const val LOST_ID = 4
         private const val ACTION_DISCONNECT_ALL = "io.github.erikfrish.herdline.DISCONNECT_ALL"

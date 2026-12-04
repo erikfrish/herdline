@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="help_more_info">More info</string>
+    <string name="preview_terminal_description">Preview of the terminal with the current font and colour scheme</string>
+    <string name="settings_off">Off</string>
+    <string name="notify_short_attention">Needs you</string>
+    <string name="notify_short_done">Done</string>
+    <string name="notify_short_connection">Connection</string>
+    <string name="summary_terminal_value">%1$s · %2$d sp · %3$s</string>
+    <string name="restore_appearance_scope">Mode, colour theme, interface size, density, accent and launcher icon variant go back to their defaults. Language stays. Hosts, keys and drafts stay.</string>
+    <string name="restore_terminal_scope">Font, font size, terminal colour schemes, keyboard suggestions, vibrate on bell, keep screen on and the extra keys go back to their defaults. Imported and downloaded fonts stay. Hosts, keys and drafts stay.</string>
+</resources>

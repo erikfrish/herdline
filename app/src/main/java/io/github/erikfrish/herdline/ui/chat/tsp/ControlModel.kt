@@ -92,9 +92,12 @@ fun slashRank(name: String, query: String): Int? {
 /** The command a slash command's [source] makes of its [name]: skills are `skill:<name>`. */
 fun slashName(c: OmpCommand): String = if (c.source == "skill" && !c.name.startsWith("skill:")) "skill:${c.name}" else c.name
 
+private val SESSION_ENDING = setOf("exit", "quit")
+
 /**
  * The slash list for what the field holds: only while it is one `/word` (no space yet), the bundled
- * builtins then the extension's commands, best matches first, the order they came in otherwise.
+ * builtins then the extension's commands, best matches first, the order they came in otherwise; the commands that
+ * end the session sit last and nothing is pre-selected, so one stray tap cannot pick `exit`.
  */
 fun slashCompletion(typed: String, commands: List<OmpCommand>, builtins: List<SlashBuiltin> = SlashBuiltins.all): TspCompletion? {
     if (!typed.startsWith("/") || typed.any { it.isWhitespace() }) return null
@@ -105,8 +108,9 @@ fun slashCompletion(typed: String, commands: List<OmpCommand>, builtins: List<Sl
         }
     val ranked = all.mapIndexedNotNull { i, (name, item, _) -> slashRank(name, query)?.let { Triple(it, i, item.copy(label = highlightQuery(name, query))) } }
         .sortedWith(compareBy({ it.first }, { it.second })).map { it.third }
+        .let { list -> list.filter { it.id.drop(1) !in SESSION_ENDING } + list.filter { it.id.drop(1) in SESSION_ENDING } }
     if (ranked.isEmpty()) return null
-    return TspCompletion("slash", ranked, ranked.first().id, null)
+    return TspCompletion("slash", ranked, null, null)
 }
 
 private fun highlightQuery(name: String, query: String): List<TspSpan> {
@@ -186,12 +190,13 @@ fun contextMeter(c: OmpContext?): TspMeter? {
     return TspMeter("context", value, "${Math.round(percent)}%", c?.contextWindow?.let { factNumber(it.toDouble()) }.orEmpty(), tone, null)
 }
 
-private fun price(m: OmpModel): String? {
-    fun p(v: Double) = if (v == Math.rint(v)) v.toLong().toString() else "%.1f".format(java.util.Locale.ROOT, v)
-    val i = m.costIn
-    val o = m.costOut
+/** Dollars per million tokens, cents kept: $0.25 and $1.25 stay what the provider charges, not $0.3 and $1.3. */
+internal fun priceText(i: Double?, o: Double?): String? {
+    fun p(v: Double) = "%.2f".format(java.util.Locale.ROOT, v).trimEnd('0').trimEnd('.')
     return if (i == null || o == null) null else if (i == 0.0 && o == 0.0) "free" else "$${p(i)}·${p(o)}"
 }
+
+private fun price(m: OmpModel): String? = priceText(m.costIn, m.costOut)
 
 private val WORD_SPLIT = Regex("[-_/.: ]+")
 
@@ -308,3 +313,15 @@ fun modelChipSpans(models: OmpModels?): List<TspSpan>? {
     if (id.isBlank()) return null
     return if (m.provider.isNotBlank() && m.provider.length + 1 + id.length <= 26) listOf(TspSpan(m.provider + "/", "muted"), TspSpan(id, "accent")) else listOf(TspSpan(id, "accent"))
 }
+
+/** Each model of [models] that has a display name of its own, by id: what [ModelNames] keeps for a later unreachable pane. */
+fun modelDisplayNames(models: OmpModels?): Map<String, String> {
+    if (models == null) return emptyMap()
+    return (listOfNotNull(models.current) + models.items)
+        .mapNotNull { m -> m.name.trim().takeIf { it.isNotEmpty() && it != m.id }?.let { m.id to it } }
+        .toMap()
+}
+
+/** The chip for a model known only by its recorded [id]: its [known] display name when there is one, else the raw id. */
+fun recordedModelSpans(id: String, known: String?): List<TspSpan> =
+    if (known.isNullOrBlank()) listOf(TspSpan(id, "accent")) else shortModelName(listOf(TspSpan(known.trim(), "accent")))

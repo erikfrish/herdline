@@ -36,6 +36,14 @@ class ComposerNoticeTest {
     }
 
     @Test
+    fun `an offline draft is never said to be checked`() {
+        // Offline with text: the strip carries the outage, and no "Checking the pane" may stand in for it.
+        assertEquals(false, silentHoldAllowed(composerNotice(quiet.copy(binding = Binding.Offline))))
+        assertEquals(true, silentHoldAllowed(composerNotice(quiet)))
+        assertEquals(true, silentHoldAllowed(composerNotice(quiet.copy(blocked = "agent_working"))))
+    }
+
+    @Test
     fun `delivery steps outrank the record of the last one`() {
         val uncertain = quiet.copy(sent = record(SentState.Uncertain), sentHasIngressId = true, blocked = "agent_working")
         assertEquals(ComposerNotice.IngressUncertain, composerNotice(uncertain))

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="help_more_info">更多信息</string>
+    <string name="preview_terminal_description">当前字体和配色下的终端预览</string>
+    <string name="settings_off">关闭</string>
+    <string name="notify_short_attention">需要你</string>
+    <string name="notify_short_done">已完成</string>
+    <string name="notify_short_connection">连接</string>
+    <string name="summary_terminal_value">%1$s · %2$d sp · %3$s</string>
+    <string name="restore_appearance_scope">模式、颜色主题、界面大小、密度、强调色和启动器图标样式将恢复默认。语言保持不变。主机、密钥和草稿保持不变。</string>
+    <string name="restore_terminal_scope">字体、字号、终端配色、键盘建议、响铃振动、保持屏幕常亮和额外按键将恢复默认。导入和下载的字体保持不变。主机、密钥和草稿保持不变。</string>
+</resources>

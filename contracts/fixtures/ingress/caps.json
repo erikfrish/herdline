@@ -11,6 +11,7 @@
     "context",
     "ask_dialogs",
     "ask_answer",
-    "ask_cancel"
+    "ask_cancel",
+    "run_command"
   ]
 }

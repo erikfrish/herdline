@@ -15,6 +15,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.AttachmentKind
 import io.github.erikfrish.herdline.core.AttachmentStager
+import io.github.erikfrish.herdline.core.CommandRun
 import io.github.erikfrish.herdline.core.Connection
 import io.github.erikfrish.herdline.core.Harness
 import io.github.erikfrish.herdline.core.IngressProbe
@@ -411,7 +412,12 @@ internal class ComposerController(
                     draft, value.text, p.text, p.receipt, p.submit, p.watched, p.historyFrom, p.attachments,
                     System.currentTimeMillis(), p.to,
                 )
-                val matched = next.copy(sent = next.sent?.copy(submittedText = p.submittedText, submittedImages = p.submittedImages))
+                val matched = next.copy(
+                    sent = next.sent?.copy(
+                        submittedText = p.submittedText, submittedImages = p.submittedImages,
+                        state = if (p.command) SentState.Confirmed else next.sent.state,
+                    ),
+                )
                 if (!p.watched) value = TextFieldValue(next.text, TextRange(next.text.length))
                 save(matched)
             }
@@ -579,8 +585,51 @@ internal class ComposerController(
         }
     }
 
-    /** The draft typed into the pane, with Enter when [submit]: Terminal, Insert, and Chat with no endpoint. */
-    private fun typeIn(submit: Boolean) {
+    /** The slash command the field holds, when Chat's composer sends it as one (see [slashRun]); else null. */
+    private fun slashNow(): SlashRun? =
+        if (inputs.reading && draft.instance != null && commandAgent(draft.agent)) slashRun(value.text, connection.control(key.pane).commands.value) else null
+
+    /**
+     * Sends the command [run] through OMP's own submit path ([OmpControl] `run_command`), which settles on its
+     * answer, never on a user message in the history: the text leaves the editor once OMP took it, and a
+     * session-changing command (`/new`, `/resume`, `/fork`) leaves an empty draft that follows the pane's new
+     * session. An endpoint that cannot run commands (an older extension) gets it typed into the pane, as a command.
+     */
+    private fun commandSend(run: SlashRun) {
+        if (draft.attachments.isNotEmpty()) return refuseCommand("command_attachments")
+        if (run.multiline) return refuseCommand("bad_args")
+        val target = composerTarget() ?: return
+        val text = value.text
+        val via = connection
+        refusalNotice = null
+        sending = true
+        inputs.onDeliveryStart()
+        scope.launch {
+            val outcome = via.ingressCommand(target, run.name, run.args)
+            sending = false
+            when (outcome) {
+                CommandRun.Ran -> {
+                    write(if (value.text == text) "" else value.text)
+                    save(draft.copy(sent = commandRan(text, System.currentTimeMillis())))
+                }
+                CommandRun.Unsupported -> typeIn(submit = true, command = true)
+                is CommandRun.Refused -> refusalNotice = ComposerRefusal(outcome.reason)
+                // Never run twice on a guess, and nothing is held: the text stays for the user to decide.
+                CommandRun.Uncertain -> refusalNotice = ComposerRefusal("command_uncertain")
+            }
+        }
+    }
+
+    private fun refuseCommand(code: String) {
+        refusalNotice = ComposerRefusal(code)
+    }
+
+    /**
+     * The draft typed into the pane, with Enter when [submit]: Terminal, Insert, and Chat with no endpoint.
+     * A [command] is typed as one: the pane settles it on the receipt alone, as the command contract says;
+     * it makes no message bubble and waits for no user entry in the history.
+     */
+    private fun typeIn(submit: Boolean, command: Boolean = false) {
         // The buttons say the same; this holds against a tap that raced them.
         if (!mayStart()) return
         // Every file uploaded for exactly this target, or nothing goes.
@@ -598,7 +647,7 @@ internal class ComposerController(
         sending = true
         now.onDeliveryStart()
         val outbox = now.outbox
-        val posted = outbox?.takeIf { reading && submit }?.post(key.pane, text)
+        val posted = outbox?.takeIf { reading && submit && !command }?.post(key.pane, text)
         val seen = now.captureViewport()
         // Recorded before the text may leave, and on disk before the call:
         // should the app stop before the answer, it reads back as unconfirmed.
@@ -608,7 +657,7 @@ internal class ComposerController(
             // P1: where Chat sends by typing into an agent's pane, where that
             // session's history ends before the text goes; only a turn after
             // it can be this send.
-            val watched = reading && submit && target.instance != null
+            val watched = reading && submit && target.instance != null && !command
             val historyFrom = target.instance?.takeIf { watched }?.let { instance ->
                 via.transcript(transcriptRequest(key.pane, instance, TranscriptRead.Tail))
                     .getOrNull().let { historyEnd(it, instance) }
@@ -624,7 +673,7 @@ internal class ComposerController(
             when (outcome) {
                 is Connection.Delivery.Queued -> {
                     val p = Pending(outcome.receipt, text, submit, via, draft.attachments.map { it.id }.toSet(), watched, historyFrom, to,
-                        submittedText = ptySubmittedBody(text, staged), submittedImages = staged.count { it.kind == AttachmentKind.IMAGE })
+                        submittedText = ptySubmittedBody(text, staged), submittedImages = staged.count { it.kind == AttachmentKind.IMAGE }, command = command)
                     val answered = early.remove(outcome.receipt)
                     when {
                         answered != null -> settle(p, answered)
@@ -655,7 +704,10 @@ internal class ComposerController(
         if (!attachReady()) return
         // omp's own editor holds the mirrored text: emptied first, so the delivery does not double it.
         inputs.clearTspEditor()
-        if (endpointRoute(inputs.reading, draft.instance, submit, checkedPane)) {
+        val command = if (submit) slashNow() else null
+        if (command != null) {
+            commandSend(command)
+        } else if (endpointRoute(inputs.reading, draft.instance, submit, checkedPane)) {
             // The verb the button showed: Queue while a queueing runtime works.
             endpointSend(if (queueVerb) "queue" else "auto") { typeIn(submit) }
         } else {
@@ -721,6 +773,8 @@ internal class ComposerController(
         val viewed = inputs.viewed
         if (draftBusy || !draft.mayDeliver(binding) || (holdsDraft && viewed != null && viewed != key.pane)) return
         inputs.clearTspEditor()
+        // A command is not a steer: it runs, as a Send of it would.
+        slashNow()?.let { return commandSend(it) }
         if (endpointRoute(inputs.reading, draft.instance, submit = true, checkedPane = checkedPane)) {
             if (!attachReady()) return
             if (draft.attachments.isNotEmpty() && !endpointSteer) return
@@ -783,6 +837,10 @@ internal class ComposerController(
             if (done.isSuccess) {
                 probeRead = null
                 restart = RestartPhase.Idle
+                // The user asked for this restart and the same session came back (or a new one, the old never
+                // written): the draft follows it.
+                val resumed = via.composerInstance(target.pane).getOrNull()
+                draft.afterRestart(inputs.boot, inputs.agent, instance, resumed, fresh = done.getOrDefault(false))?.let(::save)
                 pollProbe(target, instance)
             } else {
                 restart = RestartPhase.Refused(restartReason(done.exceptionOrNull()))
@@ -943,12 +1001,14 @@ internal class ComposerController(
         if (--holders > 0) return
         uploads.values.forEach { it.cancel() }
         store.put(key, draft)
-        if (!waiting) {
+        // A restart under way is awaited here too: its end rebinds the draft.
+        val busy = { waiting || restart == RestartPhase.Running }
+        if (!busy()) {
             close()
             return
         }
         watch = scope.launch {
-            val settled = withTimeoutOrNull(DETACHED_GRACE_MS) { snapshotFlow { waiting }.first { !it } }
+            val settled = withTimeoutOrNull(DETACHED_GRACE_MS) { snapshotFlow { busy() }.first { !it } }
             if (settled == null) expire()
             store.put(key, draft)
             close()

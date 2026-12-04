@@ -2,16 +2,9 @@
 <!-- Part of Bellterm, Copyright (c) 2026 Terry Wang, Apache-2.0. Modified for Herdline, 2026: Herdline name and launcher icons. -->
 <resources>
     <string name="settings_back_returns">Back returns to %1$s</string>
-    <string name="section_composer">Composer</string>
     <string name="section_layout">Layout</string>
     <string name="section_security">Security &amp; hosts</string>
-    <string name="summary_appearance">Theme, colours, language, interface size, launcher icon variant</string>
-    <string name="summary_terminal">Font, extra keys, bell, keep screen on</string>
-    <string name="summary_composer">Keyboard suggestions in Terminal</string>
-    <string name="summary_layout">Sidebar layout, tab order, header gestures, controls</string>
-    <string name="summary_notifications">Needs you, done, live card, lock screen</string>
     <string name="summary_security">SSH keys, known hosts</string>
-    <string name="summary_about">Version, updates, licences, reset</string>
     <string name="security_keys_help">Keys and certificates for signing in</string>
     <string name="security_known_help">Host fingerprints you have accepted</string>
 
@@ -22,14 +15,14 @@
     <string name="density_comfortable">Comfortable</string>
     <string name="density_compact">Compact</string>
     <string name="accent">Accent colour</string>
-    <string name="accent_node">Each node\'s colour</string>
-    <string name="accent_help">Tints the app and every session. Without a choice, a session wears its node\'s colour.</string>
-    <string name="accent_dynamic_help">Overrides the wallpaper\'s colour. Choose “Each node\'s colour” to follow it.</string>
+    <string name="accent_node">Each host\'s colour</string>
+    <string name="accent_help">Tints the app and every session. Without a choice, a session wears its host\'s colour.</string>
+    <string name="accent_dynamic_help">Overrides the wallpaper\'s colour. Choose “Each host\'s colour” to follow it.</string>
     <string name="layout_mode">Session layout</string>
     <string name="layout_auto">Auto</string>
     <string name="layout_compact">Drawer</string>
     <string name="layout_wide">Sidebar</string>
-    <string name="layout_help">Auto keeps Herdr\'s sidebar beside the terminal when the window is at least 840 dp wide and 480 dp tall. Its ‹ button folds it to a rail of workspaces.</string>
+    <string name="layout_help">Auto keeps Herdr\'s sidebar beside the terminal on tablets and unfolded phones. Its ‹ button folds it to a rail of workspaces.</string>
 
     <string name="section_gestures">Gestures</string>
     <string name="header_gestures">Navigation swipes</string>
@@ -84,7 +77,7 @@
         <item quantity="one">%1$d session unavailable</item>
         <item quantity="other">%1$d sessions unavailable</item>
     </plurals>
-    <string name="live_summary_counts">Working %1$d · Need input %2$d · Idle %3$d</string>
+    <string name="live_summary_count">%1$s %2$d</string>
     <string name="live_summary_offline">Status unavailable</string>
     <string name="live_summary_partial">Partial agent status</string>
     <string name="live_summary_chip_partial">Partial</string>
@@ -148,15 +141,12 @@
 
     <string name="restore_section">Restore %1$s defaults</string>
     <string name="restore">Restore</string>
-    <string name="restore_appearance_confirm">Mode, colour theme, terminal schemes, interface size, density, accent and launcher icon variant go back to their defaults. Language stays. Nodes, keys and drafts stay.</string>
-    <string name="restore_terminal_confirm">Font, font size, vibrate on bell, keep screen on and the extra keys go back to their defaults. Imported and downloaded fonts stay. Nodes, keys and drafts stay.</string>
-    <string name="restore_composer_confirm">Keyboard suggestions in the terminal go back to off. Nodes, keys and drafts stay.</string>
-    <string name="restore_layout_confirm">Session layout, the open or folded sidebar, tab order, the header swipes toggle, Tabs view, the start filter, both hide toggles and every control on the Controls page go back to their defaults. Pins stay. Nodes, keys and drafts stay.</string>
-    <string name="restore_controls_confirm">Every + menu entry and Tabs list section comes back, in the original order. Nodes, keys and drafts stay.</string>
-    <string name="restore_notifications_confirm">Every notification and the live card go back on, notification content fields return to their default selection and order, and agent and connection notifications go back to Hidden on the lock screen. Android\'s own notification settings stay. Nodes, keys and drafts stay.</string>
+    <string name="restore_layout_confirm">Session layout, the open or folded sidebar, tab order, the header swipes toggle, Tabs view, the start filter, both hide toggles and every control on the Controls page go back to their defaults. Pins stay. Hosts, keys and drafts stay.</string>
+    <string name="restore_controls_confirm">Every + menu entry and Tabs list section comes back, in the original order. Hosts, keys and drafts stay.</string>
+    <string name="restore_notifications_confirm">Every notification and the live card go back on, notification content fields return to their default selection and order, and agent and connection notifications go back to Hidden on the lock screen. Android\'s own notification settings stay. Hosts, keys and drafts stay.</string>
 
     <string name="reset_settings">Reset to defaults</string>
-    <string name="reset_settings_detail">Appearance, terminal and extra keys, composer, layout with the Tabs list, header gestures and controls, notifications and lock screen. Language, the live update lock level, nodes, keys and drafts stay.</string>
+    <string name="reset_settings_detail">Appearance, terminal and extra keys, composer, layout with the Tabs list, header gestures and controls, notifications and lock screen. Language, the live update lock level, hosts, keys and drafts stay.</string>
     <string name="reset_settings_confirm">Reset every setting on this screen to its default?</string>
     <string name="reset">Reset</string>
 

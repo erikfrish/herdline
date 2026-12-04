@@ -334,12 +334,19 @@ private fun InlineText(
 /** The gap between two paragraphs or other unlike blocks of a reply. */
 private val PARAGRAPH_GAP = 12.dp
 
+/** [content] as selectable text, or plain while the surface answers a long press itself. */
+@Composable
+private fun Selectable(on: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
+    if (on) SelectionContainer(modifier, content) else Box(modifier) { content() }
+}
+
 /**
  * A reply's Markdown. [dense] sets the prose on 22 sp lines instead of 24,
- * for the short window over the keyboard (see [ChatType.prose]).
+ * for the short window over the keyboard (see [ChatType.prose]). A message bubble that has actions of
+ * its own passes [selectable] false until the user asks to select.
  */
 @Composable
-fun Markdown(text: String, colors: ChatColors, modifier: Modifier = Modifier, color: Color = colors.text, dense: Boolean = false) {
+fun Markdown(text: String, colors: ChatColors, modifier: Modifier = Modifier, color: Color = colors.text, dense: Boolean = false, selectable: Boolean = true) {
     val blocks = remember(text) { markdownBlocks(text) }
     val codeStyle = rememberCodeStyle(colors)
     val code = remember(codeStyle) { SpanStyle(fontFamily = FontFamily.Monospace, fontSize = ChatType.inlineCode, color = codeStyle.inline.color) }
@@ -360,7 +367,7 @@ fun Markdown(text: String, colors: ChatColors, modifier: Modifier = Modifier, co
     val body = ChatType.prose(dense).copy(color = color)
     // The marker box is one prose line tall, so the dot centres on the first line at any font scale.
     val markerLine = with(LocalDensity.current) { body.lineHeight.toDp() }
-    SelectionContainer(modifier) {
+    Selectable(selectable, modifier) {
         Column {
             blocks.forEachIndexed { index, block ->
                 val previous = blocks.getOrNull(index - 1)

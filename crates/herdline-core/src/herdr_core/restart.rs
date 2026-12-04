@@ -25,12 +25,19 @@ pub enum Reason {
     SessionUnknown,
 }
 
-/// The typed reply: `{"outcome":"ok"}` or `{"outcome":"refused","reason":…}`.
+/// The typed reply: `{"outcome":"ok"}` (with `"fresh":true` when the agent
+/// came back on a new session, its old one never written) or
+/// `{"outcome":"refused","reason":…}`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum Reply {
-    Ok,
-    Refused { reason: Reason },
+    Ok {
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        fresh: bool,
+    },
+    Refused {
+        reason: Reason,
+    },
 }
 
 impl Reply {
@@ -266,6 +273,49 @@ pub fn follow(agent: Agent, argv: &[String], current: &str) -> Vec<String> {
         .collect()
 }
 
+/// The host command that exits 1 when `file` is not on disk.
+pub fn exists_script(file: &str) -> String {
+    format!("exec 2>/dev/null; test -e {}\n", shell_quote(file))
+}
+
+/// The argv a restart types, and whether it starts a new session: `argv`
+/// resuming `current` ([`follow`]); but where `missing` says the file that
+/// would resume was never written (an agent writes its session file with the
+/// first message, so a session nothing was said in has none, and resuming it
+/// fails), the same command starting a new session: without the flag naming
+/// that file, nor `-c`/`--continue`.
+pub fn relaunch(
+    agent: Agent,
+    argv: &[String],
+    current: &str,
+    missing: impl Fn(&str) -> bool,
+) -> (Vec<String>, bool) {
+    let resumed = follow(agent, argv, current);
+    if !named_file(agent, &resumed).is_some_and(missing) {
+        return (resumed, false);
+    }
+    let flags = session_flags(agent);
+    let mut fresh = Vec::with_capacity(resumed.len());
+    let mut value = false;
+    for arg in resumed {
+        if std::mem::take(&mut value) {
+            continue;
+        }
+        if flags.contains(&arg.as_str()) {
+            value = true;
+            continue;
+        }
+        let names = flags.iter().any(|flag| {
+            arg.strip_prefix(flag)
+                .is_some_and(|rest| rest.starts_with('='))
+        });
+        if !names && !matches!(arg.as_str(), "-c" | "--continue") {
+            fresh.push(arg);
+        }
+    }
+    (fresh, true)
+}
+
 /// `argv` as one POSIX shell command line: plain words stay bare, anything
 /// else is single-quoted with `'` written as `'\''`.
 pub fn command_line(argv: &[String]) -> String {
@@ -428,6 +478,39 @@ mod tests {
     }
 
     #[test]
+    fn a_session_never_written_restarts_as_a_new_one() {
+        let v = |argv: &[&str]| argv.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>();
+        let gone = |file: &str| file == "/s/b.jsonl";
+        assert_eq!(
+            relaunch(Agent::Omp, &v(&["omp", "--model", "x"]), "/s/b.jsonl", gone),
+            (v(&["omp", "--model", "x"]), true)
+        );
+        assert_eq!(
+            relaunch(
+                Agent::Omp,
+                &v(&["omp", "-c", "--resume", "/s/a.jsonl"]),
+                "/s/b.jsonl",
+                gone
+            ),
+            (v(&["omp"]), true)
+        );
+        assert_eq!(
+            relaunch(
+                Agent::Pi,
+                &v(&["pi", "--session", "/s/a.jsonl", "-m", "x"]),
+                "/s/b.jsonl",
+                gone
+            ),
+            (v(&["pi", "-m", "x"]), true)
+        );
+        // A file on disk is resumed, as before.
+        assert_eq!(
+            relaunch(Agent::Omp, &v(&["omp"]), "/s/c.jsonl", gone),
+            (v(&["omp", "--resume=/s/c.jsonl"]), false)
+        );
+    }
+
+    #[test]
     fn pi_resumes_by_session_and_never_the_picker() {
         let v = |argv: &[&str]| argv.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>();
         let pi = |argv: &[&str], current| follow(Agent::Pi, &v(argv), current);
@@ -534,7 +617,11 @@ mod tests {
 
     #[test]
     fn replies_have_the_wire_shape() {
-        assert_eq!(Reply::Ok.json(), r#"{"outcome":"ok"}"#);
+        assert_eq!(Reply::Ok { fresh: false }.json(), r#"{"outcome":"ok"}"#);
+        assert_eq!(
+            Reply::Ok { fresh: true }.json(),
+            r#"{"outcome":"ok","fresh":true}"#
+        );
         assert_eq!(
             Reply::Refused {
                 reason: Reason::DidNotExit
