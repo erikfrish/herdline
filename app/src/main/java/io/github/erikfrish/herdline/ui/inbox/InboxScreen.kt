@@ -10,6 +10,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import io.github.erikfrish.herdline.core.shortPlace
+import io.github.erikfrish.herdline.core.rowContext
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -422,7 +423,7 @@ internal fun InboxItem(
         }
         Spacer(Modifier.size(2.dp))
         Text(
-            listOfNotNull(row.title.takeIf { row.agent != null }, row.host.takeIf { it.isNotEmpty() }, place.takeIf { it.isNotEmpty() }).joinToString(" · "),
+            rowContext(row.title.takeIf { row.agent != null }, row.host, place),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,

@@ -13,6 +13,7 @@ import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import io.github.erikfrish.herdline.HerdlineApp
 import io.github.erikfrish.herdline.R
+import io.github.erikfrish.herdline.data.HomeVariant
 import io.github.erikfrish.herdline.data.ThemeMode
 import io.github.erikfrish.herdline.ui.MainActivity
 import java.io.File
@@ -49,6 +50,8 @@ class GlassUiTest {
 
     @Before
     fun launch() {
+        // These tests walk the Hosts-first app; a home variant saved by another run would start elsewhere.
+        app.settings.update { it.copy(homeVariant = HomeVariant.Current) }
         context.startActivity(
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )

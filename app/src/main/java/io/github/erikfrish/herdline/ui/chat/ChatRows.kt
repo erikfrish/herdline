@@ -20,6 +20,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -224,7 +225,8 @@ internal fun CopyReply(reply: String, colors: ChatColors, meta: ChatFooterData? 
         }
     }
     Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // The 48 dp target reaches left of the text start so the 15 dp icon's own edge lines up with the reply text.
+        Row(Modifier.offset(x = (-QUIET_INSET).dp), verticalAlignment = Alignment.CenterVertically) {
             QuietAction(if (copied > 0) Icons.Default.Check else CopyIcon, stringResource(if (copied > 0) R.string.chat_copied else R.string.chat_copy), colors, "chat:copy_reply") {
                 context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("reply", reply))
                 tick()
@@ -257,6 +259,9 @@ internal fun CopyReply(reply: String, colors: ChatColors, meta: ChatFooterData? 
         }
     }
 }
+
+/** Half of a quiet action's 48 dp target beyond its 15 dp icon. */
+private const val QUIET_INSET = 16.5f
 
 /** [text] as a Markdown quote, ready for the user's reply below it. */
 internal fun quoted(text: String): String = text.trimEnd().lines().joinToString("\n") { "> $it" } + "\n\n"

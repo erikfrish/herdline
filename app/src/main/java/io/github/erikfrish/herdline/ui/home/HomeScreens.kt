@@ -172,7 +172,7 @@ fun HomePanel(
     modifier: Modifier = Modifier,
     onConnectHost: (() -> Unit)? = null,
 ) {
-    LaunchedEffect(data) { HomeSeen.prune(data.model.agents) }
+    LaunchedEffect(data) { HomeSeen.prune(data.model) }
     val model = data.model
     val drill = ui.drill.value
     // A drilled-into host that is gone returns to the board.

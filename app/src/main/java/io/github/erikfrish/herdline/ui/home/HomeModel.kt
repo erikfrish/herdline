@@ -249,10 +249,14 @@ fun homeEvents(agents: List<HomeLeaf>, dismissed: Set<String>, recency: (HomeLea
         )
         .map { HomeEvent(it, it.pane.status) }
 
-/** The [dismissed] marks that still name a current event: a state that has moved on forgets its mark. */
-fun liveDismissals(agents: List<HomeLeaf>, dismissed: Set<String>): Set<String> {
+/**
+ * The [dismissed] marks that still name a current event: a state that has moved on forgets its mark. A host in
+ * [seen] are the hosts whose agents are in [agents] now; a mark of any other host (not attached yet, no view yet,
+ * offline) has nothing to compare with and is kept. A mark is `boot, node, pane, status, seq`.
+ */
+fun liveDismissals(agents: List<HomeLeaf>, dismissed: Set<String>, seen: Set<String>? = null): Set<String> {
     val current = agents.mapTo(HashSet()) { it.eventKey }
-    return dismissed.filterTo(HashSet()) { it in current }
+    return dismissed.filterTo(HashSet()) { it in current || (seen != null && it.split('\u0000').getOrNull(1) !in seen) }
 }
 
 /** Every pane, agent or shell, that matches every word of [query] in its host, space, branch, tab, title, program or directory. */

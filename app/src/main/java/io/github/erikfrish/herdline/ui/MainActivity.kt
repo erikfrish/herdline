@@ -24,6 +24,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -201,6 +202,20 @@ class MainActivity : ComponentActivity() {
 
 private const val START = "hosts"
 
+/** The destination the app opens on and Back returns to: Hosts, or the home variant's screen (route key "inbox") when one is on. */
+internal fun rootRoute(variant: HomeVariant): String = if (variant == HomeVariant.Current) START else "inbox"
+
+/** [stack] with its first (root) entry replaced by [root], the old root's duplicate of it dropped. */
+internal fun rebased(stack: List<String>, root: String): List<String> {
+    val first = stack.firstOrNull() ?: return listOf(root)
+    if (first != START && first != "inbox" || first == root) return stack
+    return listOf(root) + stack.drop(1).filter { it != root }
+}
+
+/** The root destinations in bar and rail order: the variant's home leads, Hosts follows; A keeps Hosts first. */
+internal fun rootOrder(variant: HomeVariant): List<String> =
+    if (variant == HomeVariant.Current) listOf(START, "inbox", "settings") else listOf("inbox", START, "settings")
+
 /** A session to open: [pane] focused in it, and Chat on that pane when [chat] and the pane has Chat. */
 internal data class OpenTarget(val node: String, val pane: String?, val chat: Boolean = false)
 
@@ -253,13 +268,21 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
             save = { routes -> routes.joinToString(" ") },
             restore = { saved -> saved.split(" ") },
         ),
-    ) { mutableStateOf(listOf(START)) }
+    ) { mutableStateOf(listOf(rootRoute(app.settings.settings.value.homeVariant))) }
+    val homeVariant = app.settings.settings.collectAsState().value.homeVariant
+    val root = rootRoute(homeVariant)
     val saved = rememberSaveableStateHolder()
     var askPasswords by rememberSaveable { mutableStateOf<String?>(null) }
     val connections by app.connections.collectAsState()
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val windowClass = rememberWindowClass()
     val wide = windowClass != WindowClass.Compact
+
+    // Switching variant in Settings moves the start destination: Back from Settings goes to the new one.
+    LaunchedEffect(root) {
+        val moved = rebased(stack, root)
+        if (moved != stack) stack = moved
+    }
 
     fun replace(next: List<String>) {
         formsLeaving(stack, next).forEach(saved::removeState)
@@ -277,13 +300,13 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
     fun switch(destination: String) {
         // Settings from a session (the rail at wide widths) sits above it, so Back returns there.
         if (destination == "settings" && stack.last().startsWith("session:")) return push("session-settings")
-        // M3 root destinations: Back from a non-start destination goes to Hosts.
-        replace(listOf(START) + listOfNotNull(destination.takeIf { it != START }))
+        // M3 root destinations: Back from a non-start destination goes to the start one.
+        replace(listOf(root) + listOfNotNull(destination.takeIf { it != root }))
     }
 
     fun openSession(nodeId: String, pane: String?) {
         opened.value = pane?.let { OpenTarget(nodeId, it) }
-        replace(listOf(START, "session:$nodeId"))
+        replace(listOf(root, "session:$nodeId"))
     }
 
     // The notification intent is remembered once it has opened its session:
@@ -301,7 +324,7 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
     LaunchedEffect(agentsRequested.value) {
         if (agentsRequested.value) {
             agentsRequested.value = false
-            replace(listOf(START, "inbox"))
+            replace(listOf(root) + listOfNotNull("inbox".takeIf { it != root }))
         }
     }
 
@@ -372,7 +395,6 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
     }
 
     val needsBadge = needsYou()
-    val homeVariant = app.settings.settings.collectAsState().value.homeVariant
     val updateDot by app.updates.stableDot.collectAsState()
 
     @Composable
@@ -409,7 +431,7 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
                             dark = dark,
                             onLeave = {
                                 opened.value = null
-                                replace(listOf(START))
+                                replace(listOf(root))
                             },
                             onSettings = { push("session-settings") },
                             onOpenPane = { otherNode, pane -> openSession(otherNode, pane) },
@@ -439,8 +461,9 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
                 AppRail(
                     selected = when {
                         route == "settings" || route == "session-settings" -> "settings"
-                        // A session lives under Hosts: its rail item wears the active pill.
                         route == "inbox" -> "inbox"
+                        // A session lives under the list it is picked from: the home variants' panel, else Hosts.
+                        route.startsWith("session:") && homeVariant != HomeVariant.Current -> "inbox"
                         else -> START
                     },
                     needsYou = needsBadge,
@@ -525,60 +548,76 @@ private fun AppBottomBar(selected: String, needsYou: Int, updateDot: Boolean, ho
         scaleX = s
         scaleY = s
     }
-    NavigationBar {
-        NavigationBarItem(
-            selected = selected == START,
-            onClick = { tap(START) },
-            icon = { Icon(Icons.Filled.Home, contentDescription = null, modifier = Modifier.bounced(START)) },
-            label = { Text(stringResource(R.string.dest_hosts)) },
-        )
-        NavigationBarItem(
-            selected = selected == "inbox",
-            onClick = { tap("inbox") },
-            icon = {
-                BadgedBox(badge = { if (needsYou > 0) Badge { Text(needsYou.toString()) } }, modifier = Modifier.bounced("inbox")) {
-                    Icon(if (selected == "inbox") AgentsIconFilled else AgentsIconOutlined, contentDescription = null)
-                }
-            },
-            label = { Text(stringResource(homeVariant.destination())) },
-        )
-        NavigationBarItem(
-            selected = selected == "settings" || selected == "session-settings",
-            onClick = { tap("settings") },
-            icon = { SettingsIcon(updateDot, Modifier.bounced("settings")) },
-            label = { Text(stringResource(R.string.settings)) },
-            modifier = settingsDescription(updateDot),
-        )
-    }
+    val item = mapOf<String, @Composable RowScope.() -> Unit>(
+        START to {
+            NavigationBarItem(
+                selected = selected == START,
+                onClick = { tap(START) },
+                icon = { Icon(Icons.Filled.Home, contentDescription = null, modifier = Modifier.bounced(START)) },
+                label = { Text(stringResource(R.string.dest_hosts)) },
+            )
+        },
+        "inbox" to {
+            NavigationBarItem(
+                selected = selected == "inbox",
+                onClick = { tap("inbox") },
+                icon = {
+                    BadgedBox(badge = { if (needsYou > 0) Badge { Text(needsYou.toString()) } }, modifier = Modifier.bounced("inbox")) {
+                        Icon(if (selected == "inbox") AgentsIconFilled else AgentsIconOutlined, contentDescription = null)
+                    }
+                },
+                label = { Text(stringResource(homeVariant.destination())) },
+            )
+        },
+        "settings" to {
+            NavigationBarItem(
+                selected = selected == "settings" || selected == "session-settings",
+                onClick = { tap("settings") },
+                icon = { SettingsIcon(updateDot, Modifier.bounced("settings")) },
+                label = { Text(stringResource(R.string.settings)) },
+                modifier = settingsDescription(updateDot),
+            )
+        },
+    )
+    NavigationBar { rootOrder(homeVariant).forEach { item.getValue(it)(this) } }
 }
 
 @Composable
 private fun AppRail(selected: String?, needsYou: Int, updateDot: Boolean, homeVariant: HomeVariant, onDestination: (String) -> Unit, modifier: Modifier) {
+    val item = mapOf<String, @Composable () -> Unit>(
+        START to {
+            NavigationRailItem(
+                selected = selected == START,
+                onClick = { onDestination(START) },
+                icon = { Icon(Icons.Filled.Home, contentDescription = null) },
+                label = { Text(stringResource(R.string.dest_hosts)) },
+            )
+        },
+        "inbox" to {
+            NavigationRailItem(
+                selected = selected == "inbox",
+                onClick = { onDestination("inbox") },
+                icon = {
+                    BadgedBox(badge = { if (needsYou > 0) Badge { Text(needsYou.toString()) } }) {
+                        Icon(if (selected == "inbox") AgentsIconFilled else AgentsIconOutlined, contentDescription = null)
+                    }
+                },
+                label = { Text(stringResource(homeVariant.destination())) },
+            )
+        },
+        "settings" to {
+            NavigationRailItem(
+                selected = selected == "settings" || selected == "session-settings",
+                onClick = { onDestination("settings") },
+                icon = { SettingsIcon(updateDot) },
+                label = { Text(stringResource(R.string.settings)) },
+                modifier = settingsDescription(updateDot),
+            )
+        },
+    )
     NavigationRail(modifier = modifier, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Spacer(Modifier.weight(1f))
-        NavigationRailItem(
-            selected = selected == START,
-            onClick = { onDestination(START) },
-            icon = { Icon(Icons.Filled.Home, contentDescription = null) },
-            label = { Text(stringResource(R.string.dest_hosts)) },
-        )
-        NavigationRailItem(
-            selected = selected == "inbox",
-            onClick = { onDestination("inbox") },
-            icon = {
-                BadgedBox(badge = { if (needsYou > 0) Badge { Text(needsYou.toString()) } }) {
-                    Icon(if (selected == "inbox") AgentsIconFilled else AgentsIconOutlined, contentDescription = null)
-                }
-            },
-            label = { Text(stringResource(homeVariant.destination())) },
-        )
-        NavigationRailItem(
-            selected = selected == "settings" || selected == "session-settings",
-            onClick = { onDestination("settings") },
-            icon = { SettingsIcon(updateDot) },
-            label = { Text(stringResource(R.string.settings)) },
-            modifier = settingsDescription(updateDot),
-        )
+        rootOrder(homeVariant).forEach { item.getValue(it)() }
         Spacer(Modifier.weight(1f))
     }
 }

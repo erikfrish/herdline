@@ -1,5 +1,7 @@
 package io.github.erikfrish.herdline.ui.home
 
+import android.content.Context
+import android.content.SharedPreferences
 import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,6 +48,7 @@ private val clock = StatusClock()
 @OptIn(ExperimentalCoroutinesApi::class)
 @Composable
 fun rememberHomeData(app: HerdlineApp): HomeData {
+    remember(app) { HomeSeen.init(app) }
     val flow = remember(app) {
         app.connections.flatMapLatest { connections ->
             if (connections.isEmpty()) {
@@ -69,19 +72,39 @@ fun rememberHomeData(app: HerdlineApp): HomeData {
     return data
 }
 
-/** Inbox events the user marked seen, until the agent's state moves on. Held for the process, like the status clock. */
+/** Inbox events the user marked seen, until the agent's state moves on. Kept across restarts. */
 object HomeSeen {
+    private const val PREFS = "home_seen"
+    private const val KEY = "keys"
+    private var prefs: SharedPreferences? = null
+
     var keys by mutableStateOf(emptySet<String>())
         private set
 
-    fun dismiss(vararg events: String) {
-        keys = keys + events
+    fun init(context: Context) {
+        if (prefs != null) return
+        val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs = p
+        keys = keys + (p.getStringSet(KEY, null) ?: emptySet())
     }
 
-    /** Forgets marks whose state has moved on. */
-    fun prune(agents: List<HomeLeaf>) {
-        val live = liveDismissals(agents, keys)
-        if (live != keys) keys = live
+    private fun save() {
+        prefs?.edit()?.putStringSet(KEY, keys)?.apply()
+    }
+
+    fun dismiss(vararg events: String) {
+        keys = keys + events
+        save()
+    }
+
+    /** Forgets marks whose state has moved on; a host that cannot say its state yet keeps its marks. */
+    fun prune(model: HomeModel) {
+        val seen = model.hosts.filter { !it.loading && !it.offline }.mapTo(HashSet()) { it.nodeId }
+        val live = liveDismissals(model.agents, keys, seen)
+        if (live != keys) {
+            keys = live
+            save()
+        }
     }
 }
 

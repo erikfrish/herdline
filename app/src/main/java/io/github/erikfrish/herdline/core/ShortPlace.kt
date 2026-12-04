@@ -17,3 +17,18 @@ fun firstLine(reply: String, max: Int = 120): String? {
     val line = reply.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return null
     return if (line.length <= max) line else line.take(max - 1).trimEnd() + "…"
 }
+
+/**
+ * The second line of an agent row: [title] (when the program leads the row), [host] and the [place] parts, each
+ * said once. A part that repeats an earlier one ignoring case ("work · lab · work · work") is dropped; the host is
+ * kept even when a workspace shares its name.
+ */
+fun rowContext(title: String?, host: String, place: String): String {
+    val seen = HashSet<String>()
+    host.lowercase().takeIf { it.isNotEmpty() }?.let { seen += it }
+    val parts = ArrayList<String>()
+    title?.takeIf { it.isNotEmpty() && seen.add(it.lowercase()) }?.let { parts += it }
+    if (host.isNotEmpty()) parts += host
+    for (part in place.split(" › ", " · ")) if (part.isNotEmpty() && seen.add(part.lowercase())) parts += part
+    return parts.joinToString(" · ")
+}

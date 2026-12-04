@@ -204,6 +204,17 @@ class HomeModelTest {
     }
 
     @Test
+    fun marksOfAHostWithoutAViewSurviveUntilItAnswers() {
+        val asking = model(lab to view("w" to listOf(T("a", listOf(AgentStatus.Blocked), seq = 1)))).agents
+        val key = asking.single().eventKey
+        // Right after a restart the host has no agents yet: its mark waits, another host's moved-on mark goes.
+        val stale = "boot\u0000b\u0000p\u0000NeedsYou\u00001"
+        assertEquals(setOf(key), liveDismissals(emptyList(), setOf(key, stale), seen = setOf("b")))
+        assertEquals(setOf(key), liveDismissals(emptyList(), setOf(key), seen = emptySet()))
+        assertTrue(liveDismissals(emptyList(), setOf(stale), seen = setOf("b")).isEmpty())
+    }
+
+    @Test
     fun jumpFindsAgentsAndShellsAcrossHostsByAnyContextWord() {
         val m = model(
             lab to view("api" to listOf(T("build", listOf(AgentStatus.Working)), T("scratch", listOf(null)))),
