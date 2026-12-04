@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="view_name">视图</string>
+    <string name="view_open">更改视图</string>
+    <string name="view_layout">布局</string>
+    <string name="view_layout_list">列表</string>
+    <string name="view_layout_compact">紧凑</string>
+    <string name="view_layout_cards">卡片</string>
+    <string name="view_layout_rails">横排</string>
+    <string name="view_order">排序</string>
+    <string name="view_order_workspace">按工作区</string>
+    <string name="view_order_activity">按最近活动</string>
+    <string name="view_order_short">活动</string>
+    <string name="view_show">显示</string>
+    <string name="view_show_all">全部标签页</string>
+    <string name="view_show_needs">需要你</string>
+    <string name="view_show_working">工作中</string>
+    <string name="view_show_ready">就绪（空闲或已完成）</string>
+    <string name="view_show_needs_short">需要你</string>
+    <string name="view_show_working_short">工作中</string>
+    <string name="view_show_ready_short">就绪</string>
+    <string name="view_options">隐藏</string>
+    <string name="view_hide_shells">Shell 标签页</string>
+    <string name="view_hide_idle">空闲和已完成的标签页</string>
+    <string name="view_reset">重置视图</string>
+    <plurals name="view_hidden">
+        <item quantity="other">已隐藏 %d 个标签页</item>
+    </plurals>
+    <string name="view_none">没有符合此视图的标签页。</string>
+    <plurals name="order_update">
+        <item quantity="other">%d 项变化 · 更新顺序</item>
+    </plurals>
+</resources>

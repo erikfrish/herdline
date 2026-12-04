@@ -1,6 +1,10 @@
 .gradle/
 .kotlin/
 build/
+# build/ above also matches the build plugin's Java package (herdline/build/); its sources are tracked.
+!build-logic/src/**/build/
+# Local notes, not published.
+/.ignore/
 local.properties
 /target/
 __pycache__/

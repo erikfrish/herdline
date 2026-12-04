@@ -21,6 +21,11 @@ class SettingsResetTest {
         accent = 3,
         extraKeys = listOf("esc"),
         showExtraKeys = false,
+        drawerLayout = DrawerLayout.Cards,
+        drawerOrder = DrawerOrder.LastActivity,
+        drawerShow = DrawerShow.Working,
+        hideShells = true,
+        hideIdleDone = true,
         composerMenu = listOf("larger_editor", "insert"),
         headerGestures = false,
         showTabStrip = true,
@@ -48,6 +53,11 @@ class SettingsResetTest {
         "accent" to { it.accent },
         "extraKeys" to { it.extraKeys },
         "showExtraKeys" to { it.showExtraKeys },
+        "drawerLayout" to { it.drawerLayout },
+        "drawerOrder" to { it.drawerOrder },
+        "drawerShow" to { it.drawerShow },
+        "hideShells" to { it.hideShells },
+        "hideIdleDone" to { it.hideIdleDone },
         "composerMenu" to { it.composerMenu },
         "headerGestures" to { it.headerGestures },
         "showTabStrip" to { it.showTabStrip },
@@ -65,7 +75,7 @@ class SettingsResetTest {
     private val scopes = mapOf(
         ResetScope.Appearance to setOf("themeMode", "appTheme", "uiScale", "density", "accent", "iconVariant"),
         ResetScope.Terminal to setOf("font", "fontSize", "darkScheme", "lightScheme", "terminalSuggestions", "vibrateOnBell", "keepScreenOn", "extraKeys", "showExtraKeys"),
-        ResetScope.Layout to setOf("composerMenu", "headerGestures", "showTabStrip"),
+        ResetScope.Layout to setOf("drawerLayout", "drawerOrder", "drawerShow", "hideShells", "hideIdleDone", "composerMenu", "headerGestures", "showTabStrip"),
         ResetScope.Notifications to setOf("notifyAttention", "notifyDone", "notifyConnection", "liveActivity", "notificationFields", "lockDetail"),
     )
 

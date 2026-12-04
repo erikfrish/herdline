@@ -87,3 +87,56 @@ fn the_labs_sessions_tabs_splits_and_panes_are_mapped() {
     assert!(frame.cols > 0 && !frame.panes.is_empty());
     core.disconnect();
 }
+
+/// Opt-in: against a real daemon (`HERDLINE_TERN_LIVE=1`), create an `hl-` session, type into
+/// it through the backend and time how long a keystroke takes to show in a frame. The
+/// session is closed at the end; nothing else of the daemon is touched.
+#[test]
+fn typing_shows_in_a_frame_within_a_moment_on_a_live_daemon() {
+    if std::env::var("HERDLINE_TERN_LIVE").is_err() {
+        eprintln!("HERDLINE_TERN_LIVE not set: skipped");
+        return;
+    }
+    let tern = std::env::var("HOME").unwrap() + "/.local/bin/tern";
+    let made = std::process::Command::new(&tern)
+        .args(["new", "session", "hl-latency", "--json"])
+        .output()
+        .unwrap();
+    let made: Value = serde_json::from_slice(&made.stdout).unwrap();
+    let (session, block) = (made["session"].to_string(), made["block"].to_string());
+    let core = Core::connect_local(
+        LocalRunner::default(),
+        session::options(100, 40, 9, 18),
+        Theme::DARK,
+    )
+    .unwrap();
+    wait(&core, "snapshot", |e| matches!(e, UiEvent::Snapshot));
+    core.set_visible(true);
+    core.request("pane.focus", serde_json::json!({"pane_id": block}))
+        .unwrap();
+    wait(&core, "frame", |e| matches!(e, UiEvent::Frame));
+    std::thread::sleep(Duration::from_secs(2));
+    let mut times = Vec::new();
+    for n in 0..8 {
+        let word = format!("k{n}x{}", "z".repeat(n));
+        while core.take_frame().is_some() && core.next_event(Duration::from_millis(1)).is_some() {}
+        let started = Instant::now();
+        core.text_input(Some(&block), &word).unwrap();
+        loop {
+            wait(&core, "frame", |e| matches!(e, UiEvent::Frame));
+            let frame = core.take_frame().unwrap();
+            let text: String = frame.runs.iter().map(|run| run.text.as_str()).collect();
+            if text.contains(&word) {
+                times.push(started.elapsed().as_millis());
+                break;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(700));
+    }
+    core.disconnect();
+    let _ = std::process::Command::new(&tern)
+        .args(["kill", "session", &session])
+        .output();
+    println!("keystroke to frame, ms: {times:?}");
+    assert!(times.iter().all(|ms| *ms < 3000), "{times:?}");
+}

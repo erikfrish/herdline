@@ -9,9 +9,7 @@
     <string name="hc_reason_terminal_finished">The program in this pane has ended, so there is nothing to type into. Close the pane, or open a new tab.</string>
     <string name="hc_reason_terminal_starting">herdr-core has not started this pane’s program yet. Typing turns on once it runs.</string>
     <string name="hc_reason_unsupported_backend">Not supported by this host’s server type, so nothing was done.</string>
-    <string name="reason_read_only">Tern is shown read only for now, so nothing was done on the host.</string>
     <string name="tern_reason_not_running">No Tern session daemon is running on the host. Start Tern there, then reconnect.</string>
-    <string name="tern_read_only">Read-only</string>
     <string name="host_state_no_tern">Tern not found</string>
     <string name="tern_missing_title">No Tern on the host</string>
     <string name="tern_missing_text">No tern command was found on this host.\n\nInstall Tern on the host yourself, then tap Reconnect. Herdline does not install it.</string>

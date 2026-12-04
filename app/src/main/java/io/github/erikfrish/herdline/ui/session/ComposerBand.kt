@@ -981,7 +981,6 @@ internal fun reasonText(reason: String): String = stringResource(reasonRes(reaso
 internal fun reasonRes(reason: String): Int =
     when (reason) {
         "not_connected" -> R.string.reason_not_connected
-        "read_only" -> R.string.reason_read_only
         "boot_changed" -> R.string.reason_boot_changed
         "pane_missing" -> R.string.reason_pane_missing
         "agent_changed" -> R.string.reason_agent_changed

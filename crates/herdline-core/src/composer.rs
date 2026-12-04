@@ -29,8 +29,6 @@ pub const MAX_TEXT_BYTES: usize = 64 * 1024;
 #[serde(rename_all = "snake_case")]
 pub enum Refusal {
     NotConnected,
-    /// The backend shows this pane but never types into it.
-    ReadOnly,
     /// This phone does not hold the pane's size, so a core terminal takes no
     /// input from it.
     TakesSize,
@@ -288,7 +286,7 @@ pub enum Program {
 }
 
 impl Program {
-    fn of(agent: Option<&str>) -> Self {
+    pub(crate) fn of(agent: Option<&str>) -> Self {
         match agent {
             None => Self::Terminal,
             Some(name) => match Agent::parse_ignore_case(name) {

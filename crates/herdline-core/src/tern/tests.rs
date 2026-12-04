@@ -39,6 +39,8 @@ fn build(foreground: &HashMap<String, Option<model::Process>>, files: &HashSet<S
             foreground,
             omp_files: files,
             seqs: &seqs,
+            finished: &HashSet::new(),
+            chat: &HashSet::new(),
             focus: &focus,
             boot: "boot",
         },
@@ -303,6 +305,11 @@ case "$1" in
   process) cat "$F/process/$2.json" 2>/dev/null || {{ echo "no such block" >&2; exit 1; }};;
   capture) f="$F/capture/$2.ansi.txt"; [ "$3" = --surfaces ] && f="$F/capture/$2.surfaces.txt"
            cat "$f" 2>/dev/null;;
+  send) printf '%s\n' "$*" >> "$HOME/calls.log";;
+  run) printf '%s\n' "$*" >> "$HOME/calls.log";;
+  new) printf '%s\n' "$*" >> "$HOME/calls.log"; case "$2" in session) echo '{{"session":901,"tab":902,"block":903}}';; *) echo '{{"session":1,"tab":904,"block":905}}';; esac;;
+  split) printf '%s\n' "$*" >> "$HOME/calls.log"; echo '{{"session":1,"tab":2,"block":906}}';;
+  rename|close|kill) printf '%s\n' "$*" >> "$HOME/calls.log"; echo '{{}}';;
   events) cat "$F/events.txt" | head -20; [ -f "$HOME/stay" ] && while [ -f "$HOME/stay" ]; do sleep 0.1; done;;
   *) echo "unknown $1" >&2; exit 2;;
 esac
@@ -425,6 +432,44 @@ fn wait_for(core: &Core, what: &str, mut accept: impl FnMut(&UiEvent) -> bool) -
     panic!("no {what}");
 }
 
+/// An omp pane whose reported session file exists on the host reads as Chat: the pane's
+/// `chat` is absent (not a reason), the agent is omp and the instance is the one Chat reads.
+#[test]
+fn an_omp_pane_with_an_existing_session_file_opens_chat() {
+    let host = Host::new();
+    let file = host
+        .path()
+        .join("2026-12-04T14-41-17-636Z_01a24180-9d44-77fd-8ca2-c799db996059.jsonl");
+    std::fs::write(&file, "{}\n").unwrap();
+    let listing = read("inspect.json").replace(
+        "/home/user/lab/home/.omp/agent/sessions/--tmp-herdline-lab-labhost-work--/2026-12-04T14-41-17-636Z_01a24180-9d44-77fd-8ca2-c799db996059.jsonl",
+        &file.display().to_string(),
+    );
+    std::fs::write(host.path().join("inspect.json"), listing).unwrap();
+    let core = Core::connect_with(
+        Arc::new(host.runner()),
+        lines(&host),
+        session::options(80, 24, 9, 18),
+        Theme::DARK,
+    )
+    .unwrap();
+    wait_for(&core, "snapshot", |e| matches!(e, UiEvent::Snapshot));
+    let view: Value = serde_json::from_str(&core.take_view().unwrap()).unwrap();
+    let omp = pane(&view, OMP);
+    assert_eq!(omp["chat"], Value::Null, "{omp}");
+    assert_eq!(omp["tern"]["omp_session_file"], file.display().to_string());
+    assert!(
+        view["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["pane"] == OMP && a["agent"] == "omp")
+    );
+    // A pane that runs no omp stays Terminal, with the reason.
+    assert_eq!(pane(&view, "55834574851")["chat"], "identity_unknown");
+    core.disconnect();
+}
+
 #[test]
 fn the_backend_publishes_the_view_and_the_screens_of_visible_panes_only() {
     let host = Host::new();
@@ -444,7 +489,9 @@ fn the_backend_publishes_the_view_and_the_screens_of_visible_panes_only() {
         unreachable!()
     };
     assert_eq!((backend, server_version.as_str()), ("tern", "0.9.36"));
-    assert_eq!(capabilities["terminal.input"], "unsupported_backend");
+    assert_eq!(capabilities["terminal.input"], Value::Null);
+    assert_eq!(capabilities["tab.create"], Value::Null);
+    assert_eq!(capabilities["terminal.resize"], "unsupported_backend");
     assert_eq!(capabilities["pane.focus"], Value::Null);
     wait_for(&core, "snapshot", |e| matches!(e, UiEvent::Snapshot));
     let view: Value = serde_json::from_str(&core.take_view().unwrap()).unwrap();
@@ -461,6 +508,16 @@ fn the_backend_publishes_the_view_and_the_screens_of_visible_panes_only() {
     assert!(text.contains("hellomock"), "{text}");
     // One pane per frame, whatever the tab's split: no neighbours' fragments.
     assert_eq!(frame.panes.len(), 1);
+    // A resize (the keyboard opening) is answered with a frame of the new grid at once,
+    // although the host's screen text is unchanged: the phone never keeps a blank one.
+    core.resize(session::options(80, 10, 9, 18)).unwrap();
+    wait_for(&core, "resized frame", |e| matches!(e, UiEvent::Frame));
+    let frame = core.take_frame().unwrap();
+    assert_eq!(frame.rows, 10);
+    // The cursor sits where the screen's text ends, so a tall pane's prompt stays in view.
+    assert!(frame.cursor.visible);
+    let text: String = frame.runs.iter().map(|run| run.text.as_str()).collect();
+    assert!(text.contains("hellomock"), "{text}");
     // Focus is the phone's: another tab's panes are shown next.
     let id = core
         .request("tab.focus", json!({"tab_id": "64424509441"}))
@@ -476,15 +533,6 @@ fn the_backend_publishes_the_view_and_the_screens_of_visible_panes_only() {
     // The view is published before the answer.
     let view: Value = serde_json::from_str(&core.take_view().unwrap()).unwrap();
     assert_eq!(view["focused_tab"], "64424509441");
-    // A change to Tern is refused, never sent.
-    core.request("tab.close", json!({"tab_id": "64424509441"}))
-        .unwrap();
-    let UiEvent::Response { response, .. } =
-        wait_for(&core, "refusal", |e| matches!(e, UiEvent::Response { .. }))
-    else {
-        unreachable!()
-    };
-    assert_eq!(response["error"]["reason"], "unsupported");
     core.disconnect();
 }
 
@@ -513,22 +561,211 @@ fn a_restarted_daemon_ends_the_link_instead_of_mixing_two_runs() {
     assert_eq!(reason, "core_restarted");
 }
 
-#[test]
-fn every_call_that_would_change_tern_is_refused_read_only() {
-    let host = Host::new();
+fn calls(host: &Host) -> Vec<String> {
+    std::fs::read_to_string(host.path().join("calls.log"))
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+fn connected(host: &Host) -> Core {
     let core = Core::connect_with(
         Arc::new(host.runner()),
-        lines(&host),
+        lines(host),
         session::options(80, 24, 9, 18),
         Theme::DARK,
     )
     .unwrap();
-    assert!(!core.key(None, 29, 0, Some('a'), false).unwrap());
-    assert!(core.paste(None, "x").is_err());
-    let refused = core.composer_deliver("{}").unwrap();
-    assert!(refused.contains("read_only"), "{refused}");
-    let check: Value = serde_json::from_str(&core.composer_check("1", None).unwrap()).unwrap();
+    wait_for(&core, "snapshot", |e| matches!(e, UiEvent::Snapshot));
+    core
+}
+
+fn answer(core: &Core, what: &str) -> Value {
+    let UiEvent::Response { response, .. } =
+        wait_for(core, what, |e| matches!(e, UiEvent::Response { .. }))
+    else {
+        unreachable!()
+    };
+    response
+}
+
+#[test]
+fn input_reaches_the_pane_in_order_and_keeps_dashes_out_of_the_cli() {
+    use herdr_client::protocol::ClientPaneInputEvent as E;
+    let key = |code, modifiers| E::Key {
+        code,
+        modifiers,
+        kind: herdr_client::protocol::ClientKeyKind::Press,
+        repeat_count: 1,
+        shifted_codepoint: None,
+        generated_text: None,
+        tracks_release: false,
+        physical_key_id: None,
+        windows_record: None,
+    };
+    use herdr_client::protocol::ClientKeyCode as K;
+    let ops = host::input_ops(&[
+        E::TextCommit("-rf x".into()),
+        key(K::Char('c'), 2),
+        key(K::Esc, 0),
+        key(K::BackTab, 0),
+        key(K::Char('x'), 6),
+        key(K::F(5), 0),
+        E::Paste("a\nb".into()),
+    ]);
+    assert_eq!(
+        ops,
+        vec![
+            host::InputOp::Text("-rf x".into()),
+            host::InputOp::Keys(vec![
+                "ctrl+c".into(),
+                "Escape".into(),
+                "shift+Tab".into(),
+                "ctrl+alt+x".into(),
+                "F5".into()
+            ]),
+            host::InputOp::Paste("a\nb".into()),
+        ]
+    );
+    let script = host::send_body("7", &ops);
+    assert!(script.contains("send 7 text -- '-rf x'"), "{script}");
+    assert!(script.contains("send 7 paste -- 'a"), "{script}");
+}
+
+#[test]
+fn typing_and_edits_go_to_tern_and_answer_after_the_listing_is_read() {
+    let host = Host::new();
+    let core = connected(&host);
+    assert!(core.key(Some(OMP), 66, 0, None, false).unwrap());
+    core.text_input(Some(OMP), "ls -l").unwrap();
+    // A held key and fast typing are merged into few calls, never reordered.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while calls(&host).len() < 2 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let sent = calls(&host);
+    assert!(
+        sent.iter()
+            .any(|c| c.contains(&format!("send {OMP} keys Enter"))),
+        "{sent:?}"
+    );
+    assert!(sent.iter().any(|c| c.contains("text -- ls -l")), "{sent:?}");
+    // A new tab in a session, named, becomes the answer's ids.
+    core.request(
+        "tab.create",
+        json!({"workspace_id": "51539607553", "label": "build", "focus": true}),
+    )
+    .unwrap();
+    let reply = answer(&core, "tab.create");
+    assert_eq!(reply["result"]["root_pane"]["pane_id"], "905");
+    let sent = calls(&host);
+    assert!(
+        sent.iter()
+            .any(|c| c == "new tab 51539607553 --json" || c.starts_with("new tab 51539607553")),
+        "{sent:?}"
+    );
+    assert!(
+        sent.iter().any(|c| c.starts_with("rename 905 build")),
+        "{sent:?}"
+    );
+    core.request(
+        "pane.split",
+        json!({"target_pane_id": OMP, "direction": "down"}),
+    )
+    .unwrap();
+    assert_eq!(answer(&core, "split")["result"]["pane"]["pane_id"], "906");
+    core.request("workspace.close", json!({"workspace_id": "51539607553"}))
+        .unwrap();
+    answer(&core, "kill");
+    assert!(
+        calls(&host)
+            .iter()
+            .any(|c| c.starts_with("kill session 51539607553"))
+    );
+    core.request("pane.rename", json!({"pane_id": OMP, "label": "x"}))
+        .unwrap();
+    assert_eq!(answer(&core, "refusal")["error"]["reason"], "unsupported");
+    // Input to a pane that has ended goes nowhere.
+    let before = calls(&host).len();
+    core.text_input(Some("85899345922"), "nope").unwrap();
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(calls(&host).len(), before);
+    core.disconnect();
+}
+
+#[test]
+fn a_composer_insert_is_a_paste_and_a_submit_is_chats_alone() {
+    let host = Host::new();
+    let core = connected(&host);
+    let check: Value = serde_json::from_str(&core.composer_check(OMP, None).unwrap()).unwrap();
+    assert_eq!(check["insert"]["ok"], true);
     assert_eq!(check["send"]["ok"], false);
-    assert!(core.request("pane.split", json!({})).is_ok());
+    let check: Value = serde_json::from_str(&core.composer_check("nope", None).unwrap()).unwrap();
+    assert_eq!(check["insert"]["reason"], "pane_missing");
     assert!(core.request("nope", json!({})).is_err());
+    core.disconnect();
+}
+
+#[test]
+fn omp_title_and_a_finished_turn_refine_working() {
+    let mut info: model::PaneInfo =
+        serde_json::from_value(json!({"pane": 1, "working": true, "title": "π ! fix it"})).unwrap();
+    assert_eq!(view::status(Some(&info), None, false), Some("blocked"));
+    info.title = Some("π : fix it".into());
+    assert_eq!(view::status(Some(&info), None, false), Some("working"));
+    info.working = false;
+    assert_eq!(view::status(Some(&info), None, true), Some("done"));
+    assert_eq!(view::status(Some(&info), None, false), Some("idle"));
+    assert_eq!(view::status(Some(&info), Some(0), true), None);
+}
+
+fn report(process: &str, inspect: &str, args: [&str; 4]) -> (Option<i32>, String) {
+    use std::io::Write;
+    let mut child = std::process::Command::new("python3")
+        .arg("-c")
+        .arg(crate::host_assets::TRANSCRIPT_TERN_REPORT)
+        .args(args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(format!("{process}\n@@inspect\n{inspect}").as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    (out.status.code(), String::from_utf8(out.stdout).unwrap())
+}
+
+#[test]
+fn a_pane_is_reported_only_while_it_is_still_the_confirmed_omp() {
+    let process = r#"{"foreground":{"pid":42,"name":"omp"}}"#;
+    let inspect = r#"{"panes":[{"pane":7,"exited":null,"omp_session_file":"/h/s_1.jsonl","working":true,"title":"π ! x"}]}"#;
+    let (code, out) = report(process, inspect, ["omp", "/h/s_1.jsonl", "42", "7"]);
+    assert_eq!(code, Some(0));
+    let (pane, rest) = out.split_once("\n@@proc\n").unwrap();
+    let pane: Value = serde_json::from_str(pane).unwrap();
+    assert_eq!(pane["result"]["pane"]["agent_status"], "blocked");
+    assert_eq!(
+        pane["result"]["pane"]["agent_session"]["value"],
+        "/h/s_1.jsonl"
+    );
+    assert!(rest.contains("\"pid\": 42"));
+    // Another process, another file or an ended pane are not the claim.
+    assert_eq!(
+        report(process, inspect, ["omp", "/h/s_1.jsonl", "43", "7"]).0,
+        Some(3)
+    );
+    assert_eq!(
+        report(process, inspect, ["omp", "/h/s_2.jsonl", "42", "7"]).0,
+        Some(3)
+    );
+    let ended = inspect.replace("null", "0");
+    assert_eq!(
+        report(process, &ended, ["omp", "/h/s_1.jsonl", "42", "7"]).0,
+        Some(3)
+    );
 }

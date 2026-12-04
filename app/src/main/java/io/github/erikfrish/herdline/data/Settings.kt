@@ -28,6 +28,15 @@ enum class LockDetail {
 /** Launcher icon variants, each an activity alias. */
 enum class IconVariant { Default, Mono, Contrast, Ember, Signal, Pasture, Meadow, Dusk }
 
+/** How the drawer lists tabs: today's tree, dense rows, a grid of cards with a pane map, or one sideways rail per workspace. */
+enum class DrawerLayout { List, Compact, Cards, Rails }
+
+/** The drawer's order: Herdr's workspaces and tabs, or each tab's last state change (docs/ordering.md). */
+enum class DrawerOrder { Workspace, LastActivity }
+
+/** Which tabs the drawer shows; Ready is every agent tab that is idle or done. */
+enum class DrawerShow { All, NeedsYou, Working, Ready }
+
 /** A settings page that can go back to its defaults on its own. */
 enum class ResetScope { Appearance, Terminal, Layout, Notifications }
 
@@ -51,6 +60,13 @@ data class Settings(
     val accent: Int = 0,
     val extraKeys: List<String> = DEFAULT_EXTRA_KEY_IDS,
     val showExtraKeys: Boolean = true,
+    val drawerLayout: DrawerLayout = DrawerLayout.List,
+    val drawerOrder: DrawerOrder = DrawerOrder.Workspace,
+    val drawerShow: DrawerShow = DrawerShow.All,
+    /** Hide tabs without an agent from the drawer; a tab that needs you never hides. */
+    val hideShells: Boolean = false,
+    /** Hide tabs whose agents are all idle or done from the drawer; a tab that needs you never hides. */
+    val hideIdleDone: Boolean = false,
     /** Shown + menu entries in their order; see [ComposerMenu] for what always stays. */
     val composerMenu: List<String> = ComposerMenu.DEFAULT,
     /** Swipes on the session's title row: left/right switch tabs, down opens Tabs, up hides the keyboard. */
@@ -97,6 +113,11 @@ data class Settings(
                 showExtraKeys = d.showExtraKeys,
             )
             ResetScope.Layout -> copy(
+                drawerLayout = d.drawerLayout,
+                drawerOrder = d.drawerOrder,
+                drawerShow = d.drawerShow,
+                hideShells = d.hideShells,
+                hideIdleDone = d.hideIdleDone,
                 composerMenu = d.composerMenu,
                 headerGestures = d.headerGestures,
                 showTabStrip = d.showTabStrip,
@@ -153,6 +174,11 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences) {
                 } else saved
             } ?: d.extraKeys,
             showExtraKeys = prefs.getBoolean("show_extra_keys", d.showExtraKeys),
+            drawerLayout = enumOf("drawer_layout", d.drawerLayout),
+            drawerOrder = enumOf("drawer_order", d.drawerOrder),
+            drawerShow = enumOf("drawer_show", d.drawerShow),
+            hideShells = prefs.getBoolean("hide_shells", d.hideShells),
+            hideIdleDone = prefs.getBoolean("hide_idle_done", d.hideIdleDone),
             composerMenu = ComposerMenu.repaired(savedControls(ids("composer_menu"), ids("composer_menu_known"), ComposerMenu.DEFAULT)),
             headerGestures = prefs.getBoolean("header_gestures", d.headerGestures),
             showTabStrip = prefs.getBoolean("show_tab_strip", d.showTabStrip),
@@ -188,6 +214,11 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences) {
             .putString("extra_keys", next.extraKeys.joinToString(","))
             .putInt("extra_keys_layout", EXTRA_KEYS_LAYOUT)
             .putBoolean("show_extra_keys", next.showExtraKeys)
+            .putString("drawer_layout", next.drawerLayout.name)
+            .putString("drawer_order", next.drawerOrder.name)
+            .putString("drawer_show", next.drawerShow.name)
+            .putBoolean("hide_shells", next.hideShells)
+            .putBoolean("hide_idle_done", next.hideIdleDone)
             .putString("composer_menu", next.composerMenu.joinToString(","))
             .putString("composer_menu_known", ComposerMenu.DEFAULT.joinToString(","))
             .putBoolean("terminal_suggestions", next.terminalSuggestions)

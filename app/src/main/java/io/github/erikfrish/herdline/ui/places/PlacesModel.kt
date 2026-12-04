@@ -61,6 +61,8 @@ data class PlaceTab(
     val panes: List<PlacePane>,
     val focused: Boolean,
     val zoomed: Boolean,
+    /** Tern's split tree of the tab; null where the host does not say. */
+    val layout: io.github.erikfrish.herdline.core.Layout? = null,
 ) {
     val key: String get() = "t:$id"
 
@@ -93,9 +95,6 @@ data class PlaceHost(
     val spaces: List<PlaceSpace>,
 ) {
     val nodeId: String get() = node.id
-
-    /** Tern is shown read only: nothing here offers what could only be refused. */
-    val readOnly: Boolean get() = node.backend == io.github.erikfrish.herdline.data.Backend.Tern
 }
 
 /** A pane with where it is: the unit of agent lists, search and events. */
@@ -169,7 +168,7 @@ fun placesModel(inputs: List<HostInput>): PlacesModel {
                         pane = pane, offline = input.offline,
                     )
                 }
-                PlaceTab(tab.id, tabTitle, tab.number, tab.label, panes.map { it.status }.worst(), panes, tab.focused, tab.zoomed)
+                PlaceTab(tab.id, tabTitle, tab.number, tab.label, panes.map { it.status }.worst(), panes, tab.focused, tab.zoomed, tab.layout)
             }
             PlaceSpace(ws.id, ws.label, ws.number, ws.branch, tabs.map { it.status }.worst(), tabs, ws.focused)
         }

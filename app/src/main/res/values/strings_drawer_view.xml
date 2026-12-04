@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The drawer's View pill: how tabs are laid out, ordered and filtered. -->
+    <string name="view_name">View</string>
+    <string name="view_open">Change view</string>
+    <string name="view_layout">Layout</string>
+    <string name="view_layout_list">List</string>
+    <string name="view_layout_compact">Compact</string>
+    <string name="view_layout_cards">Cards</string>
+    <string name="view_layout_rails">Rails</string>
+    <string name="view_order">Order</string>
+    <string name="view_order_workspace">By workspace</string>
+    <string name="view_order_activity">By last activity</string>
+    <string name="view_order_short">Activity</string>
+    <string name="view_show">Show</string>
+    <string name="view_show_all">All tabs</string>
+    <string name="view_show_needs">Needs you</string>
+    <string name="view_show_working">Working</string>
+    <string name="view_show_ready">Ready (idle or done)</string>
+    <string name="view_show_needs_short">Needs you</string>
+    <string name="view_show_working_short">Working</string>
+    <string name="view_show_ready_short">Ready</string>
+    <string name="view_options">Hide</string>
+    <string name="view_hide_shells">Shell tabs</string>
+    <string name="view_hide_idle">Idle and done tabs</string>
+    <string name="view_reset">Reset view</string>
+    <plurals name="view_hidden">
+        <item quantity="one">%d tab hidden</item>
+        <item quantity="other">%d tabs hidden</item>
+    </plurals>
+    <string name="view_none">No tab matches this view.</string>
+    <plurals name="order_update">
+        <item quantity="one">%d changed · Update order</item>
+        <item quantity="other">%d changed · Update order</item>
+    </plurals>
+</resources>

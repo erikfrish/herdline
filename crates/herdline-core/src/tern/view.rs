@@ -23,8 +23,9 @@ pub struct Focus {
     pub zoomed: HashMap<String, String>,
 }
 
-/// Why a pane is shown read-only for Chat, until Chat reaches Tern panes.
-pub const CHAT_OFF: &str = "unsupported_backend";
+/// Why Chat cannot read a pane: omp has not reported a session file that exists yet,
+/// or the pane runs no omp.
+pub const CHAT_OFF: &str = "identity_unknown";
 /// Output within this long counts as recent activity.
 const ACTIVE_MS: u64 = 3000;
 
@@ -155,17 +156,39 @@ pub struct Input<'a> {
     pub omp_files: &'a HashSet<String>,
     /// The poll at which each pane's status last changed.
     pub seqs: &'a HashMap<String, u64>,
+    /// Panes whose agent finished a turn the phone has not looked at yet.
+    pub finished: &'a HashSet<String>,
+    /// Panes Chat reads (a confirmed omp instance).
+    pub chat: &'a HashSet<String>,
     pub focus: &'a Focus,
     pub boot: &'a str,
 }
 
+/// omp marks a run that waits on the user in its title: `π ! label`.
+fn attention(title: Option<&str>) -> bool {
+    title.is_some_and(|title| title == "\u{3c0} !" || title.starts_with("\u{3c0} ! "))
+}
+
 /// A pane's status word: `None` for an ended program, which has none.
-pub fn status(info: Option<&PaneInfo>, exited: Option<i64>) -> Option<&'static str> {
+/// `working` is Tern's (the program reports it over OSC 7501); omp's own
+/// words refine it: its title says `blocked`, and a turn that ended while
+/// the phone was away is `done`.
+pub fn status(
+    info: Option<&PaneInfo>,
+    exited: Option<i64>,
+    finished: bool,
+) -> Option<&'static str> {
     if exited.is_some() {
         return None;
     }
     Some(if info.is_some_and(|info| info.working) {
-        "working"
+        if attention(info.and_then(|info| info.title.as_deref())) {
+            "blocked"
+        } else {
+            "working"
+        }
+    } else if finished {
+        "done"
     } else {
         "idle"
     })
@@ -212,6 +235,8 @@ pub fn build(input: &Input<'_>, revision: u64) -> View {
         foreground,
         omp_files,
         seqs,
+        finished,
+        chat,
         focus,
         boot,
     } = input;
@@ -263,7 +288,7 @@ pub fn build(input: &Input<'_>, revision: u64) -> View {
                 let omp_file = pane_info
                     .and_then(|info| info.omp_session_file.as_deref())
                     .filter(|file| omp_files.contains(*file));
-                let word = status(pane_info, exited);
+                let word = status(pane_info, exited, finished.contains(id));
                 let focused = focused_tab && on_screen.as_deref() == Some(id);
                 if focused {
                     view.focused_pane = Some(id.to_owned());
@@ -299,10 +324,10 @@ pub fn build(input: &Input<'_>, revision: u64) -> View {
                     cwd,
                     focused,
                     kind: "terminal",
-                    chat: Some(CHAT_OFF),
+                    chat: (!chat.contains(id)).then_some(CHAT_OFF),
                     chat_pending: false,
                     unsupported: exited.map(|_| "terminal_finished"),
-                    interactive: false,
+                    interactive: exited.is_none(),
                     tern: Extra {
                         program,
                         exited,

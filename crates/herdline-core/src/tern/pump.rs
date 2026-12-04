@@ -3,6 +3,8 @@
 //! question per call, so the thread asks only when something may have
 //! changed: on an event hint (debounced), on a timer that backs off while
 //! nothing changes, and for screens only while the app shows a terminal.
+//! After input the screen is read again at once and in a short burst, so a
+//! keystroke shows within a read or two.
 
 use super::{
     Command, Incoming, Shared,
@@ -22,7 +24,7 @@ use crate::{
     util::lock,
 };
 use crossbeam_channel::{Receiver, bounded, select};
-use herdr_client::ConnectOptions;
+use herdr_client::{ConnectOptions, protocol::ClientPaneInputEvent};
 use libghostty_vt::{Terminal, terminal::Options};
 use serde_json::{Value, json};
 use std::{
@@ -44,6 +46,11 @@ const MIN_GAP: Duration = Duration::from_millis(400);
 const CAPTURE_FAST: Duration = Duration::from_millis(500);
 const CAPTURE_SLOW: Duration = Duration::from_millis(1500);
 const CAPTURE_QUIET: u32 = 4;
+/// After input: screens are read this often, for this many reads.
+const CAPTURE_BURST: Duration = Duration::from_millis(100);
+const BURST_READS: u32 = 10;
+/// Frames re-sent after the panes shown change.
+const REPAINTS: u32 = 3;
 /// Panes captured in one call, the most the phone can lay out anyway.
 const CAPTURE_PANES: usize = 8;
 /// Consecutive failed polls before the link counts as lost.
@@ -93,6 +100,15 @@ pub(super) struct Pump {
     hint: Option<Instant>,
     next_capture: Instant,
     quiet_captures: u32,
+    /// Reads left of the quick burst that follows input.
+    burst: u32,
+    /// Frames still to be sent although the screens did not change: the app may
+    /// not be showing the pane it just switched to when the first one lands.
+    repaint: u32,
+    /// Panes whose agent finished a turn since the phone last looked at them.
+    finished: HashSet<String>,
+    /// The agent panes working at the last listing.
+    was_working: HashSet<String>,
     shown: Vec<String>,
     ended: bool,
 }
@@ -233,6 +249,10 @@ pub(super) fn drive(
         hint: None,
         next_capture: now,
         quiet_captures: 0,
+        burst: 0,
+        repaint: 0,
+        finished: HashSet::new(),
+        was_working: HashSet::new(),
         shown: Vec::new(),
         ended: false,
     };
@@ -253,6 +273,9 @@ impl Pump {
         // epoch keeps a draft of an earlier link of this phone from matching.
         self.boot = format!("tern-{token}-{:032x}", u128::from_le_bytes(epoch));
         self.token = token;
+        *lock(&self.shared.boot) = Some(self.boot.clone());
+        *lock(&self.shared.runner) = Some(self.runner.clone());
+        *lock(&self.shared.exec) = self.runner.exec();
         self.shared.emit(UiEvent::Connected {
             server_version: self.version.clone(),
             backend: "tern",
@@ -276,7 +299,7 @@ impl Pump {
                     }
                 },
                 recv(commands) -> command => match command {
-                    Ok(command) => self.command(command),
+                    Ok(command) => self.take(command, commands),
                     Err(_) => self.end("disconnected".to_owned()),
                 },
                 default(Duration::from_millis(100)) => {}
@@ -424,6 +447,96 @@ impl Pump {
         Ok(())
     }
 
+    /// What Chat and the composer read, from the listing: each pane's status and
+    /// agent, and for a pane whose omp reports a session file that exists, the
+    /// instance Chat reads. Answers the panes Chat reads.
+    fn publish_index(&mut self) -> HashSet<String> {
+        let mut chat = HashSet::new();
+        let mut index = lock(&self.shared.index);
+        index.status.clear();
+        index.agents.clear();
+        let mut instances = HashMap::new();
+        let mut working = HashSet::new();
+        for info in &self.inspect.panes {
+            let id = info.pane.0.as_str();
+            let process = self
+                .foreground
+                .get(id)
+                .and_then(|(_, process)| process.as_ref());
+            let word = view::status(Some(info), info.exited, self.finished.contains(id));
+            if let Some(word) = word {
+                index.status.insert(id.to_owned(), word);
+            }
+            if matches!(word, Some("working" | "blocked")) && info.omp_session_file.is_some() {
+                working.insert(id.to_owned());
+            }
+            let Some(file) = info
+                .omp_session_file
+                .as_deref()
+                .filter(|file| self.omp_files.contains(*file))
+            else {
+                continue;
+            };
+            let Some(process) = process.filter(|process| {
+                host::base(&process.name) == "omp" && process.pid > 0 && info.exited.is_none()
+            }) else {
+                continue;
+            };
+            let Some(session_id) = file
+                .rsplit('/')
+                .next()
+                .and_then(|name| name.strip_suffix(".jsonl"))
+                .and_then(|name| name.rsplit_once('_').map(|(_, id)| id))
+                .filter(|id| crate::transcript::session_id(id))
+            else {
+                continue;
+            };
+            let Ok(pid) = u32::try_from(process.pid) else {
+                continue;
+            };
+            index.agents.insert(id.to_owned(), "omp".to_owned());
+            chat.insert(id.to_owned());
+            instances.insert(
+                id.to_owned(),
+                crate::transcript::Core {
+                    identity: crate::transcript::Identity {
+                        pane_id: id.to_owned(),
+                        terminal_id: id.to_owned(),
+                        pid: Some(pid),
+                        path: file.to_owned(),
+                        agent: crate::agent::Agent::Omp,
+                        source: "herdline-tern:omp".to_owned(),
+                        kind: "path".to_owned(),
+                        start: None,
+                    },
+                    session_id: session_id.to_owned(),
+                    argv: process.argv.clone(),
+                    status: word.unwrap_or("unknown").to_owned(),
+                    session: self.shared.session.clone(),
+                    run: None,
+                    host_state: None,
+                    resolved: None,
+                },
+            );
+        }
+        index.instances = instances;
+        drop(index);
+        // A turn that ended while the phone was elsewhere reads as done until it looks or types.
+        for id in self.was_working.difference(&working) {
+            if self
+                .inspect
+                .panes
+                .iter()
+                .any(|info| info.pane.0 == *id && info.exited.is_none())
+            {
+                self.finished.insert(id.clone());
+            }
+        }
+        self.finished.retain(|id| !working.contains(id));
+        self.was_working = working;
+        chat
+    }
+
     /// Rebuild the view from what is held; publish it when it differs.
     fn publish(&mut self) {
         let foreground: HashMap<String, Option<Process>> = self
@@ -442,8 +555,12 @@ impl Pump {
         {
             for block in &tab.blocks {
                 let info = self.inspect.panes.iter().find(|info| info.pane == block.id);
-                let word = view::status(info, info.and_then(|info| info.exited).or(block.exited))
-                    .unwrap_or("unknown");
+                let word = view::status(
+                    info,
+                    info.and_then(|info| info.exited).or(block.exited),
+                    self.finished.contains(&block.id.0),
+                )
+                .unwrap_or("unknown");
                 if self.states.insert(block.id.0.clone(), word) != Some(word) {
                     moved = true;
                     self.changes += 1;
@@ -451,12 +568,15 @@ impl Pump {
                 }
             }
         }
+        let chat = self.publish_index();
         let next = view::build(
             &Input {
                 inspect: &self.inspect,
                 foreground: &foreground,
                 omp_files: &self.omp_files,
                 seqs: &self.seqs,
+                finished: &self.finished,
+                chat: &chat,
                 focus: &self.focus,
                 boot: &self.boot,
             },
@@ -549,11 +669,18 @@ impl Pump {
         if changed {
             self.quiet_captures = 0;
             self.render(&placed);
+        } else if self.repaint > 0 {
+            self.render(&placed);
+            self.quiet_captures = self.quiet_captures.saturating_add(1);
         } else {
             self.quiet_captures = self.quiet_captures.saturating_add(1);
         }
+        self.burst = self.burst.saturating_sub(1);
+        self.repaint = self.repaint.saturating_sub(1);
         self.next_capture = Instant::now()
-            + if self.quiet_captures >= CAPTURE_QUIET {
+            + if self.burst > 0 {
+                CAPTURE_BURST
+            } else if self.quiet_captures >= CAPTURE_QUIET {
                 CAPTURE_SLOW
             } else {
                 CAPTURE_FAST
@@ -570,8 +697,9 @@ impl Pump {
         })?;
         self.theme.apply(&mut terminal)?;
         let mut bytes = Vec::with_capacity(text.len() + 32);
-        // No cursor: the mirror is read-only.
-        bytes.extend_from_slice(b"\x1b[?25l\x1b[0m\x1b[2J\x1b[H");
+        // The cursor stays where the text ends, a shell's own place for it: the phone's
+        // viewport follows it, so a pane taller than the view never hides its prompt.
+        bytes.extend_from_slice(b"\x1b[?25h\x1b[0m\x1b[2J\x1b[H");
         for (index, line) in text.split('\n').enumerate() {
             if index > 0 {
                 bytes.extend_from_slice(b"\r\n");
@@ -620,12 +748,101 @@ impl Pump {
         self.shared.out.announce_frame();
     }
 
+    /// `command`, with the input queued right behind it for the same pane
+    /// sent in the same host call: a held key or a fast typist costs one
+    /// round trip, not one each.
+    fn take(&mut self, command: Command, commands: &Receiver<Command>) {
+        let Command::Input { pane, mut events } = command else {
+            return self.command(command);
+        };
+        let mut after = None;
+        while let Ok(next) = commands.try_recv() {
+            match next {
+                Command::Input {
+                    pane: next_pane,
+                    events: more,
+                } if next_pane == pane => events.extend(more),
+                other => {
+                    after = Some(other);
+                    break;
+                }
+            }
+        }
+        self.command(Command::Input { pane, events });
+        if let Some(other) = after {
+            self.command(other);
+        }
+    }
+
+    /// The pane input goes to: the one named, else the focused one; never
+    /// one that has ended or is not listed.
+    fn live_pane(&self, pane: Option<&str>) -> Option<String> {
+        let id = match pane {
+            Some(id) => id.to_owned(),
+            None => view::focused_tab(&self.inspect, &self.focus)
+                .and_then(|tab| view::focused_pane_of(tab, &self.focus))?,
+        };
+        let exited = self
+            .inspect
+            .panes
+            .iter()
+            .find(|info| info.pane.0 == id)
+            .map(|info| info.exited.is_some())?;
+        (!exited).then_some(id)
+    }
+
+    /// Send input to a pane and start the quick screen reads that follow it.
+    fn send_input(&mut self, pane: &str, events: &[ClientPaneInputEvent]) -> Result<()> {
+        let ops = host::input_ops(events);
+        let sent = host::send(&*self.runner, pane, &ops);
+        // Read the screen at once, and in a burst while it settles.
+        self.next_capture = Instant::now();
+        self.burst = BURST_READS;
+        self.quiet_captures = 0;
+        if sent.is_ok() {
+            // Whatever a finished turn wanted to say, the user is here now.
+            self.finished.remove(pane);
+        }
+        sent
+    }
+
     fn command(&mut self, command: Command) {
         match command {
+            Command::Input { pane, events } => {
+                let Some(pane) = self.live_pane(pane.as_deref()) else {
+                    return;
+                };
+                if let Err(error) = self.send_input(&pane, &events) {
+                    tracing::warn!(%error, "tern input not sent");
+                    self.shared.emit(UiEvent::Rejected {
+                        request_id: None,
+                        reason: error.to_string(),
+                    });
+                }
+            }
+            Command::Typed {
+                receipt,
+                pane,
+                events,
+            } => {
+                let sent = match self.live_pane(Some(&pane)) {
+                    Some(pane) => self.send_input(&pane, &events),
+                    None => Err(Error::PaneGone),
+                };
+                crate::hold::holds().answered(self.shared.link, &receipt);
+                match sent {
+                    Ok(()) => self.answer(&receipt, json!({})),
+                    Err(error) => self.refuse(&receipt, "missing", &error.to_string()),
+                }
+            }
             Command::Request { id, method, params } => self.request(&id, &method, &params),
             Command::Resize(size) => {
                 self.size = size;
                 if self.visible {
+                    // The held screens fit the new grid now: the phone gets a frame
+                    // of that size even when the host's text has not changed.
+                    let placed = self.placed();
+                    self.render(&placed);
                     self.next_capture = Instant::now();
                 }
             }
@@ -657,7 +874,171 @@ impl Pump {
         if visible {
             self.next_capture = Instant::now();
             self.quiet_captures = 0;
+            self.repaint = REPAINTS;
+            self.burst = self.burst.max(REPAINTS);
+            // The phone is looking: a finished turn is seen.
+            if let Some(pane) = self.live_pane(None) {
+                self.finished.remove(&pane);
+            }
         }
+    }
+
+    /// One of the app's edits as the Tern verb that does it. The listing is
+    /// read again before the answer, so the app finds what it made.
+    fn edit(&mut self, id: &str, method: &str, params: &Value) {
+        let word = |key: &str| params[key].as_str().unwrap_or_default().to_owned();
+        let focus = params["focus"].as_bool().unwrap_or(true);
+        let runner = self.runner.clone();
+        let done = |outcome: Result<Value>| outcome;
+        let outcome: Result<Value> = match method {
+            "workspace.create" => {
+                let name = Some(word("label"))
+                    .filter(|name| !name.trim().is_empty())
+                    .unwrap_or_else(|| self.fresh_session_name());
+                let launch = host::Launch {
+                    cwd: Some(word("cwd")),
+                    command: Vec::new(),
+                };
+                host::new_session(&*runner, name.trim(), &launch).and_then(|made| {
+                    let (Some(session), Some(tab), Some(block)) = (made.session, made.tab, made.block)
+                    else {
+                        return Err(Error::TernProtocol("new session answered no ids".into()));
+                    };
+                    if focus {
+                        self.focus.space = Some(session.0.clone());
+                        self.focus.tabs.insert(session.0.clone(), tab.0.clone());
+                        self.focus.panes.insert(tab.0.clone(), block.0.clone());
+                    }
+                    Ok(json!({
+                        "workspace": {"workspace_id": session.0, "label": name.trim(), "focused": focus},
+                        "tab": {"tab_id": tab.0},
+                        "root_pane": {"pane_id": block.0, "terminal_id": block.0},
+                    }))
+                })
+            }
+            "workspace.rename" => {
+                host::rename(&*runner, &word("workspace_id"), word("label").trim())
+                    .map(|()| json!({}))
+            }
+            "workspace.close" => {
+                host::kill_session(&*runner, &word("workspace_id")).map(|()| json!({}))
+            }
+            "tab.create" => {
+                let space = word("workspace_id");
+                host::new_tab(&*runner, &space, &host::Launch::default()).and_then(|made| {
+                    let (Some(tab), Some(block)) = (made.tab, made.block) else {
+                        return Err(Error::TernProtocol("new tab answered no ids".into()));
+                    };
+                    let label = word("label");
+                    if !label.trim().is_empty() {
+                        host::rename(&*runner, &block.0, label.trim())?;
+                    }
+                    if focus {
+                        self.focus.space = Some(space.clone());
+                        self.focus.tabs.insert(space, tab.0.clone());
+                        self.focus.panes.insert(tab.0.clone(), block.0.clone());
+                    }
+                    Ok(json!({
+                        "tab": {"tab_id": tab.0},
+                        "root_pane": {"pane_id": block.0, "terminal_id": block.0},
+                    }))
+                })
+            }
+            "tab.rename" => {
+                let tab = word("tab_id");
+                match self.first_block_of(&tab) {
+                    Some(block) => {
+                        host::rename(&*runner, &block, word("label").trim()).map(|()| json!({}))
+                    }
+                    None => return self.refuse(id, "missing", "missing"),
+                }
+            }
+            "tab.close" => {
+                let tab = word("tab_id");
+                let blocks = self.blocks_of(&tab);
+                if blocks.is_empty() {
+                    return self.refuse(id, "missing", "missing");
+                }
+                blocks
+                    .iter()
+                    .try_for_each(|block| host::close(&*runner, block))
+                    .map(|()| json!({}))
+            }
+            "pane.close" => host::close(&*runner, &word("pane_id")).map(|()| json!({})),
+            _ => {
+                let pane = word("target_pane_id");
+                host::split(
+                    &*runner,
+                    &pane,
+                    &word("direction"),
+                    &host::Launch::default(),
+                )
+                .and_then(|made| {
+                    let Some(block) = made.block else {
+                        return Err(Error::TernProtocol("split answered no block".into()));
+                    };
+                    if focus && let Some((space, tab)) = self.place_of(&pane) {
+                        self.focus.zoomed.remove(&tab);
+                        self.focus.tabs.insert(space.clone(), tab.clone());
+                        self.focus.space = Some(space);
+                        self.focus.panes.insert(tab, block.0.clone());
+                    }
+                    Ok(json!({"pane": {"pane_id": block.0}}))
+                })
+            }
+        };
+        match done(outcome) {
+            Ok(result) => {
+                // The listing as it is now, so the view holds the change before the answer.
+                self.last_poll = Instant::now();
+                if let Err(error) =
+                    host::inspect(&*self.runner).and_then(|(_, inspect)| self.apply(inspect))
+                {
+                    tracing::warn!(%error, "tern listing not read after an edit");
+                }
+                self.next_capture = Instant::now();
+                self.answer(id, result);
+            }
+            Err(error) => {
+                tracing::warn!(%error, method, "tern edit refused");
+                let message = match &error {
+                    Error::CoreError { message, .. } => message.clone(),
+                    other => other.to_string(),
+                };
+                self.refuse(id, "refused", &message);
+            }
+        }
+    }
+
+    fn fresh_session_name(&self) -> String {
+        (self.inspect.sessions.len() + 1..)
+            .map(|n| format!("session {n}"))
+            .find(|name| self.inspect.sessions.iter().all(|s| s.name != *name))
+            .unwrap_or_else(|| "session".to_owned())
+    }
+
+    fn blocks_of(&self, tab: &str) -> Vec<String> {
+        self.inspect
+            .sessions
+            .iter()
+            .flat_map(|session| &session.tabs)
+            .filter(|t| t.id.0 == tab)
+            .flat_map(|t| t.blocks.iter().map(|block| block.id.0.clone()))
+            .collect()
+    }
+
+    fn first_block_of(&self, tab: &str) -> Option<String> {
+        self.blocks_of(tab).into_iter().next()
+    }
+
+    fn place_of(&self, pane: &str) -> Option<(String, String)> {
+        self.inspect.sessions.iter().find_map(|session| {
+            session
+                .tabs
+                .iter()
+                .find(|tab| tab.blocks.iter().any(|block| block.id.0 == pane))
+                .map(|tab| (session.id.0.clone(), tab.id.0.clone()))
+        })
     }
 
     fn answer(&self, id: &str, result: Value) {
@@ -750,10 +1131,16 @@ impl Pump {
                 self.next_capture = Instant::now();
                 return self.answer(id, json!({"zoomed": zoom}));
             }
+            "workspace.create" | "workspace.rename" | "workspace.close" | "tab.create"
+            | "tab.rename" | "tab.close" | "pane.split" | "pane.close" => {
+                return self.edit(id, method, params);
+            }
             _ => return self.refuse(id, "unsupported", "unsupported_backend"),
         }
         self.publish();
         self.next_capture = Instant::now();
+        self.repaint = REPAINTS;
+        self.burst = self.burst.max(REPAINTS);
         self.answer(id, json!({}));
     }
 }

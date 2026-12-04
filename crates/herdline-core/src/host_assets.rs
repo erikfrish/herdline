@@ -58,6 +58,11 @@ pub(crate) const SSH_RELAY: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../host/py/ssh/relay.py"
 ));
+/// Reports a Tern pane as Herdr would, only while it still makes the confirmed claim.
+pub(crate) const TRANSCRIPT_TERN_REPORT: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../host/py/transcript/tern_report.py"
+));
 pub(crate) const TRANSCRIPT_CORE_GET: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../host/py/transcript/core_get.py"

@@ -1,5 +1,7 @@
 package io.github.erikfrish.herdline.ui.places
 
+import io.github.erikfrish.herdline.data.DrawerLayout
+import io.github.erikfrish.herdline.data.DrawerOrder
 import io.github.erikfrish.herdline.data.Node
 
 /** The pane on screen: host and pane id. */
@@ -39,8 +41,30 @@ sealed interface DrawerRow {
         override val key get() = "s:" + host.nodeId + ":" + space.id
     }
 
-    data class Tab(val host: PlaceHost, val space: PlaceSpace, val tab: PlaceTab, val open: Boolean, val current: Boolean) : DrawerRow {
+    /**
+     * A tab row. [flat] says its workspace as a muted prefix because no header above it does; [dense] is Compact's
+     * tighter two-line row.
+     */
+    data class Tab(
+        val host: PlaceHost, val space: PlaceSpace, val tab: PlaceTab, val open: Boolean, val current: Boolean,
+        val flat: Boolean = false, val dense: Boolean = false,
+    ) : DrawerRow {
         override val key get() = "t:" + host.nodeId + ":" + tab.id
+    }
+
+    /** Cards: up to two tab cards side by side; [workspace] names each card's workspace when no header does. */
+    data class Cards(val entries: List<TabEntry>, val workspace: Boolean) : DrawerRow {
+        override val key get() = "c:" + entries.first().key
+    }
+
+    /** Rails: one workspace's tabs as chips in a row that scrolls sideways, ending in a New tab chip when [newTab]. */
+    data class Rail(val host: PlaceHost, val space: PlaceSpace, val entries: List<TabEntry>, val newTab: Boolean) : DrawerRow {
+        override val key get() = "r:" + host.nodeId + ":" + space.id
+    }
+
+    /** What a host says when the view leaves none of its tabs. */
+    data class NoMatch(val host: PlaceHost) : DrawerRow {
+        override val key get() = "nm:" + host.nodeId
     }
 
     data class Pane(val host: PlaceHost, val tab: PlaceTab, val pane: PlacePane, val current: Boolean) : DrawerRow {
@@ -81,10 +105,15 @@ fun DrawerFolds.isOpen(host: PlaceHost, tab: PlaceTab, here: Here?): Boolean =
 /** The needs-you rows: agents asking, on every host. */
 fun PlacesModel.asking(): List<PlaceLeaf> = agents.filter { it.pane.status == PlaceStatus.NeedsYou }
 
+/** Whether [tab] of [host] holds the pane on screen. */
+fun Here?.holds(host: PlaceHost, tab: PlaceTab): Boolean =
+    this != null && nodeId == host.nodeId && tab.panes.any { it.id == paneId }
+
 /**
  * The drawer's rows. A [query] replaces them with what Jump finds across every host. Otherwise: Needs you (only when
  * something is asking), then each host as a group; the host header only with more than one host, attached or saved
- * ([idle] are the saved hosts with no connection). Folded hosts and workspaces list nothing under them.
+ * ([idle] are the saved hosts with no connection). Folded hosts and workspaces list nothing under them. [view] picks the
+ * layout and which tabs show; under Last activity [ranks] is the held order of the tabs (see [heldOrder]).
  */
 fun drawerRows(
     model: PlacesModel,
@@ -92,6 +121,8 @@ fun drawerRows(
     here: Here?,
     folds: DrawerFolds,
     query: String,
+    view: DrawerView = DrawerView(),
+    ranks: Map<String, Int> = emptyMap(),
 ): List<DrawerRow> {
     if (query.isNotBlank()) {
         val found = model.leaves.jump(query)
@@ -99,31 +130,63 @@ fun drawerRows(
     }
     if (model.hosts.isEmpty() && idle.isEmpty()) return listOf(DrawerRow.NoHosts)
     val many = model.hosts.size + idle.size > 1
+    val activity = view.order == DrawerOrder.LastActivity
     return buildList {
         val asking = model.asking()
         if (asking.isNotEmpty()) {
             add(DrawerRow.NeedsHeader(asking.size))
             asking.forEach { add(DrawerRow.Needs(it)) }
         }
+        fun List<TabEntry>.ordered() = if (activity) sortedBy { ranks[it.key] ?: Int.MAX_VALUE } else this
+        fun tabRow(host: PlaceHost, space: PlaceSpace, tab: PlaceTab, flat: Boolean, dense: Boolean = false) {
+            val split = tab.panes.size > 1
+            val open = split && folds.isOpen(host, tab, here)
+            add(DrawerRow.Tab(host, space, tab, open, here.holds(host, tab) && !open, flat, dense))
+            if (open) tab.panes.forEach { add(DrawerRow.Pane(host, tab, it, here?.nodeId == host.nodeId && here.paneId == it.id)) }
+        }
+        fun cards(entries: List<TabEntry>, workspace: Boolean) {
+            entries.chunked(2).forEach { add(DrawerRow.Cards(it, workspace)) }
+        }
         fun group(host: PlaceHost, attached: Boolean) {
             val collapsed = host.nodeId in folds.hosts
             if (many) add(DrawerRow.Host(host, attached, collapsed))
             if (collapsed && many) return
-            if (host.spaces.isEmpty()) add(DrawerRow.Note(host, attached))
-            for (space in host.spaces) {
-                val spaceClosed = host.nodeId + ":" + space.id in folds.spaces
-                add(DrawerRow.Space(host, space, spaceClosed))
-                if (spaceClosed) continue
-                for (tab in space.tabs) {
-                    val split = tab.panes.size > 1
-                    val open = split && folds.isOpen(host, tab, here)
-                    val current = here != null && here.nodeId == host.nodeId && tab.panes.any { it.id == here.paneId }
-                    add(DrawerRow.Tab(host, space, tab, open, current && !open))
-                    if (open) tab.panes.forEach { add(DrawerRow.Pane(host, tab, it, here?.nodeId == host.nodeId && here.paneId == it.id)) }
+            if (host.spaces.isEmpty()) {
+                add(DrawerRow.Note(host, attached))
+            } else if (view.narrowing && host.entries(view).isEmpty()) {
+                add(DrawerRow.NoMatch(host))
+            } else if (view.layout == DrawerLayout.Rails || (!activity && view.layout != DrawerLayout.Compact)) {
+                // Grouped by workspace: the tree, the cards or the rails, each workspace with its own header.
+                for (space in host.spaces) {
+                    val tabs = space.tabs.filter { it.shown(view) }
+                    if (view.narrowing && tabs.isEmpty()) continue
+                    val spaceClosed = host.nodeId + ":" + space.id in folds.spaces
+                    add(DrawerRow.Space(host, space, spaceClosed))
+                    if (spaceClosed) continue
+                    val entries = tabs.map { TabEntry(host, space, it) }.ordered()
+                    when (view.layout) {
+                        DrawerLayout.Rails -> add(DrawerRow.Rail(host, space, entries, newTab = !view.narrowing))
+                        DrawerLayout.Cards -> {
+                            cards(entries, false)
+                            if (!view.narrowing) add(DrawerRow.NewTab(host, space))
+                        }
+                        else -> {
+                            entries.forEach { tabRow(host, space, it.tab, false) }
+                            if (!view.narrowing) add(DrawerRow.NewTab(host, space))
+                        }
+                    }
                 }
-                if (!host.readOnly) add(DrawerRow.NewTab(host, space))
+            } else {
+                // One flat run of the host's tabs: no workspace header, so each row names its workspace.
+                val entries = host.entries(view).ordered()
+                // One workspace says nothing a prefix could add.
+                val named = host.spaces.size > 1
+                when (view.layout) {
+                    DrawerLayout.Cards -> cards(entries, named)
+                    else -> entries.forEach { tabRow(host, it.space, it.tab, flat = named, dense = view.layout == DrawerLayout.Compact) }
+                }
             }
-            if (!many && attached && !host.offline && !host.readOnly) add(DrawerRow.NewWorkspace(host))
+            if (!many && attached && !host.offline) add(DrawerRow.NewWorkspace(host))
         }
         model.hosts.forEach { group(it, true) }
         idle.forEach { group(it, false) }

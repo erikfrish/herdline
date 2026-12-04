@@ -38,13 +38,11 @@ private const val ROUND_SLACK_PX = 0.5f
  * says why. [Waiting]: a program is or will be there, but no frame has come,
  * the core is still starting it, or this phone does not hold it yet.
  * [Ready]: drawn and taking input, the only state that offers typing.
- * [ReadOnly]: a Tern snapshot, which is read and never typed into, an ended program's last screen included.
  */
-internal enum class TerminalReadiness { Ended, Waiting, Ready, ReadOnly }
+internal enum class TerminalReadiness { Ended, Waiting, Ready }
 
 /** [pane] is the record of the pane Terminal shows, null before the view names it; [framed]: a frame has been drawn. */
 internal fun terminalReadiness(pane: Pane?, connected: Boolean, framed: Boolean): TerminalReadiness = when {
-    pane?.readOnly == true -> if (connected && framed) TerminalReadiness.ReadOnly else TerminalReadiness.Waiting
     pane?.unsupported == ReasonCode.TERMINAL_STARTING -> TerminalReadiness.Waiting
     pane?.unsupported != null -> TerminalReadiness.Ended
     !connected || pane == null || !framed || !pane.takesInput -> TerminalReadiness.Waiting

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -41,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import io.github.erikfrish.herdline.HerdlineApp
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.AgentStatus
+import io.github.erikfrish.herdline.data.DrawerOrder
 import io.github.erikfrish.herdline.data.Node
 import io.github.erikfrish.herdline.ui.components.NodeAvatar
 import io.github.erikfrish.herdline.ui.components.StatusGlyph
@@ -116,7 +119,21 @@ fun DrawerContent(
         val attached = places.hosts.mapTo(HashSet()) { it.nodeId }
         nodes.filter { it.id !in attached }.sortedBy { it.title.lowercase() }.map { idleHost(it, it.title) }
     }
-    val rows = remember(places, idle, here, folds, query) { drawerRows(places, idle, here, folds, query) }
+    val settings by app.settings.settings.collectAsState()
+    val view = settings.drawerView()
+    var sheet by rememberSaveable { mutableStateOf(false) }
+    // Last activity: the order on screen is held from the moment the drawer opens (and from a change of order), each
+    // tab with the rank it had then; live changes only count towards "N changed · Update order".
+    val fresh = remember(places, view) {
+        if (view.order == DrawerOrder.LastActivity) lastActivityOrder(places.hosts.activityKeys(view)) else emptyList()
+    }
+    var held by remember(openSeq, view.order) { mutableStateOf(emptyList<ActivityKey>()) }
+    val onScreen = heldOrder(held, fresh)
+    SideEffect { held = onScreen }
+    val changed = changedSince(onScreen, fresh)
+    val ranks = remember(onScreen) { onScreen.ranks() }
+    val hiddenTabs = remember(places, view) { places.hiddenTabs(view) }
+    val rows = remember(places, idle, here, folds, query, view, ranks) { drawerRows(places, idle, here, folds, query, view, ranks) }
     val questions = rememberQuestions(app, places.leaves)
     val state = rememberLazyListState()
     LaunchedEffect(openSeq) {
@@ -124,10 +141,12 @@ fun DrawerContent(
     }
     val showHost = places.hosts.size + idle.size > 1
     Column(modifier.fillMaxSize().statusBarsPadding().testTag("drawer")) {
-        Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            SearchField(query, { query = it }, stringResource(R.string.drawer_jump), tag = "drawer:jump")
+        Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(Modifier.weight(1f)) { SearchField(query, { query = it }, stringResource(R.string.drawer_jump), tag = "drawer:jump") }
+            ViewPill(view, hiddenTabs) { sheet = true }
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("drawer:list"), state = state) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+        LazyColumn(Modifier.fillMaxSize().testTag("drawer:list"), state = state) {
             items(rows, key = { it.key }, contentType = { it::class }) { row ->
                 Box(Modifier.padding(horizontal = 8.dp)) {
                     when (row) {
@@ -153,12 +172,18 @@ fun DrawerContent(
                         is DrawerRow.NewWorkspace -> ActionRow(stringResource(R.string.new_workspace), Icons.Default.Add, 0.dp, "drawer:new-workspace") {
                             actions.prompt(row.host.nodeId, Prompt.NewWorkspace(null))
                         }
+                        is DrawerRow.Cards -> CardsLine(row, here, pins, actions)
+                        is DrawerRow.Rail -> RailLine(row, here, pins, actions)
+                        is DrawerRow.NoMatch -> Muted(stringResource(R.string.view_none))
                         DrawerRow.NothingFound -> Muted(stringResource(R.string.drawer_nothing))
                         DrawerRow.NoHosts -> Muted(stringResource(R.string.drawer_no_hosts))
                     }
                 }
             }
         }
+        if (changed > 0 && query.isBlank()) UpdateOrderPill(changed, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) { held = fresh }
+        }
+        if (sheet) ViewSheet(view, hiddenTabs, { app.settings.update { s -> s.withView(it) } }, { sheet = false })
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp)) {
             FooterItem(Modifier.weight(1f), stringResource(R.string.drawer_hosts), Icons.Default.Home, "drawer:hosts", false, actions.hosts)
@@ -234,8 +259,12 @@ private fun Line(
     trailing: (@Composable () -> Unit)? = null,
     menu: (@Composable (close: () -> Unit) -> Unit)? = null,
     menuLabel: String = stringResource(R.string.more),
-    minHeight: Dp = if (detail != null) 56.dp else 48.dp,
-    titleStyle: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyLarge,
+    /** A flat row's workspace, muted before the title. */
+    titlePrefix: String? = null,
+    /** Compact's tighter row. */
+    dense: Boolean = false,
+    minHeight: Dp = if (detail != null) (if (dense) 52.dp else 56.dp) else 48.dp,
+    titleStyle: androidx.compose.ui.text.TextStyle = if (dense) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
 ) {
     val haptics = LocalHapticFeedback.current
     var open by remember { mutableStateOf(false) }
@@ -254,15 +283,24 @@ private fun Line(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         leading()
-        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-            Text(
-                title,
-                style = titleStyle,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        Column(Modifier.weight(1f).padding(vertical = if (dense) 3.dp else 6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (titlePrefix != null) {
+                    Text(
+                        titlePrefix + " › ", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Clip, modifier = Modifier.widthIn(max = 96.dp),
+                    )
+                }
+                Text(
+                    title,
+                    style = titleStyle,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+            }
             if (detail != null) {
                 Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -285,7 +323,7 @@ private fun Glyph(status: AgentStatus, offline: Boolean = false, show: Boolean =
 
 /** A tab's glyph: its panes' worst state; a shell tab with nothing to report gets a neutral terminal mark, an idle agent an empty slot. */
 @Composable
-private fun TabGlyph(status: AgentStatus, agentTab: Boolean, offline: Boolean) {
+internal fun TabGlyph(status: AgentStatus, agentTab: Boolean, offline: Boolean) {
     when {
         offline || status != AgentStatus.Idle -> StatusGlyph(status, 10.dp, slot = 24.dp, offline = offline)
         agentTab -> Box(Modifier.size(24.dp))
@@ -323,7 +361,7 @@ private fun LeafRow(
 }
 
 @Composable
-private fun PinItem(pinned: Boolean, close: () -> Unit, onClick: () -> Unit) {
+internal fun PinItem(pinned: Boolean, close: () -> Unit, onClick: () -> Unit) {
     GlassMenuItem(stringResource(if (pinned) R.string.unpin else R.string.pin), Icons.Default.Star, onClick = { close(); onClick() })
 }
 
@@ -367,7 +405,7 @@ private fun HostHeader(row: DrawerRow.Host, actions: DrawerActions, toggle: (Str
                     GlassMenuItem(stringResource(R.string.disconnect), Icons.AutoMirrored.Filled.ExitToApp, onClick = { open = false; actions.disconnect(node) })
                 }
                 GlassMenuItem(stringResource(R.string.edit), Icons.Default.Edit, onClick = { open = false; actions.edit(node) })
-                if (row.attached && !host.offline && !host.readOnly) {
+                if (row.attached && !host.offline) {
                     GlassMenuItem(stringResource(R.string.new_workspace), Icons.Default.Add, onClick = { open = false; actions.prompt(node.id, Prompt.NewWorkspace(null)) })
                 }
             }
@@ -415,7 +453,7 @@ private fun SpaceHeader(row: DrawerRow.Space, showHost: Boolean, actions: Drawer
         )
         Box(Modifier.weight(1f))
         if (space.status != PlaceStatus.Idle) StatusGlyph(space.status.toAgent(), 8.dp, slot = 20.dp, offline = host.offline)
-        if (!host.readOnly) Box {
+        Box {
             IconButton(onClick = { open = true }, modifier = Modifier.size(40.dp).testTag("workspace:${space.id}:menu")) {
                 Icon(Icons.Default.MoreVert, stringResource(R.string.workspace_actions, space.label), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
             }
@@ -437,14 +475,12 @@ private fun TabItem(row: DrawerRow.Tab, pins: List<String>, actions: DrawerActio
     val pinned = tab.key in pins
     // An agent tab says who and in what state ("omp · Working"), idle ones too; a shell tab is one line.
     val agentTab = tab.programs.isNotEmpty()
-    val detail = listOfNotNull(
-        tab.programs.joinToString(" + ").takeIf { agentTab && !split },
-        pluralStringResource(R.plurals.pane_count, tab.panes.size, tab.panes.size).takeIf { split },
-        statusLabel(status)?.takeIf { agentTab },
-    ).joinToString(" · ").takeIf { it.isNotEmpty() }
+    val detail = tabDetail(tab)
     Line(
         title = tab.title,
         detail = detail,
+        titlePrefix = rememberPrefix(row),
+        dense = row.dense,
         selected = row.current,
         indent = 8.dp,
         tag = "tab-row:${tab.id}",
@@ -462,14 +498,7 @@ private fun TabItem(row: DrawerRow.Tab, pins: List<String>, actions: DrawerActio
             }
         } else null,
         menu = { close ->
-            if (split && entry != null) {
-                GlassMenuItem(stringResource(R.string.overview_open), Icons.Default.PlayArrow, onClick = { close(); actions.openPane(host.nodeId, entry.id, tab.key) })
-            }
-            PinItem(pinned, close) { actions.pin(host.nodeId, tab.key) }
-            if (!host.readOnly) {
-                GlassMenuItem(stringResource(R.string.rename_tab), Icons.Default.Edit, onClick = { close(); actions.prompt(host.nodeId, Prompt.RenameTab(tab.id, tab.label)) })
-                GlassMenuItem(stringResource(R.string.close_tab), Icons.Default.Close, onClick = { close(); actions.prompt(host.nodeId, Prompt.CloseTab(tab.id, tab.title)) }, destructive = true)
-            }
+            TabMenuItems(host, tab, pinned, actions, split && entry != null, close)
         },
     )
 }

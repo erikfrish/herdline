@@ -122,7 +122,7 @@
 
     <string name="restore_section">Restore %1$s defaults</string>
     <string name="restore">Restore</string>
-    <string name="restore_layout_confirm">Session layout, the open or folded sidebar, tab order, the header swipes toggle, Tabs view, Home (experiment), the start filter, both hide toggles and every control on the Controls page go back to their defaults. Pins stay. Hosts, keys and drafts stay.</string>
+    <string name="restore_layout_confirm">Session layout, the drawer\'s View (layout, order, show and both hide toggles), the header swipes toggle and every control on the Controls page go back to their defaults. Pins stay. Hosts, keys and drafts stay.</string>
     <string name="restore_controls_confirm">Every + menu entry and Tabs list section comes back, in the original order. Hosts, keys and drafts stay.</string>
     <string name="restore_notifications_confirm">Every notification and the live card go back on, notification content fields return to their default selection and order, and agent and connection notifications go back to Hidden on the lock screen. Android\'s own notification settings stay. Hosts, keys and drafts stay.</string>
 
