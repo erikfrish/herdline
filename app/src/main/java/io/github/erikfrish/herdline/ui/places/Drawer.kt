@@ -367,7 +367,7 @@ private fun HostHeader(row: DrawerRow.Host, actions: DrawerActions, toggle: (Str
                     GlassMenuItem(stringResource(R.string.disconnect), Icons.AutoMirrored.Filled.ExitToApp, onClick = { open = false; actions.disconnect(node) })
                 }
                 GlassMenuItem(stringResource(R.string.edit), Icons.Default.Edit, onClick = { open = false; actions.edit(node) })
-                if (row.attached && !host.offline) {
+                if (row.attached && !host.offline && !host.readOnly) {
                     GlassMenuItem(stringResource(R.string.new_workspace), Icons.Default.Add, onClick = { open = false; actions.prompt(node.id, Prompt.NewWorkspace(null)) })
                 }
             }
@@ -415,7 +415,7 @@ private fun SpaceHeader(row: DrawerRow.Space, showHost: Boolean, actions: Drawer
         )
         Box(Modifier.weight(1f))
         if (space.status != PlaceStatus.Idle) StatusGlyph(space.status.toAgent(), 8.dp, slot = 20.dp, offline = host.offline)
-        Box {
+        if (!host.readOnly) Box {
             IconButton(onClick = { open = true }, modifier = Modifier.size(40.dp).testTag("workspace:${space.id}:menu")) {
                 Icon(Icons.Default.MoreVert, stringResource(R.string.workspace_actions, space.label), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
             }
@@ -466,8 +466,10 @@ private fun TabItem(row: DrawerRow.Tab, pins: List<String>, actions: DrawerActio
                 GlassMenuItem(stringResource(R.string.overview_open), Icons.Default.PlayArrow, onClick = { close(); actions.openPane(host.nodeId, entry.id, tab.key) })
             }
             PinItem(pinned, close) { actions.pin(host.nodeId, tab.key) }
-            GlassMenuItem(stringResource(R.string.rename_tab), Icons.Default.Edit, onClick = { close(); actions.prompt(host.nodeId, Prompt.RenameTab(tab.id, tab.label)) })
-            GlassMenuItem(stringResource(R.string.close_tab), Icons.Default.Close, onClick = { close(); actions.prompt(host.nodeId, Prompt.CloseTab(tab.id, tab.title)) }, destructive = true)
+            if (!host.readOnly) {
+                GlassMenuItem(stringResource(R.string.rename_tab), Icons.Default.Edit, onClick = { close(); actions.prompt(host.nodeId, Prompt.RenameTab(tab.id, tab.label)) })
+                GlassMenuItem(stringResource(R.string.close_tab), Icons.Default.Close, onClick = { close(); actions.prompt(host.nodeId, Prompt.CloseTab(tab.id, tab.title)) }, destructive = true)
+            }
         },
     )
 }

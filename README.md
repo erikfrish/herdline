@@ -134,6 +134,14 @@ usable in the **Terminal** view. Per-agent limits, exact versions and setup
 steps are in the [guide](docs/guide.md#chat); what Herdline does not do
 compared with Herdr's own client is in [docs/herdr-parity.md](docs/herdr-parity.md).
 
+### Tern (read-only preview)
+
+Choose **Tern** as the host's server type to look at a Tern session daemon over
+SSH: its sessions appear as workspaces, with their tabs, split panes, exited
+panes and a working flag. Opening a pane shows its screen as a read-only
+snapshot that updates while it is on screen. Nothing can be typed, created,
+renamed or closed yet, and Chat is not available for Tern panes.
+
 ## Status
 
 Herdline is an **experimental prerelease** under active development; versions

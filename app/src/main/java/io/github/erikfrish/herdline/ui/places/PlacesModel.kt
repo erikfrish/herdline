@@ -93,6 +93,9 @@ data class PlaceHost(
     val spaces: List<PlaceSpace>,
 ) {
     val nodeId: String get() = node.id
+
+    /** Tern is shown read only: nothing here offers what could only be refused. */
+    val readOnly: Boolean get() = node.backend == io.github.erikfrish.herdline.data.Backend.Tern
 }
 
 /** A pane with where it is: the unit of agent lists, search and events. */

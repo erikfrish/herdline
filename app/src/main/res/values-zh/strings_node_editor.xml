@@ -12,9 +12,11 @@
     <string name="backend_label">服务端</string>
     <string name="backend_herdr">Herdr</string>
     <string name="backend_herdr_core">herdr-core</string>
+    <string name="backend_tern">Tern</string>
+    <string name="backend_tern_help">Tern（只读预览）：显示其会话、标签页和窗格，窗格画面为快照。不会输入或更改任何内容。</string>
     <string name="backend_herdr_help">此主机上的经典 Herdr 守护进程。</string>
     <string name="backend_herdr_core_help">与 herdr-app 共享的 herdr-core：相同的空间、标签页、终端和智能体。手机上的焦点仅在本机生效。不支持桌面模组。</string>
-    <string name="backend_unknown_help">此主机保存的服务端类型（%1$s）本应用无法识别。在你选择 Herdr 或 herdr-core 之前不会连接。</string>
+    <string name="backend_unknown_help">此主机保存的服务端类型（%1$s）本应用无法识别。在你选择 Herdr、herdr-core 或 Tern 之前不会连接。</string>
     <string name="hc_session">主机上的会话名称</string>
     <string name="hc_session_help">留空即 default。不能是 . 或 ..，不能包含控制字符或 / \\ : * ? \" &lt; &gt; |</string>
 </resources>

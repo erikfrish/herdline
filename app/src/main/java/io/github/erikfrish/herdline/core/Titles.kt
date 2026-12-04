@@ -1,5 +1,7 @@
 package io.github.erikfrish.herdline.core
 
+import io.github.erikfrish.herdline.ui.session.elidePlace
+
 
 /*
  * Readable names for Herdr targets. An agent kind such as "omp" says what
@@ -30,10 +32,29 @@ fun ShellView.paneTitle(paneId: String): String {
     val agent = agentIn(paneId)
     return agent?.let { readableTitle(it.title, it.agent) }
         ?: tab?.takeIf { panesOf(it.id).size == 1 }?.let(::userLabel)
-        ?: readableTitle(pane?.label, agent?.agent)
+        ?: readableTitle(pane?.let(::ternLabel) ?: pane?.label, agent?.agent)
         ?: pane?.cwd?.trimEnd('/')?.substringAfterLast('/')?.takeIf { it.isNotEmpty() }
         ?: tab?.let { "Tab ${it.number}" }
         ?: "Pane"
+}
+
+/** The longest command a Tern exited pane's label keeps before its "· exit N". */
+private const val ENDED_COMMAND_MAX = 22
+
+/**
+ * A Tern pane's own label made short: a directory title is its last folder ("…/work", [elidePlace]'s rule), and an
+ * ended pane's "command · exit N" cuts the command with an ellipsis, never the exit. Null for any other pane.
+ */
+internal fun ternLabel(pane: Pane): String? {
+    val label = readableTitle(pane.label) ?: return null
+    if (pane.tern == null) return null
+    val ended = Regex("^(.*) · (exit \\d+)$").find(label)
+    if (ended != null) {
+        val (command, exit) = ended.destructured
+        val short = if (command.length > ENDED_COMMAND_MAX) command.take(ENDED_COMMAND_MAX - 1).trimEnd() + "…" else command
+        return "$short · $exit"
+    }
+    return if (label.startsWith("/")) elidePlace(label) else label
 }
 
 /**

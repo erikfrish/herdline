@@ -758,7 +758,9 @@ fun SessionScreen(
     }
     // The pane Terminal shows, as herdr-core reports it: no terminal at all, or watched without control.
     val desktopRecord = desktopPane?.let { p -> view?.panes?.firstOrNull { it.id == p } }
-    val paneUnsupported = desktopRecord?.unsupported.takeIf { !chatMode }
+    // A Tern pane is only ever a read-only snapshot, an ended one included: its screen shows, never a card.
+    val ternPane = desktopRecord?.readOnly == true
+    val paneUnsupported = desktopRecord?.unsupported.takeIf { !chatMode && !ternPane }
     // Opening a core terminal is the user's request to type and size it.
     val paneInteractive = desktopRecord?.interactive.takeIf { paneUnsupported == null }
     // herdr-core sizes a pane only for an interactive viewer. In Chat that is only a Fit tap on the pane read here,
@@ -770,7 +772,8 @@ fun SessionScreen(
         closed = closed,
         connected = ready && (chatMode || terminalReady),
         desktopPane = desktopPane,
-        desktopInteractive = paneInteractive,
+        // Tern is never held interactively: its view is a snapshot at the pane's own size.
+        desktopInteractive = paneInteractive.takeIf { !ternPane },
         core = core,
         readPane = focusedPane,
         readInteractive = focusedRecord?.interactive.takeIf { focusedRecord?.unsupported == null },
@@ -786,6 +789,13 @@ fun SessionScreen(
                 connection.showCoreTerminal(null)
                 fitPane = null
             }
+        }
+    }
+    // Tern reads its screens from the host only while a terminal is on screen.
+    if (ternPane && !chatMode && live) {
+        LifecycleResumeEffect(connection, view?.boot) {
+            connection.setVisible(true)
+            onPauseOrDispose { connection.setVisible(false) }
         }
     }
     // Watching takes no typing: the keyboard goes, so nothing typed is silently dropped.
@@ -1175,6 +1185,7 @@ fun SessionScreen(
                                                 onDisconnect = { prompt = Prompt.Disconnect(node.title) },
                                                 // The strip can be hidden; the menu keeps a way to retry.
                                                 onReconnect = if (lostLive) ::retry else null,
+                                                readOnly = node.backend == Backend.Tern,
                                                 onWorksHere = focusedPane?.let { p -> view?.agentIn(p) }?.let { agent -> { harnessCard = HarnessCardKey(agent.pane, agent.agent) } },
                                             )
                                         }
@@ -1282,7 +1293,7 @@ fun SessionScreen(
                                     } else {
                                         PlaceButton(
                                             tabName = tabName,
-                                            workspace = shownHost,
+                                            workspace = if (node.backend == Backend.Tern) "$shownHost · " + stringResource(R.string.tern_read_only) else shownHost,
                                             marked = changedElsewhere || heldElsewhere,
                                             desktopElsewhere = desktopOther != null,
                                             desktop = desktopText,
@@ -1292,8 +1303,8 @@ fun SessionScreen(
                                             marks = placeMarks,
                                             chevron = true,
                                             onClick = { openDrawer(true) },
-                                            onRename = tab?.let { t -> { prompt = Prompt.RenameTab(t.id, t.label) } },
-                                            onClose = tab?.let { t -> { prompt = Prompt.CloseTab(t.id, t.label) } },
+                                            onRename = tab?.takeIf { node.backend != Backend.Tern }?.let { t -> { prompt = Prompt.RenameTab(t.id, t.label) } },
+                                            onClose = tab?.takeIf { node.backend != Backend.Tern }?.let { t -> { prompt = Prompt.CloseTab(t.id, t.label) } },
                                             modifier = modifier.then(headerGestures),
                                         )
                                     }

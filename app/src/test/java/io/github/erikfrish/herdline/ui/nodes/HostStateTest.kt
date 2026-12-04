@@ -20,6 +20,7 @@ class HostStateTest {
             State.Failed("password left unanswered"),
             State.HerdrMissing,
             State.CoreMissing,
+            State.TernMissing,
             State.SetupFailed(1, ""),
         )
         val pills = failures.map { hostReason(it)?.text }

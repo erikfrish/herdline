@@ -65,6 +65,13 @@ object Native {
 
     external fun resize(id: Long, cols: Int, rows: Int, cellWidth: Int, cellHeight: Int)
 
+    /**
+     * A terminal view is on screen (or no longer). A Tern connection reads
+     * screens from the host only meanwhile and sends no frames otherwise; the
+     * other backends stream and ignore it.
+     */
+    external fun setVisible(id: Long, visible: Boolean)
+
     /** Has the host prove the link alive within seconds; a dead one then ends as a disconnect. */
     external fun checkLiveness(id: Long)
 

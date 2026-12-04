@@ -19,6 +19,7 @@ internal interface NativeLink {
     fun paste(session: Long, pane: String?, text: String)
     fun touch(session: Long, pane: String, kind: Int, column: Int, row: Int, lines: Int)
     fun resize(session: Long, cols: Int, rows: Int, cellWidth: Int, cellHeight: Int)
+    fun setVisible(session: Long, visible: Boolean)
     fun setTheme(session: Long, themeJson: String)
     fun selectionText(session: Long, startColumn: Int, startRow: Int, endColumn: Int, endRow: Int): String
 
@@ -65,6 +66,7 @@ internal interface NativeLink {
             Native.touch(session, pane, kind, column, row, lines)
         override fun resize(session: Long, cols: Int, rows: Int, cellWidth: Int, cellHeight: Int) =
             Native.resize(session, cols, rows, cellWidth, cellHeight)
+        override fun setVisible(session: Long, visible: Boolean) = Native.setVisible(session, visible)
         override fun setTheme(session: Long, themeJson: String) = Native.setTheme(session, themeJson)
         override fun selectionText(session: Long, startColumn: Int, startRow: Int, endColumn: Int, endRow: Int) =
             Native.selectionText(session, startColumn, startRow, endColumn, endRow)

@@ -256,45 +256,28 @@ fn a_bad_pane_id_never_reaches_a_shell() {
 }
 
 #[test]
-fn panes_are_laid_out_with_a_cell_between_neighbours() {
+fn only_the_focused_pane_of_a_split_tab_is_placed_at_the_top_left() {
+    // The recorded tab has three panes side by side; composing them into the
+    // phone's grid left each neighbour's clipped prompt beside the pane read.
     let inspect = inspect();
     let tab = &inspect.sessions[0].tabs[0];
-    let focus = Focus::default();
-    let placed = view::place(
-        tab,
-        &focus,
-        Rect {
-            x: 0,
-            y: 0,
-            width: 81,
-            height: 24,
-        },
-    );
-    let by_id: HashMap<_, _> = placed.into_iter().collect();
-    assert_eq!(by_id.len(), 3);
-    let (a, b, c) = (
-        by_id["51539607555"],
-        by_id["81604378625"],
-        by_id["77309411329"],
-    );
-    assert_eq!((a.x, a.width), (0, 20));
-    assert_eq!(b.x, a.x + a.width + 1);
-    assert_eq!(c.x, b.x + b.width + 1);
-    assert_eq!(c.x + c.width, 81);
-    let mut zoomed = Focus::default();
-    zoomed.zoomed.insert(tab.id.0.clone(), "81604378625".into());
-    let only = view::place(
-        tab,
-        &zoomed,
-        Rect {
-            x: 0,
-            y: 0,
-            width: 81,
-            height: 24,
-        },
-    );
-    assert_eq!(only.len(), 1);
-    assert_eq!(only[0].1.width, 81);
+    assert!(tab.blocks.len() > 1);
+    let area = Rect {
+        x: 0,
+        y: 0,
+        width: 40,
+        height: 50,
+    };
+    let placed = view::place(tab, &Focus::default(), area);
+    assert_eq!(placed.len(), 1);
+    assert_eq!(placed[0].1, area);
+    let mut chosen = Focus::default();
+    chosen.panes.insert(tab.id.0.clone(), "81604378625".into());
+    assert_eq!(view::place(tab, &chosen, area)[0].0, "81604378625");
+    // Zoom picks the same single pane.
+    let mut zoomed = chosen.clone();
+    zoomed.zoomed.insert(tab.id.0.clone(), "77309411329".into());
+    assert_eq!(view::place(tab, &zoomed, area)[0].0, "77309411329");
 }
 
 // ---- the host layer, over a fake `tern` on PATH --------------------------
@@ -476,6 +459,8 @@ fn the_backend_publishes_the_view_and_the_screens_of_visible_panes_only() {
     let frame = core.take_frame().unwrap();
     let text: String = frame.runs.iter().map(|run| run.text.as_str()).collect();
     assert!(text.contains("hellomock"), "{text}");
+    // One pane per frame, whatever the tab's split: no neighbours' fragments.
+    assert_eq!(frame.panes.len(), 1);
     // Focus is the phone's: another tab's panes are shown next.
     let id = core
         .request("tab.focus", json!({"tab_id": "64424509441"}))

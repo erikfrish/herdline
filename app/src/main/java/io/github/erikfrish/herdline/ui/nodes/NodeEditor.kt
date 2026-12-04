@@ -300,7 +300,15 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
                 }
                 Text(stringResource(R.string.backend_label), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 GlassSegmented(
-                    options = Backend.entries.map { stringResource(if (it == Backend.Herdr) R.string.backend_herdr else R.string.backend_herdr_core) },
+                    options = Backend.entries.map {
+                        stringResource(
+                            when (it) {
+                                Backend.Herdr -> R.string.backend_herdr
+                                Backend.HerdrCore -> R.string.backend_herdr_core
+                                Backend.Tern -> R.string.backend_tern
+                            },
+                        )
+                    },
                     selected = Backend.entries.indexOf(backend),
                     onSelect = { backend = Backend.entries[it] },
                     modifier = Modifier.testTag("field:backend"),
@@ -309,10 +317,12 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
                     when (backend) {
                         Backend.Herdr -> stringResource(R.string.backend_herdr_help)
                         Backend.HerdrCore -> stringResource(R.string.backend_herdr_core_help)
+                        Backend.Tern -> stringResource(R.string.backend_tern_help)
                         null -> stringResource(R.string.backend_unknown_help, initial?.backendKey.orEmpty())
                     },
                 )
-                GlassField(
+                // Tern runs one daemon per user: there is no session to name.
+                if (backend != Backend.Tern) GlassField(
                     session, { session = it.trim() },
                     label = { Text(sessionLabel) },
                     // The rules show only once the name broke them.

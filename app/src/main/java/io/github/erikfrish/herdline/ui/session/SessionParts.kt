@@ -266,6 +266,8 @@ internal fun SessionMenu(
     onReconnect: (() -> Unit)?,
     /** Opens "What works here"; null when the focused pane runs no Herdr agent. */
     onWorksHere: (() -> Unit)? = null,
+    /** Tern: nothing that could only be refused is offered (new, rename, close, split). */
+    readOnly: Boolean = false,
 ) {
     @Composable
     fun item(
@@ -302,15 +304,17 @@ internal fun SessionMenu(
             account()
             divider()
         }
-        item(R.string.new_tab, Icons.Default.Add, workspaceId != null, tag = "session:menu:new_tab") { workspaceId?.let { onPrompt(Prompt.NewTab(it)) } }
-        item(R.string.new_workspace, Icons.Default.AddCircle, tag = "session:menu:new_workspace") { onPrompt(Prompt.NewWorkspace(workspaceId)) }
-        item(R.string.rename_tab, Icons.Default.Edit, tabId != null) { tabId?.let { onPrompt(Prompt.RenameTab(it, tabLabel.orEmpty())) } }
-        item(R.string.session_close_tab, Icons.Default.Close, tabId != null, destructive = true) { tabId?.let { onPrompt(Prompt.CloseTab(it, tabLabel.orEmpty())) } }
+        if (!readOnly) {
+            item(R.string.new_tab, Icons.Default.Add, workspaceId != null, tag = "session:menu:new_tab") { workspaceId?.let { onPrompt(Prompt.NewTab(it)) } }
+            item(R.string.new_workspace, Icons.Default.AddCircle, tag = "session:menu:new_workspace") { onPrompt(Prompt.NewWorkspace(workspaceId)) }
+            item(R.string.rename_tab, Icons.Default.Edit, tabId != null) { tabId?.let { onPrompt(Prompt.RenameTab(it, tabLabel.orEmpty())) } }
+            item(R.string.session_close_tab, Icons.Default.Close, tabId != null, destructive = true) { tabId?.let { onPrompt(Prompt.CloseTab(it, tabLabel.orEmpty())) } }
+        }
         onWorksHere?.let {
-            divider()
+            if (!readOnly) divider()
             item(R.string.harness_works_here, Icons.Default.Info, tag = "session:menu:works_here") { it() }
         }
-        run {
+        if (!readOnly) run {
             divider()
             if (wide) Column(Modifier.padding(horizontal = 18.dp).semantics(mergeDescendants = true) { heading() }) {
                 Text(stringResource(R.string.pane_layout), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -325,7 +329,7 @@ internal fun SessionMenu(
             }
         }
         if (!settingsFirst) {
-            divider()
+            if (!readOnly || onWorksHere != null) divider()
             account()
         }
     }
@@ -681,6 +685,7 @@ internal fun StateCard(
         is Connection.State.Failed -> stringResource(R.string.could_not_connect) to state.reason
         is Connection.State.HerdrMissing -> stringResource(R.string.herdr_missing_title) to stringResource(R.string.herdr_missing_text)
         is Connection.State.CoreMissing -> stringResource(R.string.hc_missing_title) to stringResource(R.string.hc_missing_text)
+        is Connection.State.TernMissing -> stringResource(R.string.tern_missing_title) to stringResource(R.string.tern_missing_text)
         is Connection.State.SettingUp -> stringResource(R.string.herdr_setup_running_title) to stringResource(R.string.herdr_setup_running_text)
         is Connection.State.SetupFailed -> stringResource(R.string.herdr_setup_failed_title) to stringResource(
             R.string.herdr_setup_failed_text,
@@ -698,7 +703,7 @@ internal fun StateCard(
     val (icon, tone) = when (state) {
         is Connection.State.UntrustedHostKey -> Icons.Default.Lock to if (warning) MaterialTheme.colorScheme.error else accent
         is Connection.State.AuthRejected -> Icons.Default.Lock to MaterialTheme.colorScheme.error
-        is Connection.State.Incompatible, is Connection.State.HerdrMissing, is Connection.State.CoreMissing, is Connection.State.SetupFailed ->
+        is Connection.State.Incompatible, is Connection.State.HerdrMissing, is Connection.State.CoreMissing, is Connection.State.TernMissing, is Connection.State.SetupFailed ->
             Icons.Default.Warning to AgentStatus.Blocked.color()
         is Connection.State.SettingUp -> Icons.Default.Refresh to accent
         else -> Icons.Default.Refresh to MaterialTheme.colorScheme.error

@@ -8,6 +8,12 @@
     <string name="hc_reason_terminal_finished">此窗格中的程序已结束，无处可输入。请关闭窗格，或打开新标签页。</string>
     <string name="hc_reason_terminal_starting">herdr-core 尚未启动此窗格的程序。程序运行后即可输入。</string>
     <string name="hc_reason_unsupported_backend">此主机的服务端类型不支持，因此未执行任何操作。</string>
+    <string name="reason_read_only">Tern 目前为只读，因此未在主机上执行任何操作。</string>
+    <string name="tern_reason_not_running">主机上没有运行 Tern 会话守护进程。请先在主机上启动 Tern，然后重新连接。</string>
+    <string name="tern_read_only">只读</string>
+    <string name="host_state_no_tern">未找到 Tern</string>
+    <string name="tern_missing_title">主机上没有 Tern</string>
+    <string name="tern_missing_text">此主机上未找到 tern 命令。\n\n请自行在主机上安装 Tern，然后点按“重新连接”。Herdline 不会安装它。</string>
     <string name="hc_reason_invalid_session">herdr-core 拒绝此主机的 会话名称。请编辑主机换一个名称，或留空以使用默认会话。</string>
     <string name="hc_reason_core_restarted">herdr-core 已在主机上重启。窗格已重新读取，手机上选择的窗格已清除。</string>
     <string name="hc_reason_conflict">主机上的工作区同时发生了变化，因此此更改未执行。请重试。</string>

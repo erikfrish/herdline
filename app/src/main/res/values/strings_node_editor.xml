@@ -14,9 +14,11 @@
     <string name="backend_label">Server</string>
     <string name="backend_herdr">Herdr</string>
     <string name="backend_herdr_core">herdr-core</string>
+    <string name="backend_tern">Tern</string>
+    <string name="backend_tern_help">Tern, read only (preview): its sessions, tabs and panes, and each pane’s screen as a snapshot. Nothing is typed or changed.</string>
     <string name="backend_herdr_help">The classic Herdr daemon on this host.</string>
     <string name="backend_herdr_core_help">The herdr-core shared with herdr-app: the same spaces, tabs, terminals and agents. Focus on the phone stays private. Desktop mods are not supported.</string>
-    <string name="backend_unknown_help">This host was saved with a server type this app does not know (%1$s). It is not connected until you choose Herdr or herdr-core.</string>
+    <string name="backend_unknown_help">This host was saved with a server type this app does not know (%1$s). It is not connected until you choose Herdr, herdr-core or Tern.</string>
     <string name="hc_session">Session name on host</string>
     <string name="hc_session_help">Empty = default. No . or .., control characters, or / \\ : * ? \" &lt; &gt; |</string>
 </resources>

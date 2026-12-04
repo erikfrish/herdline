@@ -49,8 +49,11 @@ class Connection internal constructor(
                 /** herdr-core refuses the node's hc session name. */
                 const val INVALID_SESSION = "invalid_session"
 
-                /** herdr-core restarted behind the link: its terminal ids may name other terminals now. */
+                /** herdr-core or Tern restarted behind the link: its terminal ids may name other terminals now. */
                 const val CORE_RESTARTED = "core_restarted"
+
+                /** Tern has no session daemon running on the host. */
+                const val TERN_NOT_RUNNING = "tern_not_running"
             }
         }
         /** [host] is `address:port` of the hop whose key is not trusted, [hop] its place in the route. */
@@ -63,6 +66,8 @@ class Connection internal constructor(
         data object HerdrMissing : State
         /** No herdr-core answered on the host. The user installs it there; the app never does. */
         data object CoreMissing : State
+        /** The host has no `tern` command. The user installs it there; the app never does. */
+        data object TernMissing : State
         /** Herdr is being installed or updated on the host, at the user's request. */
         data object SettingUp : State
         /** Installing or updating Herdr failed; [output] is the end of what the host printed. */
@@ -311,6 +316,11 @@ class Connection internal constructor(
                 finish(session)
                 return true
             }
+            "tern_missing" -> {
+                _state.value = State.TernMissing
+                finish(session)
+                return true
+            }
             "auth_rejected" -> {
                 _state.value = State.AuthRejected(event.optInt("hop"), event.optString("host"))
                 finish(session)
@@ -462,6 +472,11 @@ class Connection internal constructor(
         live().takeIf { it != 0L }?.let { link.touch(it, pane, kind, column, row, lines) }
     }
 
+    /** Whether a terminal view is on screen: a Tern link reads screens from the host only meanwhile. */
+    fun setVisible(visible: Boolean) {
+        live().takeIf { it != 0L }?.let { link.setVisible(it, visible) }
+    }
+
     fun resize(cols: Int, rows: Int, cellWidth: Int, cellHeight: Int) {
         grid = intArrayOf(cols, rows, cellWidth, cellHeight)
         live().takeIf { it != 0L }?.let { link.resize(it, cols, rows, cellWidth, cellHeight) }
@@ -489,9 +504,15 @@ class Connection internal constructor(
         }
     }
 
-    /** Why the connected backend does not perform request [method], or null: never sent just to be refused. */
-    private fun off(method: String): String? =
-        (_state.value as? State.Connected)?.capabilities?.takeIf { method in Action.REQUESTS }?.reason(method)
+    /**
+     * Why the connected backend does not perform request [method], or null: never sent just to be refused.
+     * Tern leaves out every change as unsupported: for the user that is its read-only state.
+     */
+    private fun off(method: String): String? {
+        val connected = _state.value as? State.Connected ?: return null
+        val reason = connected.capabilities.takeIf { method in Action.REQUESTS }?.reason(method)
+        return if (reason == ReasonCode.UNSUPPORTED_BACKEND && connected.backend == Backend.Tern) ReasonCode.READ_ONLY else reason
+    }
 
     /**
      * What the daemon allows the composer to do with [pane] now, against the

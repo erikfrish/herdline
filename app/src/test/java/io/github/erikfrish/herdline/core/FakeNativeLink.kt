@@ -14,6 +14,7 @@ internal open class FakeNativeLink : NativeLink {
     override fun paste(session: Long, pane: String?, text: String) {}
     override fun touch(session: Long, pane: String, kind: Int, column: Int, row: Int, lines: Int) {}
     override fun resize(session: Long, cols: Int, rows: Int, cellWidth: Int, cellHeight: Int) {}
+    override fun setVisible(session: Long, visible: Boolean) {}
     override fun setTheme(session: Long, themeJson: String) {}
     override fun selectionText(session: Long, startColumn: Int, startRow: Int, endColumn: Int, endRow: Int) = ""
     override fun request(session: Long, method: String, paramsJson: String) = "r1"

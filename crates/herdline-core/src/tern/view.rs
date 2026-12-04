@@ -408,69 +408,18 @@ pub fn focused_tab<'a>(inspect: &'a Inspect, focus: &Focus) -> Option<&'a model:
     session.tabs.iter().find(|tab| tab.id.0 == id)
 }
 
-/// The panes `tab` shows in `area`: its tree laid out with one cell between
-/// neighbours, or, zoomed, the focused pane alone.
+/// What `tab` shows in `area`: its focused pane alone, drawn from the
+/// area's top-left at the pane's own width. The phone shows one pane at a
+/// time (the others are one tap away); composing the split tree into a
+/// phone-sized grid would clip each neighbour mid-line and leave their
+/// fragments beside the pane being read. A zoomed pane is the focused one.
 pub fn place(tab: &model::Tab, focus: &Focus, area: Rect) -> Vec<(String, Rect)> {
-    if let Some(zoomed) = focus
+    focus
         .zoomed
         .get(&tab.id.0)
         .filter(|id| tab.blocks.iter().any(|block| block.id.0 == **id))
-    {
-        return vec![(zoomed.clone(), area)];
-    }
-    let mut out = Vec::new();
-    match model::layout(&tab.splits) {
-        Some(tree) => lay(&tree, area, &mut out),
-        // A tree this build cannot read: the focused pane takes everything.
-        None => out.extend(focused_pane_of(tab, focus).map(|id| (id, area))),
-    }
-    out
-}
-
-fn lay(node: &Node, area: Rect, out: &mut Vec<(String, Rect)>) {
-    if area.width == 0 || area.height == 0 {
-        return;
-    }
-    match node {
-        Node::Leaf(id) => out.push((id.clone(), area)),
-        Node::Split { axis, ratio, a, b } => {
-            let length = match axis {
-                Axis::Row => area.width,
-                Axis::Column => area.height,
-            };
-            if length < 3 {
-                // No room for two panes and a gap: only the first shows.
-                lay(a, area, out);
-                return;
-            }
-            let room = length - 1;
-            let first = ((f64::from(room) * ratio).round() as u16).clamp(1, room - 1);
-            let (ra, rb) = match axis {
-                Axis::Row => (
-                    Rect {
-                        width: first,
-                        ..area
-                    },
-                    Rect {
-                        x: area.x + first + 1,
-                        width: room - first,
-                        ..area
-                    },
-                ),
-                Axis::Column => (
-                    Rect {
-                        height: first,
-                        ..area
-                    },
-                    Rect {
-                        y: area.y + first + 1,
-                        height: room - first,
-                        ..area
-                    },
-                ),
-            };
-            lay(a, ra, out);
-            lay(b, rb, out);
-        }
-    }
+        .cloned()
+        .or_else(|| focused_pane_of(tab, focus))
+        .map(|id| vec![(id, area)])
+        .unwrap_or_default()
 }

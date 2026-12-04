@@ -51,7 +51,55 @@ data class Tab(
     val zoomed: Boolean,
     val focused: Boolean,
     val status: AgentStatus,
+    /** Tern only: the tab's split tree; null where Tern's tree was not understood. */
+    val layout: Layout? = null,
 )
+
+/** A tab's split tree as Tern reports it: panes at the leaves, [Split.ratio] the share of [Split.a]. */
+sealed interface Layout {
+    data class Leaf(val pane: String) : Layout
+    data class Split(val horizontal: Boolean, val ratio: Double, val a: Layout, val b: Layout) : Layout
+
+    companion object {
+        /** `{"leaf":pane}` or `{"split":{axis,ratio,a,b}}`; null for anything else. Axis `row` puts a beside b. */
+        fun parse(o: JSONObject?): Layout? {
+            o ?: return null
+            o.stringOrNull("leaf")?.let { return Leaf(it) }
+            val split = o.optJSONObject("split") ?: return null
+            val a = parse(split.optJSONObject("a")) ?: return null
+            val b = parse(split.optJSONObject("b")) ?: return null
+            return Split(split.optString("axis") == "row", split.optDouble("ratio", 0.5), a, b)
+        }
+    }
+}
+
+/** What only Tern says about a pane (`panes[].tern`). */
+data class TernPane(
+    val program: String?,
+    /** The exit status once the program ended. */
+    val exited: Int?,
+    val keepOpen: Boolean,
+    val cols: Int,
+    val rows: Int,
+    /** Its output was recent. */
+    val active: Boolean,
+    /** OMP's session file, reported only once it exists on the host. */
+    val ompSessionFile: String?,
+) {
+    companion object {
+        fun parse(o: JSONObject?): TernPane? = o?.let {
+            TernPane(
+                program = it.stringOrNull("program"),
+                exited = if (it.isNull("exited")) null else it.optInt("exited"),
+                keepOpen = it.optBoolean("keep_open"),
+                cols = it.optInt("cols"),
+                rows = it.optInt("rows"),
+                active = it.optBoolean("active"),
+                ompSessionFile = it.stringOrNull("omp_session_file"),
+            )
+        }
+    }
+}
 
 data class Pane(
     val id: String,
@@ -73,9 +121,14 @@ data class Pane(
      */
     val interactive: Boolean? = null,
     val chatPending: Boolean = false,
+    /** Tern only: a read-only snapshot of its terminal, at the pane's own size. */
+    val tern: TernPane? = null,
 ) {
     /** Whether typing and paste may go to this pane now. */
     val takesInput: Boolean get() = interactive != false && unsupported == null
+
+    /** A Tern pane that is shown but never typed into. */
+    val readOnly: Boolean get() = tern != null
 }
 
 enum class PaneKind {
@@ -168,6 +221,7 @@ data class ShellView(
                         zoomed = optBoolean("zoomed"),
                         focused = optBoolean("focused"),
                         status = AgentStatus.parse(optString("status")),
+                        layout = Layout.parse(optJSONObject("layout")),
                     )
                 },
                 panes = o.list("panes") {
@@ -183,6 +237,7 @@ data class ShellView(
                         unsupported = stringOrNull("unsupported"),
                         interactive = if (has("interactive") && !isNull("interactive")) optBoolean("interactive") else null,
                         chatPending = optBoolean("chat_pending"),
+                        tern = TernPane.parse(optJSONObject("tern")),
                     )
                 },
                 agents = o.list("agents") {

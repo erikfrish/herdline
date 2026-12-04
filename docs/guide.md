@@ -176,6 +176,18 @@ the computer:
 python3 host/py/herdr/omp_discovery.py uninstall
 ```
 
+### Tern (read-only preview)
+
+Choose **Tern** when adding the SSH host (no session name is needed; Tern runs
+one daemon per user, found as `tern` on the host). Sessions are shown as
+workspaces, Tern tabs as tabs, blocks as panes, with split layout, exited
+panes (labelled with their exit status) and a working flag for busy programs.
+A pane's Terminal is a snapshot at the pane's own size, refreshed only while
+it is on screen, with a *Read-only snapshot* notice; there is no cursor, input
+or resize. Sending, new tabs, renames and closing are refused as read only.
+Focus and zoom stay private to the phone. Chat for OMP panes in Tern is
+planned for a later stage.
+
 ### Notifications
 
 - While Herdline is open, Herdr's own "needs input" and "finished"

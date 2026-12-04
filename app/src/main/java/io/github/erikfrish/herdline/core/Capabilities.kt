@@ -34,6 +34,9 @@ object ReasonCode {
 
     /** The connected backend does not offer the action at all. */
     const val UNSUPPORTED_BACKEND = "unsupported_backend"
+
+    /** Tern is shown read only: nothing is typed into it or changed on it. */
+    const val READ_ONLY = "read_only"
 }
 
 /** Capability action keys, as native names them in `Connected.capabilities`. */
@@ -57,12 +60,12 @@ object Action {
 class Capabilities private constructor(private val reasons: Map<String, String?>, private val backend: Backend) {
     /**
      * Why [action] is off, or null when it is supported. An action herdr-core
-     * leaves out of its map is not offered; Herdr predates the map and
+     * or Tern leaves out of its map is not offered; Herdr predates the map and
      * supports everything it already did.
      */
     fun reason(action: String): String? = when {
         reasons.containsKey(action) -> reasons[action]
-        backend == Backend.HerdrCore -> ReasonCode.UNSUPPORTED_BACKEND
+        backend != Backend.Herdr -> ReasonCode.UNSUPPORTED_BACKEND
         else -> null
     }
 

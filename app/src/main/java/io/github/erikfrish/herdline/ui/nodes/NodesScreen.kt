@@ -431,6 +431,8 @@ internal enum class HostReason(val text: Int, val tone: HostTone) {
     NoHerdr(R.string.host_state_no_herdr, HostTone.Step),
     /** No herdr-core answered: the user installs it on the host, the app offers no install. */
     NoCore(R.string.host_state_no_core, HostTone.Step),
+    /** No `tern` command on the host: the user installs it there. */
+    NoTern(R.string.host_state_no_tern, HostTone.Step),
     SetupFailed(R.string.host_state_setup_failed, HostTone.Error),
     CannotConnect(R.string.host_state_cannot_connect, HostTone.Error),
     UpdateHerdr(R.string.incompatible_daemon_title, HostTone.Step),
@@ -451,6 +453,7 @@ internal fun hostReason(state: Connection.State, backend: Backend? = Backend.Her
     is Connection.State.Failed -> HostReason.CannotConnect
     Connection.State.HerdrMissing -> HostReason.NoHerdr
     Connection.State.CoreMissing -> HostReason.NoCore
+    Connection.State.TernMissing -> HostReason.NoTern
     is Connection.State.SetupFailed -> HostReason.SetupFailed
     is Connection.State.Incompatible -> when {
         !state.daemonOutdated -> HostReason.UpdateApp
