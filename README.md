@@ -39,12 +39,32 @@ moment no longer waits until you are back at your desk.
   attachments for OMP; English and Simplified Chinese; Material You and
   light/dark themes.
 
+## Screens
+
+<table>
+  <tr>
+    <td align="center" width="33%"><img src="docs/media/screens/hosts.webp" alt="Hosts screen with two SSH hosts" width="240"><br><sub>All your hosts</sub></td>
+    <td align="center" width="33%"><img src="docs/media/screens/slash.webp" alt="Slash command menu in Chat" width="240"><br><sub>Slash commands run in OMP</sub></td>
+    <td align="center" width="33%"><img src="docs/media/screens/tabs.webp" alt="Tabs list of a Herdr workspace" width="240"><br><sub>Workspaces and tabs</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/media/screens/appearance.webp" alt="Appearance settings with colour themes" width="240"><br><sub>Themes, Material You, OLED</sub></td>
+    <td align="center"><img src="docs/media/screens/terminal-settings.webp" alt="Terminal settings with a live font preview" width="240"><br><sub>Terminal fonts with live preview</sub></td>
+    <td align="center"><img src="docs/media/screens/tablet.webp" alt="Tablet layout: tab sidebar and chat column" width="240"><br><sub>Tablets and foldables</sub></td>
+  </tr>
+</table>
+
 ## Install
 
-1. Download the signed APK from [**Releases**](https://github.com/erikfrish/herdline/releases)
-   (open the newest entry; all current releases are marked "Pre-release"), or
-   add `https://github.com/erikfrish/herdline` to
-   [Obtainium](https://obtainium.imranr.dev/) with pre-releases enabled.
+<p>
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fapp%2F%257B%2522id%2522%253A%2522io.github.erikfrish.herdline%2522%252C%2522url%2522%253A%2522https%253A%252F%252Fgithub.com%252Ferikfrish%252Fherdline%2522%252C%2522author%2522%253A%2522erikfrish%2522%252C%2522name%2522%253A%2522Herdline%2522%252C%2522additionalSettings%2522%253A%2522%257B%255C%2522includePrereleases%255C%2522%253Atrue%257D%2522%257D"><img src="branding/crook/badge_obtainium.png" alt="Get it on Obtainium" height="64"></a>
+  <a href="https://github.com/erikfrish/herdline/releases"><img src="https://img.shields.io/badge/Download-APK-D05A2A?style=for-the-badge&logo=android&logoColor=white" alt="Download the APK" height="64"></a>
+</p>
+
+1. Tap **Get it on Obtainium** (prereleases are switched on in the imported
+   setup), or download the signed APK from
+   [**Releases**](https://github.com/erikfrish/herdline/releases) (open the
+   newest entry; all current releases are marked "Pre-release").
 2. Open it and allow Android to install from your browser or file manager.
 
 Needs Android 10 or newer on arm64 or x86_64, and a host running
