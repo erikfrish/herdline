@@ -15,6 +15,8 @@ data class ReplyMetrics(
     val output: Long,
     val cacheRead: Long?,
     val ttftMs: Long?,
+    /** What the provider says the turn cost; null when it reports none. */
+    val cost: Double? = null,
 ) {
     /**
      * Output tokens per second after the first token, when both times are known and the generation
@@ -55,27 +57,31 @@ fun metricDuration(ms: Long): String {
 }
 
 /**
- * The line under a reply. By default just the time and how long it took (`16:50 · 20m16s`); [full] adds the tokens:
- * `16:50 · Δ 20m16s · in 2.9K · out 1.8K · cache 235K · ttft 7.8s · 95.7 tok/s`; unknown parts left out, null with nothing to say.
+ * The line under a reply: the time, how long it took, its tokens and, when the provider charged
+ * anything, its cost (`16:03 · 6.0s · 338 tok · $0.02`). [full] is the line a tap opens under it,
+ * only what the short one doesn't say: `in 85 · out 253 · cache 65K · ttft 3.3s · 42.9 tok/s`.
+ * Unknown parts are left out; null with nothing to say.
  */
 fun metricsLine(m: ReplyMetrics, zone: ZoneId = ZoneId.systemDefault(), full: Boolean = false): String? {
+    val said = m.input > 0 || m.output > 0
     if (!full) {
-        val took = m.durationMs?.takeIf { it > 0 }?.let(::metricDuration) ?: return null
-        return (listOfNotNull(clock(m, zone)) + took).joinToString(" · ")
+        val facts = listOfNotNull(
+            m.durationMs?.takeIf { it > 0 }?.let(::metricDuration),
+            if (said) "${compactCount(m.input + m.output)} tok" else null,
+            m.cost?.takeIf { it > 0 }?.let { replyCost(it, Locale.US) },
+        )
+        // A bare time says nothing the message doesn't already.
+        if (facts.isEmpty()) return null
+        return (listOfNotNull(clock(m, zone)) + facts).joinToString(" · ")
     }
     val tps = m.tokensPerSecond
-    val said = m.input > 0 || m.output > 0
-    val facts = listOfNotNull(
-        m.durationMs?.takeIf { it > 0 }?.let { "Δ ${metricDuration(it)}" },
+    return listOfNotNull(
         if (said) "in ${compactCount(m.input)}" else null,
         if (said) "out ${compactCount(m.output)}" else null,
         m.cacheRead?.takeIf { it > 0 }?.let { "cache ${compactCount(it)}" },
         m.ttftMs?.takeIf { it > 0 }?.let { "ttft ${metricDuration(it)}" },
         tps?.let { (if (it >= 100) Math.round(it).toString() else "%.1f".format(Locale.ROOT, it)) + " tok/s" },
-    )
-    // A bare time says nothing the message doesn't already, and a bare duration only repeats the short line.
-    if (facts.size == 1 && m.durationMs?.let { it > 0 } == true || facts.isEmpty()) return null
-    return (listOfNotNull(clock(m, zone)) + facts).joinToString(" · ")
+    ).takeIf { it.isNotEmpty() }?.joinToString(" · ")
 }
 
 private fun clock(m: ReplyMetrics, zone: ZoneId): String? =
@@ -91,6 +97,7 @@ private fun sum(usages: List<TranscriptUsage>, at: Long?): ReplyMetrics? {
         output = usages.sumOf { it.output },
         cacheRead = total { it.cacheRead },
         ttftMs = usages.firstNotNullOfOrNull { it.ttftMs },
+        cost = usages.mapNotNull { it.cost }.takeIf { it.isNotEmpty() }?.sum(),
     )
 }
 

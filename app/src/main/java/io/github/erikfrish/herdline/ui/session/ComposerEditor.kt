@@ -786,6 +786,9 @@ internal fun Editor(
     val toHost = hostLabels((context.applicationContext as? HerdlineApp)?.connections?.collectAsState()?.value?.values?.map { it.node }.orEmpty())[connection.node.id]
         ?: connection.node.title
     if (modelSheet && barControl != null) OmpModelSheet(barControl, rememberTspColors(accent)) { modelSheet = false }
+    // Chat's working line offers Stop only while this composer's button steers (text typed).
+    val typed = value.text.isNotBlank()
+    androidx.compose.runtime.SideEffect { chatKept?.draftTyped = typed }
     ComposerBand(
         value = value,
         onValueChange = controller::edit,

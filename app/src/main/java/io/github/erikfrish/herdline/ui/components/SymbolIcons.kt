@@ -76,6 +76,11 @@ val SplitDownIcon: ImageVector by lazy {
     symbol("SplitDown", "M3,4h18v16H3z M5,6v5h14V6z M5,13v5h14v-5z", PathFillType.EvenOdd)
 }
 
+/** Four corners pointing out: Zoom (Icons.Filled.Fullscreen, Apache-2.0). */
+val ZoomIcon: ImageVector by lazy {
+    symbol("Zoom", "M7,14H5v5h5v-2H7v-3zM5,10h2V7h3V5H5v5zM17,17h-3v2h5v-5h-2v3zM14,5v2h3v3h2V5h-5z")
+}
+
 private fun symbol(name: String, path: String, fill: PathFillType = PathFillType.NonZero): ImageVector =
     ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
         .addPath(pathData = addPathNodes(path), pathFillType = fill, fill = SolidColor(Color.Black))

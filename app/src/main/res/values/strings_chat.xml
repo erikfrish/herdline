@@ -68,7 +68,7 @@
         <item quantity="one">Subagents · %d running</item>
         <item quantity="other">Subagents · %d running</item>
     </plurals>
-    <string name="chat_reply_more">More actions</string>
+    <string name="chat_reply_details">Show reply details</string>
     <string name="chat_message_actions">Message actions</string>
     <string name="chat_select_text">Select text</string>
     <string name="chat_select_done">Done selecting</string>
@@ -86,9 +86,6 @@
     <string name="chat_image_too_large">Image too large to show here (over 20 MB).</string>
     <string name="chat_image_unsupported">Chat cannot show this image.</string>
     <string name="chat_image_unreadable">This image cannot be read safely.</string>
-    <!-- How OMP recorded a message sent while it ran; never a message still waiting. -->
-    <string name="chat_steer_steering">Steering message</string>
-    <string name="chat_steer_live">Steered into active response</string>
     <!-- Under a sent bubble the session's history hasn't shown for a while; the composer's notice says what to do. -->
     <string name="chat_outgoing_unconfirmed">Queued · sends after this step</string>
     <string name="chat_truncated">Shortened for chat; the terminal has the rest</string>

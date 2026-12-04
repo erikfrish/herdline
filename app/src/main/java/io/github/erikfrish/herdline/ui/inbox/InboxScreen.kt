@@ -370,32 +370,48 @@ private fun Empty(text: String) {
     )
 }
 
+/**
+ * One agent as a card: status, its name, then task, host and place. [question] is what a needs-you agent asked, when
+ * the host can say; [dense] is the side panel's row (no card margin), [large] the board's lead card.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun InboxItem(row: InboxRow, onOpen: () -> Unit) {
+internal fun InboxItem(
+    row: InboxRow,
+    onOpen: () -> Unit,
+    question: String? = null,
+    dense: Boolean = false,
+    selected: Boolean = false,
+    large: Boolean = false,
+) {
     val press = remember { MutableInteractionSource() }
     var details by remember { mutableStateOf(false) }
     val place = shortPlace(row.where)
+    val fill = when {
+        selected -> MaterialTheme.colorScheme.secondaryContainer
+        large -> MaterialTheme.colorScheme.surfaceContainerHigh
+        else -> MaterialTheme.colorScheme.surfaceContainerLow
+    }
     // Each agent on its own card, as Hosts' node cards are: rows read as places to go, not loose text.
     Box(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow),
+            .padding(horizontal = if (dense) 8.dp else 16.dp, vertical = if (dense) 2.dp else 4.dp)
+            .clip(RoundedCornerShape(if (dense) 12.dp else 16.dp))
+            .background(fill),
     ) {
     Column(
         Modifier
             .fillMaxWidth()
             .pressScale(press, 0.97f)
             .combinedClickable(interactionSource = press, indication = LocalIndication.current, onClick = onOpen, onLongClick = { details = true })
-            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+            .padding(start = if (dense) 12.dp else 16.dp, end = if (dense) 12.dp else 16.dp, top = if (dense) 8.dp else 12.dp, bottom = if (dense) 8.dp else 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.clearAndSetSemantics { }) { StatusGlyph(row.status, 10.dp) }
             Text(
                 row.agent ?: row.title,
-                style = MaterialTheme.typography.titleMedium,
+                style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -406,13 +422,24 @@ private fun InboxItem(row: InboxRow, onOpen: () -> Unit) {
         }
         Spacer(Modifier.size(2.dp))
         Text(
-            listOfNotNull(row.title.takeIf { row.agent != null }, row.host, place.takeIf { it.isNotEmpty() }).joinToString(" · "),
+            listOfNotNull(row.title.takeIf { row.agent != null }, row.host.takeIf { it.isNotEmpty() }, place.takeIf { it.isNotEmpty() }).joinToString(" · "),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             // Cut in the middle: the host leads and the tab ends the line, a long workspace gives way.
             overflow = TextOverflow.MiddleEllipsis,
         )
+        question?.takeIf { it.isNotBlank() }?.let {
+            Spacer(Modifier.size(6.dp))
+            Text(
+                it,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = if (large) 4 else 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("agent:question"),
+            )
+        }
     }
     }
     if (details) {
@@ -420,7 +447,7 @@ private fun InboxItem(row: InboxRow, onOpen: () -> Unit) {
             onDismissRequest = { details = false },
             confirmButton = { TextButton(onClick = { details = false }) { Text(stringResource(R.string.close)) } },
             title = { Text(row.agent ?: row.title) },
-            text = { Text(listOfNotNull(row.title, row.host, row.where.takeIf { it.isNotEmpty() }).joinToString("\n")) },
+            text = { Text(listOfNotNull(row.title, row.host.takeIf { it.isNotEmpty() }, row.where.takeIf { it.isNotEmpty() }).joinToString("\n")) },
         )
     }
 }

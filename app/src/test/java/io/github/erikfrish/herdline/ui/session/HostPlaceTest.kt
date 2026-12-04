@@ -101,4 +101,12 @@ class HostPlaceTest {
         // Two columns has no order choice: no order is ever named.
         assertFalse(filterSummary(SwitcherFilter.All, null, counts).active)
     }
+
+    @Test
+    fun the_sidebar_shows_a_workspace_path_by_its_last_folder_only() {
+        assertEquals("…/work", elidePlace("/home/erikfrish/.cache/herdline-p1/work"))
+        assertEquals("…/work", elidePlace("/home/me/work/"))
+        assertEquals("lab", elidePlace("lab"))
+        assertEquals("/tmp", elidePlace("/tmp"))
+    }
 }

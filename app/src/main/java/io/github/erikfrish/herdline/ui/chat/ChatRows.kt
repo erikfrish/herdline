@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -199,82 +200,58 @@ internal fun AgentLabel(colors: ChatColors, tabTitle: String?, agent: String) {
     )
 }
 
-/** Whether a reply carries the "⋯" button: the newest does, and so does any with no metrics line to long-press, so Copy and Quote stay reachable. */
-internal fun replyHasMore(metrics: String?, last: Boolean): Boolean = last || metrics == null
-
 /**
- * Under a finished reply: its time and duration, small and quiet ([metrics]). A long press on that line, or the
- * one "⋯" the newest reply ([last]) carries, opens the rest: the full [details], Copy (the turn's text with its
- * Markdown), Quote, and for the newest reply its recorded model and, when it cost anything, its cost ([meta]).
+ * Under a finished reply, as Tern draws it: Copy (the turn's text with its Markdown), then the quiet
+ * [metrics] line (`16:03 · 6.0s · 338 tok · $0.02`). A tap on that line opens the rest in place: the token
+ * [details] (`in 85 · out 253 · cache 65K · ttft 3.3s · 42.9 tok/s`), Quote, and for the newest reply its
+ * recorded model ([meta]). Without a metrics line, Quote and the model sit beside Copy.
  */
 @Composable
-internal fun CopyReply(reply: String, colors: ChatColors, meta: ChatFooterData? = null, onQuote: ((String) -> Unit)? = null, metrics: String? = null, details: String? = null, last: Boolean = false) {
+internal fun CopyReply(reply: String, colors: ChatColors, meta: ChatFooterData? = null, onQuote: ((String) -> Unit)? = null, metrics: String? = null, details: String? = null) {
     val context = LocalContext.current
-    val facts = remember(meta) {
-        listOfNotNull(
-            meta?.model?.takeIf { it.isNotBlank() },
-            meta?.usage?.cost?.takeIf { it > 0 }?.let { replyCost(it) },
-        ).joinToString(" · ").ifEmpty { null }
-    }
+    val model = meta?.model?.takeIf { it.isNotBlank() }
     val tick = rememberTick()
     var open by remember { mutableStateOf(false) }
-    // The tap answers in place: a check and "Copied" for a moment, then Copy again.
+    // The tap answers in place: a check for a moment, then Copy again.
     var copied by remember { mutableStateOf(0) }
     LaunchedEffect(copied) { if (copied > 0) { kotlinx.coroutines.delay(1500); copied = 0 } }
-    val toggle = { tick(); open = !open }
-    val moreLabel = stringResource(R.string.chat_reply_more)
+    val metricStyle = ChatType.meta.copy(color = colors.dim, fontSize = 12.sp)
+    val opens = details != null || onQuote != null || model != null
+    val extras = @Composable {
+        onQuote?.let { quote -> QuietAction(QuoteIcon, stringResource(R.string.chat_quote), colors, "chat:quote") { tick(); quote(quoted(reply)) } }
+        model?.let {
+            Text(it, style = metricStyle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 4.dp).testTag("chat:reply_meta"))
+        }
+    }
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            metrics?.let {
+            QuietAction(if (copied > 0) Icons.Default.Check else CopyIcon, stringResource(if (copied > 0) R.string.chat_copied else R.string.chat_copy), colors, "chat:copy_reply") {
+                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("reply", reply))
+                tick()
+                copied++
+            }
+            if (metrics != null) {
+                val label = stringResource(R.string.chat_reply_details)
                 Text(
-                    it, style = ChatType.meta.copy(color = colors.dim, fontSize = 12.sp), maxLines = 1,
+                    metrics, style = metricStyle, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
-                        .padding(start = 4.dp, top = 4.dp, bottom = 4.dp)
-                        .pointerInput(Unit) { detectTapGestures(onLongPress = { toggle() }) }
-                        .semantics { onLongClick(moreLabel) { toggle(); true } }
+                        .heightIn(min = 48.dp)
+                        .wrapContentHeight(Alignment.CenterVertically)
+                        .then(if (opens) Modifier.clickable(onClickLabel = label, role = Role.Button) { tick(); open = !open } else Modifier)
+                        .padding(horizontal = 4.dp)
                         .testTag("chat:reply_metrics"),
                 )
-            }
-            if (replyHasMore(metrics, last)) {
-                Spacer(Modifier.weight(1f))
-                QuietAction(Icons.Default.MoreVert, moreLabel, colors, "chat:reply_more") { toggle() }
+            } else {
+                extras()
             }
         }
-        AnimatedVisibility(open) {
-            Column {
-                details?.let {
-                    Text(it, style = ChatType.meta.copy(color = colors.dim, fontSize = 12.sp), maxLines = 3, modifier = Modifier.padding(start = 4.dp, bottom = 2.dp).testTag("chat:reply_details"))
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(
-                        Modifier
-                            .heightIn(min = 48.dp)
-                            .clip(CircleShape)
-                            .clickable(role = Role.Button) {
-                                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("reply", reply))
-                                tick()
-                                copied++
-                            }
-                            .padding(horizontal = 4.dp)
-                            .testTag("chat:copy_reply"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        androidx.compose.animation.AnimatedContent(copied > 0, label = "copied") { done ->
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (done) Icon(Icons.Default.Check, null, Modifier.size(15.dp), tint = colors.done)
-                                else Icon(CopyIcon, null, Modifier.size(15.dp), tint = colors.muted)
-                                Text(stringResource(if (done) R.string.chat_copied else R.string.chat_copy), style = ChatType.action.copy(color = colors.muted))
-                            }
-                        }
+        if (metrics != null) {
+            AnimatedVisibility(open) {
+                Column(Modifier.padding(start = 48.dp)) {
+                    details?.let {
+                        Text(it, style = metricStyle, maxLines = 3, modifier = Modifier.padding(horizontal = 4.dp).testTag("chat:reply_details"))
                     }
-                    onQuote?.let { quote -> QuietAction(QuoteIcon, stringResource(R.string.chat_quote), colors, "chat:quote") { tick(); quote(quoted(reply)) } }
-                    facts?.let {
-                        Text(
-                            it, style = ChatType.meta.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(start = 8.dp).testTag("chat:reply_meta"),
-                        )
-                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) { extras() }
                 }
             }
         }
@@ -430,7 +407,7 @@ private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifie
     var selecting by remember { mutableStateOf(false) }
     val tick = rememberTick()
     val actionsLabel = stringResource(R.string.chat_message_actions)
-    BoxWithConstraints(modifier.widthIn(max = ProseMaxWidth).fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+    BoxWithConstraints(modifier.widthIn(max = LocalProseMaxWidth.current).fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
         // The small corner points at the end edge, where the turn sits; it mirrors in RTL.
         val shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomEnd = 6.dp, bottomStart = 18.dp)
         val bubbleWidth = minOf(maxWidth * 0.85f, BubbleMaxWidth)
@@ -487,8 +464,7 @@ internal fun ChatRow(item: ChatItem, colors: ChatColors, expanded: MutableMap<St
         is ChatItem.User -> UserBubble(
             item.text, colors, dense, images = item.images,
             actions = item.text.takeIf { it.isNotBlank() }?.let { text -> { selecting, toggle -> UserActions(text, colors, onPrefill, selecting, toggle) } },
-            // Already in the history: how OMP took it in, never a queue it still waits in.
-            above = item.steer?.let { stringResource(if (it == TranscriptSteer.Live) R.string.chat_steer_live else R.string.chat_steer_steering) },
+            // Already in the history, so OMP has taken it: a plain message, steered or not.
         )
         is ChatItem.Assistant -> Column(Modifier.fillMaxWidth().testTag("chat:assistant")) {
             Markdown(item.text, colors, dense = dense)
@@ -497,7 +473,7 @@ internal fun ChatRow(item: ChatItem, colors: ChatColors, expanded: MutableMap<St
         is ChatItem.Thinking -> {
             val count = remember(item.text) { item.text.trimEnd().lines().size }
             Aside(pluralStringResource(R.plurals.chat_thought_lines, count, count), null, colors, open, toggle, italic = true) {
-                Text(item.text, style = ChatType.aside.copy(color = colors.muted), modifier = Modifier.widthIn(max = ProseMaxWidth))
+                Text(item.text, style = ChatType.aside.copy(color = colors.muted), modifier = Modifier.widthIn(max = LocalProseMaxWidth.current))
             }
         }
         is ChatItem.Tool -> ToolRow(item, colors, expanded)
@@ -509,7 +485,7 @@ internal fun ChatRow(item: ChatItem, colors: ChatColors, expanded: MutableMap<St
         }
         is ChatItem.Boundary -> HistoryBoundary(colors)
         is ChatItem.Marker -> MarkerRow(item, colors)
-        is ChatItem.Image -> Box(Modifier.widthIn(max = ProseMaxWidth).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+        is ChatItem.Image -> Box(Modifier.widthIn(max = LocalProseMaxWidth.current).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
             ChatImageThumb(item.image, colors)
         }
     }
@@ -590,7 +566,7 @@ private fun MarkerRow(item: ChatItem.Marker, colors: ChatColors) {
     val spoken = if (item.text.isBlank()) word else stringResource(R.string.chat_marker_item_spoken, word, item.text)
     Row(
         Modifier
-            .widthIn(max = ProseMaxWidth)
+            .widthIn(max = LocalProseMaxWidth.current)
             .fillMaxWidth()
             .clearAndSetSemantics { contentDescription = spoken }
             .testTag("chat:marker"),

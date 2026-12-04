@@ -46,6 +46,13 @@ enum class StartFilter { All, NeedsYou, Working, Ready }
 /** How the phone Tabs sheet opens: the Switcher list, compact two-column list rows, or one sideways rail per workspace. */
 enum class TabsView { List, TwoColumns, Rails }
 
+/**
+ * Home / navigation experiment (Settings › Layout › Home): the same hosts and agents drawn four ways so they can be
+ * compared on real data. Current is today's Agents tab and Tabs sheet; AgentsPlaces is Home with Agents and Places
+ * tabs; Board is an agents board with a larger needs-you card; OneList is one Places list plus an events Inbox.
+ */
+enum class HomeVariant { Current, AgentsPlaces, Board, OneList }
+
 /** A settings page that can go back to its defaults on its own. */
 enum class ResetScope { Appearance, Terminal, Layout, Notifications }
 
@@ -99,6 +106,8 @@ data class Settings(
     val notificationFields: List<String> = NotificationFields.DEFAULT,
     val lockDetail: LockDetail = LockDetail.Hidden,
     val iconVariant: IconVariant = IconVariant.Default,
+    /** Which home / navigation variant is drawn; Current is today's. */
+    val homeVariant: HomeVariant = HomeVariant.Current,
 ) {
     /**
      * These settings with the fields of [scope] back at their defaults and
@@ -139,6 +148,7 @@ data class Settings(
                 sheetSections = d.sheetSections,
                 headerGestures = d.headerGestures,
                 showTabStrip = d.showTabStrip,
+                homeVariant = d.homeVariant,
             )
             ResetScope.Notifications -> copy(
                 notifyAttention = d.notifyAttention,
@@ -208,6 +218,7 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences) {
             sheetSections = savedControls(ids("sheet_sections"), ids("sheet_sections_known"), SheetSections.DEFAULT),
             headerGestures = prefs.getBoolean("header_gestures", d.headerGestures),
             showTabStrip = prefs.getBoolean("show_tab_strip", d.showTabStrip),
+            homeVariant = enumOf("home_variant", d.homeVariant),
             terminalSuggestions = prefs.getBoolean("terminal_suggestions", d.terminalSuggestions),
             notifyAttention = prefs.getBoolean("notify_attention", d.notifyAttention),
             notifyDone = prefs.getBoolean("notify_done", d.notifyDone),
@@ -254,6 +265,7 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences) {
             .putBoolean("terminal_suggestions", next.terminalSuggestions)
             .putBoolean("header_gestures", next.headerGestures)
             .putBoolean("show_tab_strip", next.showTabStrip)
+            .putString("home_variant", next.homeVariant.name)
             .putBoolean("notify_attention", next.notifyAttention)
             .putBoolean("notify_done", next.notifyDone)
             .putBoolean("notify_connection", next.notifyConnection)

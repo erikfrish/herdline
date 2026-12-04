@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dest_home">首页</string>
+    <string name="dest_board">看板</string>
+    <string name="dest_places">位置</string>
+    <string name="home_tab_agents">代理</string>
+    <string name="home_tab_places">位置</string>
+    <string name="home_jump">跳转到代理或 shell</string>
+    <string name="home_needs_you">需要你</string>
+    <string name="home_no_places">暂无位置。</string>
+    <string name="home_inbox">收件箱</string>
+    <string name="home_inbox_empty">没有待处理的事项。需要你或已完成的代理会出现在这里。</string>
+    <plurals name="home_inbox_spoken">
+        <item quantity="other">收件箱，%d 个需要你</item>
+    </plurals>
+    <plurals name="home_show_more">
+        <item quantity="other">再显示 %d 个</item>
+    </plurals>
+    <string name="home_next_agent">下一个代理</string>
+    <string name="home_next_agent_none">没有其他代理可去。</string>
+    <string name="home_variant">首页（实验）</string>
+    <string name="home_variant_current">A · 代理标签</string>
+    <string name="home_variant_agents_places">B · 代理 | 位置</string>
+    <string name="home_variant_board">C · 看板</string>
+    <string name="home_variant_one_list">D · 单一列表 + 收件箱</string>
+    <string name="home_variant_help">四种查找代理的方式，可在你自己的主机上比较。A 是现在的代理标签和标签页面板。B 是带代理和位置的首页。C 是代理看板，第一个需要你的代理为大卡片；在会话标题上滑动可切到下一个代理。D 是每行带状态的单一位置列表，铃铛后是事件收件箱。宽屏侧边栏和 ▾ 面板显示同一个列表。</string>
+</resources>

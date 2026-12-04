@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
@@ -93,6 +94,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
@@ -119,6 +121,7 @@ import io.github.erikfrish.herdline.ui.components.ConnectionGlyph
 import io.github.erikfrish.herdline.ui.components.SplitDownIcon
 import io.github.erikfrish.herdline.ui.components.SplitRightIcon
 import io.github.erikfrish.herdline.ui.components.TerminalIcon
+import io.github.erikfrish.herdline.ui.components.ZoomIcon
 import io.github.erikfrish.herdline.ui.components.glide
 import io.github.erikfrish.herdline.ui.components.motionAllowed
 import io.github.erikfrish.herdline.ui.components.motionSpec
@@ -225,9 +228,10 @@ internal fun terminalListener(
 }
 
 /**
- * The session ⋮, in the same groups at every width: the tab, the shared pane
- * actions (phone only; [paneActions] false on wide layouts, where the pane
- * toolbar has them), then Settings above Disconnect…. In a short window
+ * The session ⋮, in the same groups at every width: the tab, the pane layout
+ * group (Split right, Split down, Zoom, Close pane; Herdr's, so every
+ * attached client sees them, said once in the subtitle of a wide window's
+ * group), then Settings above Disconnect…. In a short window
  * ([settingsFirst], a phone held sideways) the menu cannot show every row, so
  * Settings and Disconnect… come first and stay reachable without scrolling
  * (lab.6 limit, DR10). Workspace actions live on the workspace rows of the
@@ -244,7 +248,12 @@ internal fun SessionMenu(
     pane: String?,
     /** The tab has more than one pane: closing its only pane would close the tab. */
     split: Boolean,
-    paneActions: Boolean,
+    /** A wide window: the group is headed "Pane layout" and has Zoom; a phone shows one pane, so Zoom there would change only the desktop. */
+    wide: Boolean,
+    /** The focused tab's zoom, which flips Zoom to Unzoom. */
+    zoomed: Boolean = false,
+    /** Toggles the focused pane's zoom. */
+    onZoom: () -> Unit = { pane?.let(connection::toggleZoom) },
     settingsFirst: Boolean,
     onPrompt: (Prompt) -> Unit,
     onDisconnect: () -> Unit,
@@ -253,6 +262,8 @@ internal fun SessionMenu(
     onSettings: () -> Unit,
     /** Opens "What works here"; null when the focused pane runs no Herdr agent. */
     onWorksHere: (() -> Unit)? = null,
+    /** The Board's way to the next agent in board order, besides a swipe on the header; null in the other variants. */
+    onNextAgent: (() -> Unit)? = null,
 ) {
     @Composable
     fun item(
@@ -290,6 +301,10 @@ internal fun SessionMenu(
             account()
             divider()
         }
+        onNextAgent?.let {
+            item(R.string.home_next_agent, Icons.Default.PlayArrow, tag = "session:menu:next_agent") { it() }
+            divider()
+        }
         item(R.string.new_tab, Icons.Default.Add, workspaceId != null, tag = "session:menu:new_tab") { workspaceId?.let { onPrompt(Prompt.NewTab(it)) } }
         item(R.string.new_workspace, Icons.Default.AddCircle, tag = "session:menu:new_workspace") { onPrompt(Prompt.NewWorkspace(workspaceId)) }
         item(R.string.rename_tab, Icons.Default.Edit, tabId != null) { tabId?.let { onPrompt(Prompt.RenameTab(it, tabLabel.orEmpty())) } }
@@ -298,10 +313,15 @@ internal fun SessionMenu(
             divider()
             item(R.string.harness_works_here, Icons.Default.Info, tag = "session:menu:works_here") { it() }
         }
-        if (paneActions) {
+        run {
             divider()
-            item(R.string.session_split_right_shared, SplitRightIcon, pane != null) { pane?.let { connection.split(it, "right") } }
-            item(R.string.session_split_down_shared, SplitDownIcon, pane != null) { pane?.let { connection.split(it, "down") } }
+            if (wide) Column(Modifier.padding(horizontal = 18.dp).semantics(mergeDescendants = true) { heading() }) {
+                Text(stringResource(R.string.pane_layout), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.pane_layout_subtitle), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            item(if (wide) R.string.session_split_right else R.string.session_split_right_shared, SplitRightIcon, pane != null, tag = "session:menu:split_right") { pane?.let { connection.split(it, "right") } }
+            item(if (wide) R.string.session_split_down else R.string.session_split_down_shared, SplitDownIcon, pane != null, tag = "session:menu:split_down") { pane?.let { connection.split(it, "down") } }
+            if (wide) item(if (zoomed) R.string.session_unzoom else R.string.session_zoom, ZoomIcon, pane != null, tag = "session:menu:zoom") { onZoom() }
             // As in the pane toolbar: the only pane is closed with its tab, by Close tab.
             if (split) {
                 item(R.string.session_close_pane, Icons.Default.Close, pane != null, destructive = true) { pane?.let { onPrompt(Prompt.ClosePane(it)) } }
@@ -357,6 +377,8 @@ internal fun PlaceButton(
     onRename: (() -> Unit)?,
     onClose: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    /** The ▾ that says a tap opens the tabs; off beside an open sidebar, which is already the switcher. */
+    chevron: Boolean = true,
 ) {
     val haptics = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(false) }
@@ -396,7 +418,7 @@ internal fun PlaceButton(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false).testTag("session:title"),
                 )
-                Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (chevron) Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 ConnectionGlyph(state, Modifier.size(8.dp), lostIsError = true)
@@ -534,10 +556,8 @@ private fun ModeSegment(label: String, selected: Boolean, enabled: Boolean, tag:
 /**
  * The Panes row: on a split tab, the focused tab's panes as outlined chips,
  * so a phone too narrow to read a split can still pick a pane by name. As the
- * wide layout's pane toolbar ([toolbar]) it also carries Split, Zoom and Close
- * pane. Zoom and splits are Herdr's and every attached client sees them, so
- * each says "(shared)"; a phone shows one pane anyway, so Zoom there would
- * change only the desktop and is left out.
+ * wide layout's Terminal toolbar ([toolbar]) it also carries Split, Zoom and
+ * Close pane as icons. Chat has them in the header ⋮ instead.
  */
 @Composable
 internal fun PaneBar(
@@ -599,30 +619,32 @@ internal fun PaneBar(
             }
         }
         if (toolbar) {
-            PaneAction(stringResource(R.string.session_split_right_shared), false, accent, "session:split_right") { onSplit("right") }
-            PaneAction(stringResource(R.string.session_split_down_shared), false, accent, "session:split_down") { onSplit("down") }
-            PaneAction(stringResource(if (zoomed) R.string.session_unzoom_shared else R.string.zoom_shared), zoomed, accent, "session:zoom", onZoom)
+            PaneAction(SplitRightIcon, stringResource(R.string.session_split_right), false, accent, "session:split_right") { onSplit("right") }
+            PaneAction(SplitDownIcon, stringResource(R.string.session_split_down), false, accent, "session:split_down") { onSplit("down") }
+            PaneAction(ZoomIcon, stringResource(if (zoomed) R.string.session_unzoom else R.string.session_zoom), zoomed, accent, "session:zoom", onZoom)
         }
         if (toolbar && split) {
-            PaneAction(stringResource(R.string.session_close_pane), false, accent, "session:close_pane", onClosePane)
+            PaneAction(Icons.Default.Close, stringResource(R.string.session_close_pane), false, accent, "session:close_pane", onClosePane)
         }
     }
 }
 
+/** One compact 40 dp pane action of the Terminal toolbar; its name is spoken, not drawn. */
 @Composable
-private fun PaneAction(label: String, on: Boolean, accent: Color, tag: String, onClick: () -> Unit) {
-    val fill by animateColorAsState(if (on) accent.copy(alpha = 0.28f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), label = "paneAction")
-    Text(
-        label,
-        style = MaterialTheme.typography.labelLarge,
-        maxLines = 1,
-        modifier = Modifier
+private fun PaneAction(icon: ImageVector, label: String, on: Boolean, accent: Color, tag: String, onClick: () -> Unit) {
+    val fill by animateColorAsState(if (on) accent.copy(alpha = 0.28f) else Color.Transparent, label = "paneAction")
+    Box(
+        Modifier
+            .size(40.dp)
             .clip(CircleShape)
             .background(fill)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp)
+            .semantics { contentDescription = label }
             .testTag(tag),
-    )
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 @Composable
@@ -781,9 +803,11 @@ internal data class OutageWords(val title: String, val detail: String, val retry
  * bottom right, beside the content, which then keeps the full height (J2).
  * One tree for both, so the terminal view and the draft survive the switch.
  * [onRoom] hears the height under the header, before the content is measured.
+ * With a [column] width, a stacked composer is centered at no more than it
+ * (Chat on a wide window shares one column with its transcript).
  */
 @Composable
-internal fun SessionColumn(side: Dp?, modifier: Modifier, onRoom: (Int) -> Unit, content: @Composable () -> Unit) {
+internal fun SessionColumn(side: Dp?, modifier: Modifier, onRoom: (Int) -> Unit, column: Dp? = null, content: @Composable () -> Unit) {
     Layout(content, modifier) { measurables, constraints ->
         val width = constraints.maxWidth
         val height = constraints.maxHeight
@@ -801,7 +825,8 @@ internal fun SessionColumn(side: Dp?, modifier: Modifier, onRoom: (Int) -> Unit,
         val left = max(0, height - top)
         onRoom(left)
         val sidePx = side?.roundToPx()?.coerceAtMost(width)
-        val composerWidth = sidePx ?: width
+        val columnPx = if (sidePx == null) column?.roundToPx()?.coerceAtMost(width) else null
+        val composerWidth = sidePx ?: columnPx ?: width
         var composerHeight = 0
         val composer = measurables.drop(at + 1).map { m ->
             val bounds = Constraints(minWidth = if (sidePx != null) composerWidth else 0, maxWidth = composerWidth, maxHeight = max(0, left - composerHeight))
@@ -815,7 +840,7 @@ internal fun SessionColumn(side: Dp?, modifier: Modifier, onRoom: (Int) -> Unit,
             header.forEach { it.place(0, y); y += it.height }
             body.place(0, y)
             var composerY = if (sidePx != null) y + left - composerHeight else y + body.height
-            val composerX = if (sidePx != null) width - sidePx else 0
+            val composerX = if (sidePx != null) width - sidePx else if (columnPx != null) (width - columnPx) / 2 else 0
             composer.forEach { it.place(composerX, composerY); composerY += it.height }
         }
     }

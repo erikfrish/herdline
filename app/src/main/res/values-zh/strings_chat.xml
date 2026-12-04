@@ -50,7 +50,7 @@
     <plurals name="chat_run_earlier">
         <item quantity="other">%d 个更早的步骤</item>
     </plurals>
-    <string name="chat_reply_more">更多操作</string>
+    <string name="chat_reply_details">显示回复详情</string>
     <string name="chat_message_actions">消息操作</string>
     <string name="chat_select_text">选择文字</string>
     <string name="chat_select_done">完成选择</string>

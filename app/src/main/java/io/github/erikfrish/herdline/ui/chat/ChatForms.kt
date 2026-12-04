@@ -340,7 +340,7 @@ private fun AnswerRow(answer: ChatFormAnswer, colors: ChatColors) {
 
 @Composable
 private fun FormFrame(colors: ChatColors, modifier: Modifier, content: @Composable () -> Unit) {
-    ChatCard(colors, modifier.widthIn(max = ProseMaxWidth)) { content() }
+    ChatCard(colors, modifier.widthIn(max = LocalProseMaxWidth.current)) { content() }
 }
 
 @Composable

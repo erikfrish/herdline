@@ -381,7 +381,7 @@ fun Markdown(text: String, colors: ChatColors, modifier: Modifier = Modifier, co
                 }
                 val gap = Modifier.padding(top = top)
                 // Prose keeps a readable line; code and tables keep the full width.
-                val prose = gap.widthIn(max = ProseMaxWidth)
+                val prose = gap.widthIn(max = LocalProseMaxWidth.current)
                 when (block) {
                     is MdBlock.Paragraph -> InlineText(inline[index]!!, body, colors, prose)
                     is MdBlock.Heading -> InlineText(

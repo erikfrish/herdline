@@ -95,6 +95,7 @@ import io.github.erikfrish.herdline.data.Density
 import io.github.erikfrish.herdline.data.IconVariant
 import io.github.erikfrish.herdline.data.drawableRes
 import io.github.erikfrish.herdline.data.labelRes
+import io.github.erikfrish.herdline.data.HomeVariant
 import io.github.erikfrish.herdline.data.LayoutMode
 import io.github.erikfrish.herdline.data.LockDetail
 import io.github.erikfrish.herdline.data.Settings
@@ -202,6 +203,18 @@ internal fun LazyListScope.layoutSettings(store: SettingsStore, settings: Settin
                 if (settings.showTabStrip) 0 else 1,
                 help = stringResource(R.string.tab_strip_help),
             ) { index -> store.update { it.copy(showTabStrip = index == 0) } }
+            GlassDivider()
+            ChipChoice(
+                stringResource(R.string.home_variant),
+                listOf(
+                    stringResource(R.string.home_variant_current),
+                    stringResource(R.string.home_variant_agents_places),
+                    stringResource(R.string.home_variant_board),
+                    stringResource(R.string.home_variant_one_list),
+                ),
+                HomeVariant.entries.indexOf(settings.homeVariant),
+                help = stringResource(R.string.home_variant_help),
+            ) { index -> store.update { it.copy(homeVariant = HomeVariant.entries[index]) } }
         }
     }
     item { SectionHeader(stringResource(R.string.section_gestures)) }

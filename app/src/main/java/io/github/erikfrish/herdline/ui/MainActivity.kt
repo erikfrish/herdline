@@ -80,7 +80,10 @@ import io.github.erikfrish.herdline.ui.components.AgentsIconOutlined
 import io.github.erikfrish.herdline.ui.components.PasswordsDialog
 import io.github.erikfrish.herdline.ui.components.jelly
 import io.github.erikfrish.herdline.ui.components.motionAllowed
+import io.github.erikfrish.herdline.ui.home.HomeScreen
+import io.github.erikfrish.herdline.ui.home.destination
 import io.github.erikfrish.herdline.ui.inbox.InboxScreen
+import io.github.erikfrish.herdline.data.HomeVariant
 import io.github.erikfrish.herdline.ui.nodes.ImportConfigScreen
 import io.github.erikfrish.herdline.ui.nodes.NodeEditor
 import io.github.erikfrish.herdline.ui.nodes.NodesNavigation
@@ -369,6 +372,7 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
     }
 
     val needsBadge = needsYou()
+    val homeVariant = app.settings.settings.collectAsState().value.homeVariant
     val updateDot by app.updates.stableDot.collectAsState()
 
     @Composable
@@ -408,11 +412,18 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
                                 replace(listOf(START))
                             },
                             onSettings = { push("session-settings") },
+                            onOpenPane = { otherNode, pane -> openSession(otherNode, pane) },
                         )
                     }
                 }
             }
             // "inbox" stays the route key of Agents, so saved stacks and deep links keep landing here.
+            target == "inbox" && homeVariant != HomeVariant.Current -> HomeScreen(
+                app,
+                homeVariant,
+                onOpen = { nodeId, pane -> openSession(nodeId, pane) },
+                onConnectHost = { switch(START) },
+            )
             target == "inbox" -> InboxScreen(
                 app,
                 onOpen = { nodeId, pane -> openSession(nodeId, pane) },
@@ -428,12 +439,13 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
                 AppRail(
                     selected = when {
                         route == "settings" || route == "session-settings" -> "settings"
-                        sessionLevel -> null
+                        // A session lives under Hosts: its rail item wears the active pill.
                         route == "inbox" -> "inbox"
                         else -> START
                     },
                     needsYou = needsBadge,
                     updateDot = updateDot,
+                    homeVariant = homeVariant,
                     onDestination = { switch(it) },
                     modifier = Modifier,
                 )
@@ -459,6 +471,7 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
                 selected = if (route == "inbox" || route == "settings" || route == "session-settings") route else START,
                 needsYou = needsBadge,
                 updateDot = updateDot,
+                homeVariant = homeVariant,
                 onDestination = { switch(it) },
             )
         }
@@ -495,7 +508,7 @@ internal fun navBounces(target: String, selected: String): Boolean = navItem(tar
 private fun navItem(route: String): String = if (route == "session-settings") "settings" else route
 
 @Composable
-private fun AppBottomBar(selected: String, needsYou: Int, updateDot: Boolean, onDestination: (String) -> Unit) {
+private fun AppBottomBar(selected: String, needsYou: Int, updateDot: Boolean, homeVariant: HomeVariant, onDestination: (String) -> Unit) {
     val allowed = motionAllowed()
     val scope = rememberCoroutineScope()
     val bounce = remember { listOf(START, "inbox", "settings").associateWith { Animatable(1f) } }
@@ -527,7 +540,7 @@ private fun AppBottomBar(selected: String, needsYou: Int, updateDot: Boolean, on
                     Icon(if (selected == "inbox") AgentsIconFilled else AgentsIconOutlined, contentDescription = null)
                 }
             },
-            label = { Text(stringResource(R.string.dest_agents)) },
+            label = { Text(stringResource(homeVariant.destination())) },
         )
         NavigationBarItem(
             selected = selected == "settings" || selected == "session-settings",
@@ -540,8 +553,8 @@ private fun AppBottomBar(selected: String, needsYou: Int, updateDot: Boolean, on
 }
 
 @Composable
-private fun AppRail(selected: String?, needsYou: Int, updateDot: Boolean, onDestination: (String) -> Unit, modifier: Modifier) {
-    NavigationRail(modifier = modifier) {
+private fun AppRail(selected: String?, needsYou: Int, updateDot: Boolean, homeVariant: HomeVariant, onDestination: (String) -> Unit, modifier: Modifier) {
+    NavigationRail(modifier = modifier, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Spacer(Modifier.weight(1f))
         NavigationRailItem(
             selected = selected == START,
@@ -557,7 +570,7 @@ private fun AppRail(selected: String?, needsYou: Int, updateDot: Boolean, onDest
                     Icon(if (selected == "inbox") AgentsIconFilled else AgentsIconOutlined, contentDescription = null)
                 }
             },
-            label = { Text(stringResource(R.string.dest_agents)) },
+            label = { Text(stringResource(homeVariant.destination())) },
         )
         NavigationRailItem(
             selected = selected == "settings" || selected == "session-settings",

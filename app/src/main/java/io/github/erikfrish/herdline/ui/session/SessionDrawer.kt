@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -41,6 +42,9 @@ import io.github.erikfrish.herdline.ui.glass.menuColor
 /** The open sidebar: Herdr's switcher as a list pane beside the session. */
 val SidebarWidth: Dp = 320.dp
 
+/** The open sidebar of a Home variant: the variant's own dense list, which has less to read than the Tabs list. */
+val HomeSidebarWidth: Dp = 288.dp
+
 /** The folded sidebar: one 48 dp item per workspace. */
 val SidebarRailWidth: Dp = 56.dp
 
@@ -57,17 +61,22 @@ fun SessionSidebar(
     onWorkspace: (Workspace) -> Unit,
     modifier: Modifier = Modifier,
     hostOffline: Boolean = false,
+    /** The folded sidebar's content in place of the workspace buttons: a Home variant's tabs rail. */
+    rail: (@Composable () -> Unit)? = null,
+    /** The open sidebar's own control at the start of its top row, as the One-list home's inbox bell. */
+    topStart: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     Column(modifier.background(menuColor()).statusBarsPadding().navigationBarsPadding().testTag("session:sidebar")) {
         val label = stringResource(if (open) R.string.sidebar_fold else R.string.sidebar_show)
         Box(Modifier.fillMaxWidth(), contentAlignment = if (open) Alignment.CenterEnd else Alignment.Center) {
+            if (open && topStart != null) Box(Modifier.align(Alignment.CenterStart).padding(start = 4.dp)) { topStart() }
             IconButton(onClick = onToggle, modifier = Modifier.testTag("session:sidebar-toggle")) {
                 Icon(if (open) Icons.AutoMirrored.Filled.KeyboardArrowLeft else Icons.Filled.Menu, contentDescription = label)
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (open) content() else WorkspaceRail(workspaces, onWorkspace, hostOffline)
+            if (open) content() else rail?.invoke() ?: WorkspaceRail(workspaces, onWorkspace, hostOffline)
         }
     }
 }

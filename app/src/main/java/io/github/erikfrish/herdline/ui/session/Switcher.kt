@@ -70,6 +70,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -277,7 +278,7 @@ fun Switcher(
     val hereRow = if (reading && here == null) null else hereKey(view, here)
     val desktopRow = hereKey(view, view?.focusedPane).takeIf { reading && it != hereRow }
     val spoken = mapOf(hereRow to readingHere, desktopRow to onDesktop).filterKeys { reading && it != null }
-    val style = RowStyle(accent, pins.toSet(), actions, hereRow, held, view, unseen, spoken, query, hostOffline = state is Connection.State.Disconnected)
+    val style = RowStyle(accent, pins.toSet(), actions, hereRow, held, view, unseen, spoken, query, hostOffline = state is Connection.State.Disconnected, sidebar = onClose == null)
     // Split tabs start expanded when they hold the focused or a needs-you pane.
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
     fun startsOpen(tab: SwitchTarget.TabRow): Boolean {
@@ -300,8 +301,8 @@ fun Switcher(
                 } else BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val listWidth = maxWidth
                     val live = state is Connection.State.Connected
-                    // New workspace's icon is always in the host line, whatever fits beside it.
-                    val icons = 58.dp + (if (onClose != null) 58.dp else 0.dp)
+                    // New workspace's icon is in the sheet's host line, whatever fits beside it; the sidebar has New tab alone.
+                    val icons = if (onClose != null) 116.dp else 0.dp
                     // Avatar and gaps, the host text's least room, then the button and the icons.
                     val inline = listWidth >= 28.dp + 10.dp + HEADER_TITLE_MIN + 10.dp + newTabButtonWidth() + icons
                     val newTab: @Composable () -> Unit = {
@@ -310,7 +311,8 @@ fun Switcher(
                     Column {
                         HostLine(node, view, state) {
                             if (inline) newTab()
-                            NewWorkspaceButton(actions.newWorkspace, tag = "switcher:new-workspace")
+                            // The sidebar's New tab is the one plus; New workspace is in the header ⋮ and the New tab picker.
+                            if (onClose != null) NewWorkspaceButton(actions.newWorkspace, tag = "switcher:new-workspace")
                             if (onClose != null) SheetCloseButton(onClose, tag = "switcher:close")
                         }
                         if (!inline) Box(Modifier.fillMaxWidth().padding(bottom = 4.dp), contentAlignment = Alignment.CenterEnd) { newTab() }
@@ -495,6 +497,8 @@ private class RowStyle(
     /** The search typed, whose words each result's title marks. */
     val query: String = "",
     val hostOffline: Boolean = false,
+    /** The sidebar's rows: one selection marker (the tonal fill), no "current" chip, folded paths. The phone sheet keeps its own. */
+    val sidebar: Boolean = false,
 ) {
     /** The pane behind [target] whose delivery is unconfirmed, or null; a tab is held when any of its panes is. */
     fun heldPane(target: SwitchTarget): String? = when (target) {
@@ -502,6 +506,9 @@ private class RowStyle(
         is SwitchTarget.PaneRow -> target.pane.id.takeIf { it in held }
     }
 }
+
+/** A status that draws no glyph (Idle, Unknown): the sidebar leaves its slot out rather than indent the row by it; the selected row's Done check is dropped too, its detail says Done. */
+private fun AgentStatus.glyphless(): Boolean = this == AgentStatus.Unknown || this == AgentStatus.Idle
 
 /** Whether [this] row carries the changed mark (SN-2): a tab row whose tab is in [unseen]; a pane row never does. */
 internal fun SwitchTarget.changedIn(unseen: Set<String>): Boolean = this is SwitchTarget.TabRow && tab.id in unseen
@@ -565,7 +572,15 @@ internal fun HostLine(node: Node, view: ShellView?, state: Connection.State, tra
 
 /** The search pill; [minHeight] is the overview's font-scaled one (TB1 §4), else the list's 44 dp. */
 @Composable
-internal fun SearchField(query: String, onQuery: (String) -> Unit, placeholder: String, minHeight: Dp = 44.dp) {
+internal fun SearchField(
+    query: String,
+    onQuery: (String) -> Unit,
+    placeholder: String,
+    minHeight: Dp = 44.dp,
+    tag: String = "switcher:search",
+    /** Told when the field gains or loses focus, for a caller that shows something else while it is focused. */
+    onFocus: ((Boolean) -> Unit)? = null,
+) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -583,7 +598,7 @@ internal fun SearchField(query: String, onQuery: (String) -> Unit, placeholder: 
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            modifier = Modifier.weight(1f).testTag("switcher:search"),
+            modifier = Modifier.weight(1f).then(if (onFocus != null) Modifier.onFocusChanged { onFocus(it.isFocused) } else Modifier).testTag(tag),
             decorationBox = { inner ->
                 Box {
                     if (query.isEmpty()) {
@@ -815,7 +830,7 @@ private fun WorkspaceHeader(workspace: Workspace, host: String?, style: RowStyle
     ) {
         HostWorkspaceLabel(
             host,
-            workspace.label,
+            if (style.sidebar) elidePlace(workspace.label) else workspace.label,
             MaterialTheme.typography.labelSmall,
             Modifier.weight(1f).padding(start = 8.dp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -915,7 +930,7 @@ private fun TargetRow(
             minHeight = 56.dp,
             // As on a card, a split tab's tap offers its panes; Open in its menu still goes to the whole tab.
             onClick = { if (target.panes > 1 && onToggle != null) onToggle() else style.actions.go(target) },
-            leading = { StatusGlyph(target.tab.status, 10.dp, Modifier.unseenMark(changed != null, 10.dp, halo, markColor), slot = 24.dp, tint = glyphTint, offline = style.hostOffline) },
+            leading = { if (!(style.sidebar && !style.hostOffline && changed == null && (target.tab.status.glyphless() || (here && target.tab.status == AgentStatus.Done)))) StatusGlyph(target.tab.status, 10.dp, Modifier.unseenMark(changed != null, 10.dp, halo, markColor), slot = 24.dp, tint = glyphTint, offline = style.hostOffline) },
             status = target.tab.status,
             held = held,
             changed = changed,
@@ -928,7 +943,8 @@ private fun TargetRow(
                 if (target.tab.zoomed) stringResource(R.string.zoomed_badge) else null,
                 hiddenBadge,
             ),
-            hereLabel = stringResource(R.string.switcher_here),
+            hereLabel = stringResource(R.string.switcher_here).takeUnless { style.sidebar },
+            sidebar = style.sidebar,
             highlight = style.query,
             trailing = if (target.panes > 1) {
                 {
@@ -958,10 +974,10 @@ private fun TargetRow(
         is SwitchTarget.PaneRow -> Entry(
             selected = here,
             accent = style.accent,
-            indent = if (flat) 0.dp else 24.dp,
+            indent = if (flat || style.sidebar) 0.dp else 24.dp,
             minHeight = 48.dp,
             onClick = { style.actions.go(target) },
-            leading = { StatusGlyph(target.agent?.status ?: AgentStatus.Unknown, 10.dp, slot = 24.dp, tint = glyphTint, offline = style.hostOffline) },
+            leading = { if (!(style.sidebar && !style.hostOffline && (target.agent?.status ?: AgentStatus.Unknown).glyphless())) StatusGlyph(target.agent?.status ?: AgentStatus.Unknown, 10.dp, slot = 24.dp, tint = glyphTint, offline = style.hostOffline) },
             status = target.agent?.status ?: AgentStatus.Unknown,
             held = held,
             extraState = style.spoken[target.key],
@@ -977,7 +993,8 @@ private fun TargetRow(
             badges = listOfNotNull(
                 hiddenBadge,
             ),
-            hereLabel = stringResource(R.string.switcher_here),
+            hereLabel = stringResource(R.string.switcher_here).takeUnless { style.sidebar },
+            sidebar = style.sidebar,
             highlight = style.query,
             pinned = pinned,
             tag = if (target.agent != null) "agent:${target.pane.id}" else "pane:${target.pane.id}",
@@ -989,7 +1006,7 @@ private fun TargetRow(
 }
 
 @Composable
-private fun Entry(
+internal fun Entry(
     selected: Boolean,
     accent: Color,
     indent: Dp,
@@ -999,7 +1016,10 @@ private fun Entry(
     titleStyle: androidx.compose.ui.text.TextStyle,
     detail: String?,
     badges: List<String>,
-    hereLabel: String,
+    /** The "current" chip's word; null in the sidebar, where the tonal fill is the one marker. */
+    hereLabel: String?,
+    /** The sidebar's row: M3 secondaryContainer fill and Medium text for the selected one, no accent bar, tint or chip. */
+    sidebar: Boolean = false,
     /** Search words to mark in [title]. */
     highlight: String = "",
     tag: String,
@@ -1014,7 +1034,8 @@ private fun Entry(
     trailing: (@Composable () -> Unit)? = null,
     menu: @Composable ColumnScope.(close: () -> Unit) -> Unit,
 ) {
-    val fill by animateColorAsState(if (selected) accent.copy(alpha = 0.18f) else Color.Transparent, label = "row")
+    val selectedFill = if (sidebar) MaterialTheme.colorScheme.secondaryContainer else accent.copy(alpha = 0.18f)
+    val fill by animateColorAsState(if (selected) selectedFill else Color.Transparent, label = "row")
     val haptics = LocalHapticFeedback.current
     var open by remember { mutableStateOf(false) }
     // Shared with the clickable: the row squashes while pressed, held through a long press until its menu opens.
@@ -1058,7 +1079,8 @@ private fun Entry(
                         marks.forEach { addStyle(SpanStyle(color = accent, fontWeight = FontWeight.Bold), it.first, it.last + 1) }
                     },
                     style = titleStyle,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    fontWeight = if (selected && !sidebar) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (selected && sidebar) MaterialTheme.colorScheme.onSecondaryContainer else Color.Unspecified,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1066,7 +1088,7 @@ private fun Entry(
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            if (selected) {
+            if (selected && hereLabel != null) {
                 Text(
                     hereLabel,
                     style = MaterialTheme.typography.labelSmall,
@@ -1094,15 +1116,16 @@ private fun Entry(
                 Icon(Icons.Default.Lock, stringResource(R.string.held_state), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp).testTag("held:$held"))
             }
             trailing?.invoke()
+            // The sidebar lists many rows: only the selected one carries a ⋮ (a long press still opens any row's menu).
             Box {
-                IconButton(onClick = { open = true }, modifier = Modifier.testTag("$tag:menu")) {
+                if (!sidebar || selected) IconButton(onClick = { open = true }, modifier = Modifier.testTag("$tag:menu")) {
                     Icon(Icons.Default.MoreVert, stringResource(R.string.more), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 GlassMenu(expanded = open, onDismissRequest = { open = false }, offset = DpOffset(0.dp, 0.dp)) { menu { open = false } }
             }
         }
         // The here bar sits on the row's edge, so a selected row's text stays in line with its neighbours'.
-        if (selected) Box(Modifier.align(Alignment.CenterStart).padding(start = 2.dp).width(3.dp).height(28.dp).clip(CircleShape).background(accent))
+        if (selected && !sidebar) Box(Modifier.align(Alignment.CenterStart).padding(start = 2.dp).width(3.dp).height(28.dp).clip(CircleShape).background(accent))
     }
 }
 

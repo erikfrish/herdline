@@ -3,9 +3,16 @@
     <!-- The session header's up button: back to the host list. -->
     <string name="session_up">Hosts</string>
     <string name="session_back_to_composer">Back to composer</string>
-    <string name="session_unzoom_shared">Unzoom (shared)</string>
+    <!-- The ⋮ menu's pane layout group: Herdr's, so every attached client sees a change; said once, in the subtitle. -->
+    <string name="pane_layout">Pane layout</string>
+    <string name="pane_layout_subtitle">Shared with every client on this tab</string>
+    <string name="session_unzoom">Unzoom</string>
+    <string name="session_zoom">Zoom</string>
+    <!-- A phone's menu: no group header, so each row says it. -->
     <string name="session_split_right_shared">Split right (shared)</string>
     <string name="session_split_down_shared">Split down (shared)</string>
+    <string name="session_split_right">Split right</string>
+    <string name="session_split_down">Split down</string>
     <string name="session_close_pane">Close pane…</string>
     <string name="session_close_tab">Close tab…</string>
     <string name="session_disconnect">Disconnect…</string>

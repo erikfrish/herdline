@@ -527,8 +527,6 @@
     <string name="chat_image_too_large">图片过大，无法在此显示（超过 20 MB）。</string>
     <string name="chat_image_unsupported">聊天无法显示此图片。</string>
     <string name="chat_image_unreadable">无法安全读取此图片。</string>
-    <string name="chat_steer_steering">引导消息</string>
-    <string name="chat_steer_live">已并入进行中的回复</string>
     <string name="chat_outgoing_unconfirmed">已排队 · 本步骤后发送</string>
     <string name="chat_copied">已复制</string>
     <string name="chat_quote">引用回复</string>

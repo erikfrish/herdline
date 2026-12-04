@@ -259,6 +259,17 @@ internal fun groupLabel(host: String?, workspace: String): Pair<String, String?>
 }
 
 /**
+ * A workspace path as the sidebar shows it, whole folders only: `…/work` for
+ * `/home/me/.cache/p1/work`. A name with no folder in it, or one directly
+ * under the root, is shown as it is.
+ */
+internal fun elidePlace(place: String): String {
+    val path = place.trimEnd('/')
+    val cut = path.lastIndexOf('/')
+    return if (cut <= 0) place else "…/" + path.substring(cut + 1)
+}
+
+/**
  * Each attached host's name as the session header draws it (W10152): its
  * title, and when other attached hosts share that title, ` · ` and its
  * 1-based place among them in [nodes] order, so two hosts called `lab` read

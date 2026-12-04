@@ -199,11 +199,11 @@ internal fun WorkingDots(colors: ChatColors, modifier: Modifier = Modifier) {
 /**
  * The one line over the editor while a turn runs: breathing dots, what the
  * agent does now (a new step slides in over the old one), and the turn's
- * clock. Stop is the composer's button; this line only says why it is
- * missing or how a stop went.
+ * clock. Stop is the composer's button while the field is empty; with text
+ * typed that button steers, so [draftTyped] moves Stop onto this line. Never both.
  */
 @Composable
-internal fun WorkingStrip(working: WorkingFooterState, cached: Boolean, colors: ChatColors) {
+internal fun WorkingStrip(working: WorkingFooterState, cached: Boolean, colors: ChatColors, draftTyped: Boolean) {
     val motion = motionAllowed()
     val now by produceState(System.currentTimeMillis(), working.since) {
         while (working.since != null) {
@@ -238,8 +238,8 @@ internal fun WorkingStrip(working: WorkingFooterState, cached: Boolean, colors: 
             working.since?.let { since ->
                 Text(turnClock(now - since), style = ChatType.meta.copy(color = colors.dim, fontFeatureSettings = "tnum"), maxLines = 1, modifier = Modifier.testTag("chat:working_clock"))
             }
-            // Stop stays reachable whatever is typed: a tonal pill, 32 dp drawn in a 48 dp target.
-            working.onStop?.takeIf { !working.stopping }?.let { stop ->
+            // Only while the composer's button is Steer: an empty composer already offers Stop.
+            working.onStop?.takeIf { draftTyped && !working.stopping }?.let { stop ->
                 val label = stringResource(R.string.chat_stop_run)
                 Box(
                     Modifier.heightIn(min = 48.dp).clip(CircleShape).clickable(onClickLabel = label, role = androidx.compose.ui.semantics.Role.Button, onClick = stop).testTag("chat:stop_pill"),
@@ -315,7 +315,7 @@ internal fun ChatSessionFooter(connection: Connection, pane: String, memory: Cha
             OmpFileOver(control, connection.hostFiles, shell?.panes?.firstOrNull { it.id == pane }?.cwd, tspColors)
         }
         AnimatedContent(kept.workingFooter, transitionSpec = { fadeIn(tween(if (motion) 200 else 0)) togetherWith fadeOut(tween(if (motion) 150 else 0)) }, contentKey = { it != null }, label = "statusOrWorking") { working ->
-            if (working != null) WorkingStrip(working, cached, colors)
+            if (working != null) WorkingStrip(working, cached, colors, kept.draftTyped)
         }
         if (tspView.available) TspMeterOver(tspView, tsp, tspColors)
     }

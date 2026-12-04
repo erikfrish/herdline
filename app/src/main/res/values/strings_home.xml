@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Home (experiment): the destination's name in each variant. -->
+    <string name="dest_home">Home</string>
+    <string name="dest_board">Board</string>
+    <string name="dest_places">Places</string>
+    <string name="home_tab_agents">Agents</string>
+    <string name="home_tab_places">Places</string>
+    <string name="home_jump">Jump to an agent or shell</string>
+    <string name="home_needs_you">Needs you</string>
+    <string name="home_no_places">No places yet.</string>
+    <string name="home_inbox">Inbox</string>
+    <string name="home_inbox_empty">Nothing waiting. Agents that need you or finish appear here.</string>
+    <plurals name="home_inbox_spoken">
+        <item quantity="one">Inbox, %d needs you</item>
+        <item quantity="other">Inbox, %d need you</item>
+    </plurals>
+    <plurals name="home_show_more">
+        <item quantity="one">Show %d more</item>
+        <item quantity="other">Show %d more</item>
+    </plurals>
+    <string name="home_next_agent">Next agent</string>
+    <string name="home_next_agent_none">No other agent to go to.</string>
+    <!-- Settings › Layout › Home (experiment). -->
+    <string name="home_variant">Home (experiment)</string>
+    <string name="home_variant_current">A · Agents tab</string>
+    <string name="home_variant_agents_places">B · Agents | Places</string>
+    <string name="home_variant_board">C · Board</string>
+    <string name="home_variant_one_list">D · One list + Inbox</string>
+    <string name="home_variant_help">Four ways to find an agent, to compare on your own hosts. A is today\'s Agents tab and Tabs sheet. B is Home with Agents and Places. C is a board of agents, the first one that needs you as a large card; swipe the session header for the next agent. D is one list of places with status on every row, and an Inbox of events behind a bell. The wide side panel and the ▾ sheet show the same list.</string>
+</resources>

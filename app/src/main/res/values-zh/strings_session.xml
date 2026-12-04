@@ -2,9 +2,14 @@
 <resources>
     <string name="session_up">主机</string>
     <string name="session_back_to_composer">返回输入框</string>
-    <string name="session_unzoom_shared">取消缩放（共享）</string>
+    <string name="pane_layout">窗格布局</string>
+    <string name="pane_layout_subtitle">与此标签页上的所有客户端共享</string>
+    <string name="session_unzoom">取消缩放</string>
+    <string name="session_zoom">缩放</string>
     <string name="session_split_right_shared">向右分屏（共享）</string>
     <string name="session_split_down_shared">向下分屏（共享）</string>
+    <string name="session_split_right">向右分屏</string>
+    <string name="session_split_down">向下分屏</string>
     <string name="session_close_pane">关闭窗格…</string>
     <string name="session_close_tab">关闭标签页…</string>
     <string name="session_disconnect">断开连接…</string>

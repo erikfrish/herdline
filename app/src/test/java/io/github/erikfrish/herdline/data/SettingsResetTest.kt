@@ -32,6 +32,7 @@ class SettingsResetTest {
         sheetSections = listOf("filters"),
         headerGestures = false,
         showTabStrip = true,
+        homeVariant = HomeVariant.Board,
         terminalSuggestions = true,
         notifyAttention = false,
         notifyDone = false,
@@ -67,6 +68,7 @@ class SettingsResetTest {
         "hideIdleDone" to { it.hideIdleDone },
         "headerGestures" to { it.headerGestures },
         "showTabStrip" to { it.showTabStrip },
+        "homeVariant" to { it.homeVariant },
         "terminalSuggestions" to { it.terminalSuggestions },
         "notifyAttention" to { it.notifyAttention },
         "notifyDone" to { it.notifyDone },
@@ -81,7 +83,7 @@ class SettingsResetTest {
     private val scopes = mapOf(
         ResetScope.Appearance to setOf("themeMode", "appTheme", "uiScale", "density", "accent", "iconVariant"),
         ResetScope.Terminal to setOf("font", "fontSize", "darkScheme", "lightScheme", "terminalSuggestions", "vibrateOnBell", "keepScreenOn", "extraKeys", "showExtraKeys"),
-        ResetScope.Layout to setOf("layoutMode", "sidebarOpen", "targetOrder", "startFilter", "tabsView", "hideShells", "hideIdleDone", "composerMenu", "sheetSections", "headerGestures", "showTabStrip"),
+        ResetScope.Layout to setOf("layoutMode", "sidebarOpen", "targetOrder", "startFilter", "tabsView", "hideShells", "hideIdleDone", "composerMenu", "sheetSections", "headerGestures", "showTabStrip", "homeVariant"),
         ResetScope.Notifications to setOf("notifyAttention", "notifyDone", "notifyConnection", "liveActivity", "notificationFields", "lockDetail"),
     )
 

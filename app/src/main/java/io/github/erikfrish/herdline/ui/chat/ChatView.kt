@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -114,6 +115,12 @@ private const val ERROR_POLL_MS = 5_000L
  */
 internal val ProseMaxWidth = 560.dp
 
+/**
+ * The prose width in force: [ProseMaxWidth], or on a wide window the shared
+ * Chat column less its gutters, so replies, bubbles and cards end on one edge.
+ */
+internal val LocalProseMaxWidth = androidx.compose.runtime.staticCompositionLocalOf { ProseMaxWidth }
+
 /** The widest a user bubble grows: 85 % of the column, at most this. */
 internal val BubbleMaxWidth = 560.dp
 
@@ -156,12 +163,17 @@ fun ChatView(
     footerByEditor: Boolean = false,
     historyModifier: Modifier = Modifier,
     sessionReady: Boolean = true,
+    /** On a wide window the one centered column the transcript lives in; null keeps the full width. */
+    columnMax: Dp? = null,
 ) {
     // A reconnect is a new Connection and starts over, as a restarted daemon is a new
     // memory (the caller's is keyed on both). A new OMP instance in the pane resets what it
     // loaded (ChatHistory.merge).
     key(connection, pane, memory) {
-        ChatContent(connection, pane, memory.of(pane), accent, onTerminal, modifier, tabTitle, dense, footerByEditor, historyModifier, sessionReady)
+        // Wide, prose, bubbles and cards fill the column's gutters, not the phone's 560 dp.
+        CompositionLocalProvider(LocalProseMaxWidth provides (columnMax?.minus(32.dp) ?: ProseMaxWidth)) {
+            ChatContent(connection, pane, memory.of(pane), accent, onTerminal, modifier, tabTitle, dense, footerByEditor, historyModifier, sessionReady, columnMax)
+        }
     }
 }
 
@@ -256,6 +268,8 @@ fun rememberHarnessRuntime(connection: Connection, memory: ChatMemory, pane: Str
 internal class ChatKept {
     var history by mutableStateOf<ChatHistory?>(null)
     var workingFooter by mutableStateOf<WorkingFooterState?>(null)
+    /** The composer holds text, so its one button is Steer and Stop moves to the working line. */
+    var draftTyped by mutableStateOf(false)
     /** Chat sends the history doesn't show yet, oldest first. */
     val outbox = mutableStateListOf<Outgoing>()
     /** Text a message's Quote or Edit hands the composer; it takes it once and clears it. */
@@ -405,6 +419,7 @@ private fun ChatContent(
     footerByEditor: Boolean,
     historyModifier: Modifier,
     sessionReady: Boolean,
+    columnMax: Dp?,
 ) {
     var history by kept::history
     var problem by kept.read::problem
@@ -917,7 +932,9 @@ private fun ChatContent(
                 else -> ChatPhase.List
             }
             androidx.compose.animation.Crossfade(phase, animationSpec = tween(if (motion) 220 else 0), label = "chatPhase") { p ->
-            Box(Modifier.fillMaxSize()) {
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+            // Beside the column's own 16 dp gutters, a wide pane's spare width goes to both sides alike.
+            val gutter = columnMax?.let { ((maxWidth - it) / 2).coerceAtLeast(0.dp) + 16.dp } ?: 16.dp
             when (p) {
                 ChatPhase.Nothing -> Unit
                 ChatPhase.Empty -> EmptyChat(colors, Modifier.align(Alignment.Center))
@@ -944,8 +961,8 @@ private fun ChatContent(
                     verticalArrangement = Arrangement.Bottom,
                     // The Latest pill floats over the bottom padding, never over the last item.
                     contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
+                        start = gutter,
+                        end = gutter,
                         top = if (dense) 0.dp else 8.dp,
                         bottom = when {
                             pill && dense -> CompactPillSize + DensePillGap * 2
@@ -984,7 +1001,7 @@ private fun ChatContent(
                                 // and the short window over the keyboard ([dense]) keeps its rows for the reply itself.
                                 replies[line.key]?.takeIf { !dense && (line.key != lines.last().key || (status != AgentStatus.Working && status != AgentStatus.Blocked)) }?.let { reply ->
                                     // Under an editor the status line carries model and cost; read-only Chat has none, so the reply does.
-                                    CopyReply(reply, colors, footer.takeIf { line.key == lastReply && !footerByEditor }, onQuote = prefill, metrics = metricLines[line.key], details = metricDetails[line.key], last = line.key == lastReply)
+                                    CopyReply(reply, colors, footer.takeIf { line.key == lastReply && !footerByEditor }, onQuote = prefill, metrics = metricLines[line.key], details = metricDetails[line.key])
                                 }
                             }
                         }
