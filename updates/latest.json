@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10223,
-    "versionName": "0.6.169",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.169/herdline-0.6.169.apk",
-    "sha256": "5c59c0d2dbd550567d4eb7275544606145eefb4b375bb68233cbdc244dd738e9",
-    "size": 29456882,
+    "versionCode": 10224,
+    "versionName": "0.6.170",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.170/herdline-0.6.170.apk",
+    "sha256": "a7264d0d99777346755633e712b3e028c92ecc9dc443d52d74e9455f991cec8b",
+    "size": 29518002,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- The session header is one row: tab name with host and status, a compact Chat/Terminal switch, and the menu.\n- The tab strip is optional (Settings › Layout › Tab strip) and has no arrow buttons.\n- The composer keeps one layout in every state: the field, then +, model and context, and one main button (Send, Steer while working, Stop).\n- Notices sit inside the composer as one quiet line; the placeholder says when the agent is working or you are offline.",
-      "zh": "- 会话标题栏合为一行：标签名、主机与状态、紧凑的 Chat/Terminal 切换和菜单。\n- 标签栏可选（设置 › 布局 › 标签栏），不再有箭头按钮。\n- 输入框在所有状态下保持同一布局：输入区，下方是 +、模型、上下文和一个主按钮（发送、工作中引导、停止）。\n- 提示以一行安静文字显示在输入框内；占位文字会提示代理正在工作或当前离线。"
+      "en": "- Approvals start with nothing chosen: pick Allow once, Deny or Other, then Submit. Destructive commands are marked; Hide is a collapse icon.\n- While the agent works, Stop sits on the Working line; with text typed, the main button steers the current run.\n- Offline and restart reasons show inside the composer, and the header says Offline.\n- Model and context chips are spaced and easier to tap; context reads \"4% · 200K\".\n- New terminal key bar: two pages of larger keys, a keyboard show/hide key, and visible Ctrl/Alt/Shift latch. Your key list is kept.",
+      "zh": "- 审批默认不预选：先选择\"允许一次\"、\"拒绝\"或\"其他\"，再提交。危险命令会被标出；\"隐藏\"改为折叠图标。\n- 代理工作时，\"停止\"位于\"工作中\"一行；输入文字后，主按钮用于引导当前运行。\n- 离线和需要重启的原因显示在输入框内，标题栏显示\"离线\"。\n- 模型和上下文标签间距更大、更易点按；上下文显示为\"4% · 200K\"。\n- 新的终端按键栏：两页更大的按键、显示/隐藏键盘键，以及可见的 Ctrl/Alt/Shift 锁定状态。你的按键列表会保留。"
     }
   }
 }
