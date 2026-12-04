@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10226,
-    "versionName": "0.6.172",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.172/herdline-0.6.172.apk",
-    "sha256": "f6071ace2d78abbea0b1bbde53b1eb9ad29945b367224a3860355987feb19ecf",
-    "size": 29610390,
+    "versionCode": 10227,
+    "versionName": "0.6.173",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.173/herdline-0.6.173.apk",
+    "sha256": "a349b7441779421bc8201903a69ebd36d08f8eecb7d6cb7376f9b2370d97ab46",
+    "size": 29760654,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Home variants now really switch: with B, C or D the app opens on that home, it is the first button in the bottom bar, and leaving a session returns there.\n- Inbox: events you swipe away stay hidden after restarting the app.\n- Agent rows no longer repeat the same name twice; on tablets the rail highlights the right item while a session is open.\n- The copy icon under a reply lines up with the text.",
-      "zh": "- 主页变体现在真正生效：选择 B、C 或 D 后，应用会在该主页打开，它是底栏的第一个按钮，离开会话也会回到这里。\n- 收件箱：滑走的事件在重启应用后仍保持隐藏。\n- 代理行不再重复同一名称；平板上打开会话时，侧栏会高亮正确的项目。\n- 回复下方的复制图标与文字对齐。"
+      "en": "- New navigation: the session is the main screen. Everything else lives in a drawer — open it with ☰, the tab title, or a swipe right in Chat (in the terminal, from the left edge).\n- The drawer has Jump search, a Needs you section, and every host's workspaces and tabs with their status and agent; Hosts, Add host and Settings sit at its bottom.\n- The app reopens the pane you looked at last.\n- The bottom bar, the Agents screen, the Tabs sheet and the tablet side panel are gone; tablets use the same drawer.",
+      "zh": "- 新导航：会话就是主屏幕。其他内容都在抽屉里——点按 ☰、标签标题，或在聊天中向右滑动（终端中从左边缘滑动）即可打开。\n- 抽屉中有跳转搜索、“需要你”分区，以及每个主机的工作区和标签及其状态和代理；底部有主机、添加主机和设置。\n- 应用会重新打开你上次查看的窗格。\n- 底栏、代理屏幕、标签页面板和平板侧边栏已移除；平板使用同一个抽屉。"
     }
   }
 }
