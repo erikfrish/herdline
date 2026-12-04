@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10228,
-    "versionName": "0.6.174",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.174/herdline-0.6.174.apk",
-    "sha256": "72a48494a17eebf23709474cd54e79a3779b952835320c1844af9f0ccb82d2b3",
-    "size": 29761598,
+    "versionCode": 10229,
+    "versionName": "0.6.175",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.175/herdline-0.6.175.apk",
+    "sha256": "c35d5f23a4d25e8ea1fbf5d1edea40b3949253f42525c0bfd39fbc2a12e6fa05",
+    "size": 29985106,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against a sandboxed herdr-core, a sandboxed Tern daemon and a mock agent; no live-host QA"
+      "reason": "Emulator-checked against a sandboxed herdr-core, the local Tern daemon and a mock agent; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- Tern support (read-only preview): add a host as Tern to see its sessions, tabs and panes in the drawer, with each pane's live terminal snapshot. Typing, chat and tab actions on Tern come next.",
-      "zh": "- 支持 Tern（只读预览）：将主机添加为 Tern，即可在抽屉中查看其会话、标签和窗格，并显示每个窗格的实时终端快照。在 Tern 上输入、聊天和标签操作将在后续提供。"
+      "en": "- Full Tern support: type into Tern panes, use the extra keys and paste; create, split, rename and close tabs and sessions from the phone.\n- An OMP running in a Tern pane opens in native Chat with Send, Steer, Stop and approvals.\n- Fixed Tern panes that stayed blank until you typed.",
+      "zh": "- 完整支持 Tern：可在 Tern 窗格中输入、使用附加按键和粘贴；可在手机上创建、拆分、重命名和关闭标签及会话。\n- 在 Tern 窗格中运行的 OMP 会以原生聊天打开，支持发送、引导、停止和审批。\n- 修复了 Tern 窗格在输入前一直空白的问题。"
     }
   }
 }
