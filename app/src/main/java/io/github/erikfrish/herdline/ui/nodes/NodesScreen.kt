@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -133,13 +134,16 @@ interface NodesNavigation {
     fun importConfig()
     fun openFocused(node: Node, pane: String)
 
+    /** Opens Settings (the only way to it while no host is saved and there is no drawer). */
+    fun settings() {}
+
     /** Opens Settings, which shows About › App updates for the banner's Review update. */
-    fun reviewUpdate() {}
+    fun reviewUpdate() = settings()
 }
 
 /** Saved nodes, grouped, most recently used first. Tapping one attaches to its Herdr session. */
 @Composable
-fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation) {
+fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation, onBack: (() -> Unit)? = null) {
     val nodes by app.nodes.nodes.collectAsState()
     val connections by app.connections.collectAsState()
     val identities by app.keychain.identities.collectAsState()
@@ -165,6 +169,7 @@ fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation) {
         title = stringResource(R.string.app_name),
         subtitle = if (nodes.isEmpty()) null else pluralStringResource(R.plurals.node_count, nodes.size, nodes.size),
         large = true,
+        onBack = onBack,
         titleAccessory = if (attached.isNotEmpty()) {
             // Connected is green, as the avatar's dot: amber is Needs input everywhere else.
             { Pill(stringResource(R.string.attached_count, attached.size), AgentStatus.Done.color(), dot = true) }
@@ -173,6 +178,9 @@ fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation) {
         },
         actions = {
             // Bare icons on the bar; each also has a row in the More group.
+            if (onBack == null) {
+                CapsuleAction(Icons.Default.Settings, stringResource(R.string.settings), onClick = navigation::settings, modifier = Modifier.testTag("action:settings"))
+            }
             if (nodes.isNotEmpty()) {
                 CapsuleAction(Icons.Default.Search, stringResource(R.string.search), onClick = {
                     searching = !searching

@@ -9,15 +9,6 @@ enum class ComposerAction(val id: String) {
 }
 
 /**
- * A Tabs sheet and sidebar section that may be hidden. Their order is fixed
- * (Search → Order → Filters → Places → list); Search and Order never hide.
- */
-enum class SheetSection(val id: String) {
-    Places("places"),
-    Filters("filters"),
-}
-
-/**
  * The + menu's shown entries, as ids in their order. Send and the mode
  * control are not entries and never hide.
  *
@@ -52,13 +43,6 @@ object ComposerMenu {
 
     /** [ids] with Insert shown again if neither route is left; for saved lists from any source. */
     fun repaired(ids: List<String>): List<String> = if (keepsInsert(ids)) ids else ids + insert
-}
-
-/** The Tabs sheet and sidebar's shown sections, as ids. */
-object SheetSections {
-    val DEFAULT: List<String> = SheetSection.entries.map { it.id }
-
-    fun shows(ids: List<String>, section: SheetSection): Boolean = section.id in ids
 }
 
 /**

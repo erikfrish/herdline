@@ -50,12 +50,16 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -90,6 +94,7 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -259,11 +264,8 @@ internal fun SessionMenu(
     onDisconnect: () -> Unit,
     /** Set while the link is lost: Retry stays here when the outage strip is hidden. */
     onReconnect: (() -> Unit)?,
-    onSettings: () -> Unit,
     /** Opens "What works here"; null when the focused pane runs no Herdr agent. */
     onWorksHere: (() -> Unit)? = null,
-    /** The Board's way to the next agent in board order, besides a swipe on the header; null in the other variants. */
-    onNextAgent: (() -> Unit)? = null,
 ) {
     @Composable
     fun item(
@@ -291,7 +293,6 @@ internal fun SessionMenu(
 
     @Composable
     fun account() {
-        item(R.string.settings, Icons.Default.Settings, tag = "session:menu:settings") { onSettings() }
         onReconnect?.let { item(R.string.reconnect, Icons.Default.Refresh, tag = "session:menu:reconnect") { it() } }
         item(R.string.session_disconnect, Icons.AutoMirrored.Filled.ExitToApp, destructive = true, tag = "session:menu:disconnect") { onDisconnect() }
     }
@@ -299,10 +300,6 @@ internal fun SessionMenu(
     GlassMenu(expanded = expanded, onDismissRequest = onDismiss) {
         if (settingsFirst) {
             account()
-            divider()
-        }
-        onNextAgent?.let {
-            item(R.string.home_next_agent, Icons.Default.PlayArrow, tag = "session:menu:next_agent") { it() }
             divider()
         }
         item(R.string.new_tab, Icons.Default.Add, workspaceId != null, tag = "session:menu:new_tab") { workspaceId?.let { onPrompt(Prompt.NewTab(it)) } }
@@ -944,3 +941,18 @@ internal fun fitAfterTap(core: Boolean, pane: String): String? = pane.takeIf { c
 /** Whether a resume of [controlPane]'s hold asks for it again: always in Terminal, in Chat only while still fitted. */
 internal fun resumeTakes(chatMode: Boolean, controlPane: String, fitPane: String?): Boolean =
     !chatMode || fitPane == controlPane
+
+/** The header's ☰: opens the drawer; a dot or count while something needs the user, spoken with it. */
+@Composable
+fun MenuButton(needsYou: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val spoken = if (needsYou > 0) {
+        stringResource(R.string.drawer_menu_needs, pluralStringResource(R.plurals.need_you_chip, needsYou, needsYou))
+    } else stringResource(R.string.drawer_menu)
+    IconButton(onClick = onClick, modifier = modifier.semantics { contentDescription = spoken }.testTag("session:menu")) {
+        BadgedBox(badge = {
+            if (needsYou > 0) Badge(containerColor = AgentStatus.Blocked.color()) { Text(if (needsYou > 99) "99+" else needsYou.toString()) }
+        }) {
+            Icon(Icons.Default.Menu, contentDescription = null)
+        }
+    }
+}

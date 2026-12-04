@@ -8,7 +8,6 @@ import io.github.erikfrish.herdline.core.Pane
 import io.github.erikfrish.herdline.core.ShellView
 import io.github.erikfrish.herdline.core.Tab
 import io.github.erikfrish.herdline.core.Workspace
-import io.github.erikfrish.herdline.data.StartFilter
 import io.github.erikfrish.herdline.data.Node
 
 /** One place the switcher can take the user: a tab, or one pane of it. */
@@ -61,15 +60,6 @@ data class WorkspaceGroup(
 
 /** Which rows the switcher shows; every filter keeps Herdr's order. Ready is every idle or done agent. */
 enum class SwitcherFilter { All, NeedsYou, Working, Ready }
-
-/** The filter a saved [StartFilter] opens the Tabs list and Inbox with. */
-val StartFilter.switcherFilter: SwitcherFilter
-    get() = when (this) {
-        StartFilter.All -> SwitcherFilter.All
-        StartFilter.NeedsYou -> SwitcherFilter.NeedsYou
-        StartFilter.Working -> SwitcherFilter.Working
-        StartFilter.Ready -> SwitcherFilter.Ready
-    }
 
 /**
  * The rows the Tabs list toggles hide: [keys] to leave out, and [count], how

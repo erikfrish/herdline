@@ -189,14 +189,13 @@ One window class drives the whole app (`ui/WindowClass.kt`):
 
 A sideways phone (915 × 412 dp) is therefore compact. While the keyboard is
 up, the class never drops to a narrower one, so typing cannot swap the
-layout; it settles when the keyboard closes. The Session layout setting
-(Auto, Drawer, Sidebar) still overrides the session's choice.
+layout; it settles when the keyboard closes.
 
 |Area|Phone and medium|Tablet (expanded)|
 |---|---|---|
-|Header|one 48 dp row (taller only for a large font): ← Hosts; a place button with the tab's name and ▾ over the connection glyph, workspace, n/N, a changed mark for other tabs, and a monitor glyph while the desktop is on another pane; a "N need you" chip only while an agent is blocked; one Chat \| Terminal segmented control, always in the same place; ⋮. A tap on the place button opens the Tabs sheet, where New tab is; a long press offers Rename and Close tab. TalkBack reads "‹tab›, tab n of N in ‹workspace›. Opens Tabs"|the same, but the tap shows or hides the sidebar, also while it is open, and is read "Shows tabs" or, while it is open, "Hides tabs"; Settings is also on the rail|
-|Tab row|none: the place button and the Tabs sheet are how to move (HEADER-COMPACT)|the workspace's tabs by their Herdr names, the active one centred and underlined, with ‹ › to step; a long press offers Rename and Close tab|
-|Sidebar|none; the switcher is the Tabs sheet|Herdr's switcher as a 320 dp list pane, folded by its ‹ button to a 56 dp rail. The rail has one 48 dp item per workspace, its number with a status dot, spoken as "name, status", with Herdr's focused workspace marked current. A rail tap focuses that workspace in Herdr. Open or folded is kept across restarts|
+|Header|one 56 dp row (48 in a short window): ☰ with a dot or count while something needs you, then the place button (tab name and ▾ over the connection glyph and host; a tap opens the drawer at this host), one Chat \| Terminal control, ⋮. No back arrow: the session is the root|the same|
+|Tab row|none by default: the drawer is the switcher (Settings › Layout › Tab strip shows one)|the same|
+|Drawer|modal, min(85%, 360 dp) wide: Jump, Needs you, each host › workspace › tab (› panes of split tabs), New tab and New workspace, and a fixed footer with Hosts, Add host and Settings|the same; never a permanent panel|
 |Panes|a pane bar when the tab has more than one pane: a chip per pane|a pane toolbar on every tab: chips plus Split right / Split down / Zoom / Close pane (shared)|
 |⋮ menu|New tab, Rename tab, Close tab…; then Split right / Split down / Close pane… (shared; phones only); then Settings, Reconnect (only while a live link is lost) and Disconnect…, which asks first. Shared Zoom is not duplicated in this menu; the pane toolbar and short-pane recovery controls are unchanged. Close pane… is offered only on a split tab, as in the pane toolbar: the only pane closes with its tab, through Close tab…|the same without the pane group|
 |Chat composer|one band: +, a 1–5 line field "Message ‹title›", Send; a larger editor on request|the same, centred|
@@ -207,7 +206,7 @@ A window shorter than 480 dp (a phone held sideways) merges the header and
 the tab row into one 48 dp row. It holds ←, the place button on one line (the
 connection glyph, tab name and ▾, n/N and the marks, at most 220 dp), the tab
 row with ‹ ›, the need-you chip, Chat \| Terminal and ⋮. A tap on the place
-button opens the Tabs sheet there too.
+button opens the drawer there too.
 Height and width come from the session window, not the device, so split
 screen follows the same rules.
 
@@ -310,12 +309,17 @@ Switcher:
 
 ## Navigation
 
-- **Destinations.** Hosts, Agents and Settings. A compact window shows them
-  as a bottom bar, medium and expanded ones as a rail (the window class
-  above), so a sideways phone keeps the bar. A session is a level pushed
-  above Hosts; Back and ← return. Settings opened from a session (⋮ ›
-  Settings) returns to it with its pane, mode and draft. A notification opens
-  Hosts → Session, so Back lands on Hosts.
+- **One main screen.** The session (Chat or Terminal of the current pane) is
+  the root. A launch opens the host and pane last viewed; with no saved host it
+  opens the add-host onboarding, and a host that is offline shows its session
+  screen with the offline state and the draft kept. There is no bottom bar and
+  no rail.
+- **Drawer.** ☰, the title's ▾, a right swipe from the left edge, or a right
+  swipe anywhere in Chat (not in Terminal, which keeps its horizontal gestures)
+  opens a modal drawer; swipe left, the scrim, Back or picking something closes
+  it. Settings, Hosts, the host editor and import are pages pushed from it,
+  with ← back to the session. A notification or deep link opens its pane on the
+  session with the drawer closed; a summary notification opens the drawer.
 - **Settings sections.** Appearance, Terminal, Composer, Layout,
   Notifications & privacy, Security & hosts, About. Keys & certificates and
   Known hosts live in Security & hosts only, and the Hosts screen keeps
@@ -623,7 +627,6 @@ Switcher:
   Herdr's `state_change_seq` (`Agent.stateSeq`, from `native/src/view.rs`),
   which orders its last state change against the others. It is not output
   activity and has no clock; it is null when an older core does not send it.
-  See [ordering.md](ordering.md).
 
 ### Reading here and the desktop
 

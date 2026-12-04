@@ -14,15 +14,6 @@ enum class ThemeMode { System, Light, Dark }
 /** How tightly rows, keys and the header are packed. */
 enum class Density { Comfortable, Compact }
 
-/** Phone layout with a drawer, or a persistent sidebar; Auto picks by window width. */
-enum class LayoutMode { Auto, Compact, Wide }
-
-/**
- * Switcher order: Herdr's workspaces and tabs, or the order of each agent's
- * last state change (Herdr's `state_change_seq`, no time); see docs/ordering.md.
- */
-enum class TargetOrder { Workspace, LastActivity }
-
 /** What a locked screen shows. Saved by name. */
 enum class LockDetail {
     Hidden,
@@ -36,22 +27,6 @@ enum class LockDetail {
 
 /** Launcher icon variants, each an activity alias. */
 enum class IconVariant { Default, Mono, Contrast, Ember, Signal, Pasture, Meadow, Dusk }
-
-/**
- * Which filter the Tabs list and Agents open with: Herdr's order under each.
- * Ready is every agent that is idle or done.
- */
-enum class StartFilter { All, NeedsYou, Working, Ready }
-
-/** How the phone Tabs sheet opens: the Switcher list, compact two-column list rows, or one sideways rail per workspace. */
-enum class TabsView { List, TwoColumns, Rails }
-
-/**
- * Home / navigation experiment (Settings › Layout › Home): the same hosts and agents drawn four ways so they can be
- * compared on real data. Current is today's Agents tab and Tabs sheet; AgentsPlaces is Home with Agents and Places
- * tabs; Board is an agents board with a larger needs-you card; OneList is one Places list plus an events Inbox.
- */
-enum class HomeVariant { Current, AgentsPlaces, Board, OneList }
 
 /** A settings page that can go back to its defaults on its own. */
 enum class ResetScope { Appearance, Terminal, Layout, Notifications }
@@ -76,21 +51,8 @@ data class Settings(
     val accent: Int = 0,
     val extraKeys: List<String> = DEFAULT_EXTRA_KEY_IDS,
     val showExtraKeys: Boolean = true,
-    val layoutMode: LayoutMode = LayoutMode.Auto,
-    /** Herdr's sidebar on a wide session: open as the list, or folded to a rail. */
-    val sidebarOpen: Boolean = true,
-    val targetOrder: TargetOrder = TargetOrder.Workspace,
-    val startFilter: StartFilter = StartFilter.All,
-    /** The phone Tabs sheet's view; the tablet sidebar ignores it. */
-    val tabsView: TabsView = TabsView.List,
-    /** Hide tabs without an agent from the Tabs list; never from the phone tab row or Tabs n/N. */
-    val hideShells: Boolean = false,
-    /** Hide tabs whose agents are all idle or done from the Tabs list; a tab that needs you stays. */
-    val hideIdleDone: Boolean = false,
     /** Shown + menu entries in their order; see [ComposerMenu] for what always stays. */
     val composerMenu: List<String> = ComposerMenu.DEFAULT,
-    /** Shown Tabs sheet and sidebar sections; their order is fixed. */
-    val sheetSections: List<String> = SheetSections.DEFAULT,
     /** Swipes on the session's title row: left/right switch tabs, down opens Tabs, up hides the keyboard. */
     val headerGestures: Boolean = true,
     /** The row of tabs under the session header; the header's title and swipes switch tabs without it. */
@@ -106,8 +68,6 @@ data class Settings(
     val notificationFields: List<String> = NotificationFields.DEFAULT,
     val lockDetail: LockDetail = LockDetail.Hidden,
     val iconVariant: IconVariant = IconVariant.Default,
-    /** Which home / navigation variant is drawn; Current is today's. */
-    val homeVariant: HomeVariant = HomeVariant.Current,
 ) {
     /**
      * These settings with the fields of [scope] back at their defaults and
@@ -137,18 +97,9 @@ data class Settings(
                 showExtraKeys = d.showExtraKeys,
             )
             ResetScope.Layout -> copy(
-                layoutMode = d.layoutMode,
-                sidebarOpen = d.sidebarOpen,
-                targetOrder = d.targetOrder,
-                startFilter = d.startFilter,
-                tabsView = d.tabsView,
-                hideShells = d.hideShells,
-                hideIdleDone = d.hideIdleDone,
                 composerMenu = d.composerMenu,
-                sheetSections = d.sheetSections,
                 headerGestures = d.headerGestures,
                 showTabStrip = d.showTabStrip,
-                homeVariant = d.homeVariant,
             )
             ResetScope.Notifications -> copy(
                 notifyAttention = d.notifyAttention,
@@ -202,23 +153,9 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences) {
                 } else saved
             } ?: d.extraKeys,
             showExtraKeys = prefs.getBoolean("show_extra_keys", d.showExtraKeys),
-            layoutMode = enumOf("layout_mode", d.layoutMode),
-            sidebarOpen = prefs.getBoolean("sidebar_open", d.sidebarOpen),
-            targetOrder = enumOf("target_order", d.targetOrder),
-            startFilter = enumOf("start_filter", d.startFilter),
-            // A stored "Grid" is the removed tile overview: the compact list takes
-            // over, written back like the extra-key migration so this runs once.
-            tabsView = if (prefs.getString("tabs_view", null) == "Grid") {
-                prefs.edit().putString("tabs_view", TabsView.List.name).apply()
-                TabsView.List
-            } else enumOf("tabs_view", d.tabsView),
-            hideShells = prefs.getBoolean("hide_shells", d.hideShells),
-            hideIdleDone = prefs.getBoolean("hide_idle_done", d.hideIdleDone),
             composerMenu = ComposerMenu.repaired(savedControls(ids("composer_menu"), ids("composer_menu_known"), ComposerMenu.DEFAULT)),
-            sheetSections = savedControls(ids("sheet_sections"), ids("sheet_sections_known"), SheetSections.DEFAULT),
             headerGestures = prefs.getBoolean("header_gestures", d.headerGestures),
             showTabStrip = prefs.getBoolean("show_tab_strip", d.showTabStrip),
-            homeVariant = enumOf("home_variant", d.homeVariant),
             terminalSuggestions = prefs.getBoolean("terminal_suggestions", d.terminalSuggestions),
             notifyAttention = prefs.getBoolean("notify_attention", d.notifyAttention),
             notifyDone = prefs.getBoolean("notify_done", d.notifyDone),
@@ -251,21 +188,11 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences) {
             .putString("extra_keys", next.extraKeys.joinToString(","))
             .putInt("extra_keys_layout", EXTRA_KEYS_LAYOUT)
             .putBoolean("show_extra_keys", next.showExtraKeys)
-            .putString("layout_mode", next.layoutMode.name)
-            .putBoolean("sidebar_open", next.sidebarOpen)
-            .putString("target_order", next.targetOrder.name)
-            .putString("start_filter", next.startFilter.name)
-            .putString("tabs_view", next.tabsView.name)
-            .putBoolean("hide_shells", next.hideShells)
-            .putBoolean("hide_idle_done", next.hideIdleDone)
             .putString("composer_menu", next.composerMenu.joinToString(","))
             .putString("composer_menu_known", ComposerMenu.DEFAULT.joinToString(","))
-            .putString("sheet_sections", next.sheetSections.joinToString(","))
-            .putString("sheet_sections_known", SheetSections.DEFAULT.joinToString(","))
             .putBoolean("terminal_suggestions", next.terminalSuggestions)
             .putBoolean("header_gestures", next.headerGestures)
             .putBoolean("show_tab_strip", next.showTabStrip)
-            .putString("home_variant", next.homeVariant.name)
             .putBoolean("notify_attention", next.notifyAttention)
             .putBoolean("notify_done", next.notifyDone)
             .putBoolean("notify_connection", next.notifyConnection)

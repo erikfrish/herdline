@@ -1,0 +1,492 @@
+package io.github.erikfrish.herdline.ui.places
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.dp
+import io.github.erikfrish.herdline.HerdlineApp
+import io.github.erikfrish.herdline.R
+import io.github.erikfrish.herdline.core.AgentStatus
+import io.github.erikfrish.herdline.data.Node
+import io.github.erikfrish.herdline.ui.components.NodeAvatar
+import io.github.erikfrish.herdline.ui.components.StatusGlyph
+import io.github.erikfrish.herdline.ui.components.TerminalIcon
+import io.github.erikfrish.herdline.ui.components.statusSpoken
+import io.github.erikfrish.herdline.ui.glass.GlassMenu
+import io.github.erikfrish.herdline.ui.glass.GlassMenuItem
+import io.github.erikfrish.herdline.ui.session.Prompt
+import io.github.erikfrish.herdline.ui.session.SearchField
+import io.github.erikfrish.herdline.ui.session.elidePlace
+import io.github.erikfrish.herdline.ui.session.statusLabel
+
+/** What the drawer asks of the app: every way out of it. */
+class DrawerActions(
+    /** Opens [paneId] of [nodeId] on the session screen; [key] (`t:…` or `p:…`) is the place it was picked as. */
+    val openPane: (nodeId: String, paneId: String, key: String?) -> Unit,
+    val prompt: (nodeId: String, Prompt) -> Unit,
+    val pin: (nodeId: String, key: String) -> Unit,
+    val connect: (Node) -> Unit,
+    val disconnect: (Node) -> Unit,
+    val edit: (Node) -> Unit,
+    val hosts: () -> Unit,
+    val addHost: () -> Unit,
+    val settings: () -> Unit,
+)
+
+/** The drawer's sheet content: Jump, Needs you, every host's places, and the fixed footer. */
+@Composable
+fun DrawerContent(
+    app: HerdlineApp,
+    places: PlacesModel,
+    here: Here?,
+    /** Bumped each time the drawer opens; [scrollHost] is the host to open at, null for the top. */
+    openSeq: Int,
+    scrollHost: String?,
+    actions: DrawerActions,
+    modifier: Modifier = Modifier,
+) {
+    val nodes by app.nodes.nodes.collectAsState()
+    val pins by app.targets.pins.collectAsState()
+    val updateDot by app.updates.stableDot.collectAsState()
+    var query by rememberSaveable { mutableStateOf("") }
+    var folds by remember { mutableStateOf(DrawerFolds()) }
+    val idle = remember(nodes, places) {
+        val attached = places.hosts.mapTo(HashSet()) { it.nodeId }
+        nodes.filter { it.id !in attached }.sortedBy { it.title.lowercase() }.map { idleHost(it, it.title) }
+    }
+    val rows = remember(places, idle, here, folds, query) { drawerRows(places, idle, here, folds, query) }
+    val questions = rememberQuestions(app, places.leaves)
+    val state = rememberLazyListState()
+    LaunchedEffect(openSeq) {
+        state.scrollToItem(if (scrollHost == null) 0 else rows.hostIndex(scrollHost))
+    }
+    val showHost = places.hosts.size + idle.size > 1
+    Column(modifier.fillMaxSize().statusBarsPadding().testTag("drawer")) {
+        Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            SearchField(query, { query = it }, stringResource(R.string.drawer_jump), tag = "drawer:jump")
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("drawer:list"), state = state) {
+            items(rows, key = { it.key }, contentType = { it::class }) { row ->
+                Box(Modifier.padding(horizontal = 8.dp)) {
+                    when (row) {
+                        is DrawerRow.NeedsHeader -> SectionLabel(stringResource(R.string.drawer_needs_you) + " · " + row.count, AgentStatus.Blocked)
+                        is DrawerRow.Needs -> LeafRow(row.leaf, here, showHost, questions[row.leaf.eventKey], null, actions, pins, "needs")
+                        is DrawerRow.Found -> LeafRow(row.leaf, here, showHost, null, query, actions, pins, "jump")
+                        is DrawerRow.Host -> HostHeader(row, actions) { host ->
+                            folds = folds.copy(hosts = if (host in folds.hosts) folds.hosts - host else folds.hosts + host)
+                        }
+                        is DrawerRow.Note -> HostNote(row, showHost, actions)
+                        is DrawerRow.Space -> SpaceHeader(row, showHost, actions) {
+                            val k = row.host.nodeId + ":" + row.space.id
+                            folds = folds.copy(spaces = if (k in folds.spaces) folds.spaces - k else folds.spaces + k)
+                        }
+                        is DrawerRow.Tab -> TabItem(row, pins[row.host.nodeId].orEmpty(), actions) {
+                            val k = row.host.nodeId + ":" + row.tab.id
+                            folds = folds.copy(tabs = folds.tabs + (k to !row.open))
+                        }
+                        is DrawerRow.Pane -> PaneItem(row, pins[row.host.nodeId].orEmpty(), actions)
+                        is DrawerRow.NewTab -> ActionRow(stringResource(R.string.new_tab), Icons.Default.Add, 28.dp, "drawer:new-tab:${row.space.id}") {
+                            actions.prompt(row.host.nodeId, Prompt.NewTab(row.space.id))
+                        }
+                        is DrawerRow.NewWorkspace -> ActionRow(stringResource(R.string.new_workspace), Icons.Default.Add, 0.dp, "drawer:new-workspace") {
+                            actions.prompt(row.host.nodeId, Prompt.NewWorkspace(null))
+                        }
+                        DrawerRow.NothingFound -> Muted(stringResource(R.string.drawer_nothing))
+                        DrawerRow.NoHosts -> Muted(stringResource(R.string.drawer_no_hosts))
+                    }
+                }
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp)) {
+            FooterItem(Modifier.weight(1f), stringResource(R.string.drawer_hosts), Icons.Default.Home, "drawer:hosts", false, actions.hosts)
+            FooterItem(Modifier.weight(1f), stringResource(R.string.add_node), Icons.Default.Add, "drawer:add-host", false, actions.addHost)
+            FooterItem(Modifier.weight(1f), stringResource(R.string.settings), Icons.Default.Settings, "drawer:settings", updateDot, actions.settings)
+        }
+    }
+}
+
+@Composable
+private fun Muted(text: String) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth().padding(16.dp))
+}
+
+@Composable
+private fun SectionLabel(text: String, status: AgentStatus) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(start = 12.dp, end = 8.dp, top = 8.dp).semantics { heading() },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(Modifier.clearAndSetSemantics { }) { StatusGlyph(status, 10.dp, slot = 24.dp) }
+        Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun FooterItem(modifier: Modifier, label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tag: String, dot: Boolean, onClick: () -> Unit) {
+    val spoken = if (dot) stringResource(R.string.settings_update_available) else label
+    Column(
+        modifier.heightIn(min = 56.dp).clip(MaterialTheme.shapes.large).clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = spoken }.testTag(tag),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        BadgedBox(badge = { if (dot) Badge(containerColor = MaterialTheme.colorScheme.primary) }) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clearAndSetSemantics { })
+    }
+}
+
+@Composable
+private fun ActionRow(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, indent: Dp, tag: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = indent).heightIn(min = 48.dp).clip(MaterialTheme.shapes.large)
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    }
+}
+
+/**
+ * One drawer line: [leading] glyph, [title] over an optional [detail], and a ⋮ menu. A long press opens the same
+ * menu. [selected] is the pane on screen (the secondary container, as M3 marks the current destination).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Line(
+    title: String,
+    detail: String?,
+    selected: Boolean,
+    indent: Dp,
+    tag: String,
+    onClick: () -> Unit,
+    leading: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    state: String? = null,
+    pinned: Boolean = false,
+    trailing: (@Composable () -> Unit)? = null,
+    menu: (@Composable (close: () -> Unit) -> Unit)? = null,
+    menuLabel: String = stringResource(R.string.more),
+    minHeight: Dp = if (detail != null) 56.dp else 48.dp,
+    titleStyle: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyLarge,
+) {
+    val haptics = LocalHapticFeedback.current
+    var open by remember { mutableStateOf(false) }
+    Row(
+        modifier.fillMaxWidth().padding(start = indent).heightIn(min = minHeight).clip(MaterialTheme.shapes.large)
+            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = menu?.let { { haptics.performHapticFeedback(HapticFeedbackType.LongPress); open = true } },
+                onLongClickLabel = if (menu != null) stringResource(R.string.more) else null,
+            )
+            .padding(start = 8.dp)
+            .then(if (state != null) Modifier.semantics { stateDescription = state } else Modifier)
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        leading()
+        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+            Text(
+                title,
+                style = titleStyle,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (detail != null) {
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (pinned) Icon(Icons.Default.Star, stringResource(R.string.pinned), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+        trailing?.invoke()
+        if (menu != null) Box {
+            IconButton(onClick = { open = true }, modifier = Modifier.testTag("$tag:menu")) {
+                Icon(Icons.Default.MoreVert, menuLabel, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            GlassMenu(expanded = open, onDismissRequest = { open = false }, offset = DpOffset(0.dp, 0.dp)) { menu { open = false } }
+        }
+    }
+}
+
+@Composable
+private fun Glyph(status: AgentStatus, offline: Boolean = false, show: Boolean = true) {
+    if (show) StatusGlyph(status, 10.dp, slot = 24.dp, offline = offline) else Box(Modifier.size(24.dp))
+}
+
+/** A tab's glyph: its panes' worst state; a shell tab with nothing to report gets a neutral terminal mark, an idle agent an empty slot. */
+@Composable
+private fun TabGlyph(status: AgentStatus, agentTab: Boolean, offline: Boolean) {
+    when {
+        offline || status != AgentStatus.Idle -> StatusGlyph(status, 10.dp, slot = 24.dp, offline = offline)
+        agentTab -> Box(Modifier.size(24.dp))
+        else -> Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+            Icon(TerminalIcon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun LeafRow(
+    leaf: PlaceLeaf, here: Here?, showHost: Boolean, question: String?, query: String?,
+    actions: DrawerActions, pins: Map<String, List<String>>, tagPrefix: String,
+) {
+    val status = leaf.pane.status.toAgent()
+    val key = leaf.pane.key
+    val pinned = key in pins[leaf.nodeId].orEmpty()
+    val detail = question?.takeIf { it.isNotBlank() } ?: listOfNotNull(
+        leaf.host.takeIf { showHost },
+        leaf.where.takeIf { it.isNotBlank() },
+        leaf.pane.program ?: stringResource(R.string.switcher_shell),
+        statusLabel(status)?.takeIf { leaf.pane.status != PlaceStatus.Idle },
+    ).joinToString(" · ")
+    Line(
+        title = leaf.title,
+        detail = detail,
+        selected = here?.nodeId == leaf.nodeId && here.paneId == leaf.pane.id,
+        indent = 0.dp,
+        tag = "$tagPrefix:${leaf.pane.id}",
+        onClick = { actions.openPane(leaf.nodeId, leaf.pane.id, key) },
+        leading = { Glyph(status, leaf.offline) },
+        pinned = pinned,
+        menu = { close -> PinItem(pinned, close) { actions.pin(leaf.nodeId, key) } },
+    )
+}
+
+@Composable
+private fun PinItem(pinned: Boolean, close: () -> Unit, onClick: () -> Unit) {
+    GlassMenuItem(stringResource(if (pinned) R.string.unpin else R.string.pin), Icons.Default.Star, onClick = { close(); onClick() })
+}
+
+@Composable
+private fun HostHeader(row: DrawerRow.Host, actions: DrawerActions, toggle: (String) -> Unit) {
+    val host = row.host
+    val node = host.node
+    val state = when {
+        !row.attached -> stringResource(R.string.drawer_not_connected)
+        host.offline -> stringResource(R.string.disconnected)
+        host.loading -> stringResource(R.string.connecting)
+        else -> null
+    }
+    var open by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(top = 6.dp).clip(MaterialTheme.shapes.large)
+            .clickable(onClickLabel = stringResource(if (row.collapsed) R.string.drawer_expand else R.string.drawer_collapse)) { toggle(host.nodeId) }
+            .padding(start = 8.dp).semantics { heading() }.testTag("drawer:host:${host.nodeId}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        NodeAvatar(node.title, node.color, size = 28.dp)
+        Column(Modifier.weight(1f)) {
+            Text(host.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (state != null) Text(state, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (row.attached && host.status != PlaceStatus.Idle) StatusGlyph(host.status.toAgent(), 8.dp, slot = 20.dp, offline = host.offline)
+        Icon(
+            if (row.collapsed) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp, null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp),
+        )
+        Box {
+            IconButton(onClick = { open = true }, modifier = Modifier.testTag("drawer:host:${host.nodeId}:menu")) {
+                Icon(Icons.Default.MoreVert, stringResource(R.string.host_actions, host.label), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            GlassMenu(expanded = open, onDismissRequest = { open = false }, offset = DpOffset(0.dp, 0.dp)) {
+                if (!row.attached || host.offline) {
+                    GlassMenuItem(stringResource(R.string.connect), Icons.Default.Refresh, onClick = { open = false; actions.connect(node) })
+                }
+                if (row.attached) {
+                    GlassMenuItem(stringResource(R.string.disconnect), Icons.AutoMirrored.Filled.ExitToApp, onClick = { open = false; actions.disconnect(node) })
+                }
+                GlassMenuItem(stringResource(R.string.edit), Icons.Default.Edit, onClick = { open = false; actions.edit(node) })
+                if (row.attached && !host.offline) {
+                    GlassMenuItem(stringResource(R.string.new_workspace), Icons.Default.Add, onClick = { open = false; actions.prompt(node.id, Prompt.NewWorkspace(null)) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HostNote(row: DrawerRow.Note, showHost: Boolean, actions: DrawerActions) {
+    val host = row.host
+    val text = when {
+        !row.attached -> stringResource(R.string.connect)
+        host.offline -> stringResource(R.string.disconnected)
+        host.loading -> stringResource(R.string.connecting)
+        else -> stringResource(R.string.drawer_no_workspaces)
+    }
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (row.attached) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+        modifier = Modifier.fillMaxWidth().padding(start = if (showHost) 46.dp else 12.dp).heightIn(min = 48.dp).clip(MaterialTheme.shapes.large)
+            .then(if (!row.attached || host.offline) Modifier.clickable { actions.connect(host.node) } else Modifier)
+            .padding(top = 14.dp).testTag("drawer:note:${host.nodeId}"),
+    )
+}
+
+@Composable
+private fun SpaceHeader(row: DrawerRow.Space, showHost: Boolean, actions: DrawerActions, toggle: () -> Unit) {
+    val (host, space) = row.host to row.space
+    var open by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().padding(start = if (showHost) 8.dp else 0.dp).heightIn(min = 44.dp).clip(MaterialTheme.shapes.large)
+            .clickable(onClickLabel = stringResource(if (row.collapsed) R.string.drawer_expand else R.string.drawer_collapse), onClick = toggle)
+            .padding(start = 12.dp).testTag("drawer:space:${space.id}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            elidePlace(space.label), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.StartEllipsis, modifier = Modifier.weight(1f, fill = false),
+        )
+        Icon(
+            if (row.collapsed) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp, null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp),
+        )
+        Box(Modifier.weight(1f))
+        if (space.status != PlaceStatus.Idle) StatusGlyph(space.status.toAgent(), 8.dp, slot = 20.dp, offline = host.offline)
+        Box {
+            IconButton(onClick = { open = true }, modifier = Modifier.size(40.dp).testTag("workspace:${space.id}:menu")) {
+                Icon(Icons.Default.MoreVert, stringResource(R.string.workspace_actions, space.label), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+            }
+            GlassMenu(expanded = open, onDismissRequest = { open = false }, offset = DpOffset(0.dp, 0.dp)) {
+                GlassMenuItem(stringResource(R.string.new_tab), Icons.Default.Add, onClick = { open = false; actions.prompt(host.nodeId, Prompt.NewTab(space.id)) })
+                GlassMenuItem(stringResource(R.string.rename_workspace), Icons.Default.Edit, onClick = { open = false; actions.prompt(host.nodeId, Prompt.RenameWorkspace(space.id, space.label)) })
+                GlassMenuItem(stringResource(R.string.close_workspace), Icons.Default.Delete, onClick = { open = false; actions.prompt(host.nodeId, Prompt.CloseWorkspace(space.id, space.label)) }, destructive = true)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabItem(row: DrawerRow.Tab, pins: List<String>, actions: DrawerActions, toggle: () -> Unit) {
+    val (host, tab) = row.host to row.tab
+    val split = tab.panes.size > 1
+    val status = tab.status.toAgent()
+    val entry = tab.entry
+    val pinned = tab.key in pins
+    // An agent tab says who and in what state ("omp · Working"), idle ones too; a shell tab is one line.
+    val agentTab = tab.programs.isNotEmpty()
+    val detail = listOfNotNull(
+        tab.programs.joinToString(" + ").takeIf { agentTab && !split },
+        pluralStringResource(R.plurals.pane_count, tab.panes.size, tab.panes.size).takeIf { split },
+        statusLabel(status)?.takeIf { agentTab },
+    ).joinToString(" · ").takeIf { it.isNotEmpty() }
+    Line(
+        title = tab.title,
+        detail = detail,
+        selected = row.current,
+        indent = 8.dp,
+        tag = "tab-row:${tab.id}",
+        onClick = { if (split) toggle() else entry?.let { actions.openPane(host.nodeId, it.id, tab.key) } },
+        leading = { TabGlyph(status, agentTab, host.offline) },
+        pinned = pinned,
+        menuLabel = stringResource(R.string.tab_actions, tab.title),
+        trailing = if (split) {
+            {
+                Icon(
+                    if (row.open) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    stringResource(if (row.open) R.string.switcher_collapse else R.string.switcher_expand),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp),
+                )
+            }
+        } else null,
+        menu = { close ->
+            if (split && entry != null) {
+                GlassMenuItem(stringResource(R.string.overview_open), Icons.Default.PlayArrow, onClick = { close(); actions.openPane(host.nodeId, entry.id, tab.key) })
+            }
+            PinItem(pinned, close) { actions.pin(host.nodeId, tab.key) }
+            GlassMenuItem(stringResource(R.string.rename_tab), Icons.Default.Edit, onClick = { close(); actions.prompt(host.nodeId, Prompt.RenameTab(tab.id, tab.label)) })
+            GlassMenuItem(stringResource(R.string.close_tab), Icons.Default.Close, onClick = { close(); actions.prompt(host.nodeId, Prompt.CloseTab(tab.id, tab.title)) }, destructive = true)
+        },
+    )
+}
+
+@Composable
+private fun PaneItem(row: DrawerRow.Pane, pins: List<String>, actions: DrawerActions) {
+    val (host, pane) = row.host to row.pane
+    val status = pane.status.toAgent()
+    val pinned = pane.key in pins
+    Line(
+        title = pane.title,
+        detail = listOfNotNull(pane.program ?: stringResource(R.string.switcher_shell), statusLabel(status)?.takeIf { pane.status != PlaceStatus.Idle }).joinToString(" · "),
+        selected = row.current,
+        indent = 32.dp,
+        tag = "pane:${pane.id}",
+        onClick = { actions.openPane(host.nodeId, pane.id, pane.key) },
+        leading = { Glyph(status, host.offline, show = pane.status != PlaceStatus.Idle || host.offline) },
+        pinned = pinned,
+        titleStyle = MaterialTheme.typography.bodyMedium,
+        menu = { close -> PinItem(pinned, close) { actions.pin(host.nodeId, pane.key) } },
+    )
+}

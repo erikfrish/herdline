@@ -24,6 +24,18 @@ class TargetStore(context: Context) {
     }.toMap())
     val places: StateFlow<Map<SessionKey, SessionPlace>> = _places
 
+    private val _last = MutableStateFlow(prefs.getString(LAST, null)?.split('\u0000')?.takeIf { it.size == 2 && it[0].isNotEmpty() }?.let { LastViewed(it[0], it[1].ifEmpty { null }) })
+
+    /** The host and pane on screen when the app was last used: where a launch opens. */
+    val last: StateFlow<LastViewed?> = _last
+
+    fun viewed(nodeId: String, pane: String?) {
+        val next = LastViewed(nodeId, pane)
+        if (_last.value == next) return
+        prefs.edit().putString(LAST, nodeId + "\u0000" + pane.orEmpty()).apply()
+        _last.value = next
+    }
+
     /** Only a settled selection from an authoritative view becomes the next entry target. */
     fun settled(key: SessionKey, place: SessionPlace) {
         if (_places.value[key] == place) return
@@ -51,6 +63,10 @@ class TargetStore(context: Context) {
         val old = _places.value.keys.filter { it.nodeId == nodeId }
         prefs.edit().apply { old.forEach { remove(PLACE + it.encode()) } }.apply()
         _places.value = _places.value - old.toSet()
+        if (_last.value?.nodeId == nodeId) {
+            prefs.edit().remove(LAST).apply()
+            _last.value = null
+        }
     }
 
     private fun put(flow: MutableStateFlow<Map<String, List<String>>>, prefix: String, nodeId: String, keys: List<String>) {
@@ -64,6 +80,7 @@ class TargetStore(context: Context) {
         const val PIN = "pin:"
         const val RECENT = "recent:"
         const val PLACE = "place:"
+        const val LAST = "last_viewed"
         const val SEPARATOR = "\n"
     }
 }
@@ -77,3 +94,6 @@ fun recentAfter(recent: List<String>, key: String): List<String> =
 
 /** Presentation/navigation only: never a draft binding or native delivery epoch. */
 data class SessionPlace(val boot: String, val tab: String, val pane: String)
+
+/** The host and pane the app was last looking at; [pane] is null while only the host was opened. */
+data class LastViewed(val nodeId: String, val pane: String?)

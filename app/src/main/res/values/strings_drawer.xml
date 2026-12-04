@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The navigation drawer: the one switcher for hosts, workspaces, tabs and agents. -->
+    <string name="drawer_menu">Menu</string>
+    <string name="drawer_menu_needs">Menu, %1$s</string>
+    <string name="drawer_jump">Jump to an agent or shell</string>
+    <string name="drawer_needs_you">Needs you</string>
+    <string name="drawer_no_hosts">No hosts yet. Add one to start.</string>
+    <string name="drawer_not_connected">Not connected</string>
+    <string name="drawer_nothing">Nothing matches.</string>
+    <string name="drawer_no_workspaces">No workspaces yet.</string>
+    <string name="host_actions">Host actions, %1$s</string>
+    <string name="tab_actions">Tab actions, %1$s</string>
+    <string name="drawer_collapse">Collapse</string>
+    <string name="drawer_expand">Expand</string>
+    <string name="drawer_hosts">Hosts</string>
+    <string name="session_none">No session open. Open the menu to pick a host.</string>
+    <string name="drawer_open_tab">Open</string>
+</resources>

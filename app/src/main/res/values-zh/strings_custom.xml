@@ -1,19 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="section_tabs_list">标签页列表</string>
-    <string name="start_filter">默认筛选</string>
-    <string name="start_filter_help">标签页面板和侧边栏每次都以此筛选打开，代理页打开时也是如此。在那里点按筛选条件只会改变当前打开的列表。</string>
-    <string name="start_filter_needs_you">需要输入</string>
-    <string name="start_filter_working">工作中</string>
-    <string name="start_filter_ready">已完成或空闲</string>
-    <string name="hide_shells">隐藏 Shell 标签页</string>
-    <string name="hide_idle_done">隐藏空闲和已完成的代理</string>
-    <string name="tabs_view">标签页视图</string>
-    <string name="tabs_view_list">列表</string>
-    <string name="tabs_view_columns">双列</string>
-    <string name="tabs_view_rails">工作区横排</string>
-    <string name="tabs_view_value">视图：%1$s</string>
-    <string name="tabs_view_help">标签页面板以列表、紧凑的双列列表，或每个工作区一行可横向滚动的标签页打开。字号过大、双列难以阅读时，会退回单列。</string>
     <string name="terminal_suggestions_help">关闭时，终端只向键盘请求普通按键。开启时，键盘会提供词语和更正；选中的更正会替换窗格中对应的词。</string>
     <string name="settings_back_returns">返回键回到 %1$s</string>
     <string name="section_layout">布局</string>
@@ -31,11 +17,6 @@
     <string name="accent_node">各主机的颜色</string>
     <string name="accent_help">为应用和每个会话着色。未选择时，会话使用其主机的颜色。</string>
     <string name="accent_dynamic_help">覆盖壁纸的颜色。选择“各主机的颜色”即可跟随主机。</string>
-    <string name="layout_mode">会话布局</string>
-    <string name="layout_auto">自动</string>
-    <string name="layout_compact">抽屉</string>
-    <string name="layout_wide">侧边栏</string>
-    <string name="layout_help">“自动”会在平板和展开的手机上把 Herdr 的侧边栏放在终端旁边。它的 ‹ 按钮可将其折叠为工作区栏。</string>
 
     <string name="section_gestures">手势</string>
     <string name="header_gestures">导航滑动</string>
@@ -45,7 +26,6 @@
     <string name="tab_strip_help">会话标题栏下方的一行标签页。隐藏时，可通过标题或在标题栏上滑动来切换标签页。</string>
     <string name="header_gestures_help">在聊天内容或工作区/标签页标题上左右滑动即可切换标签页。选择标签页会同时移动主机焦点，无需再点“显示”。在标题上下滑打开标签页面板（宽布局下为侧边栏），上滑收起键盘。到工作区两端即止。聊天的纵向滚动和文字选择保持不变。</string>
 
-    <string name="hide_help">只有标签页面板和侧边栏会隐藏行，列表下方一行会显示隐藏了多少，并带有“显示”。搜索仍能找到它们。需要你的标签页从不隐藏。手机标签页栏、标签页 n/N、代理和通知始终计入每个标签页。</string>
     <string name="terminal_suggestions">终端中的键盘建议</string>
     <string name="section_extra_keys">额外按键</string>
     <string name="show_extra_keys">显示额外按键行</string>
@@ -144,13 +124,8 @@
         <item quantity="other">已隐藏 %d 个</item>
     </plurals>
     <string name="section_composer_menu">输入框 + 菜单</string>
-    <string name="section_sheet_sections">标签页面板和侧边栏</string>
     <string name="controls_move_up">将 %1$s 上移</string>
     <string name="controls_keeps_insert">保证“插入（不按 Enter）”可用。要隐藏它，请先显示另一个。</string>
-    <string name="controls_places">位置（已固定和最近）</string>
-    <string name="controls_filters">状态筛选</string>
-    <string name="controls_filters_help">隐藏时，标签页列表始终显示“全部”。</string>
-    <string name="controls_fixed">此处不能隐藏发送、聊天 | 终端和搜索。排序选择器在列表视图和侧边栏中始终显示。“插入（不按 Enter）”保留在 + 菜单或大编辑器中。</string>
     <string name="composer_portrait_reaches_send">%1$s。竖屏时窗格有 12 行</string>
     <string name="terminal_pane_no_room">此窗格没有可显示的行：Herdr 的边框占满了整个终端</string>
     <string name="terminal_pane_no_room_portrait">%1$s。竖屏时可以显示</string>

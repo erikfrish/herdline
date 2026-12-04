@@ -1,34 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- TB1: the phone Tabs overview and its pane picker. -->
 <resources>
-    <string name="overview_title">Tabs</string>
     <!-- Header totals beside the host: %1$s the tab count, %2$s the workspace count. -->
-    <string name="overview_counts">%1$s in %2$s</string>
-    <plurals name="overview_tabs">
-        <item quantity="one">%d tab</item>
-        <item quantity="other">%d tabs</item>
-    </plurals>
-    <plurals name="overview_workspaces">
-        <item quantity="one">%d workspace</item>
-        <item quantity="other">%d workspaces</item>
-    </plurals>
-    <string name="overview_current">Current</string>
-    <string name="overview_current_spoken">current tab</string>
-    <string name="overview_tab_n">Tab %1$d</string>
     <string name="overview_ws_suffix">%1$s #%2$d</string>
-    <string name="overview_matched">%1$d of %2$d panes</string>
-    <string name="overview_linked_worktree">linked worktree</string>
-    <string name="overview_none_match">No tabs match</string>
-    <string name="overview_clear">Clear filters</string>
     <string name="overview_open">Open</string>
-    <string name="overview_choose_pane">Choose pane</string>
-    <string name="picker_whole_tab">Whole tab</string>
-    <string name="picker_whole_tab_sub">Opens Tab %1$d on the pane Herdr focuses there</string>
-    <string name="picker_panes">Panes</string>
-    <string name="picker_matches">Matches</string>
-    <string name="picker_focused">Focused</string>
-    <string name="picker_shell">Shell</string>
-    <string name="overview_current_ws_spoken">current workspace</string>
-    <string name="rails_position">%1$d of %2$d</string>
-    <string name="rails_no_tabs">No tabs</string>
 </resources>

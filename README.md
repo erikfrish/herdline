@@ -31,8 +31,8 @@ moment no longer waits until you are back at your desk.
 - **All your hosts, over SSH.** Several hosts attached at once, jump hosts,
   device or imported keys, `~/.ssh/config` import. No relay, no account.
 - **Told when an agent needs you.** Android notifications for "needs input" and
-  "finished" while Herdline holds a link to the host, plus an Agents screen
-  sorted by who needs you now.
+  "finished" while Herdline holds a link to the host, plus a **Needs you** list at the top
+  of the navigation drawer.
 - **Safe on a bad connection.** Drafts are kept per pane across restarts and
   reconnects, and are never sent automatically.
 - Workspaces, tabs and split panes as Herdr lays them out; image and file

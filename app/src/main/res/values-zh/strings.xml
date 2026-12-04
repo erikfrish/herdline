@@ -145,8 +145,6 @@
     <string name="new_workspace_created">工作区 %1$s 已创建。</string>
     <string name="new_workspace_open">打开</string>
     <string name="new_tab">新建标签页</string>
-    <string name="new_tab_in">在 %1$s 中新建标签页</string>
-    <string name="new_tab_choose">新建标签页，选择工作区</string>
     <string name="tab_name">名称</string>
     <string name="tab_name_hint">留空则自动编号</string>
     <string name="create">创建</string>
@@ -466,29 +464,6 @@
     <string name="ingress_promote_gone">未引导：它已离开队列。</string>
     <string name="ingress_promote_failed">无法引导：它可能仍作为后续消息在等待。</string>
     <string name="ingress_queue_asking">正在询问代理…</string>
-    <string name="dest_agents">代理</string>
-    <string name="agents_none_match">没有匹配的代理。</string>
-    <string name="inbox_no_hosts">未连接主机。已连接主机上的代理会显示在这里。</string>
-    <string name="scope_all">全部工作区</string>
-    <string name="scope_gone">已关闭的工作区</string>
-    <string name="scope_gone_note">你选择的工作区已关闭。</string>
-    <string name="scope_show_all">显示全部工作区</string>
-    <string name="scope_button">工作区筛选，%1$s</string>
-    <string name="scope_choose">选择</string>
-    <string name="scope_on_host">%1$s · %2$s</string>
-    <plurals name="scope_agents">
-        <item quantity="other">%2$s上的 %1$d 个代理</item>
-    </plurals>
-    <plurals name="scope_hosts">
-        <item quantity="other">%d 台主机</item>
-    </plurals>
-    <string name="agents_loading">正在加载代理…</string>
-    <plurals name="scope_ws_agents">
-        <item quantity="other">#%2$d · %1$d 个代理</item>
-    </plurals>
-    <plurals name="scope_item_spoken">
-        <item quantity="other">%2$s，位于 %3$s，%1$d 个代理</item>
-    </plurals>
     <!-- CT-1 (design/CHAT-TARGET.md) -->
     <string name="chat_reading_here">正在此处阅读</string>
     <string name="chat_on_desktop">桌面焦点</string>

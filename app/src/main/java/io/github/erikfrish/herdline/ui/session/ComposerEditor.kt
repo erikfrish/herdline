@@ -77,7 +77,7 @@ import io.github.erikfrish.herdline.ui.chat.tsp.field
 import io.github.erikfrish.herdline.ui.chat.tsp.rememberTspColors
 import io.github.erikfrish.herdline.ui.components.ConfirmDialog
 import io.github.erikfrish.herdline.ui.components.NoticeAction
-import io.github.erikfrish.herdline.ui.inbox.hostLabels
+import io.github.erikfrish.herdline.ui.places.hostLabels
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 

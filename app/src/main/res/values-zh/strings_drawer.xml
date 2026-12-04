@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="drawer_menu">菜单</string>
+    <string name="drawer_menu_needs">菜单，%1$s</string>
+    <string name="drawer_jump">跳转到代理或 shell</string>
+    <string name="drawer_needs_you">需要你</string>
+    <string name="drawer_no_hosts">还没有主机。添加一个开始使用。</string>
+    <string name="drawer_not_connected">未连接</string>
+    <string name="drawer_nothing">没有匹配项。</string>
+    <string name="drawer_no_workspaces">暂无工作区。</string>
+    <string name="host_actions">主机操作，%1$s</string>
+    <string name="tab_actions">标签页操作，%1$s</string>
+    <string name="drawer_collapse">折叠</string>
+    <string name="drawer_expand">展开</string>
+    <string name="drawer_hosts">主机</string>
+    <string name="session_none">没有打开的会话。打开菜单选择主机。</string>
+    <string name="drawer_open_tab">打开</string>
+</resources>

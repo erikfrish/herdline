@@ -18,11 +18,6 @@
     <string name="accent_node">Each host\'s colour</string>
     <string name="accent_help">Tints the app and every session. Without a choice, a session wears its host\'s colour.</string>
     <string name="accent_dynamic_help">Overrides the wallpaper\'s colour. Choose “Each host\'s colour” to follow it.</string>
-    <string name="layout_mode">Session layout</string>
-    <string name="layout_auto">Auto</string>
-    <string name="layout_compact">Drawer</string>
-    <string name="layout_wide">Sidebar</string>
-    <string name="layout_help">Auto keeps Herdr\'s sidebar beside the terminal on tablets and unfolded phones. Its ‹ button folds it to a rail of workspaces.</string>
 
     <string name="section_gestures">Gestures</string>
     <string name="header_gestures">Navigation swipes</string>
@@ -32,22 +27,7 @@
     <string name="tab_strip_help">A row of tabs under the session header. Hidden, switch tabs from the title or by swiping the header.</string>
     <string name="header_gestures_help">Swipe left or right in Chat or on the workspace/tab title to change tabs. A tab choice moves host focus with it; no separate Show is needed. On the title, swipe down for Tabs (the sidebar on wide layouts), or up to hide the keyboard. Tabs stop at workspace ends. Chat vertical scrolling and text selection stay unchanged.</string>
 
-    <string name="section_tabs_list">Tabs list</string>
-    <string name="start_filter">Start with filter</string>
-    <string name="start_filter_needs_you">Needs input</string>
-    <string name="start_filter_working">Working</string>
-    <string name="start_filter_help">The Tabs sheet and sidebar open on this filter each time, and Agents when it opens. Tapping a chip there changes only that open list.</string>
-    <string name="start_filter_ready">Done or idle</string>
-    <string name="tabs_view">Tabs view</string>
-    <string name="tabs_view_list">List</string>
-    <string name="tabs_view_columns">Two columns</string>
-    <string name="tabs_view_rails">Workspace rails</string>
     <!-- The Tabs sheet's view chooser; %1$s is the current view. -->
-    <string name="tabs_view_value">View: %1$s</string>
-    <string name="tabs_view_help">The Tabs sheet opens as the list, as a compact two-column list, or as one row of tabs per workspace that scrolls sideways. Two columns falls back to one when large fonts would make them unreadable.</string>
-    <string name="hide_shells">Hide shell tabs</string>
-    <string name="hide_idle_done">Hide idle and done agents</string>
-    <string name="hide_help">Only the Tabs sheet and sidebar hide rows, and a line under the list shows how many, with Show. Search still finds them. A tab that needs you is never hidden. The phone tab row, Tabs n/N, Agents and notifications always count every tab.</string>
     <string name="terminal_suggestions">Keyboard suggestions in the terminal</string>
     <string name="terminal_suggestions_help">Off, the terminal asks the keyboard for plain keys. On, it offers words and corrections; a picked correction replaces its word in the pane.</string>
 
@@ -158,13 +138,8 @@
         <item quantity="other">%d hidden</item>
     </plurals>
     <string name="section_composer_menu">Composer + menu</string>
-    <string name="section_sheet_sections">Tabs sheet and sidebar</string>
     <string name="controls_move_up">Move %1$s up</string>
     <string name="controls_keeps_insert">Keeps Insert without Enter reachable. Show the other one first to hide this.</string>
-    <string name="controls_places">Places (pinned and recent)</string>
-    <string name="controls_filters">Status filters</string>
-    <string name="controls_filters_help">While hidden, the Tabs list always shows All.</string>
-    <string name="controls_fixed">Send, Chat | Terminal and Search cannot be hidden here. The order selector stays visible in List and the sidebar. Insert without Enter stays in the + menu or inside the larger editor.</string>
     <string name="composer_hide_keyboard">Hide keyboard</string>
     <string name="composer_portrait_reaches_send">%1$s. Portrait gives the pane 12 rows</string>
     <string name="terminal_pane_no_room">No row left for this pane: Herdr\'s border takes the whole terminal</string>

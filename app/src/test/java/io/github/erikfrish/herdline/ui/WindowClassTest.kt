@@ -1,6 +1,5 @@
 package io.github.erikfrish.herdline.ui
 
-import io.github.erikfrish.herdline.data.LayoutMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -42,15 +41,6 @@ class WindowClassTest {
     @Test
     fun the_first_measure_is_never_held() {
         assertEquals(WindowClass.Compact, heldWindowClass(WindowClass.Compact, null, imeVisible = true))
-    }
-
-    @Test
-    fun the_session_sidebar_follows_the_user_then_the_window() {
-        assertTrue(sessionSidebar(LayoutMode.Wide, WindowClass.Compact))
-        assertFalse(sessionSidebar(LayoutMode.Compact, WindowClass.Expanded))
-        assertTrue(sessionSidebar(LayoutMode.Auto, WindowClass.Expanded))
-        // Medium keeps the root rail but not the session sidebar.
-        assertFalse(sessionSidebar(LayoutMode.Auto, WindowClass.Medium))
     }
 
     @Test

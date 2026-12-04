@@ -74,17 +74,6 @@ class UnseenTabsTest {
     private val ws = Workspace("w1", 1, "lab", null, null, null, null, false, "t5", true, AgentStatus.Idle)
 
     @Test
-    fun onlyAChangedTabsRowCarriesTheMarkNeverAPaneRowOfIt() {
-        val t6 = tab("t6", AgentStatus.Done)
-        val unseen = setOf("t6")
-        assertTrue(SwitchTarget.TabRow(ws, t6, panes = 1).changedIn(unseen))
-        assertFalse(SwitchTarget.TabRow(ws, tab("t5", AgentStatus.Done), panes = 1).changedIn(unseen))
-        assertFalse(SwitchTarget.PaneRow(ws, t6, Pane("p6", "w1", "t6", null, null, false), agent = null).changedIn(unseen))
-        // Selecting t6 empties the set (nextUnseen), and the row's mark goes with it.
-        assertFalse(SwitchTarget.TabRow(ws, t6, panes = 1).changedIn(emptySet()))
-    }
-
-    @Test
     fun aChangedRowSaysChangedFirstThenItsOtherStates() {
         assertEquals("changed, On desktop, Done", changedFirst("changed", listOf("On desktop", "Done")))
         assertEquals("changed", changedFirst("changed", listOf(null, null)))

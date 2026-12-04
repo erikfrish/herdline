@@ -123,8 +123,6 @@ import io.github.erikfrish.herdline.ui.theme.rememberDynamicTokens
 import io.github.erikfrish.herdline.ui.theme.terminalScheme
 import io.github.erikfrish.herdline.ui.theme.palette
 import io.github.erikfrish.herdline.ui.components.NodeColorNames
-import io.github.erikfrish.herdline.data.LayoutMode
-import io.github.erikfrish.herdline.data.TargetOrder
 import kotlinx.coroutines.launch
 
 /** Shown in every font preview: letters that differ between fonts, then Nerd Font icons. */
@@ -158,17 +156,8 @@ private fun SettingsSection.summaryText(settings: Settings, fontName: String, ve
     ).joinToString(" · ")
     SettingsSection.Terminal ->
         stringResource(R.string.summary_terminal_value, fontName, settings.fontSize.toInt(), settings.terminalScheme(LocalThemeTokens.current.dark).name)
-    SettingsSection.Layout -> listOf(
-        stringResource(when (settings.layoutMode) {
-            LayoutMode.Auto -> R.string.layout_auto
-            LayoutMode.Compact -> R.string.layout_compact
-            LayoutMode.Wide -> R.string.layout_wide
-        }),
-        stringResource(when (settings.targetOrder) {
-            TargetOrder.Workspace -> R.string.order_workspace
-            TargetOrder.LastActivity -> R.string.order_last_activity
-        }),
-    ).joinToString(" · ")
+    SettingsSection.Layout -> stringResource(R.string.tab_strip) + ": " +
+        stringResource(if (settings.showTabStrip) R.string.tab_strip_show else R.string.tab_strip_hide)
     SettingsSection.Notifications -> listOfNotNull(
         R.string.notify_short_attention.takeIf { settings.notifyAttention },
         R.string.notify_short_done.takeIf { settings.notifyDone },

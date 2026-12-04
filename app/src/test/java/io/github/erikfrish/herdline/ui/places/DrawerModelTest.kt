@@ -1,0 +1,142 @@
+package io.github.erikfrish.herdline.ui.places
+
+import io.github.erikfrish.herdline.core.Agent
+import io.github.erikfrish.herdline.core.AgentStatus
+import io.github.erikfrish.herdline.core.Pane
+import io.github.erikfrish.herdline.core.ShellView
+import io.github.erikfrish.herdline.core.Tab
+import io.github.erikfrish.herdline.core.Workspace
+import io.github.erikfrish.herdline.data.Node
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DrawerModelTest {
+    private val lab = Node(id = "a", name = "lab", address = "192.0.2.1", user = "u")
+    private val other = Node(id = "b", name = "talos", address = "192.0.2.2", user = "u")
+    private val twin = Node(id = "c", name = "lab", address = "192.0.2.3", user = "u")
+
+    /** A tab with one pane per entry; a null status is a shell. [seq] orders state changes. */
+    private data class T(val label: String, val panes: List<AgentStatus?>, val seq: Long = 0)
+
+    private fun view(vararg spaces: Pair<String, List<T>>, boot: String = "boot"): ShellView {
+        val workspaces = mutableListOf<Workspace>()
+        val tabs = mutableListOf<Tab>()
+        val panes = mutableListOf<Pane>()
+        val agents = mutableListOf<Agent>()
+        spaces.forEachIndexed { w, (name, list) ->
+            val ws = "w$w"
+            workspaces += Workspace(ws, w + 1, name, null, null, null, null, false, "", false, AgentStatus.Idle)
+            list.forEachIndexed { t, spec ->
+                val tab = "$ws-t$t"
+                // Herdr's own tab status is not what the model reads: panes are.
+                tabs += Tab(tab, ws, t + 1, spec.label, false, false, AgentStatus.Idle)
+                spec.panes.forEachIndexed { p, status ->
+                    val pane = "$tab-p$p"
+                    panes += Pane(pane, ws, tab, null, "/work/${spec.label}", false)
+                    if (status != null) agents += Agent(pane, ws, tab, null, "omp", "task ${spec.label}$p", status, false, spec.seq)
+                }
+            }
+        }
+        return ShellView(1, boot, null, null, null, null, workspaces, tabs, panes, agents)
+    }
+
+    private fun model(vararg hosts: Pair<Node, ShellView?>, offline: Set<String> = emptySet()) =
+        placesModel(hosts.map { (node, view) -> HostInput(node, view, node.id in offline) })
+
+    private fun rows(
+        m: PlacesModel, idle: List<PlaceHost> = emptyList(), here: Here? = null, folds: DrawerFolds = DrawerFolds(), query: String = "",
+    ) = drawerRows(m, idle, here, folds, query)
+
+    private val one = model(lab to view("api" to listOf(T("a", listOf(AgentStatus.Idle)), T("b", listOf(AgentStatus.Working)))))
+
+    @Test
+    fun oneHostHasNoHostHeaderAndEndsWithNewWorkspace() {
+        val r = rows(one)
+        assertTrue(r.none { it is DrawerRow.Host })
+        assertEquals(listOf("Space", "Tab", "Tab", "NewTab", "NewWorkspace"), r.map { it::class.simpleName })
+    }
+
+    @Test
+    fun severalHostsEachGetAGroupHeaderAndNoNewWorkspaceRow() {
+        val m = model(lab to view("api" to listOf(T("a", listOf(AgentStatus.Idle)))), other to view("web" to listOf(T("b", listOf(AgentStatus.Idle)))))
+        val r = rows(m)
+        assertEquals(listOf("a", "b"), r.filterIsInstance<DrawerRow.Host>().map { it.host.nodeId })
+        assertTrue(r.none { it is DrawerRow.NewWorkspace })
+    }
+
+    @Test
+    fun aSavedHostWithoutAConnectionJoinsTheGroupsAndCountsTowardTheHostHeader() {
+        val r = rows(one, idle = listOf(idleHost(other, "talos")))
+        val hosts = r.filterIsInstance<DrawerRow.Host>()
+        assertEquals(listOf(true, false), hosts.map { it.attached })
+        assertTrue(r.any { it is DrawerRow.Note && !it.attached })
+    }
+
+    @Test
+    fun needsYouLeadsOnlyWhenSomethingAsksAndListsAgentsFromEveryHost() {
+        assertTrue(rows(one).none { it is DrawerRow.NeedsHeader })
+        val m = model(
+            lab to view("api" to listOf(T("a", listOf(AgentStatus.Blocked)))),
+            other to view("web" to listOf(T("b", listOf(AgentStatus.Blocked, AgentStatus.Working)))),
+        )
+        val r = rows(m)
+        assertEquals(DrawerRow.NeedsHeader(2), r.first())
+        assertEquals(listOf("a", "b"), r.filterIsInstance<DrawerRow.Needs>().map { it.leaf.nodeId })
+    }
+
+    @Test
+    fun foldedHostsAndWorkspacesListNothingUnderThem() {
+        val m = model(lab to view("api" to listOf(T("a", listOf(AgentStatus.Idle)))), other to view("web" to listOf(T("b", listOf(AgentStatus.Idle)))))
+        val hostFolded = rows(m, folds = DrawerFolds(hosts = setOf("a")))
+        assertEquals(1, hostFolded.count { it is DrawerRow.Tab })
+        assertTrue(hostFolded.filterIsInstance<DrawerRow.Host>().first { it.host.nodeId == "a" }.collapsed)
+        val spaceFolded = rows(one, folds = DrawerFolds(spaces = setOf("a:w0")))
+        assertEquals(listOf("Space"), spaceFolded.map { it::class.simpleName }.filter { it == "Space" || it == "Tab" })
+    }
+
+    @Test
+    fun panesShowOnlyUnderASplitTabThatHoldsHereOrAsksOrWasOpened() {
+        val m = model(lab to view("w" to listOf(T("split", listOf(AgentStatus.Idle, null)), T("solo", listOf(AgentStatus.Idle)))))
+        assertTrue(rows(m).none { it is DrawerRow.Pane })
+        val pane = m.hosts.single().spaces.single().tabs[0].panes[1].id
+        val here = rows(m, here = Here("a", pane))
+        assertEquals(2, here.count { it is DrawerRow.Pane })
+        assertTrue(here.filterIsInstance<DrawerRow.Pane>().single { it.pane.id == pane }.current)
+        // By hand wins over the default, both ways.
+        assertEquals(2, rows(m, folds = DrawerFolds(tabs = mapOf("a:w0-t0" to true))).count { it is DrawerRow.Pane })
+        assertTrue(rows(m, here = Here("a", pane), folds = DrawerFolds(tabs = mapOf("a:w0-t0" to false))).none { it is DrawerRow.Pane })
+        val asking = model(lab to view("w" to listOf(T("split", listOf(AgentStatus.Blocked, null)))))
+        assertEquals(2, rows(asking).count { it is DrawerRow.Pane })
+    }
+
+    @Test
+    fun theCurrentTabIsMarkedOnceAndOnlyWhenItsPanesAreHidden() {
+        val pane = one.hosts.single().spaces.single().tabs[1].panes.single().id
+        val tabs = rows(one, here = Here("a", pane)).filterIsInstance<DrawerRow.Tab>()
+        assertEquals(listOf(false, true), tabs.map { it.current })
+    }
+
+    @Test
+    fun aQueryReplacesTheTreeWithJumpResultsAcrossHosts() {
+        val m = model(lab to view("api" to listOf(T("build", listOf(AgentStatus.Working)))), other to view("web" to listOf(T("deploy", listOf(AgentStatus.Blocked)))))
+        assertEquals(listOf("deploy"), rows(m, query = "talos").filterIsInstance<DrawerRow.Found>().map { it.leaf.tab })
+        assertEquals(2, rows(m, query = "omp").filterIsInstance<DrawerRow.Found>().size)
+        assertEquals(listOf(DrawerRow.NothingFound), rows(m, query = "zzz"))
+        assertFalse(rows(m, query = "omp").any { it is DrawerRow.Host })
+    }
+
+    @Test
+    fun noHostsAtAllSaysSo() {
+        assertEquals(listOf(DrawerRow.NoHosts), rows(model()))
+    }
+
+    @Test
+    fun theDrawerOpensAtAHostsGroup() {
+        val m = model(lab to view("api" to listOf(T("a", listOf(AgentStatus.Blocked)))), other to view("web" to listOf(T("b", listOf(AgentStatus.Idle)))))
+        val r = rows(m)
+        assertEquals(r.indexOfFirst { it is DrawerRow.Host && it.host.nodeId == "b" }, r.hostIndex("b"))
+        assertEquals(0, r.hostIndex("missing"))
+    }
+}

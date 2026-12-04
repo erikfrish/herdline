@@ -8,11 +8,10 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalConfiguration
-import io.github.erikfrish.herdline.data.LayoutMode
 
 /**
- * Material's window classes, one rule for the whole app: the root bar or
- * rail and the session sidebar both read it, so their thresholds never
+ * Material's window classes, one rule for the whole app: the session
+ * (Expanded: pane toolbar and the centered Chat column) reads it, so their thresholds never
  * disagree (COLLIE row 5).
  */
 enum class WindowClass { Compact, Medium, Expanded }
@@ -36,13 +35,6 @@ fun windowClass(widthDp: Int, heightDp: Int): WindowClass = when {
  */
 fun heldWindowClass(measured: WindowClass, previous: WindowClass?, imeVisible: Boolean): WindowClass =
     if (imeVisible && previous != null && previous > measured) previous else measured
-
-/** Whether a session keeps Herdr's sidebar (open or as a rail): the user's choice, else the window. */
-fun sessionSidebar(mode: LayoutMode, window: WindowClass): Boolean = when (mode) {
-    LayoutMode.Wide -> true
-    LayoutMode.Compact -> false
-    LayoutMode.Auto -> window == WindowClass.Expanded
-}
 
 /** The narrowest side composer: its one-line field beside 48 dp targets. */
 internal const val SIDE_COMPOSER_MIN_DP = 280

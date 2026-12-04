@@ -19,17 +19,8 @@ internal const val CHAT_COMPOSER_COLUMN_DP = CHAT_COLUMN_DP - 8
 /** The transcript's prose width in that column: its 16 dp gutters each side. */
 internal const val CHAT_PROSE_WIDE_DP = CHAT_COLUMN_DP - 32
 
-/**
- * What the session header still carries. Beside an open sidebar, the sidebar
- * is the one tab switcher and its own collapse control the way back: the
- * header drops ←, the ▾ and the tab strip; folded, they return.
- */
-internal data class HeaderChrome(val up: Boolean, val tabStrip: Boolean, val placeChevron: Boolean)
-
-internal fun headerChrome(wide: Boolean, sidebarOpen: Boolean, tabStripSetting: Boolean): HeaderChrome {
-    val sidebarSwitches = wide && sidebarOpen
-    return HeaderChrome(up = !sidebarSwitches, tabStrip = tabStripSetting && !sidebarSwitches, placeChevron = !sidebarSwitches)
-}
+/** A pane the drawer asked the session on screen to go to; [tab] when it was picked as a tab. */
+data class PaneRequest(val pane: String, val tab: String?, val seq: Int)
 
 /**
  * What TerminalView takes as its window (its `windowKey`): a new key refits

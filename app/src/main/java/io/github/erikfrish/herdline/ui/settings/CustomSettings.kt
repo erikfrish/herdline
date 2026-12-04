@@ -95,18 +95,11 @@ import io.github.erikfrish.herdline.data.Density
 import io.github.erikfrish.herdline.data.IconVariant
 import io.github.erikfrish.herdline.data.drawableRes
 import io.github.erikfrish.herdline.data.labelRes
-import io.github.erikfrish.herdline.data.HomeVariant
-import io.github.erikfrish.herdline.data.LayoutMode
 import io.github.erikfrish.herdline.data.LockDetail
 import io.github.erikfrish.herdline.data.Settings
 import io.github.erikfrish.herdline.data.SettingsStore
-import io.github.erikfrish.herdline.data.SheetSection
-import io.github.erikfrish.herdline.data.SheetSections
-import io.github.erikfrish.herdline.data.StartFilter
 import io.github.erikfrish.herdline.data.hiddenCount
-import io.github.erikfrish.herdline.data.TargetOrder
 import io.github.erikfrish.herdline.data.ThemeMode
-import io.github.erikfrish.herdline.data.TabsView
 import io.github.erikfrish.herdline.service.NoteContent
 import io.github.erikfrish.herdline.service.NoteTexts
 import io.github.erikfrish.herdline.service.ResourceTexts
@@ -184,37 +177,11 @@ internal fun LazyListScope.layoutSettings(store: SettingsStore, settings: Settin
     item {
         Group {
             Choice(
-                stringResource(R.string.layout_mode),
-                listOf(stringResource(R.string.layout_auto), stringResource(R.string.layout_compact), stringResource(R.string.layout_wide)),
-                LayoutMode.entries.indexOf(settings.layoutMode),
-                help = stringResource(R.string.layout_help),
-            ) { index -> store.update { it.copy(layoutMode = LayoutMode.entries[index]) } }
-            GlassDivider()
-            Choice(
-                stringResource(R.string.order_title),
-                listOf(stringResource(R.string.order_workspace), stringResource(R.string.order_last_activity)),
-                TargetOrder.entries.indexOf(settings.targetOrder),
-                help = stringResource(R.string.order_help),
-            ) { index -> store.update { it.copy(targetOrder = TargetOrder.entries[index]) } }
-            GlassDivider()
-            Choice(
                 stringResource(R.string.tab_strip),
                 listOf(stringResource(R.string.tab_strip_show), stringResource(R.string.tab_strip_hide)),
                 if (settings.showTabStrip) 0 else 1,
                 help = stringResource(R.string.tab_strip_help),
             ) { index -> store.update { it.copy(showTabStrip = index == 0) } }
-            GlassDivider()
-            ChipChoice(
-                stringResource(R.string.home_variant),
-                listOf(
-                    stringResource(R.string.home_variant_current),
-                    stringResource(R.string.home_variant_agents_places),
-                    stringResource(R.string.home_variant_board),
-                    stringResource(R.string.home_variant_one_list),
-                ),
-                HomeVariant.entries.indexOf(settings.homeVariant),
-                help = stringResource(R.string.home_variant_help),
-            ) { index -> store.update { it.copy(homeVariant = HomeVariant.entries[index]) } }
         }
     }
     item { SectionHeader(stringResource(R.string.section_gestures)) }
@@ -225,33 +192,9 @@ internal fun LazyListScope.layoutSettings(store: SettingsStore, settings: Settin
             }
         }
     }
-    item { SectionHeader(stringResource(R.string.section_tabs_list)) }
-    item {
-        Group {
-            ChipChoice(
-                stringResource(R.string.start_filter),
-                listOf(stringResource(R.string.filter_all), stringResource(R.string.start_filter_needs_you), stringResource(R.string.start_filter_working), stringResource(R.string.start_filter_ready)),
-                StartFilter.entries.indexOf(settings.startFilter),
-                help = stringResource(R.string.start_filter_help),
-            ) { index -> store.update { it.copy(startFilter = StartFilter.entries[index]) } }
-            GlassDivider()
-            ChipChoice(
-                stringResource(R.string.tabs_view),
-                listOf(stringResource(R.string.tabs_view_list), stringResource(R.string.tabs_view_columns), stringResource(R.string.tabs_view_rails)),
-                TabsView.entries.indexOf(settings.tabsView),
-                help = stringResource(R.string.tabs_view_help),
-            ) { index -> store.update { it.copy(tabsView = TabsView.entries[index]) } }
-            GlassDivider()
-            Toggle(stringResource(R.string.hide_shells), null, settings.hideShells) { on -> store.update { it.copy(hideShells = on) } }
-            GlassDivider()
-            Toggle(stringResource(R.string.hide_idle_done), null, settings.hideIdleDone) { on -> store.update { it.copy(hideIdleDone = on) } }
-            Box(Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) { Help(stringResource(R.string.hide_help), stringResource(R.string.section_tabs_list)) }
-        }
-    }
     item {
         Group(Modifier.padding(top = 16.dp)) {
-            val hidden = hiddenCount(settings.composerMenu, ComposerMenu.DEFAULT) +
-                hiddenCount(settings.sheetSections, SheetSections.DEFAULT)
+            val hidden = hiddenCount(settings.composerMenu, ComposerMenu.DEFAULT)
             ItemRow(
                 title = stringResource(R.string.controls_title),
                 detail = if (hidden == 0) stringResource(R.string.controls_all_shown) else pluralStringResource(R.plurals.controls_hidden, hidden, hidden),
@@ -311,19 +254,6 @@ internal fun ControlsScreen(app: HerdlineApp, onBack: () -> Unit, modifier: Modi
                     }
                 }
             }
-            item { SectionHeader(stringResource(R.string.section_sheet_sections)) }
-            item {
-                Group {
-                    SheetSection.entries.forEach { section ->
-                        Toggle(
-                            stringResource(section.label()),
-                            if (section == SheetSection.Filters) stringResource(R.string.controls_filters_help) else null,
-                            SheetSections.shows(settings.sheetSections, section),
-                        ) { store.update { it.copy(sheetSections = toggled(it.sheetSections, section.id)) } }
-                    }
-                    Box(Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) { Help(stringResource(R.string.controls_fixed), stringResource(R.string.section_sheet_sections)) }
-                }
-            }
             restoreSection(R.string.controls_title) { restoring = true }
         }
     }
@@ -334,7 +264,7 @@ internal fun ControlsScreen(app: HerdlineApp, onBack: () -> Unit, modifier: Modi
             confirm = stringResource(R.string.restore),
             onConfirm = {
                 restoring = false
-                store.update { it.copy(composerMenu = ComposerMenu.DEFAULT, sheetSections = SheetSections.DEFAULT) }
+                store.update { it.copy(composerMenu = ComposerMenu.DEFAULT) }
             },
             onDismiss = { restoring = false },
         )
@@ -346,11 +276,6 @@ private fun ComposerAction.label(): Int = when (this) {
     ComposerAction.LargerEditor -> R.string.composer_larger_editor
     ComposerAction.TerminalKeyboard -> R.string.composer_terminal_keyboard
     ComposerAction.Paste -> R.string.composer_paste_clipboard
-}
-
-private fun SheetSection.label(): Int = when (this) {
-    SheetSection.Places -> R.string.controls_places
-    SheetSection.Filters -> R.string.controls_filters
 }
 
 /** Keyboard suggestions, a Terminal setting: whether the terminal's keyboard offers words and corrections. */

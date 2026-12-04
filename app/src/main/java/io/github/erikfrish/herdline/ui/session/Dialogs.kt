@@ -49,6 +49,7 @@ import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.Connection
 import io.github.erikfrish.herdline.core.AgentLauncher
 import io.github.erikfrish.herdline.core.CreatedWorkspace
+import io.github.erikfrish.herdline.core.Workspace
 import io.github.erikfrish.herdline.core.WorkspaceCreate
 import io.github.erikfrish.herdline.core.WorkspaceCreateError
 import io.github.erikfrish.herdline.core.WorkspaceCreateException
@@ -492,3 +493,22 @@ private fun RenameDialog(title: String, initial: String, onDone: () -> Unit, onR
         dismissButton = { TextButton(onClick = onDone) { Text(stringResource(android.R.string.cancel)) } },
     )
 }
+
+/**
+ * Each workspace's `#n` among those sharing its label, in Herdr's order;
+ * absent for a label only one workspace has.
+ */
+internal fun workspaceSuffixes(workspaces: List<Workspace>): Map<String, Int> {
+    val byLabel = workspaces.groupBy { it.label }
+    return buildMap {
+        for (same in byLabel.values) {
+            if (same.size < 2) continue
+            same.forEachIndexed { index, workspace -> put(workspace.id, index + 1) }
+        }
+    }
+}
+
+/** A workspace's name for a header or a row line: its label, with `#n` when another workspace shares it. */
+@Composable
+internal fun workspaceName(workspace: Workspace, suffix: Int?): String =
+    suffix?.let { stringResource(R.string.overview_ws_suffix, workspace.label, it) } ?: workspace.label

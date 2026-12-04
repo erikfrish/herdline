@@ -156,19 +156,6 @@ import io.github.erikfrish.herdline.data.Node
 import io.github.erikfrish.herdline.data.PaneModes
 import io.github.erikfrish.herdline.data.SessionKey
 import io.github.erikfrish.herdline.data.SessionPlace
-import io.github.erikfrish.herdline.data.SheetSection
-import io.github.erikfrish.herdline.data.SheetSections
-import io.github.erikfrish.herdline.data.TabsView
-import io.github.erikfrish.herdline.data.HomeVariant
-import io.github.erikfrish.herdline.ui.home.HomePanel
-import io.github.erikfrish.herdline.ui.home.HomeRail
-import io.github.erikfrish.herdline.ui.home.InboxBell
-import io.github.erikfrish.herdline.ui.home.PlacesSheet
-import io.github.erikfrish.herdline.ui.home.PromptHost
-import io.github.erikfrish.herdline.ui.home.rememberHomeCtx
-import io.github.erikfrish.herdline.ui.home.rememberHomeData
-import io.github.erikfrish.herdline.ui.home.rememberHomeUi
-import io.github.erikfrish.herdline.ui.home.stepAgent
 import io.github.erikfrish.herdline.data.composerDestination
 import io.github.erikfrish.herdline.data.modeRun
 import io.github.erikfrish.herdline.data.showsChat
@@ -178,6 +165,7 @@ import io.github.erikfrish.herdline.service.LockGate
 import io.github.erikfrish.herdline.service.NoteSurface
 import io.github.erikfrish.herdline.service.routeNote
 import io.github.erikfrish.herdline.ui.LocalWindowClass
+import io.github.erikfrish.herdline.ui.WindowClass
 import io.github.erikfrish.herdline.ui.chat.ChatMemories
 import io.github.erikfrish.herdline.ui.chat.ChatSessionFooter
 import io.github.erikfrish.herdline.ui.chat.ChatView
@@ -189,8 +177,7 @@ import io.github.erikfrish.herdline.ui.components.motionAllowed
 import io.github.erikfrish.herdline.ui.glass.GlassIconButton
 import io.github.erikfrish.herdline.ui.glass.GlassSnackbarHost
 import io.github.erikfrish.herdline.ui.glass.menuColor
-import io.github.erikfrish.herdline.ui.inbox.hostLabels
-import io.github.erikfrish.herdline.ui.sessionSidebar
+import io.github.erikfrish.herdline.ui.places.hostLabels
 import io.github.erikfrish.herdline.ui.sideComposerWidthDp
 import io.github.erikfrish.herdline.ui.terminal.ExtraKeysRow
 import io.github.erikfrish.herdline.ui.terminal.TerminalReadiness
@@ -251,12 +238,18 @@ fun SessionScreen(
     /** The notification asked for Chat on [focusPane]; it opens there when the pane has Chat. */
     focusChat: Boolean = false,
     onFocusPaneRead: () -> Unit,
+    /** The drawer picked a pane (or tab) of this host: read it here. */
+    request: PaneRequest?,
+    onRequestHandled: (PaneRequest) -> Unit,
     dark: Boolean,
+    /** The host was disconnected from this screen: the app shows it as a session with no link. */
     onLeave: () -> Unit,
-    /** Opens Settings above the session, from the session menu; Back returns here. */
-    onSettings: () -> Unit,
-    /** Opens [pane] of another attached host as its own session (a Home list's row on a host other than this one). */
-    onOpenPane: (nodeId: String, pane: String) -> Unit = { _, _ -> },
+    /** Opens the drawer, at this host when [host]. */
+    onMenu: (host: Boolean) -> Unit,
+    /** The ☰'s badge: what needs the user, on every host. */
+    needsYou: () -> Int,
+    /** Whether a swipe anywhere opens the drawer (Chat), or only the left edge (Terminal, which keeps its gestures). */
+    onSwipeMode: (anywhere: Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     // The bell's feedback goes through the screen's root view, so Chat and Terminal both feel it.
@@ -266,11 +259,6 @@ fun SessionScreen(
     val state by key(connection) { connection.state.collectAsState() }
     val view by key(connection) { connection.view.collectAsState() }
     val frame by key(connection) { connection.frame.collectAsState() }
-    var switcherOpen by remember { mutableStateOf(false) }
-    var query by rememberSaveable { mutableStateOf("") }
-    var filter by rememberSaveable { mutableStateOf(SwitcherFilter.All) }
-    val pins by app.targets.pins.collectAsState()
-    val recent by app.targets.recent.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     // Herdr's notifications and the host's problems, as the top banner (BN-1), one shown at a time.
     var banners by remember { mutableStateOf(BannerQueue()) }
@@ -354,10 +342,6 @@ fun SessionScreen(
     LaunchedEffect(imeVisible) { if (imeVisible) typedOnce = true }
     val node = connection.node
     val sessionKey = SessionKey(node.id, node.session)
-    // The Tabs overview's chosen workspace (TB1 §4): kept across closing the sheet, Grid ⇄ List and rotation.
-    var tabsScope by rememberSaveable(node.id, node.session) { mutableStateOf<String?>(null) }
-    // Rails' two scroll axes (F2 §5), the same way: never keyed by the view, a status or the view mode.
-    val railsScroll = rememberSaveable(node.id, node.session, saver = RailsScroll.Saver) { RailsScroll() }
     // The node's colour label marks this session: the bar under the tabs, the
     // selected tab, and the terminal cursor. A chosen app accent overrides it.
     val accent = sessionAccent(settings.accent, node.color)
@@ -416,8 +400,7 @@ fun SessionScreen(
     KeepScreenOn(settings.keepScreenOn)
     LaunchedEffect(settings.terminalSuggestions, terminal) { terminal?.keyboardSuggestions = settings.terminalSuggestions }
     // While the composer's field has the keyboard, the daemon's pane keeps its size so Send stays allowed;
-    // the Tabs sheet holds it too, for its whole life, so hiding the keyboard under it never grows the pane.
-    LaunchedEffect(composerField, imeVisible, switcherOpen, terminal) { terminal?.holdGrid = (composerField && imeVisible) || switcherOpen }
+    LaunchedEffect(composerField, imeVisible, terminal) { terminal?.holdGrid = composerField && imeVisible }
     // An unconfirmed delivery's pane is never resized while the agent takes it (S-4a).
     LaunchedEffect(receiptNotice, terminal) { terminal?.freezeRows = receiptNotice }
     LaunchedEffect(frame) { terminal?.frame = frame }
@@ -494,8 +477,6 @@ fun SessionScreen(
     )
     // A loss of a live screen: the strip, not the card, which keeps the states that need a decision.
     val lostLive = state is Connection.State.Disconnected && outage.wasLive
-
-    BackHandler { onLeave() }
 
     // The composer writes to the viewed pane while its draft is empty; written
     // text stays with its pane until the user moves it (see composerPane).
@@ -669,6 +650,7 @@ fun SessionScreen(
             presented = SessionPresentation(shown, pane.id, chatMode, chatProbed, chatMemory)
             if (entered && pendingTab == null && terminalOpening == null) {
                 app.targets.settled(sessionKey, SessionPlace(shown.boot, pane.tab, pane.id))
+                app.targets.viewed(node.id, pane.id)
             }
         }
     }
@@ -873,55 +855,21 @@ fun SessionScreen(
         if (index >= 0) available.getOrNull(index + step)?.let { chooseTab(it.id) }
     }
 
-    // Home variants (Settings › Layout › Home): the wide side panel and the ▾ sheet draw the same shared model as Home.
-    val homeVariant = settings.homeVariant
-    val home = homeVariant != HomeVariant.Current
-    val homeData = if (home) rememberHomeData(app) else null
-    var homePrompt by remember { mutableStateOf<Pair<String, Prompt>?>(null) }
-    val hereKey = focusedPane?.let { node.id to it }
+    /** A header or terminal swipe: the next tab. */
+    fun step(by: Int) = stepTab(by)
 
-    /** Goes to [paneId] of [nodeId]; a tab choice ([key] `t:…`) on this host keeps the pane remembered for the tab. */
-    fun homeGo(nodeId: String, paneId: String, key: String?) {
-        key?.let { app.targets.visited(nodeId, it) }
-        switcherOpen = false
-        when {
-            nodeId != node.id -> onOpenPane(nodeId, paneId)
-            key != null && key.startsWith("t:") -> chooseTab(key.removePrefix("t:"))
-            else -> choosePane(paneId)
-        }
+    // The drawer picked a pane or tab of this host: read it here, as a tap on its row in the old Tabs sheet did.
+    LaunchedEffect(request, ready) {
+        val asked = request ?: return@LaunchedEffect
+        if (!ready) return@LaunchedEffect
+        if (asked.tab != null) chooseTab(asked.tab) else choosePane(asked.pane)
+        onRequestHandled(asked)
     }
-
-    fun homePromptFor(nodeId: String, asked: Prompt) {
-        if (nodeId == node.id) prompt = asked else homePrompt = nodeId to asked
-    }
-
-    /** The Board's next (or previous) agent in board order, on any host. */
-    fun stepBoard(by: Int) {
-        val order = homeData?.order ?: return
-        val current = focusedPane?.let { "${node.id}\u0000$it" }
-        val next = stepAgent(order, current, by)
-        if (next == null || next.key == current) {
-            scope.launch { snackbar.showSnackbar(context.getString(R.string.home_next_agent_none)) }
-        } else {
-            homeGo(next.nodeId, next.pane.id, "p:" + next.pane.id)
-        }
-    }
-
-    /** A header or terminal swipe: the next tab, or on the Board the next agent. */
-    fun step(by: Int) = if (homeVariant == HomeVariant.Board && homeData != null) stepBoard(by) else stepTab(by)
-
     val navigationTarget = remember(node.id, node.session, view?.boot, workspace?.id, tab?.id, focusedPane, chatMode) { Any() }
     val navigationEnabled = settings.headerGestures && ready && !closed &&
         pendingTab == null && terminalOpening == null
-    val chatSwipes = if (navigationEnabled) Modifier.headerSwipes(
-        enabled = true, target = navigationTarget, horizontalOnly = true,
-    ) { swipe ->
-        when (swipe) {
-            HeaderSwipe.Left -> step(1)
-            HeaderSwipe.Right -> step(-1)
-            else -> Unit
-        }
-    } else Modifier
+    // Chat takes a drawer swipe anywhere (its sideways drags are the drawer's); Terminal keeps them and opens it from the edge.
+    LaunchedEffect(chatMode) { onSwipeMode(chatMode) }
 
     // A Terminal tab or workspace choice lands where Herdr puts the focus: that pane is then the one read here.
     LaunchedEffect(pendingTab, desktopPane) {
@@ -1127,72 +1075,25 @@ fun SessionScreen(
         }
     }
 
-    fun openSwitcher() {
-        // Each open starts on the saved filter; hidden chips always mean All, not a stale chip selection.
-        filter = if (SheetSections.shows(settings.sheetSections, SheetSection.Filters)) settings.startFilter.switcherFilter else SwitcherFilter.All
-        switcherOpen = true
+    /** ☰ opens the drawer at its top; the title's ▾ opens it at this host. */
+    fun openDrawer(atHost: Boolean) {
         // Held before the keyboard starts to go, not on the next effect pass.
         terminal?.holdGrid = true
         terminal?.hideKeyboard()
+        onMenu(atHost)
     }
 
-    fun toggleSidebar() {
-        app.settings.update { it.copy(sidebarOpen = !it.sidebarOpen) }
-    }
-
-    /** Goes where the user tapped, focuses it on Herdr, and remembers it as recent. */
-    fun go(target: SwitchTarget) {
-        when (target) {
-            is SwitchTarget.TabRow -> chooseTab(target.tab.id)
-            is SwitchTarget.PaneRow -> choosePane(target.pane.id)
-        }
-        app.targets.visited(node.id, target.key)
-        switcherOpen = false
-    }
-
-    val actions = SwitcherActions(
-        go = ::go,
-        workspace = { chooseWorkspace(it.id); switcherOpen = false },
-        pin = { app.targets.togglePin(node.id, it) },
-        newWorkspace = { prompt = Prompt.NewWorkspace(workspace?.id) },
-        newTab = { prompt = Prompt.NewTab(it.id) },
-        renameWorkspace = { prompt = Prompt.RenameWorkspace(it.id, it.label) },
-        closeWorkspace = { prompt = Prompt.CloseWorkspace(it.id, it.label) },
-        renameTab = { prompt = Prompt.RenameTab(it.id, it.label) },
-        closeTab = { prompt = Prompt.CloseTab(it.id, it.label) },
-    )
-    val switcher: @Composable (Modifier) -> Unit = { modifier ->
-        Switcher(
-            node = node,
-            view = view,
-            state = state,
-            accent = accent,
-            order = settings.targetOrder,
-            pins = pins[node.id].orEmpty(),
-            recent = recent[node.id].orEmpty(),
-            query = query,
-            onQuery = { query = it },
-            filter = filter,
-            onFilter = { filter = it },
-            actions = actions,
-            modifier = modifier,
-            here = focusedPane,
-            reading = chatMode,
-            unseen = unseenTabs,
-        )
-    }
 
     // Terminal wears its scheme's page to the screen edges; Chat wears the app's, so no strip of the
     // terminal page shows under the composer.
     val chromeColor = if (chatMode) MaterialTheme.colorScheme.background else Color(0xff000000 or scheme.background)
 
     BoxWithConstraints(Modifier.fillMaxSize().background(chromeColor)) {
-        // The app-wide window class, so this sidebar and the root rail never disagree.
-        val wide = sessionSidebar(settings.layoutMode, LocalWindowClass.current)
+        // Wide windows keep the drawer modal; only the pane toolbar and the centered Chat column change.
+        val wide = LocalWindowClass.current == WindowClass.Expanded
         // The session window in pixels, for the pane-row estimate (PaneRows.kt).
         val windowPx = constraints.maxWidth to constraints.maxHeight
         val windowWidth = maxWidth
-        LaunchedEffect(wide) { if (wide) switcherOpen = false }
         // A sideways phone typing: the keyboard leaves about 138 dp, which the status
         // bar, the merged header and the composer used up (lab.6 I2). While it is up,
         // the header and status bar step aside so the transcript or terminal keeps
@@ -1201,8 +1102,6 @@ fun SessionScreen(
         val typingShort = short && imeVisible
         // Hoisted so the terminal's window key sees the bar come or go (OBS-Z1).
         val paneBar = paneBarShown(typingShort, tab?.let { t -> view?.panesOf(t.id)?.size }, wide, chatMode)
-        // Beside the open sidebar it is the one tab switcher; the header keeps no second one (headerChrome).
-        val chrome = headerChrome(wide, settings.sidebarOpen, settings.showTabStrip)
         // Wide Chat: transcript, reply menus and composer share one centered column; Terminal stays full width.
         val chatColumn = if (wide && chatMode) CHAT_COLUMN_DP.dp else null
         val composerColumn = if (chatColumn != null) CHAT_COMPOSER_COLUMN_DP.dp else null
@@ -1219,38 +1118,10 @@ fun SessionScreen(
             }
             onDispose { if (typingShort) bars?.show(WindowInsetsCompat.Type.statusBars()) }
         }
-        // One tree for both layouts: the sidebar is added beside the same session
-        // column, so the terminal view, composer and drafts survive a resize.
-        val sidebarWidth = if (home) HomeSidebarWidth else SidebarWidth
-        val sidebarUi = if (home && wide) rememberHomeUi() else null
-        val sidebarCtx = if (homeData != null && sidebarUi != null) {
-            rememberHomeCtx(app, homeData, dense = true, accent = accent, here = hereKey, go = ::homeGo, prompt = ::homePromptFor)
-        } else null
         Row(Modifier.fillMaxSize()) {
-            if (wide) {
-                SessionSidebar(
-                    open = settings.sidebarOpen,
-                    workspaces = view?.workspaces.orEmpty(),
-                    onToggle = ::toggleSidebar,
-                    onWorkspace = actions.workspace,
-                    modifier = Modifier.width(if (settings.sidebarOpen) sidebarWidth else SidebarRailWidth).fillMaxHeight(),
-                    hostOffline = state is Connection.State.Disconnected,
-                    rail = if (homeData != null) ({ HomeRail(homeData.model, hereKey, ::homeGo) }) else null,
-                    topStart = if (homeData != null && sidebarUi != null && homeVariant == HomeVariant.OneList) {
-                        { InboxBell(homeData.model.needsYou) { sidebarUi.inbox.value = !sidebarUi.inbox.value } }
-                    } else null,
-                ) {
-                    if (homeData != null && sidebarCtx != null && sidebarUi != null) {
-                        HomePanel(homeVariant, sidebarCtx, homeData, sidebarUi, recent)
-                    } else {
-                        switcher(Modifier.fillMaxSize())
-                    }
-                }
-                Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
-            }
             Box(Modifier.weight(1f)) {
                 // Sideways and typing, the composer becomes a column beside the content (J2).
-                val sessionWidth = if (wide) windowWidth - (if (settings.sidebarOpen) sidebarWidth else SidebarRailWidth) - 1.dp else windowWidth
+                val sessionWidth = windowWidth
                 val sideComposer = sideComposerWidthDp(sessionWidth.value, typingShort)?.dp?.takeIf { !composerHidden }
                 // The terminal hears the column's height under the header as it is measured, before its own layout.
                 SessionColumn(sideComposer, Modifier.fillMaxSize().background(chromeColor).imePadding(), onRoom = { terminal?.chatRoomPx = it }, column = composerColumn) {
@@ -1267,15 +1138,7 @@ fun SessionScreen(
                                 .background(headerColor),
                         )
                             Column(Modifier.statusBarsPadding()) {
-                                val blocked = groups.agentsWith(AgentStatus.Blocked)
-                                val up = @Composable {
-                                    GlassIconButton(
-                                        Icons.AutoMirrored.Filled.ArrowBack,
-                                        stringResource(R.string.session_up),
-                                        onClick = onLeave,
-                                        modifier = Modifier.testTag("session:up"),
-                                    )
-                                }
+                                val up = @Composable { MenuButton(needsYou(), { openDrawer(false) }) }
                                 val title = workspace?.let { readableTitle(it.label) } ?: node.title
                                 // W10152: the header's line names the node, "lab · 2" when two share a name;
                                 // the full qualifier and the workspace (often a path) are spoken, not drawn.
@@ -1283,25 +1146,9 @@ fun SessionScreen(
                                 val hostName = hostLabels(hosts)[node.id] ?: node.title
                                 val shownHost = shortHostLabels(hosts)[node.id] ?: node.title
                                 val placeWhere = listOf(hostName, title).distinct().joinToString(", ")
-                                // Up, the workspace label, the tabs, what needs the user, the one
-                                // Chat | Terminal control, and ⋮ (Herdr actions, Settings, Disconnect).
-                                // The need-you count stays finite: past 99 it shows 99+, and TalkBack says the exact count.
-                                val needLabel = if (blocked.size > 99) "99+" else blocked.size.toString()
                                 val trailing = @Composable {
                                     // 4 dp gaps: at 308 dp ←, the place, the chip, the two 40 dp mode glyphs and ⋮ fit one row.
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        if (blocked.isNotEmpty()) {
-                                            // At least 48 dp: only its count can ellipsize, never ⋮ or Chat | Terminal.
-                                            AttentionChip(
-                                                needLabel,
-                                                AgentStatus.Blocked.color(),
-                                                "session:need_you",
-                                                spokenLabel = pluralStringResource(R.plurals.need_you_chip, blocked.size, blocked.size),
-                                                modifier = Modifier.weight(1f, fill = false).widthIn(min = 48.dp),
-                                            ) {
-                                                groups.nextNeedingInput(focusedPane)?.let(::go)
-                                            }
-                                        }
                                         if (headerMode != null && displayReading?.let { chatOnly(displayView, it) } != true) {
                                             ModeSwitch(chat = headerMode, chatAvailable = headerMode || chatPane != null, onMode = ::chooseMode)
                                         }
@@ -1328,8 +1175,6 @@ fun SessionScreen(
                                                 onDisconnect = { prompt = Prompt.Disconnect(node.title) },
                                                 // The strip can be hidden; the menu keeps a way to retry.
                                                 onReconnect = if (lostLive) ::retry else null,
-                                                onSettings = onSettings,
-                                                onNextAgent = if (homeVariant == HomeVariant.Board) ({ stepBoard(1) }) else null,
                                                 onWorksHere = focusedPane?.let { p -> view?.agentIn(p) }?.let { agent -> { harnessCard = HarnessCardKey(agent.pane, agent.agent) } },
                                             )
                                         }
@@ -1374,11 +1219,7 @@ fun SessionScreen(
                                 val heldElsewhere = held.isNotEmpty() && view?.let { v -> tabs.any { it.id != tab?.id && v.heldPaneOf(it.id, held) != null } } == true
                                 val changedElsewhere = unseenTabs.any { it != tab?.id }
                                 // Wide, the tap shows or hides the sidebar, so say which; settings is collected state, so it follows a toggle.
-                                val placeSpokenRes = when {
-                                    !wide -> R.string.session_place_spoken
-                                    settings.sidebarOpen -> R.string.session_place_spoken_wide_open
-                                    else -> R.string.session_place_spoken_wide
-                                }
+                                val placeSpokenRes = R.string.session_place_spoken
                                 val placeSpoken = buildString {
                                     append(if (at < 0) placeWhere else stringResource(placeSpokenRes, tabName, at + 1, tabs.size, placeWhere))
                                     // S2: the desktop's pane, said whole even where the line cuts it; both named by their tab, as the header shows them.
@@ -1424,9 +1265,7 @@ fun SessionScreen(
                                         HeaderSwipe.Left, HeaderSwipe.Right -> {
                                             step(if (swipe == HeaderSwipe.Left) 1 else -1)
                                         }
-                                        HeaderSwipe.Down -> if (wide) {
-                                            app.settings.update { it.copy(sidebarOpen = true) }
-                                        } else openSwitcher()
+                                        HeaderSwipe.Down -> openDrawer(true)
                                         HeaderSwipe.Up -> {
                                             keyboard?.hide()
                                             terminal?.hideKeyboard()
@@ -1451,8 +1290,8 @@ fun SessionScreen(
                                             halo = headerColor,
                                             spoken = placeSpoken,
                                             marks = placeMarks,
-                                            chevron = chrome.placeChevron,
-                                            onClick = if (wide) ::toggleSidebar else ::openSwitcher,
+                                            chevron = true,
+                                            onClick = { openDrawer(true) },
                                             onRename = tab?.let { t -> { prompt = Prompt.RenameTab(t.id, t.label) } },
                                             onClose = tab?.let { t -> { prompt = Prompt.CloseTab(t.id, t.label) } },
                                             modifier = modifier.then(headerGestures),
@@ -1462,18 +1301,18 @@ fun SessionScreen(
                                 if (typingShort) {
                                     // Nothing: the keyboard is up in a short window (see typingShort).
                                 } else {
-                                    // One row: ←, the place (tab ▾ over host), what needs you, Chat | Terminal, ⋮.
+                                    // One row: ☰, the place (tab ▾ over host), what needs you, Chat | Terminal, ⋮.
                                     // 56 dp; 48 in a short window, where the content keeps the height.
                                     Row(
                                         Modifier.fillMaxWidth().height(if (short) 48.dp else 56.dp).padding(horizontal = 6.dp).testTag("session:header"),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     ) {
-                                        if (chrome.up) up() else Spacer(Modifier.width(6.dp))
+                                        up()
                                         place(Modifier.weight(1f))
                                         trailing()
                                     }
-                                    if (chrome.tabStrip) tabRow()
+                                    if (settings.showTabStrip) tabRow()
                                 }
                                 val shown = view
                                 if (paneBar && shown != null && tab != null) {
@@ -1534,7 +1373,7 @@ fun SessionScreen(
                             val windowKey = sessionWindowKey(windowPx, imeBottom, orientation, paneBar)
                             // Chat's own layout: the pane read and its composer's pane resolved, the keyboard
                             // all the way down and no sheet holding the grid. Its grid goes once from that one.
-                            val chatSettled = ready && chatMode && !imeVisible && imeBottom == 0 && !switcherOpen &&
+                            val chatSettled = ready && chatMode && !imeVisible && imeBottom == 0 && 
                                 (composerHidden || composerPane != null)
                             // Until the session's view is in, the mode is not known: neither mode's grid goes yet.
                             val terminalShown = ready && !chatMode
@@ -1698,7 +1537,7 @@ fun SessionScreen(
                                             }
                                         }
                                     } else {
-                                        chatSwipes
+                                        Modifier
                                     },
                                     // The tab's readable title (Titles.kt), never a pane ID.
                                     tabTitle = tab?.let { t -> displayView?.tabTitle(t.id) },
@@ -1822,7 +1661,7 @@ fun SessionScreen(
                                 },
                                 onSetup = ::setupHerdr,
                                 core = node.backend == Backend.HerdrCore,
-                                onLeave = { app.disconnect(node.id); onLeave() },
+                                onLeave = { onMenu(false) },
                             )
                         }
                         // Over the terminal's top edge, under the tab row: an overlay that never resizes the grid (BN-1).
@@ -2001,103 +1840,6 @@ fun SessionScreen(
                 }
             }
         }
-        if (switcherOpen && !wide) {
-            val switcherSheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-            // INVIS-SHEET-2: once shown, the sheet at Hidden is dropped, whoever moved it there. A hide cut short leaves it up;
-            // an anchor change (the rotation) then snaps it to Hidden through trySnapTo, the one M3 path that calls no
-            // onDismissRequest: kept composed, its invisible scrim ate the next tap. The opening Hidden is skipped.
-            LaunchedEffect(switcherSheet) {
-                snapshotFlow { switcherSheet.currentValue }.dropWhile { it == SheetValue.Hidden }.first { it == SheetValue.Hidden }
-                switcherOpen = false
-            }
-            // Scope the explicit Close animation to this opening so it cannot close a later one.
-            val sheetScope = rememberCoroutineScope()
-            val closeSwitcher: () -> Unit = {
-                sheetScope.launch { switcherSheet.hide() }.invokeOnCompletion { cause ->
-                    if (cause == null || !switcherSheet.isVisible) switcherOpen = false
-                }
-            }
-            ModalBottomSheet(
-                onDismissRequest = { switcherOpen = false },
-                sheetState = switcherSheet,
-                sheetGesturesEnabled = false,
-                properties = ModalBottomSheetProperties(shouldDismissOnClickOutside = false),
-                containerColor = menuColor(),
-                // A sheet is its own window, outside the root that exposes test tags.
-                modifier = Modifier.testTag("switcher:sheet").semantics { testTagsAsResourceId = true },
-                dragHandle = null,
-            ) {
-                // The sheet's own drag stays off so its list scrolls; a pull from its header closes it.
-                Column(Modifier.fillMaxWidth().pullToDismiss(closeSwitcher)) {
-                    // TB1: every view shares one header, whose chooser switches views directly.
-                    val showAs: (TabsView) -> Unit = { picked -> app.settings.update { it.copy(tabsView = picked) } }
-                    // One qualified host label for the one header in every view (H1).
-                    val sheetHost = hostLabels(app.connections.value.values.map { it.node })[node.id] ?: node.title
-                    if (homeData != null) {
-                        val sheetUi = rememberHomeUi()
-                        val sheetCtx = rememberHomeCtx(app, homeData, dense = false, accent = accent, here = hereKey, go = ::homeGo, prompt = ::homePromptFor)
-                        // The Board's ▾ is this host's places; B and D list every host, opened at this one.
-                        PlacesSheet(
-                            sheetCtx, sheetUi, recent,
-                            host = node.id,
-                            only = node.id.takeIf { homeVariant == HomeVariant.Board },
-                            onNewWorkspace = { prompt = Prompt.NewWorkspace(workspace?.id) },
-                            onClose = closeSwitcher,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    } else when (settings.tabsView) {
-                        TabsView.TwoColumns, TabsView.Rails -> TabsOverview(
-                            host = sheetHost,
-                            view = view,
-                            state = state,
-                            pins = pins[node.id].orEmpty(),
-                            query = query,
-                            onQuery = { query = it },
-                            filter = filter,
-                            onFilter = { filter = it },
-                            filtersShown = SheetSections.shows(settings.sheetSections, SheetSection.Filters),
-                            hideShells = settings.hideShells,
-                            hideIdleDone = settings.hideIdleDone,
-                            scope = tabsScope,
-                            onScope = { tabsScope = it },
-                            actions = actions,
-                            onTabsView = showAs,
-                            modifier = Modifier.fillMaxWidth(),
-                            here = focusedPane,
-                            reading = chatMode,
-                            unseen = unseenTabs,
-                            onClose = closeSwitcher,
-                            rails = railsScroll.takeIf { settings.tabsView == TabsView.Rails },
-                            onRailNewTab = { prompt = Prompt.NewTab(it.id) },
-                        )
-                        TabsView.List -> Switcher(
-                            node = node,
-                            view = view,
-                            state = state,
-                            accent = accent,
-                            order = settings.targetOrder,
-                            pins = pins[node.id].orEmpty(),
-                            recent = recent[node.id].orEmpty(),
-                            query = query,
-                            onQuery = { query = it },
-                            filter = filter,
-                            onFilter = { filter = it },
-                            actions = actions,
-                            modifier = Modifier.fillMaxWidth(),
-                            here = focusedPane,
-                            reading = chatMode,
-                            unseen = unseenTabs,
-                            onTabsView = showAs,
-                            appliesStartFilter = false,
-                            scope = tabsScope,
-                            onScope = { tabsScope = it },
-                            onClose = closeSwitcher,
-                            host = sheetHost,
-                        )
-                    }
-                }
-            }
-        }
     }
 
     prompt?.let { current ->
@@ -2107,7 +1849,6 @@ fun SessionScreen(
             onCreated = { created, kind ->
                 choices++
                 terminalOpening = null
-                switcherOpen = false
                 createdTab = created
                 createdAtChoice = choices
                 if (kind != null) scope.launch {
@@ -2119,7 +1860,6 @@ fun SessionScreen(
             onDone = { prompt = null },
         )
     }
-    PromptHost(app, homePrompt, onDone = { homePrompt = null }, onOpen = { nodeId, pane -> homeGo(nodeId, pane, null) })
     askPasswords?.let { hops ->
         PasswordsDialog(
             hops = hops,

@@ -116,7 +116,7 @@ import io.github.erikfrish.herdline.ui.components.motionAllowed
 import io.github.erikfrish.herdline.ui.components.motionSpec
 import io.github.erikfrish.herdline.ui.components.rememberTick
 import io.github.erikfrish.herdline.ui.glass.GlassMenu
-import io.github.erikfrish.herdline.ui.inbox.hostLabels
+import io.github.erikfrish.herdline.ui.places.hostLabels
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 

@@ -54,13 +54,17 @@ class SettingsStoreTest {
     }
 
     @Test
-    fun anObsoleteGridTabsViewBecomesListAndIsWrittenBackOnce() {
-        val prefs = MemoryPrefs().apply { values["tabs_view"] = "Grid" }
-        assertEquals(TabsView.List, SettingsStore(prefs).settings.value.tabsView)
-        // The write-once migration leaves one remembered choice: a later TwoColumns is never touched.
-        assertEquals("List", prefs.values["tabs_view"])
-        SettingsStore(prefs).update { it.copy(tabsView = TabsView.TwoColumns) }
-        assertEquals(TabsView.TwoColumns, SettingsStore(prefs).settings.value.tabsView)
+    fun keysOfRemovedSettingsAreIgnored() {
+        val prefs = MemoryPrefs().apply {
+            values["home_variant"] = "Board"
+            values["layout_mode"] = "Wide"
+            values["tabs_view"] = "Rails"
+            values["show_tab_strip"] = true
+        }
+        val store = SettingsStore(prefs)
+        assertEquals(true, store.settings.value.showTabStrip)
+        store.update { it.copy(accent = 2) }
+        assertEquals(2, SettingsStore(prefs).settings.value.accent)
     }
 
     @Test

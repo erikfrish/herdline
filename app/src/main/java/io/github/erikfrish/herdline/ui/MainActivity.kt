@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.material.icons.Icons
@@ -76,15 +77,7 @@ import io.github.erikfrish.herdline.data.Node
 import io.github.erikfrish.herdline.data.IconVariants
 import io.github.erikfrish.herdline.data.drawableRes
 import io.github.erikfrish.herdline.data.Density as UiDensity
-import io.github.erikfrish.herdline.ui.components.AgentsIconFilled
-import io.github.erikfrish.herdline.ui.components.AgentsIconOutlined
 import io.github.erikfrish.herdline.ui.components.PasswordsDialog
-import io.github.erikfrish.herdline.ui.components.jelly
-import io.github.erikfrish.herdline.ui.components.motionAllowed
-import io.github.erikfrish.herdline.ui.home.HomeScreen
-import io.github.erikfrish.herdline.ui.home.destination
-import io.github.erikfrish.herdline.ui.inbox.InboxScreen
-import io.github.erikfrish.herdline.data.HomeVariant
 import io.github.erikfrish.herdline.ui.nodes.ImportConfigScreen
 import io.github.erikfrish.herdline.ui.nodes.NodeEditor
 import io.github.erikfrish.herdline.ui.nodes.NodesNavigation
@@ -97,10 +90,42 @@ import io.github.erikfrish.herdline.ui.theme.dynamicColor
 import io.github.erikfrish.herdline.ui.theme.isDark
 import io.github.erikfrish.herdline.ui.theme.palette
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import io.github.erikfrish.herdline.ui.glass.GlassButton
+import io.github.erikfrish.herdline.ui.glass.menuColor
+import io.github.erikfrish.herdline.ui.places.DrawerActions
+import io.github.erikfrish.herdline.ui.places.DrawerContent
+import io.github.erikfrish.herdline.ui.places.Here
+import io.github.erikfrish.herdline.ui.places.PromptHost
+import io.github.erikfrish.herdline.ui.places.rememberPlaces
+import io.github.erikfrish.herdline.ui.session.MenuButton
+import io.github.erikfrish.herdline.ui.session.PaneRequest
+import io.github.erikfrish.herdline.ui.session.Prompt
 
 class MainActivity : ComponentActivity() {
     private val opened = mutableStateOf<OpenTarget?>(null)
-    private val agentsRequested = mutableStateOf(false)
+    private val drawerRequested = mutableStateOf(false)
 
     override fun attachBaseContext(base: Context) = super.attachBaseContext(AppLanguages.wrap(base))
 
@@ -138,7 +163,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalDensity provides Density(base.density * settings.uiScale, base.fontScale)) {
                     // Test tags double as resource ids, so UiAutomator end-to-end tests can find them.
                     Box(Modifier.semantics { testTagsAsResourceId = true }) {
-                        Root(app, dark, opened, agentsRequested)
+                        Root(app, dark, opened, drawerRequested)
                     }
                 }
             }
@@ -157,9 +182,9 @@ class MainActivity : ComponentActivity() {
             intent.getBooleanExtra(EXTRA_CHAT, false), intent.getBooleanExtra(EXTRA_AGENTS, false),
         )) {
             is LaunchTarget.Session -> opened.value = OpenTarget(target.node, target.pane, target.chat)
-            LaunchTarget.Agents -> {
+            LaunchTarget.Drawer -> {
                 opened.value = null
-                agentsRequested.value = true
+                drawerRequested.value = true
             }
             null -> Unit
         }
@@ -193,28 +218,12 @@ class MainActivity : ComponentActivity() {
             .putExtra(EXTRA_PANE, pane)
             .putExtra(EXTRA_CHAT, pane != null)
 
-        /** Opens the Agents list. */
+        /** Opens the drawer, which lists what needs the user first. */
         fun agentsIntent(context: Context) = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             .putExtra(EXTRA_AGENTS, true)
     }
 }
-
-private const val START = "hosts"
-
-/** The destination the app opens on and Back returns to: Hosts, or the home variant's screen (route key "inbox") when one is on. */
-internal fun rootRoute(variant: HomeVariant): String = if (variant == HomeVariant.Current) START else "inbox"
-
-/** [stack] with its first (root) entry replaced by [root], the old root's duplicate of it dropped. */
-internal fun rebased(stack: List<String>, root: String): List<String> {
-    val first = stack.firstOrNull() ?: return listOf(root)
-    if (first != START && first != "inbox" || first == root) return stack
-    return listOf(root) + stack.drop(1).filter { it != root }
-}
-
-/** The root destinations in bar and rail order: the variant's home leads, Hosts follows; A keeps Hosts first. */
-internal fun rootOrder(variant: HomeVariant): List<String> =
-    if (variant == HomeVariant.Current) listOf(START, "inbox", "settings") else listOf("inbox", START, "settings")
 
 /** A session to open: [pane] focused in it, and Chat on that pane when [chat] and the pane has Chat. */
 internal data class OpenTarget(val node: String, val pane: String?, val chat: Boolean = false)
@@ -222,17 +231,17 @@ internal data class OpenTarget(val node: String, val pane: String?, val chat: Bo
 /** Where a launching intent's extras lead. */
 internal sealed interface LaunchTarget {
     data class Session(val node: String, val pane: String?, val chat: Boolean) : LaunchTarget
-    data object Agents : LaunchTarget
+    data object Drawer : LaunchTarget
 }
 
 /**
  * The destination the extras of a launching intent name: a node's session
- * (Chat only with a pane), else the Agents list, else none (a plain launch
- * keeps whatever was open).
+ * (Chat only with a pane), else the drawer (a summary notification), else none
+ * (a plain launch keeps whatever was open).
  */
 internal fun launchTarget(node: String?, pane: String?, chat: Boolean, agents: Boolean): LaunchTarget? = when {
     node != null -> LaunchTarget.Session(node, pane, chat && pane != null)
-    agents -> LaunchTarget.Agents
+    agents -> LaunchTarget.Drawer
     else -> null
 }
 
@@ -248,177 +257,176 @@ internal fun isForm(route: String): Boolean = route == "import" || route.startsW
 internal fun formsLeaving(old: List<String>, next: List<String>): Set<String> =
     old.filter { isForm(it) && it !in next }.toSet()
 
+/** The root route: the session (or the add-host onboarding while there is no host). Every other route is a page pushed on it. */
+private const val MAIN = "main"
+
 /**
- * The navigation shell.
- *
- * History is a small saveable back stack of route strings: root destinations
- * (Hosts, Agents, Settings) replace the stack with one or two entries, pushed
- * levels (session, pushed session-settings, keys, known hosts, import, editor)
- * stack on top of their parent, and system Back pops one level. A deep link
- * builds the synthetic stack Hosts → Session, so Back from a notification
- * lands on Hosts, not the launcher. A notification intent is applied once:
- * re-applying it on later recompositions would rebuild Hosts → Session and
- * discard anything pushed on top, such as Settings.
+ * The navigation shell: the session is the one main screen, and a modal drawer is the switcher for hosts, workspaces,
+ * tabs and agents. Settings, Hosts, the host editor and import are pages pushed on it, each with ← back to the session.
+ * History is a small saveable stack of route strings; a notification or deep link opens its pane on the session with
+ * the drawer closed. A notification intent is applied once.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarget?>, agentsRequested: MutableState<Boolean>) {
+private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarget?>, drawerRequested: MutableState<Boolean>) {
     var stack by rememberSaveable(
-        stateSaver = Saver(
-            save = { routes -> routes.joinToString(" ") },
-            restore = { saved -> saved.split(" ") },
-        ),
-    ) { mutableStateOf(listOf(rootRoute(app.settings.settings.value.homeVariant))) }
-    val homeVariant = app.settings.settings.collectAsState().value.homeVariant
-    val root = rootRoute(homeVariant)
+        stateSaver = Saver(save = { routes -> routes.joinToString(" ") }, restore = { saved -> saved.split(" ") }),
+    ) { mutableStateOf(listOf(MAIN)) }
     val saved = rememberSaveableStateHolder()
     var askPasswords by rememberSaveable { mutableStateOf<String?>(null) }
     val connections by app.connections.collectAsState()
+    val nodes by app.nodes.nodes.collectAsState()
+    val last by app.targets.last.collectAsState()
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val windowClass = rememberWindowClass()
-    val wide = windowClass != WindowClass.Compact
+    val scope = rememberCoroutineScope()
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val places = rememberPlaces(app)
+    var drawerSeq by rememberSaveable { mutableIntStateOf(0) }
+    var drawerHost by rememberSaveable { mutableStateOf<String?>(null) }
+    var promptFor by remember { mutableStateOf<Pair<String, Prompt>?>(null) }
+    var request by remember { mutableStateOf<PaneRequest?>(null) }
+    var requests by remember { mutableIntStateOf(0) }
+    // Chat takes a swipe anywhere; Terminal needs its horizontal gestures, so only its left edge opens the drawer.
+    var swipeAnywhere by remember { mutableStateOf(true) }
+    // Hosts the user disconnected: a launch connects the host last viewed, but never one the user left.
+    val left = remember { mutableSetOf<String>() }
 
-    // Switching variant in Settings moves the start destination: Back from Settings goes to the new one.
-    LaunchedEffect(root) {
-        val moved = rebased(stack, root)
-        if (moved != stack) stack = moved
-    }
+    // Where the session is: the host the user picked, else the one last viewed (or used last).
+    var current by rememberSaveable { mutableStateOf<String?>(null) }
+    val start = remember(nodes, last) { startRoute(nodes, last) }
+    val here = current?.takeIf { id -> nodes.any { it.id == id } } ?: (start as? Start.Session)?.nodeId
 
     fun replace(next: List<String>) {
         formsLeaving(stack, next).forEach(saved::removeState)
         stack = next
     }
-
     fun push(route: String) {
-        stack = stack + route
+        if (stack.last() != route) stack = stack + route
     }
-
     fun pop() {
         if (stack.size > 1) replace(stack.dropLast(1))
     }
-
-    fun switch(destination: String) {
-        // Settings from a session (the rail at wide widths) sits above it, so Back returns there.
-        if (destination == "settings" && stack.last().startsWith("session:")) return push("session-settings")
-        // M3 root destinations: Back from a non-start destination goes to the start one.
-        replace(listOf(root) + listOfNotNull(destination.takeIf { it != root }))
+    fun closeDrawer() {
+        if (drawer.currentValue == DrawerValue.Open || drawer.targetValue == DrawerValue.Open) scope.launch { drawer.close() }
+    }
+    fun openDrawer(host: String?) {
+        drawerHost = host
+        drawerSeq++
+        scope.launch { drawer.open() }
     }
 
-    fun openSession(nodeId: String, pane: String?) {
-        opened.value = pane?.let { OpenTarget(nodeId, it) }
-        replace(listOf(root, "session:$nodeId"))
-    }
-
-    // The notification intent is remembered once it has opened its session:
-    // every later recomposition would otherwise see the stale pair, find
-    // pushed Settings on top of the stack and rebuild Hosts → Session,
-    // silently discarding the push (lab.3 finding D8).
-    var appliedOpened by rememberSaveable(
-        stateSaver = Saver(
-            save = { it?.let { (n, p) -> "$n\u0000${p.orEmpty()}" }.orEmpty() },
-            restore = { saved -> saved.takeIf { it.isNotEmpty() }?.let { s -> s.substringBefore("\u0000") to s.substringAfter("\u0000", "").ifEmpty { null } } },
-        ),
-    ) { mutableStateOf<Pair<String, String?>?>(null) }
-
-    // A summary notification opens the Agents list, once.
-    LaunchedEffect(agentsRequested.value) {
-        if (agentsRequested.value) {
-            agentsRequested.value = false
-            replace(listOf(root) + listOfNotNull("inbox".takeIf { it != root }))
-        }
-    }
-
-    // A notification or deep link opens the pane as a session pushed on Hosts.
-    // Once its session has left the stack, the same notification opens it again.
-    // A pair that arrives while its session already shows is applied too (the
-    // session focuses the pane itself); left pending, the next push would
-    // rebuild the stack under it.
-    LaunchedEffect(opened.value, connections, stack, appliedOpened) {
-        opened.value?.let { (nodeId, pane, _) ->
-            val pair = nodeId to pane
-            val inStack = "session:$nodeId" in stack
-            // A cold start has no connection yet: bring the node up first, the session opens once it is there.
-            if (!connections.containsKey(nodeId)) {
-                app.nodes.get(nodeId)?.let { node ->
-                    if (app.passwordsToAsk(node).isEmpty()) app.connect(node, emptyMap(), dark) else askPasswords = nodeId
-                }
-            }
-            if (connections.containsKey(nodeId) && (!inStack || appliedOpened != pair)) {
-                appliedOpened = pair
-                if (stack.lastOrNull() != "session:$nodeId") openSession(nodeId, pane)
-            }
-        }
-    }
-
-    fun open(node: Node) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
+    fun connect(node: Node, thenShow: Boolean = true) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        left -= node.id
+        if (thenShow) current = node.id
         val live = app.connection(node.id)?.isOpen == true
         if (!live && app.passwordsToAsk(node).isNotEmpty()) {
             askPasswords = node.id
             return
         }
         app.connect(node, emptyMap(), dark)
-        openSession(node.id, null)
+    }
+
+    /** Shows [pane] of [nodeId]: this host's session goes there at once, another host's opens in its place. */
+    fun openPane(nodeId: String, pane: String?, key: String? = null) {
+        replace(listOf(MAIN))
+        closeDrawer()
+        if (nodeId == here && connections.containsKey(nodeId) && pane != null) {
+            request = PaneRequest(pane, key?.removePrefix("t:")?.takeIf { key.startsWith("t:") }, ++requests)
+        } else {
+            current = nodeId
+            opened.value = OpenTarget(nodeId, pane)
+            if (!connections.containsKey(nodeId)) app.nodes.get(nodeId)?.let { connect(it) }
+        }
+    }
+
+    // A cold launch brings the host last viewed up; its session screen shows the progress, or the offline state.
+    LaunchedEffect(here, connections.containsKey(here)) {
+        val id = here ?: return@LaunchedEffect
+        if (connections.containsKey(id) || id in left) return@LaunchedEffect
+        app.nodes.get(id)?.let { node ->
+            if (app.passwordsToAsk(node).isEmpty()) app.connect(node, emptyMap(), dark) else askPasswords = id
+        }
+    }
+
+    // A summary notification opens the drawer, once.
+    LaunchedEffect(drawerRequested.value) {
+        if (drawerRequested.value) {
+            drawerRequested.value = false
+            replace(listOf(MAIN))
+            openDrawer(null)
+        }
+    }
+
+    // A notification or deep link opens the pane on the session with the drawer closed. A cold start has no
+    // connection yet: the node comes up first and the pane opens once it is there.
+    LaunchedEffect(opened.value, connections) {
+        val target = opened.value ?: return@LaunchedEffect
+        val (nodeId, pane, _) = target
+        if (!connections.containsKey(nodeId)) {
+            app.nodes.get(nodeId)?.let { node ->
+                left -= nodeId
+                if (app.passwordsToAsk(node).isEmpty()) app.connect(node, emptyMap(), dark) else askPasswords = nodeId
+            }
+            return@LaunchedEffect
+        }
+        if (here != nodeId || stack.size > 1 || drawer.currentValue == DrawerValue.Open) {
+            replace(listOf(MAIN))
+            closeDrawer()
+            current = nodeId
+        }
+        if (pane == null) opened.value = null
     }
 
     val navigation = object : NodesNavigation {
-        override fun open(node: Node) = open(node)
+        override fun open(node: Node) { replace(listOf(MAIN)); connect(node) }
         override fun edit(node: Node?) { push("edit:${node?.id.orEmpty()}") }
         override fun importConfig() { push("import") }
-        override fun openFocused(node: Node, pane: String) = openSession(node.id, pane)
-        override fun reviewUpdate() = switch("settings")
+        override fun openFocused(node: Node, pane: String) = openPane(node.id, pane)
+        override fun settings() { push("settings") }
+    }
+
+    val actions = remember(app) {
+        DrawerActions(
+            openPane = { node, pane, key -> key?.let { app.targets.visited(node, it) }; openPane(node, pane, key) },
+            prompt = { node, p -> promptFor = node to p },
+            pin = { node, key -> app.targets.togglePin(node, key) },
+            connect = { node -> closeDrawer(); replace(listOf(MAIN)); connect(node) },
+            disconnect = { node ->
+                left += node.id
+                app.disconnect(node.id)
+                if (current == node.id || here == node.id) current = app.connections.value.keys.firstOrNull() ?: node.id
+            },
+            edit = { node -> closeDrawer(); push("edit:${node.id}") },
+            hosts = { closeDrawer(); push("hosts") },
+            addHost = { closeDrawer(); push("edit:") },
+            settings = { closeDrawer(); push("settings") },
+        )
     }
 
     val route = stack.last()
-    val sessionLevel = route.startsWith("session:")
-    // At wide widths the rail is visible, also in a session and in pushed
-    // Settings; the phone bar shows on root destinations only and hides while
-    // the IME is up. Neither shows on a form: a form is left by Back or Up,
-    // where the editor asks before it drops unsaved changes.
-    val form = isForm(route)
-    val railVisible = wide && !form
-    val barVisible = !wide && !sessionLevel && !form && !(route == "session-settings")
-    val showBar = barVisible && !WindowInsets.isImeVisible
-
-    // Levels that do not handle Back themselves pop here. SessionScreen
-    // handles Back itself (onLeave), returning to Hosts with the connection
-    // still attached.
-    if (stack.size > 1 && !sessionLevel) {
-        BackHandler { pop() }
-    }
-
-    @Composable
-    fun needsYou(): Int = connections.values.sumOf { connection ->
-        connection.view.collectAsState().value?.agents?.count { it.status == AgentStatus.Blocked } ?: 0
-    }
-
-    val needsBadge = needsYou()
-    val updateDot by app.updates.stableDot.collectAsState()
+    if (stack.size > 1) BackHandler { pop() }
+    BackHandler(enabled = drawer.currentValue == DrawerValue.Open) { closeDrawer() }
+    val onMain = route == MAIN
+    val showSession = onMain && here != null
 
     @Composable
     fun Screen(target: String) {
         when {
-            // The root destination: no Up arrow, and Back from its index pops here.
-            target == "settings" -> SettingsScreen(app, onBack = null)
-            // Settings pushed over a session uses its own route key, so the
-            // state holder never restores the root destination's open section
-            // or deep page (lab.3 finding D3); it always starts at the index.
-            target == "session-settings" -> SettingsScreen(
-                app,
-                onBack = { pop() },
-                backLabel = stack.getOrNull(stack.size - 2)
-                    ?.takeIf { it.startsWith("session:") }
-                    ?.let { app.nodes.get(it.removePrefix("session:"))?.name },
-            )
+            target == "settings" -> SettingsScreen(app, onBack = { pop() })
+            target == "hosts" -> NodesScreen(app, navigation, onBack = { pop() })
             target == "import" -> ImportConfigScreen(app, onDone = { pop() })
             target.startsWith("edit:") -> NodeEditor(app, app.nodes.get(target.removePrefix("edit:").ifEmpty { null }), onDone = { pop() })
-            target.startsWith("session:") -> {
-                val nodeId = target.removePrefix("session:")
+            here == null -> NodesScreen(app, navigation)
+            else -> {
+                val nodeId = here
                 val connection = connections[nodeId]
                 if (connection == null) {
-                    LaunchedEffect(target) { pop() }
+                    IdleSession(
+                        node = app.nodes.get(nodeId), needsYou = { places.value.needsYou },
+                        onMenu = { openDrawer(nodeId) }, onConnect = { app.nodes.get(nodeId)?.let(::connect) },
+                    )
                 } else {
                     androidx.compose.runtime.key(connection.node.session) {
                         val requested = opened.value?.takeIf { it.node == nodeId }
@@ -428,78 +436,66 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
                             focusPane = requested?.pane,
                             focusChat = requested?.chat == true,
                             onFocusPaneRead = { if (opened.value == requested) opened.value = null },
+                            request = request,
+                            onRequestHandled = { handled -> if (request == handled) request = null },
                             dark = dark,
                             onLeave = {
+                                left += nodeId
                                 opened.value = null
-                                replace(listOf(root))
+                                current = app.connections.value.keys.firstOrNull { it != nodeId } ?: nodeId
                             },
-                            onSettings = { push("session-settings") },
-                            onOpenPane = { otherNode, pane -> openSession(otherNode, pane) },
+                            onMenu = { host -> openDrawer(if (host) nodeId else null) },
+                            needsYou = { places.value.needsYou },
+                            onSwipeMode = { swipeAnywhere = it },
                         )
                     }
                 }
             }
-            // "inbox" stays the route key of Agents, so saved stacks and deep links keep landing here.
-            target == "inbox" && homeVariant != HomeVariant.Current -> HomeScreen(
-                app,
-                homeVariant,
-                onOpen = { nodeId, pane -> openSession(nodeId, pane) },
-                onConnectHost = { switch(START) },
-            )
-            target == "inbox" -> InboxScreen(
-                app,
-                onOpen = { nodeId, pane -> openSession(nodeId, pane) },
-                onConnectHost = { switch(START) },
-            )
-            else -> NodesScreen(app, navigation)
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.weight(1f)) {
-            if (railVisible) {
-                AppRail(
-                    selected = when {
-                        route == "settings" || route == "session-settings" -> "settings"
-                        route == "inbox" -> "inbox"
-                        // A session lives under the list it is picked from: the home variants' panel, else Hosts.
-                        route.startsWith("session:") && homeVariant != HomeVariant.Current -> "inbox"
-                        else -> START
-                    },
-                    needsYou = needsBadge,
-                    updateDot = updateDot,
-                    homeVariant = homeVariant,
-                    onDestination = { switch(it) },
-                    modifier = Modifier,
+    val width = LocalConfiguration.current.screenWidthDp.dp
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        gesturesEnabled = onMain && (swipeAnywhere || drawer.currentValue == DrawerValue.Open),
+        drawerContent = {
+            ModalDrawerSheet(
+                modifier = Modifier.width(minOf(width * 0.85f, 360.dp)),
+                drawerContainerColor = menuColor(),
+                windowInsets = WindowInsets(0),
+            ) {
+                DrawerContent(
+                    app = app,
+                    places = places.value,
+                    here = here?.let { id -> last?.takeIf { it.nodeId == id }?.pane?.let { Here(id, it) } },
+                    openSeq = drawerSeq,
+                    scrollHost = drawerHost,
+                    actions = actions,
                 )
             }
-            // Screens cross-fade with a slight zoom, as COUI pages do.
-            Box(Modifier.weight(1f)) {
-                AnimatedContent(
-                    targetState = route,
-                    transitionSpec = {
-                        (fadeIn(tween(220, delayMillis = 40)) + scaleIn(tween(260), initialScale = 0.97f)) togetherWith
-                            (fadeOut(tween(160)) + scaleOut(tween(200), targetScale = 1.02f))
-                    },
-                    label = "screen",
-                ) { target ->
-                    saved.SaveableStateProvider(target) {
-                        CompositionLocalProvider(LocalWindowClass provides windowClass) { Screen(target) }
-                    }
+        },
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            AnimatedContent(
+                targetState = route,
+                transitionSpec = {
+                    (fadeIn(tween(220, delayMillis = 40)) + scaleIn(tween(260), initialScale = 0.97f)) togetherWith
+                        (fadeOut(tween(160)) + scaleOut(tween(200), targetScale = 1.02f))
+                },
+                label = "screen",
+                modifier = Modifier.fillMaxSize(),
+            ) { target ->
+                saved.SaveableStateProvider(if (target == MAIN) "main:$here" else target) {
+                    CompositionLocalProvider(LocalWindowClass provides windowClass) { Screen(target) }
                 }
             }
-        }
-        if (showBar) {
-            AppBottomBar(
-                selected = if (route == "inbox" || route == "settings" || route == "session-settings") route else START,
-                needsYou = needsBadge,
-                updateDot = updateDot,
-                homeVariant = homeVariant,
-                onDestination = { switch(it) },
-            )
+            if (showSession && !swipeAnywhere && drawer.currentValue == DrawerValue.Closed) {
+                EdgeSwipe(Modifier.align(Alignment.CenterStart)) { openDrawer(null) }
+            }
         }
     }
 
+    PromptHost(app, promptFor, onDone = { promptFor = null }, onOpen = { node, pane -> openPane(node, pane) })
     askPasswords?.let { nodeId ->
         val node = app.nodes.get(nodeId)
         val hops = node?.let(app::passwordsToAsk)
@@ -511,128 +507,56 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
                 onConnect = { secrets, remember ->
                     askPasswords = null
                     app.connect(node, secrets, dark, remember)
-                    // A notification that asked for these passwords still names its pane and Chat.
-                    val pending = opened.value?.takeIf { it.node == nodeId }
-                    openSession(nodeId, pending?.pane)
-                    pending?.let { opened.value = it }
+                    if (current == null) current = nodeId
                 },
-                onDismiss = { askPasswords = null; opened.value = null },
+                onDismiss = { askPasswords = null; opened.value = null; left += nodeId },
             )
         }
     }
 }
 
 /**
- * Whether a tap on the bar's [target] bounces its icon: only one that moves to
- * another item, never a re-tap. Settings is one item for both of its routes.
+ * A strip on the left edge of Terminal: a right swipe from it opens the drawer. Terminal keeps every other
+ * horizontal gesture, and the strip is narrower than the system's own back gesture zone, which keeps the very edge.
  */
-internal fun navBounces(target: String, selected: String): Boolean = navItem(target) != navItem(selected)
-
-private fun navItem(route: String): String = if (route == "session-settings") "settings" else route
-
 @Composable
-private fun AppBottomBar(selected: String, needsYou: Int, updateDot: Boolean, homeVariant: HomeVariant, onDestination: (String) -> Unit) {
-    val allowed = motionAllowed()
-    val scope = rememberCoroutineScope()
-    val bounce = remember { listOf(START, "inbox", "settings").associateWith { Animatable(1f) } }
-    // Only the tap path bounces: a deep link, restore or rotation changes the route without it.
-    // An impulse, so it is skipped rather than snapped when motion is off.
-    fun tap(target: String) {
-        if (allowed && navBounces(target, selected)) {
-            bounce[target]?.let { icon -> scope.launch { icon.animateTo(1f, jelly(), initialVelocity = 6.1f) } }
+private fun EdgeSwipe(modifier: Modifier, onOpen: () -> Unit) {
+    val travel = with(LocalDensity.current) { 48.dp.toPx() }
+    // Starts where the system's back gesture zone ends, so the two never fight over the same touch.
+    val systemEdge = with(LocalDensity.current) { WindowInsets.systemGestures.getLeft(this, LocalLayoutDirection.current).toDp() }
+    Box(
+        modifier.statusBarsPadding().padding(start = systemEdge, top = 64.dp).width(EDGE_SWIPE_DP.dp).fillMaxHeight().testTag("drawer:edge").pointerInput(Unit) {
+            var total = 0f
+            detectHorizontalDragGestures(
+                onDragStart = { total = 0f },
+                onDragEnd = { total = 0f },
+                onDragCancel = { total = 0f },
+            ) { change, delta ->
+                total += delta
+                if (total > travel) {
+                    change.consume()
+                    total = Float.NEGATIVE_INFINITY
+                    onOpen()
+                }
+            }
+        },
+    )
+}
+
+/** The width of the Terminal edge strip, 24 dp, beside the system's own back gesture zone and under the header. */
+internal const val EDGE_SWIPE_DP = 24
+
+/** The session screen of a saved host that has no connection: ☰ for the drawer, and Connect. */
+@Composable
+private fun IdleSession(node: Node?, needsYou: () -> Int, onMenu: () -> Unit, onConnect: () -> Unit) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            MenuButton(needsYou(), onMenu)
+            Text(node?.title.orEmpty(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp))
         }
-        onDestination(target)
+        Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Text(stringResource(R.string.session_none), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            if (node != null) GlassButton(stringResource(R.string.connect), onClick = onConnect, primary = true, modifier = Modifier.padding(top = 16.dp).testTag("session:connect"))
+        }
     }
-    fun Modifier.bounced(target: String): Modifier = graphicsLayer {
-        val s = bounce.getValue(target).value
-        scaleX = s
-        scaleY = s
-    }
-    val item = mapOf<String, @Composable RowScope.() -> Unit>(
-        START to {
-            NavigationBarItem(
-                selected = selected == START,
-                onClick = { tap(START) },
-                icon = { Icon(Icons.Filled.Home, contentDescription = null, modifier = Modifier.bounced(START)) },
-                label = { Text(stringResource(R.string.dest_hosts)) },
-            )
-        },
-        "inbox" to {
-            NavigationBarItem(
-                selected = selected == "inbox",
-                onClick = { tap("inbox") },
-                icon = {
-                    BadgedBox(badge = { if (needsYou > 0) Badge { Text(needsYou.toString()) } }, modifier = Modifier.bounced("inbox")) {
-                        Icon(if (selected == "inbox") AgentsIconFilled else AgentsIconOutlined, contentDescription = null)
-                    }
-                },
-                label = { Text(stringResource(homeVariant.destination())) },
-            )
-        },
-        "settings" to {
-            NavigationBarItem(
-                selected = selected == "settings" || selected == "session-settings",
-                onClick = { tap("settings") },
-                icon = { SettingsIcon(updateDot, Modifier.bounced("settings")) },
-                label = { Text(stringResource(R.string.settings)) },
-                modifier = settingsDescription(updateDot),
-            )
-        },
-    )
-    NavigationBar { rootOrder(homeVariant).forEach { item.getValue(it)(this) } }
-}
-
-@Composable
-private fun AppRail(selected: String?, needsYou: Int, updateDot: Boolean, homeVariant: HomeVariant, onDestination: (String) -> Unit, modifier: Modifier) {
-    val item = mapOf<String, @Composable () -> Unit>(
-        START to {
-            NavigationRailItem(
-                selected = selected == START,
-                onClick = { onDestination(START) },
-                icon = { Icon(Icons.Filled.Home, contentDescription = null) },
-                label = { Text(stringResource(R.string.dest_hosts)) },
-            )
-        },
-        "inbox" to {
-            NavigationRailItem(
-                selected = selected == "inbox",
-                onClick = { onDestination("inbox") },
-                icon = {
-                    BadgedBox(badge = { if (needsYou > 0) Badge { Text(needsYou.toString()) } }) {
-                        Icon(if (selected == "inbox") AgentsIconFilled else AgentsIconOutlined, contentDescription = null)
-                    }
-                },
-                label = { Text(stringResource(homeVariant.destination())) },
-            )
-        },
-        "settings" to {
-            NavigationRailItem(
-                selected = selected == "settings" || selected == "session-settings",
-                onClick = { onDestination("settings") },
-                icon = { SettingsIcon(updateDot) },
-                label = { Text(stringResource(R.string.settings)) },
-                modifier = settingsDescription(updateDot),
-            )
-        },
-    )
-    NavigationRail(modifier = modifier, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Spacer(Modifier.weight(1f))
-        rootOrder(homeVariant).forEach { item.getValue(it)() }
-        Spacer(Modifier.weight(1f))
-    }
-}
-
-/** Settings' icon, with the stable-update dot while one is offered; a candidate never raises it. */
-@Composable
-private fun SettingsIcon(updateDot: Boolean, modifier: Modifier = Modifier) {
-    BadgedBox(badge = { if (updateDot) Badge(containerColor = MaterialTheme.colorScheme.primaryContainer) }, modifier = modifier) {
-        Icon(Icons.Filled.Settings, contentDescription = null)
-    }
-}
-
-/** The dot is never the only cue: TalkBack reads "Settings, stable update available". */
-@Composable
-private fun settingsDescription(updateDot: Boolean): Modifier {
-    val description = stringResource(R.string.settings_update_available)
-    return if (updateDot) Modifier.semantics { contentDescription = description } else Modifier
 }

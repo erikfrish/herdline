@@ -13,7 +13,6 @@ import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import io.github.erikfrish.herdline.HerdlineApp
 import io.github.erikfrish.herdline.R
-import io.github.erikfrish.herdline.data.HomeVariant
 import io.github.erikfrish.herdline.data.ThemeMode
 import io.github.erikfrish.herdline.ui.MainActivity
 import java.io.File
@@ -50,13 +49,39 @@ class GlassUiTest {
 
     @Before
     fun launch() {
-        // These tests walk the Hosts-first app; a home variant saved by another run would start elsewhere.
-        app.settings.update { it.copy(homeVariant = HomeVariant.Current) }
         context.startActivity(
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )
-        need(By.res("action:more"), "home screen")
+        // The session is the main screen; with no saved host the Hosts page is.
+        need(By.res(Pattern.compile("action:more|session:menu")), "main screen")
         device.waitForIdle()
+        openHosts()
+    }
+
+    /** Opens the drawer from the session's ☰ and taps [tag] in it, unless the Hosts page stands in for the session. */
+    private fun fromDrawer(tag: String) {
+        if (device.hasObject(By.res(tag))) return need(By.res(tag)).click()
+        need(By.res("session:menu")).click()
+        need(By.res("drawer"))
+        need(By.res(tag)).click()
+    }
+
+    /** The Hosts page: pushed from the drawer, ← back to the session. */
+    private fun openHosts() {
+        if (!device.hasObject(By.res("action:more"))) fromDrawer("drawer:hosts")
+        need(By.res("action:more"), "hosts page")
+    }
+
+    /** Back from a page pushed on the session; the Hosts page that stands in for it (its ⚙, no ←) is already main. */
+    private fun backToMain() {
+        if (device.hasObject(By.res("session:menu")) || device.hasObject(By.res("action:settings"))) return
+        device.pressBack()
+    }
+
+    /** Settings from the main screen: the Hosts page's ⚙ when it stands in for the session, else the drawer. */
+    private fun openSettings() {
+        backToMain()
+        if (device.hasObject(By.res("action:settings"))) need(By.res("action:settings")).click() else fromDrawer("drawer:settings")
     }
 
     /** Whatever a test created, even one that failed midway, goes away with it. */
@@ -102,6 +127,8 @@ class GlassUiTest {
         shot("03_editor_filled")
         need(By.res("save")).click()
 
+        // The first host becomes the main screen at once; its card is on the Hosts page.
+        if (device.wait(Until.hasObject(By.res("session:menu")), 3_000)) openHosts()
         need(By.res("node:$NODE"), "new node card")
         assertTrue(device.hasObject(By.text("tester@e2e.invalid:2222")))
         shot("04_home_with_node")
@@ -133,7 +160,7 @@ class GlassUiTest {
     @Test
     fun t4_settingsSwitchesTheme() {
         val before = app.settings.settings.value.themeMode
-        need(By.text(string(R.string.settings))).click()
+        openSettings()
         need(By.res("settings"))
         shot("06_settings")
         need(By.text(string(R.string.section_appearance))).click()
@@ -148,7 +175,7 @@ class GlassUiTest {
         device.pressBack()
         need(By.res("settings"))
         device.pressBack()
-        need(By.res("action:more"))
+        need(By.res(Pattern.compile("action:more|session:menu")))
     }
 
     @Test
@@ -215,12 +242,12 @@ class GlassUiTest {
         device.waitForIdle()
         shot("12_session")
 
-        // The place button opens the Tabs sheet; a workspace's ⋮ offers rename and close, both cancelled.
+        // The place button opens the drawer; a workspace's ⋮ offers rename and close, both cancelled.
         need(By.res("session:place")).click()
-        need(By.res("switcher"))
-        val menu = need(By.res(Pattern.compile("workspace:.*:menu")), "a workspace in the switcher")
+        need(By.res("drawer"))
+        val menu = need(By.res(Pattern.compile("workspace:.*:menu")), "a workspace in the drawer")
         val id = menu.resourceName.removePrefix("workspace:").removeSuffix(":menu")
-        shot("13_switcher")
+        shot("13_drawer")
         menu.click()
         need(By.text(string(R.string.close_workspace)))
         shot("13b_workspace_menu")
@@ -234,7 +261,7 @@ class GlassUiTest {
         need(By.text(string(android.R.string.cancel))).click()
         assertTrue("the workspace is still there", device.wait(Until.hasObject(By.res("workspace:$id:menu")), TIMEOUT))
         device.pressBack()
-        assertTrue(device.wait(Until.gone(By.res("switcher")), TIMEOUT))
+        assertTrue(device.wait(Until.gone(By.res("drawer")), TIMEOUT))
 
         // ⋮: the tab group, the shared pane group, then Settings above Disconnect….
         need(By.res("session:more")).click()
@@ -244,21 +271,24 @@ class GlassUiTest {
         shot("14_session_menu")
         device.pressBack()
 
-        // A long press on a tab offers rename and close; both dialogs open and are cancelled.
-        val tab = need(By.res(Pattern.compile("tab:.*")), "a tab pill")
-        val label = tab.resourceName.substringAfter("tab:")
-        tab.longClick()
-        need(By.text(string(R.string.session_close_tab)))
+        // A tab's ⋮ in the drawer offers rename and close; both dialogs open and are cancelled.
+        need(By.res("session:menu")).click()
+        val tabMenu = need(By.res(Pattern.compile("tab-row:.*:menu")), "a tab row in the drawer")
+        val tabId = tabMenu.resourceName.removePrefix("tab-row:").removeSuffix(":menu")
+        tabMenu.click()
+        need(By.text(string(R.string.close_tab)))
         shot("15_tab_menu")
         need(By.text(string(R.string.rename_tab))).click()
-        assertEquals(label, need(By.res("prompt_field")).text)
+        val label = need(By.res("prompt_field")).text
         need(By.text(string(android.R.string.cancel))).click()
-        need(By.res(Pattern.compile("tab:.*"))).longClick()
-        need(By.text(string(R.string.session_close_tab))).click()
+        need(By.res("tab-row:$tabId:menu")).click()
+        need(By.text(string(R.string.close_tab))).click()
         need(By.text(string(R.string.close_tab_title, label)))
         shot("16_close_tab_confirm")
         need(By.text(string(android.R.string.cancel))).click()
-        assertTrue("the tab is still there", device.wait(Until.hasObject(By.res("tab:$label")), TIMEOUT))
+        assertTrue("the tab is still there", device.wait(Until.hasObject(By.res("tab-row:$tabId")), TIMEOUT))
+        device.pressBack()
+        assertTrue(device.wait(Until.gone(By.res("drawer")), TIMEOUT))
 
         // ⋮ › New tab opens the new-tab dialog, which is dismissed; the user's session is never changed.
         need(By.res("session:more")).click()
@@ -267,7 +297,7 @@ class GlassUiTest {
         shot("17_new_tab_dialog")
         need(By.text(string(android.R.string.cancel))).click()
 
-        device.pressBack()
+        openHosts()
         need(By.res("node:$HOST_NODE"))
         // The card's status pill starts with "Attached", before the counts.
         need(By.textStartsWith(string(R.string.attached_summary, 0, 0).substringBefore("·").trim()))
@@ -291,7 +321,7 @@ class GlassUiTest {
 
     /** Opens Settings › Security & hosts › [item] from Hosts. */
     private fun openSecurity(item: Int) {
-        need(By.text(string(R.string.settings))).click()
+        openSettings()
         need(By.text(string(R.string.section_security))).click()
         need(By.text(string(item))).click()
     }
@@ -303,7 +333,8 @@ class GlassUiTest {
         device.pressBack()
         need(By.res("settings"))
         device.pressBack()
-        need(By.res("action:more"))
+        need(By.res(Pattern.compile("action:more|session:menu")))
+        openHosts()
     }
 
     private fun type(tag: String, value: String) {

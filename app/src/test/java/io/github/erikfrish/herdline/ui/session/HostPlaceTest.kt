@@ -1,8 +1,7 @@
 package io.github.erikfrish.herdline.ui.session
 
 import io.github.erikfrish.herdline.data.Node
-import io.github.erikfrish.herdline.data.TargetOrder
-import io.github.erikfrish.herdline.ui.inbox.hostLabels
+import io.github.erikfrish.herdline.ui.places.hostLabels
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -87,19 +86,6 @@ class HostPlaceTest {
         assertEquals("qa-p1-core" to null, groupLabel("qa-p1-core", "  "))
         assertEquals("lab" to null, groupLabel("lab", "lab"))
         assertEquals(path to null, groupLabel(null, path))
-    }
-
-    @Test
-    fun the_filter_line_names_only_what_is_active() {
-        val counts = FilterCounts(needsYou = 2, working = 3, ready = 1)
-        val none = filterSummary(SwitcherFilter.All, TargetOrder.Workspace, counts)
-        assertFalse(none.active)
-        assertNull(none.status)
-        assertEquals(FilterSummary(SwitcherFilter.NeedsYou, 2, false), filterSummary(SwitcherFilter.NeedsYou, TargetOrder.Workspace, counts))
-        assertEquals(FilterSummary(SwitcherFilter.Ready, 1, true), filterSummary(SwitcherFilter.Ready, TargetOrder.LastActivity, counts))
-        assertEquals(FilterSummary(null, null, true), filterSummary(SwitcherFilter.All, TargetOrder.LastActivity, counts))
-        // Two columns has no order choice: no order is ever named.
-        assertFalse(filterSummary(SwitcherFilter.All, null, counts).active)
     }
 
     @Test

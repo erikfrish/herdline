@@ -6,11 +6,11 @@ The detailed reference behind the [README](../README.md): what each part of the 
 
 | Herdr concept | In Herdline |
 | --- | --- |
-| Host and session | **Hosts** on the start screen, grouped and searchable, each with a colour label. Each one names a Herdr session (`default` unless you use named sessions). Several hosts can stay attached at once. |
-| Workspaces | The switcher searches workspaces, branches, tabs, panes and agents, filters to **Needs you**, **Working** or **Ready** (Idle/Done), and preserves Herdr's order. |
-| Tabs | The phone Tabs sheet opens as a list. An alternate compact two-column list shares its workspace scope, search and filters. Split tabs open an explicit pane picker; no fake terminal previews. |
+| Host and session | **Hosts** in the drawer, each a collapsible group with a colour label and status dot; the Hosts page (drawer › Hosts) lists, edits and imports them. Each one names a Herdr session (`default` unless you use named sessions). Several hosts can stay attached at once. |
+| Workspaces | The drawer lists each host's workspaces as collapsible groups in Herdr's order; **Jump** at its top finds agents and shells by host, workspace, branch, tab, program or directory. |
+| Tabs | The drawer lists a workspace's tabs with a status glyph rolled up from their panes and the current one highlighted; each tab's ⋮ renames, closes or pins it, and **New tab** sits under each workspace. Split tabs show their panes when they hold the pane on screen or one that needs you. |
 | Panes | Drawn as Herdr lays them out, with a chip per pane when a tab has several. Split, zoom and close act on Herdr's shared layout, so the desktop sees them too, and the controls say so. |
-| Agents | The **Agents** screen lists agents on every attached host by attention (**Needs you**, **Working**, **Done**, **Idle**) and can be narrowed to one workspace with the workspace filter. |
+| Agents | **Needs you** leads the drawer, listing agents on every host that are asking, with the question when the host can say it; every other agent is its tab's row, with its status as a glyph and a word. |
 
 ### Terminal
 
