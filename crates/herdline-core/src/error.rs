@@ -70,6 +70,12 @@ pub enum Error {
     SshClosed,
     #[error(transparent)]
     SshKey(#[from] russh::keys::Error),
+    #[error("Tern is not installed on the host")]
+    TernMissing,
+    #[error("no Tern session daemon runs on the host")]
+    TernNotRunning,
+    #[error("Tern answered something this app cannot read: {0}")]
+    TernProtocol(String),
     #[error("timed out connecting")]
     Timeout,
     /// A read that ended in an answer Chat says in words, not in a failure.

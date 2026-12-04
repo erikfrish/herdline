@@ -1,0 +1,357 @@
+{
+  "sessions": [
+    {
+      "id": 51539607553,
+      "name": "alpha",
+      "shown": true,
+      "tabs": [
+        {
+          "id": 51539607554,
+          "number": 1,
+          "name": "my tab",
+          "shown": false,
+          "zoomed": false,
+          "blocks": [
+            {
+              "id": 51539607555,
+              "title": "/home/user/lab/work",
+              "cwd": "/home/user/lab/work",
+              "program": "/bin/zsh",
+              "args": [],
+              "command": null,
+              "cols": 80,
+              "rows": 24,
+              "exited": null,
+              "keep_open": false,
+              "focused": true,
+              "live": true
+            },
+            {
+              "id": 81604378625,
+              "title": "/home/user/lab/work",
+              "cwd": "/home/user/lab/work",
+              "program": "/bin/zsh",
+              "args": [],
+              "command": null,
+              "cols": 80,
+              "rows": 24,
+              "exited": null,
+              "keep_open": false,
+              "focused": false,
+              "live": true
+            },
+            {
+              "id": 77309411329,
+              "title": "/home/user/lab/work",
+              "cwd": "/home/user/lab/work",
+              "program": "/bin/zsh",
+              "args": [],
+              "command": null,
+              "cols": 80,
+              "rows": 24,
+              "exited": null,
+              "keep_open": false,
+              "focused": false,
+              "live": true
+            }
+          ],
+          "splits": {
+            "Split": {
+              "id": 73014444034,
+              "axis": "Row",
+              "ratio": 0.5,
+              "a": {
+                "Split": {
+                  "id": 81604378626,
+                  "axis": "Row",
+                  "ratio": 0.5,
+                  "a": {
+                    "Leaf": 51539607555
+                  },
+                  "b": {
+                    "Leaf": 81604378625
+                  }
+                }
+              },
+              "b": {
+                "Leaf": 77309411329
+              }
+            }
+          }
+        },
+        {
+          "id": 64424509441,
+          "number": 2,
+          "name": null,
+          "shown": false,
+          "zoomed": false,
+          "blocks": [
+            {
+              "id": 64424509442,
+              "title": "/home/user/lab/work",
+              "cwd": "/home/user/lab/work",
+              "program": "/bin/zsh",
+              "args": [],
+              "command": null,
+              "cols": 80,
+              "rows": 24,
+              "exited": null,
+              "keep_open": false,
+              "focused": true,
+              "live": true
+            }
+          ],
+          "splits": {
+            "Leaf": 64424509442
+          }
+        },
+        {
+          "id": 68719476737,
+          "number": 3,
+          "name": null,
+          "shown": false,
+          "zoomed": false,
+          "blocks": [
+            {
+              "id": 68719476738,
+              "title": "/usr",
+              "cwd": "/usr",
+              "program": "/bin/zsh",
+              "args": [],
+              "command": null,
+              "cols": 80,
+              "rows": 24,
+              "exited": null,
+              "keep_open": false,
+              "focused": true,
+              "live": true
+            }
+          ],
+          "splits": {
+            "Leaf": 68719476738
+          }
+        },
+        {
+          "id": 103079215105,
+          "number": 4,
+          "name": null,
+          "shown": true,
+          "zoomed": false,
+          "blocks": [
+            {
+              "id": 103079215106,
+              "title": "omp",
+              "cwd": "/home/user/lab/work",
+              "program": "/bin/zsh",
+              "args": [
+                "-c",
+                "/home/user/lab/run-omp.sh"
+              ],
+              "command": "/home/user/lab/run-omp.sh",
+              "cols": 80,
+              "rows": 24,
+              "exited": null,
+              "keep_open": false,
+              "focused": true,
+              "live": true
+            }
+          ],
+          "splits": {
+            "Leaf": 103079215106
+          }
+        }
+      ]
+    },
+    {
+      "id": 55834574849,
+      "name": "beta",
+      "shown": false,
+      "tabs": [
+        {
+          "id": 55834574850,
+          "number": 1,
+          "name": null,
+          "shown": false,
+          "zoomed": false,
+          "blocks": [
+            {
+              "id": 55834574851,
+              "title": "/home/user/lab/work",
+              "cwd": "/home/user/lab/work",
+              "program": "/bin/zsh",
+              "args": [],
+              "command": null,
+              "cols": 80,
+              "rows": 24,
+              "exited": null,
+              "keep_open": false,
+              "focused": true,
+              "live": true
+            }
+          ],
+          "splits": {
+            "Leaf": 55834574851
+          }
+        },
+        {
+          "id": 85899345921,
+          "number": 2,
+          "name": null,
+          "shown": false,
+          "zoomed": false,
+          "blocks": [
+            {
+              "id": 85899345922,
+              "title": "",
+              "cwd": "/home/user/lab/work",
+              "program": "/bin/zsh",
+              "args": [
+                "-c",
+                "sh -c 'echo bye; exit 3'"
+              ],
+              "command": "sh -c 'echo bye; exit 3'",
+              "cols": 80,
+              "rows": 24,
+              "exited": 3,
+              "keep_open": false,
+              "focused": true,
+              "live": true
+            }
+          ],
+          "splits": {
+            "Leaf": 85899345922
+          }
+        },
+        {
+          "id": 90194313217,
+          "number": 3,
+          "name": null,
+          "shown": false,
+          "zoomed": false,
+          "blocks": [
+            {
+              "id": 90194313218,
+              "title": "",
+              "cwd": "/home/user/lab/work",
+              "program": "/bin/zsh",
+              "args": [
+                "-c",
+                "sh -c 'echo kept; exit 0'"
+              ],
+              "command": "sh -c 'echo kept; exit 0'",
+              "cols": 80,
+              "rows": 24,
+              "exited": 0,
+              "keep_open": true,
+              "focused": true,
+              "live": true
+            }
+          ],
+          "splits": {
+            "Leaf": 90194313218
+          }
+        },
+        {
+          "id": 94489280513,
+          "number": 4,
+          "name": null,
+          "shown": false,
+          "zoomed": false,
+          "blocks": [
+            {
+              "id": 94489280514,
+              "title": "",
+              "cwd": "/home/user/lab/work",
+              "program": "/bin/zsh",
+              "args": [
+                "-c",
+                "sh -c 'echo kept5; exit 5'"
+              ],
+              "command": "sh -c 'echo kept5; exit 5'",
+              "cols": 80,
+              "rows": 24,
+              "exited": 5,
+              "keep_open": true,
+              "focused": true,
+              "live": true
+            }
+          ],
+          "splits": {
+            "Leaf": 94489280514
+          }
+        }
+      ]
+    },
+    {
+      "id": 133143986177,
+      "name": "delta",
+      "shown": false,
+      "tabs": [
+        {
+          "id": 133143986178,
+          "number": 1,
+          "name": null,
+          "shown": false,
+          "zoomed": false,
+          "blocks": [
+            {
+              "id": 133143986179,
+              "title": "/home/user/lab/work",
+              "cwd": "/home/user/lab/work",
+              "program": "/bin/zsh",
+              "args": [],
+              "command": null,
+              "cols": 80,
+              "rows": 24,
+              "exited": null,
+              "keep_open": false,
+              "focused": true,
+              "live": true
+            }
+          ],
+          "splits": {
+            "Leaf": 133143986179
+          }
+        }
+      ]
+    },
+    {
+      "id": 137438953473,
+      "name": "eos",
+      "shown": false,
+      "tabs": [
+        {
+          "id": 137438953474,
+          "number": 1,
+          "name": null,
+          "shown": false,
+          "zoomed": false,
+          "blocks": [
+            {
+              "id": 137438953475,
+              "title": "",
+              "cwd": "/home/user/lab/work",
+              "program": "/bin/zsh",
+              "args": [
+                "-c",
+                "sh -c 'exit 0'"
+              ],
+              "command": "sh -c 'exit 0'",
+              "cols": 80,
+              "rows": 24,
+              "exited": 0,
+              "keep_open": false,
+              "end_on_success": true,
+              "focused": true,
+              "live": true
+            }
+          ],
+          "splits": {
+            "Leaf": 137438953475
+          }
+        }
+      ]
+    }
+  ],
+  "detached": []
+}

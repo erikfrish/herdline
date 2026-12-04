@@ -1,0 +1,50 @@
+{
+  "pane": 103079215106,
+  "child": {
+    "pid": 125,
+    "name": "omp",
+    "argv": [
+      "/usr/bin/bun",
+      "/home/user/stage/code/omp-6e48274/packages/coding-agent/src/cli.ts",
+      "--no-extensions",
+      "--no-skills",
+      "--no-rules",
+      "--no-context-files",
+      "--no-title",
+      "--no-lsp",
+      "-e",
+      "/home/user/stage/code/omp-6e48274/qa-fixtures/qamock.ts",
+      "--model",
+      "qa-mock/qa-mock-1",
+      "-e",
+      "/home/user/stage/home/.herdline-qa-ingress/cur/herdline-core.ts",
+      "-e",
+      "/home/user/stage/home/.herdline-qa-ingress/cur/herdline-ingress.ts"
+    ],
+    "cwd": "/home/user/lab/work"
+  },
+  "group": 125,
+  "foreground": {
+    "pid": 125,
+    "name": "omp",
+    "argv": [
+      "/usr/bin/bun",
+      "/home/user/stage/code/omp-6e48274/packages/coding-agent/src/cli.ts",
+      "--no-extensions",
+      "--no-skills",
+      "--no-rules",
+      "--no-context-files",
+      "--no-title",
+      "--no-lsp",
+      "-e",
+      "/home/user/stage/code/omp-6e48274/qa-fixtures/qamock.ts",
+      "--model",
+      "qa-mock/qa-mock-1",
+      "-e",
+      "/home/user/stage/home/.herdline-qa-ingress/cur/herdline-core.ts",
+      "-e",
+      "/home/user/stage/home/.herdline-qa-ingress/cur/herdline-ingress.ts"
+    ],
+    "cwd": "/home/user/lab/work"
+  }
+}

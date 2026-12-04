@@ -106,7 +106,7 @@ const START_UNCONFIRMED: &str =
     "Harness startup was not confirmed; check its terminal before retrying";
 
 /// The methods `request` takes, as the Kotlin app names them.
-const METHODS: [&str; 15] = [
+pub(crate) const METHODS: [&str; 15] = [
     "pane.close",
     "pane.focus",
     "pane.rename",

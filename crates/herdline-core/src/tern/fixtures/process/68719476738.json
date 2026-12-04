@@ -1,0 +1,20 @@
+{
+  "pane": 68719476738,
+  "child": {
+    "pid": 110,
+    "name": "zsh",
+    "argv": [
+      "/bin/zsh"
+    ],
+    "cwd": "/usr"
+  },
+  "group": 110,
+  "foreground": {
+    "pid": 110,
+    "name": "zsh",
+    "argv": [
+      "/bin/zsh"
+    ],
+    "cwd": "/usr"
+  }
+}

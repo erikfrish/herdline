@@ -68,6 +68,8 @@ pub enum Backend {
     Herdr,
     /// `herdr-core connect`, sharing herdr-app's document.
     HerdrCore,
+    /// Tern, read only, through its CLI.
+    Tern,
     /// A backend this build does not know: refused at connect.
     Unsupported,
 }
@@ -135,6 +137,8 @@ pub enum UiEvent {
     HerdrMissing,
     /// The host has no `herdr-core` where the bridge looks.
     CoreMissing,
+    /// The host has no `tern` command.
+    TernMissing,
     Disconnected {
         reason: String,
     },
@@ -240,6 +244,7 @@ impl UiEvent {
             }
             Self::HerdrMissing => json!({"type": "herdr_missing"}),
             Self::CoreMissing => json!({"type": "core_missing"}),
+            Self::TernMissing => json!({"type": "tern_missing"}),
             Self::Disconnected { reason } => json!({"type": "disconnected", "reason": reason}),
         }
         .to_string()
@@ -1124,6 +1129,7 @@ pub struct Session(Inner);
 enum Inner {
     Herdr(Herdr),
     Core(crate::herdr_core::Core),
+    Tern(crate::tern::Core),
     /// Refused before connecting: only its queued events remain.
     Closed(Receiver<UiEvent>),
 }
@@ -1147,6 +1153,12 @@ macro_rules! connection {
         impl Connection for crate::herdr_core::Core {
             $(fn $name(&self $(, $arg: $ty)*) -> $ret {
                 crate::herdr_core::Core::$name(self $(, $arg)*)
+            })*
+        }
+
+        impl Connection for crate::tern::Core {
+            $(fn $name(&self $(, $arg: $ty)*) -> $ret {
+                crate::tern::Core::$name(self $(, $arg)*)
             })*
         }
     };
@@ -1186,6 +1198,7 @@ impl Session {
         match &self.0 {
             Inner::Herdr(herdr) => Ok(herdr),
             Inner::Core(core) => Ok(core),
+            Inner::Tern(tern) => Ok(tern),
             Inner::Closed(_) => Err(Error::NotReady),
         }
     }
@@ -1199,6 +1212,7 @@ impl Session {
                 let link = LINKS.fetch_add(1, Ordering::Relaxed);
                 Inner::Core(crate::herdr_core::Core::connect(config, link)?)
             }
+            Backend::Tern => Inner::Tern(crate::tern::Core::connect(config)?),
             Backend::Unsupported => {
                 let (events, receiver) = bounded(1);
                 let _ = events.try_send(UiEvent::Disconnected {
@@ -1213,6 +1227,7 @@ impl Session {
         match &self.0 {
             Inner::Herdr(herdr) => herdr.next_event(timeout),
             Inner::Core(core) => core.next_event(timeout),
+            Inner::Tern(tern) => tern.next_event(timeout),
             Inner::Closed(events) => events.recv_timeout(timeout).ok(),
         }
     }
@@ -1221,6 +1236,7 @@ impl Session {
         match &self.0 {
             Inner::Herdr(herdr) => herdr.take_frame(),
             Inner::Core(core) => core.take_frame(),
+            Inner::Tern(tern) => tern.take_frame(),
             Inner::Closed(_) => None,
         }
     }
@@ -1229,6 +1245,7 @@ impl Session {
         match &self.0 {
             Inner::Herdr(herdr) => herdr.take_view(),
             Inner::Core(core) => core.take_view(),
+            Inner::Tern(tern) => tern.take_view(),
             Inner::Closed(_) => None,
         }
     }
@@ -1237,6 +1254,7 @@ impl Session {
         match &self.0 {
             Inner::Herdr(herdr) => herdr.text(start, end),
             Inner::Core(core) => core.text(start, end),
+            Inner::Tern(tern) => tern.text(start, end),
             Inner::Closed(_) => String::new(),
         }
     }
@@ -1245,6 +1263,7 @@ impl Session {
         match &self.0 {
             Inner::Herdr(herdr) => herdr.set_theme(theme),
             Inner::Core(core) => core.set_theme(theme),
+            Inner::Tern(tern) => tern.set_theme(theme),
             Inner::Closed(_) => {}
         }
     }
@@ -1253,7 +1272,16 @@ impl Session {
         match &self.0 {
             Inner::Herdr(herdr) => herdr.check_liveness(),
             Inner::Core(core) => core.check_liveness(),
+            Inner::Tern(tern) => tern.check_liveness(),
             Inner::Closed(_) => {}
+        }
+    }
+
+    /// A terminal view is on screen: the Tern backend reads screens from the
+    /// host only meanwhile. Other backends stream and ignore it.
+    pub fn set_visible(&self, visible: bool) {
+        if let Inner::Tern(tern) = &self.0 {
+            tern.set_visible(visible);
         }
     }
 
@@ -1261,6 +1289,7 @@ impl Session {
         match &self.0 {
             Inner::Herdr(herdr) => herdr.disconnect(),
             Inner::Core(core) => core.disconnect(),
+            Inner::Tern(tern) => tern.disconnect(),
             Inner::Closed(_) => {}
         }
     }
@@ -1269,7 +1298,7 @@ impl Session {
     pub fn tsp_poll(&self, pane: &str, since: u64, wait_ms: u64) -> Result<String> {
         match &self.0 {
             Inner::Core(core) => core.tsp_poll(pane, since, wait_ms),
-            Inner::Herdr(_) | Inner::Closed(_) => {
+            Inner::Herdr(_) | Inner::Tern(_) | Inner::Closed(_) => {
                 Ok(r#"{"rev":0,"available":false,"error":null}"#.to_owned())
             }
         }
@@ -1278,7 +1307,7 @@ impl Session {
     pub fn tsp_send(&self, pane: &str, message: &str) -> bool {
         match &self.0 {
             Inner::Core(core) => core.tsp_send(pane, message),
-            Inner::Herdr(_) | Inner::Closed(_) => false,
+            Inner::Herdr(_) | Inner::Tern(_) | Inner::Closed(_) => false,
         }
     }
 

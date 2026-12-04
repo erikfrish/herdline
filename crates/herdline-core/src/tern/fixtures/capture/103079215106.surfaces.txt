@@ -1,0 +1,6 @@
+omp
+v18.18.8
+With default keybindings, Ctrl+D deletes the character under the cursor instead of quitting your draft — see /hotkeys for your exit key
+·
+17:41
+hello mock

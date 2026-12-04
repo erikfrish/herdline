@@ -33,6 +33,7 @@ mod shown;
 pub mod ssh;
 pub mod ssh_config;
 pub(crate) mod steer;
+pub mod tern;
 pub mod theme;
 pub(crate) mod transcript;
 mod util;

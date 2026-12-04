@@ -424,6 +424,22 @@ pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_resize<'loc
     .resolve::<DropInput>()
 }
 
+/// A terminal view is on screen (or no longer): a Tern connection reads
+/// screens from the host only meanwhile; other backends ignore it.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_setVisible<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+    visible: jboolean,
+) {
+    env.with_env(|_| -> Result<_> {
+        session(id)?.set_visible(visible);
+        Ok(())
+    })
+    .resolve::<DropInput>()
+}
+
 /// Have the host prove the link alive within seconds (the network changed,
 /// or the app came back to the front); a dead link then ends as a disconnect.
 #[unsafe(no_mangle)]

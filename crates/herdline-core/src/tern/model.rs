@@ -1,0 +1,218 @@
+//! Tern's `--json` documents, as far as Herdline reads them. Every struct is
+//! tolerant: unknown fields are ignored and every field but a record's id has
+//! a default, so a newer Tern that adds or drops a field changes nothing here.
+//! Shapes follow Tern 0.9.36 (see `fixtures/`, recorded from a sandboxed daemon).
+
+use serde::{Deserialize, Deserializer};
+use serde_json::Value;
+
+/// Tern's ids are numbers (`u64`, tab and block ids are `n<<32|k`); Herdline
+/// keeps them as text so a different Tern that writes strings still parses.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub struct Id(pub String);
+
+impl<'de> Deserialize<'de> for Id {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Raw {
+            Number(u64),
+            Text(String),
+        }
+        Ok(Self(match Raw::deserialize(deserializer)? {
+            Raw::Number(number) => number.to_string(),
+            Raw::Text(text) => text,
+        }))
+    }
+}
+
+/// One block (pane) of a tab, as `tern ls` lists it.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Block {
+    pub id: Id,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub cwd: Option<String>,
+    #[serde(default)]
+    pub program: Option<String>,
+    #[serde(default)]
+    pub command: Option<String>,
+    #[serde(default)]
+    pub cols: u16,
+    #[serde(default)]
+    pub rows: u16,
+    /// The exit status of a program that ended; `null` while it runs.
+    #[serde(default)]
+    pub exited: Option<i64>,
+    #[serde(default)]
+    pub keep_open: bool,
+    #[serde(default)]
+    pub focused: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Tab {
+    pub id: Id,
+    #[serde(default)]
+    pub number: usize,
+    /// `null` until the tab is renamed.
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub shown: bool,
+    #[serde(default)]
+    pub blocks: Vec<Block>,
+    /// The layout tree, see [`layout`]; kept raw so an unknown node shape
+    /// costs only the layout, never the tab.
+    #[serde(default)]
+    pub splits: Value,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Session {
+    pub id: Id,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub shown: bool,
+    #[serde(default)]
+    pub tabs: Vec<Tab>,
+}
+
+/// What `tern inspect --json` adds to `ls`: one record per pane.
+#[derive(Debug, Clone, Deserialize)]
+pub struct PaneInfo {
+    pub pane: Id,
+    #[serde(default)]
+    pub program: Option<String>,
+    #[serde(default)]
+    pub cwd: Option<String>,
+    #[serde(default)]
+    pub cols: u16,
+    #[serde(default)]
+    pub rows: u16,
+    #[serde(default)]
+    pub exited: Option<i64>,
+    #[serde(default)]
+    pub title: Option<String>,
+    /// The omp session file of the omp running here, reported before omp
+    /// has created it.
+    #[serde(default)]
+    pub omp_session_file: Option<String>,
+    /// Milliseconds since the pane last printed.
+    #[serde(default)]
+    pub quiet_ms: Option<u64>,
+    /// The pane's program says it is working (OSC 7501), not "printed lately".
+    #[serde(default)]
+    pub working: bool,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Inspect {
+    #[serde(default)]
+    pub sessions: Vec<Session>,
+    #[serde(default)]
+    pub panes: Vec<PaneInfo>,
+}
+
+/// A process of `tern process --json`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Process {
+    #[serde(default)]
+    pub pid: u64,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub argv: Vec<String>,
+    #[serde(default)]
+    pub cwd: Option<String>,
+}
+
+/// `tern process BLOCK --json`; both are `null` for an exited pane.
+#[derive(Debug, Deserialize)]
+pub struct ProcessReport {
+    #[serde(default)]
+    pub foreground: Option<Process>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Axis {
+    /// Side by side.
+    Row,
+    /// Stacked.
+    Column,
+}
+
+/// A tab's layout tree.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Node {
+    Leaf(String),
+    Split {
+        axis: Axis,
+        /// The share of the first child, `0..1`.
+        ratio: f64,
+        a: Box<Node>,
+        b: Box<Node>,
+    },
+}
+
+const MAX_DEPTH: usize = 64;
+
+/// `{"Leaf": id}` or `{"Split": {"axis": "Row"|"Column", "ratio": f, "a": …, "b": …}}`;
+/// `None` for any other shape.
+pub fn layout(value: &Value) -> Option<Node> {
+    node(value, 0)
+}
+
+fn node(value: &Value, depth: usize) -> Option<Node> {
+    if depth > MAX_DEPTH {
+        return None;
+    }
+    if let Some(leaf) = value.get("Leaf") {
+        let Id(id) = serde_json::from_value(leaf.clone()).ok()?;
+        return Some(Node::Leaf(id));
+    }
+    let split = value.get("Split")?;
+    let axis = match split.get("axis").and_then(Value::as_str) {
+        Some("Column") => Axis::Column,
+        _ => Axis::Row,
+    };
+    let ratio = split
+        .get("ratio")
+        .and_then(Value::as_f64)
+        .filter(|ratio| ratio.is_finite() && *ratio > 0.0 && *ratio < 1.0)
+        .unwrap_or(0.5);
+    Some(Node::Split {
+        axis,
+        ratio,
+        a: Box::new(node(split.get("a")?, depth + 1)?),
+        b: Box::new(node(split.get("b")?, depth + 1)?),
+    })
+}
+
+/// The `(major, minor, patch)` in `tern --version` output (`tern 0.9.36 (7123a24)`).
+pub fn version(text: &str) -> Option<(u32, u32, u32)> {
+    let word = text
+        .split_whitespace()
+        .find(|word| word.starts_with(|c: char| c.is_ascii_digit()) && word.contains('.'))?;
+    let mut parts = word.split('.').map(|part| {
+        part.chars()
+            .take_while(char::is_ascii_digit)
+            .collect::<String>()
+            .parse::<u32>()
+            .ok()
+    });
+    Some((
+        parts.next()??,
+        parts.next()??,
+        parts.next().flatten().unwrap_or(0),
+    ))
+}
+
+/// The kind of one `tern events` line, `None` for text that is no event
+/// (the CLI's own `the session daemon stopped`).
+pub fn event_kind(line: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(line).ok()?;
+    value.get("event")?.as_str().map(str::to_owned)
+}

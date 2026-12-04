@@ -15,7 +15,7 @@ use zeroize::Zeroizing;
 #[derive(Deserialize)]
 struct Document {
     session: String,
-    /// `herdr` (also when missing or null) or `herdr_core`; any other value
+    /// `herdr` (also when missing or null), `herdr_core` or `tern`; any other value
     /// is kept so the connect ends as `unsupported_backend`, never another.
     #[serde(default)]
     backend: Option<String>,
@@ -83,6 +83,7 @@ pub fn parse(json: &str) -> Result<Config> {
         backend: match document.backend.as_deref() {
             None | Some("herdr") => Backend::Herdr,
             Some("herdr_core") => Backend::HerdrCore,
+            Some("tern") => Backend::Tern,
             Some(_) => Backend::Unsupported,
         },
         route: Route {
