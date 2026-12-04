@@ -1,14 +1,21 @@
 //! Tern on the host, through shell commands run over the route's SSH
-//! session. Every command is read-only: `inspect`, `process`, `capture`,
-//! `events` and a file test.
+//! session: `inspect`, `process`, `capture` and `events` to read, and
+//! `send`, `new`, `split`, `rename`, `close`, `kill` and `run` to change.
+//! This is the only place that knows the CLI's verbs and flags, so the
+//! transport can be swapped later without touching the backend above it.
 
-use super::model::{Inspect, Process, ProcessReport};
+use super::model::{self, Inspect, Process, ProcessReport};
 use crate::{
     Error, Result,
     ssh::{Exec, Output},
     util::sh,
 };
-use herdr_client::shell_quote;
+use herdr_client::{
+    protocol::{
+        ClientKeyCode, ClientKeyKind, ClientMouseButton, ClientMouseKind, ClientPaneInputEvent,
+    },
+    shell_quote,
+};
 use std::{
     collections::{HashMap, HashSet},
     time::Duration,
@@ -17,12 +24,23 @@ use std::{
 /// What the host side of the backend runs commands with: an SSH session
 /// ([`Exec`]), or anything else that has a shell where Tern runs.
 pub trait Runner: Send + Sync {
+    /// The SSH session's command channel itself, for the calls that are not
+    /// Tern's (Chat's transcript and ingress reads); `None` for a runner
+    /// that is not one.
+    fn exec(&self) -> Option<Exec> {
+        None
+    }
+
     /// Run `command` under `sh -c`, keeping the last `limit` bytes of its
     /// output. Blocks for at most `timeout`.
     fn run(&self, command: String, timeout: Duration, limit: usize) -> Result<Output>;
 }
 
 impl Runner for Exec {
+    fn exec(&self) -> Option<Exec> {
+        Some(self.clone())
+    }
+
     fn run(&self, command: String, timeout: Duration, limit: usize) -> Result<Output> {
         Exec::run(self, command, timeout, limit)
     }
@@ -43,7 +61,7 @@ const NOT_RUNNING: &str = "no Tern is running";
 /// Finds the CLI as the user's shells do: `$TERN_EXE`, `tern` on PATH, then
 /// `~/.local/bin`; and gives an SSH shell the runtime directory the daemon's
 /// default socket lives in.
-const FIND: &str = r#"t=${TERN_EXE:-}; [ -n "$t" ] && [ -x "$t" ] || t=$(command -v tern) || t=$HOME/.local/bin/tern; [ -x "$t" ] || { echo "tern is not installed here"; exit 127; }; [ -n "${XDG_RUNTIME_DIR:-}" ] || { [ -d "/run/user/$(id -u)" ] && export XDG_RUNTIME_DIR="/run/user/$(id -u)"; }"#;
+pub(crate) const FIND: &str = r#"t=${TERN_EXE:-}; [ -n "$t" ] && [ -x "$t" ] || t=$(command -v tern) || t=$HOME/.local/bin/tern; [ -x "$t" ] || { echo "tern is not installed here"; exit 127; }; [ -n "${XDG_RUNTIME_DIR:-}" ] || { [ -d "/run/user/$(id -u)" ] && export XDG_RUNTIME_DIR="/run/user/$(id -u)"; }"#;
 
 /// The events a change hint is taken from. A CLI call by this app makes
 /// `client_connected` and `client_left` only, which are left out.
@@ -100,7 +118,7 @@ pub fn inspect(runner: &dyn Runner) -> Result<(String, Inspect)> {
 }
 
 /// Ids are numbers; anything else never reaches a shell.
-fn safe(id: &str) -> bool {
+pub(super) fn safe(id: &str) -> bool {
     !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())
 }
 
@@ -200,6 +218,317 @@ pub fn existing(runner: &dyn Runner, paths: &[String]) -> Result<HashSet<String>
         INSPECT_LIMIT,
     )?;
     Ok(text(&output).lines().map(str::to_owned).collect())
+}
+
+/// One step of input to a pane, as `tern send` takes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InputOp {
+    /// Key combos, `ctrl+alt+x`, `Enter`, `F5`.
+    Keys(Vec<String>),
+    Text(String),
+    /// A paste, which the program receives bracketed when it asked for that.
+    Paste(String),
+    Mouse {
+        button: &'static str,
+        column: u16,
+        row: u16,
+    },
+}
+
+/// The combo `tern send keys` takes for a key press; `None` for a key it
+/// has no name for.
+fn combo(code: &ClientKeyCode, modifiers: u8) -> Option<String> {
+    let name = match code {
+        ClientKeyCode::Backspace => "Backspace".to_owned(),
+        ClientKeyCode::Enter => "Enter".to_owned(),
+        ClientKeyCode::Left => "Left".to_owned(),
+        ClientKeyCode::Right => "Right".to_owned(),
+        ClientKeyCode::Up => "Up".to_owned(),
+        ClientKeyCode::Down => "Down".to_owned(),
+        ClientKeyCode::Home => "Home".to_owned(),
+        ClientKeyCode::End => "End".to_owned(),
+        ClientKeyCode::PageUp => "PageUp".to_owned(),
+        ClientKeyCode::PageDown => "PageDown".to_owned(),
+        ClientKeyCode::Tab => "Tab".to_owned(),
+        ClientKeyCode::BackTab => return Some(prefixed(modifiers | 1, "Tab")),
+        ClientKeyCode::Delete => "Delete".to_owned(),
+        ClientKeyCode::Insert => "Insert".to_owned(),
+        ClientKeyCode::Esc => "Escape".to_owned(),
+        ClientKeyCode::Char(' ') => "space".to_owned(),
+        ClientKeyCode::Char(c) if !c.is_control() => c.to_string(),
+        ClientKeyCode::Char(_) | ClientKeyCode::Null => return None,
+        ClientKeyCode::F(n) if (1..=24).contains(n) => format!("F{n}"),
+        ClientKeyCode::F(_) => return None,
+    };
+    Some(prefixed(modifiers, &name))
+}
+
+/// `name` with Herdr's modifier bits (shift 1, ctrl 2, alt 4, super 8) as
+/// `ctrl+alt+shift+super+` prefixes.
+fn prefixed(modifiers: u8, name: &str) -> String {
+    let mut out = String::new();
+    for (bit, word) in [(2, "ctrl+"), (4, "alt+"), (1, "shift+"), (8, "super+")] {
+        if modifiers & bit != 0 {
+            out.push_str(word);
+        }
+    }
+    out.push_str(name);
+    out
+}
+
+/// What the pane's input events are as `tern send` steps, in order, with
+/// neighbouring keys in one call.
+pub fn input_ops(events: &[ClientPaneInputEvent]) -> Vec<InputOp> {
+    let mut ops: Vec<InputOp> = Vec::new();
+    for event in events {
+        match event {
+            ClientPaneInputEvent::Key {
+                code,
+                modifiers,
+                kind,
+                ..
+            } => {
+                if *kind == ClientKeyKind::Release {
+                    continue;
+                }
+                let Some(combo) = combo(code, *modifiers) else {
+                    continue;
+                };
+                match ops.last_mut() {
+                    Some(InputOp::Keys(keys)) => keys.push(combo),
+                    _ => ops.push(InputOp::Keys(vec![combo])),
+                }
+            }
+            ClientPaneInputEvent::TextCommit(text) if !text.is_empty() => match ops.last_mut() {
+                Some(InputOp::Text(held)) => held.push_str(text),
+                _ => ops.push(InputOp::Text(text.clone())),
+            },
+            ClientPaneInputEvent::Paste(text) if !text.is_empty() => {
+                ops.push(InputOp::Paste(text.clone()));
+            }
+            ClientPaneInputEvent::Mouse {
+                kind: ClientMouseKind::Down(button),
+                position: herdr_client::protocol::ClientMousePosition::Cell { column, row },
+                ..
+            } => ops.push(InputOp::Mouse {
+                button: match button {
+                    ClientMouseButton::Left => "left",
+                    ClientMouseButton::Right => "right",
+                    ClientMouseButton::Middle => "middle",
+                },
+                column: *column,
+                row: *row,
+            }),
+            _ => {}
+        }
+    }
+    ops
+}
+
+/// The one shell command that sends `ops` to `pane`, in order. `--` ends
+/// the CLI's flags before text, so text that starts with a dash is typed.
+pub fn send_body(pane: &str, ops: &[InputOp]) -> String {
+    let mut calls = Vec::new();
+    for op in ops {
+        let call = match op {
+            InputOp::Keys(keys) => format!(
+                r#""$t" send {pane} keys {}"#,
+                keys.iter()
+                    .map(|key| shell_quote(key))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            ),
+            InputOp::Text(text) => format!(r#""$t" send {pane} text -- {}"#, shell_quote(text)),
+            InputOp::Paste(text) => format!(r#""$t" send {pane} paste -- {}"#, shell_quote(text)),
+            InputOp::Mouse {
+                button,
+                column,
+                row,
+            } => format!(
+                r#""$t" send {pane} mouse press {column} {row} --button {button} && "$t" send {pane} mouse release {column} {row} --button {button}"#
+            ),
+        };
+        calls.push(call);
+    }
+    // In order, and no later step after one that failed.
+    calls.join(" && ")
+}
+
+/// Send `ops` to `pane`: false when the pane's id is not one or the CLI refused.
+pub fn send(runner: &dyn Runner, pane: &str, ops: &[InputOp]) -> Result<()> {
+    if !safe(pane) {
+        return Err(Error::InvalidRequest("pane id"));
+    }
+    if ops.is_empty() {
+        return Ok(());
+    }
+    let output = runner.run(
+        format!("({}) 2>&1", script(&send_body(pane, ops))),
+        WAIT,
+        INSPECT_LIMIT,
+    )?;
+    failed(&output)
+}
+
+/// An error naming what the CLI said, for a command that did not exit 0.
+fn failed(output: &Output) -> Result<()> {
+    if output.exit_status == Some(0) {
+        return Ok(());
+    }
+    let said = text(output);
+    Err(Error::CoreError {
+        kind: "tern".to_owned(),
+        message: said
+            .lines()
+            .rev()
+            .find(|line| !line.trim().is_empty())
+            .unwrap_or("tern failed")
+            .trim()
+            .to_owned(),
+    })
+}
+
+/// A program's name as a path's last part: `/usr/bin/zsh` is `zsh`.
+pub fn base(name: &str) -> &str {
+    name.rsplit('/').next().unwrap_or(name)
+}
+
+fn word(value: &str) -> Result<String> {
+    if value.is_empty() || value.contains(char::is_control) {
+        return Err(Error::InvalidRequest("name"));
+    }
+    Ok(shell_quote(value))
+}
+
+/// What a `new` or `split` made, as `--json` names it.
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Deserialize)]
+pub struct Created {
+    #[serde(default)]
+    pub session: Option<model::Id>,
+    #[serde(default)]
+    pub tab: Option<model::Id>,
+    #[serde(default)]
+    pub block: Option<model::Id>,
+}
+
+/// Where a new block starts and what runs in it.
+#[derive(Debug, Clone, Default)]
+pub struct Launch {
+    pub cwd: Option<String>,
+    /// A program and its arguments instead of the shell.
+    pub command: Vec<String>,
+}
+
+impl Launch {
+    fn args(&self) -> Result<String> {
+        let mut out = String::new();
+        if let Some(cwd) = self.cwd.as_deref().filter(|cwd| !cwd.is_empty()) {
+            out.push_str(&format!(" --cwd {}", word(cwd)?));
+        }
+        if !self.command.is_empty() {
+            out.push_str(" --");
+            for part in &self.command {
+                out.push(' ');
+                out.push_str(&word(part)?);
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// Run one changing `tern` call (its arguments already quoted) and read its
+/// `--json` answer.
+fn change(runner: &dyn Runner, args: &str) -> Result<String> {
+    let output = runner.run(
+        format!("({}) 2>&1", script(&format!(r#""$t" {args} --json"#))),
+        WAIT,
+        INSPECT_LIMIT,
+    )?;
+    failed(&output)?;
+    Ok(text(&output))
+}
+
+fn created(runner: &dyn Runner, args: &str) -> Result<Created> {
+    let said = change(runner, args)?;
+    let json = said.find('{').map_or(said.as_str(), |at| &said[at..]);
+    serde_json::from_str(json).map_err(|error| Error::TernProtocol(format!("answer: {error}")))
+}
+
+/// A session called `name` with one tab.
+pub fn new_session(runner: &dyn Runner, name: &str, launch: &Launch) -> Result<Created> {
+    created(
+        runner,
+        &format!("new session {}{}", word(name)?, launch.args()?),
+    )
+}
+
+/// A tab in `session`.
+pub fn new_tab(runner: &dyn Runner, session: &str, launch: &Launch) -> Result<Created> {
+    if !safe(session) {
+        return Err(Error::InvalidRequest("session id"));
+    }
+    created(runner, &format!("new tab {session}{}", launch.args()?))
+}
+
+/// A block beside `pane`; `direction` is `right` or `down`.
+pub fn split(runner: &dyn Runner, pane: &str, direction: &str, launch: &Launch) -> Result<Created> {
+    if !safe(pane) || !matches!(direction, "right" | "down") {
+        return Err(Error::InvalidRequest("split"));
+    }
+    created(
+        runner,
+        &format!("split {pane} {direction}{}", launch.args()?),
+    )
+}
+
+/// Rename a session (by its id), or the tab a block is in (by the block's).
+pub fn rename(runner: &dyn Runner, id: &str, name: &str) -> Result<()> {
+    if !safe(id) {
+        return Err(Error::InvalidRequest("id"));
+    }
+    let name = if name.is_empty() {
+        "''".to_owned()
+    } else {
+        word(name)?
+    };
+    change(runner, &format!("rename {id} {name}")).map(drop)
+}
+
+pub fn close(runner: &dyn Runner, pane: &str) -> Result<()> {
+    if !safe(pane) {
+        return Err(Error::InvalidRequest("pane id"));
+    }
+    change(runner, &format!("close {pane}")).map(drop)
+}
+
+pub fn kill_session(runner: &dyn Runner, session: &str) -> Result<()> {
+    if !safe(session) {
+        return Err(Error::InvalidRequest("session id"));
+    }
+    change(runner, &format!("kill session {session}")).map(drop)
+}
+
+/// Type `line` and Enter into `pane`.
+pub fn run_line(runner: &dyn Runner, pane: &str, line: &str) -> Result<()> {
+    if !safe(pane) || line.contains(char::is_control) {
+        return Err(Error::InvalidRequest("command"));
+    }
+    let output = runner.run(
+        format!(
+            "({}) 2>&1",
+            script(&format!(r#""$t" run {pane} {}"#, shell_quote(line)))
+        ),
+        WAIT,
+        INSPECT_LIMIT,
+    )?;
+    failed(&output)
+}
+
+/// The process in `pane`'s foreground now, if any.
+pub fn foreground(runner: &dyn Runner, pane: &str) -> Result<Option<Process>> {
+    Ok(processes(runner, &[pane.to_owned()])?
+        .remove(pane)
+        .flatten())
 }
 
 /// Runs commands on this machine with `/bin/sh -c`, as the SSH session does

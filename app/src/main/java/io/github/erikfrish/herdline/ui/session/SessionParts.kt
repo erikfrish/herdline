@@ -266,8 +266,6 @@ internal fun SessionMenu(
     onReconnect: (() -> Unit)?,
     /** Opens "What works here"; null when the focused pane runs no Herdr agent. */
     onWorksHere: (() -> Unit)? = null,
-    /** Tern: nothing that could only be refused is offered (new, rename, close, split). */
-    readOnly: Boolean = false,
 ) {
     @Composable
     fun item(
@@ -304,17 +302,15 @@ internal fun SessionMenu(
             account()
             divider()
         }
-        if (!readOnly) {
-            item(R.string.new_tab, Icons.Default.Add, workspaceId != null, tag = "session:menu:new_tab") { workspaceId?.let { onPrompt(Prompt.NewTab(it)) } }
-            item(R.string.new_workspace, Icons.Default.AddCircle, tag = "session:menu:new_workspace") { onPrompt(Prompt.NewWorkspace(workspaceId)) }
-            item(R.string.rename_tab, Icons.Default.Edit, tabId != null) { tabId?.let { onPrompt(Prompt.RenameTab(it, tabLabel.orEmpty())) } }
-            item(R.string.session_close_tab, Icons.Default.Close, tabId != null, destructive = true) { tabId?.let { onPrompt(Prompt.CloseTab(it, tabLabel.orEmpty())) } }
-        }
+        item(R.string.new_tab, Icons.Default.Add, workspaceId != null, tag = "session:menu:new_tab") { workspaceId?.let { onPrompt(Prompt.NewTab(it)) } }
+        item(R.string.new_workspace, Icons.Default.AddCircle, tag = "session:menu:new_workspace") { onPrompt(Prompt.NewWorkspace(workspaceId)) }
+        item(R.string.rename_tab, Icons.Default.Edit, tabId != null) { tabId?.let { onPrompt(Prompt.RenameTab(it, tabLabel.orEmpty())) } }
+        item(R.string.session_close_tab, Icons.Default.Close, tabId != null, destructive = true) { tabId?.let { onPrompt(Prompt.CloseTab(it, tabLabel.orEmpty())) } }
         onWorksHere?.let {
-            if (!readOnly) divider()
+            divider()
             item(R.string.harness_works_here, Icons.Default.Info, tag = "session:menu:works_here") { it() }
         }
-        if (!readOnly) run {
+        run {
             divider()
             if (wide) Column(Modifier.padding(horizontal = 18.dp).semantics(mergeDescendants = true) { heading() }) {
                 Text(stringResource(R.string.pane_layout), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -329,7 +325,7 @@ internal fun SessionMenu(
             }
         }
         if (!settingsFirst) {
-            if (!readOnly || onWorksHere != null) divider()
+            divider()
             account()
         }
     }

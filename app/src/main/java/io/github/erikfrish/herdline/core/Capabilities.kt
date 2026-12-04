@@ -34,9 +34,6 @@ object ReasonCode {
 
     /** The connected backend does not offer the action at all. */
     const val UNSUPPORTED_BACKEND = "unsupported_backend"
-
-    /** Tern is shown read only: nothing is typed into it or changed on it. */
-    const val READ_ONLY = "read_only"
 }
 
 /** Capability action keys, as native names them in `Connected.capabilities`. */

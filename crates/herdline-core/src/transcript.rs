@@ -137,6 +137,9 @@ pub enum Read {
 pub enum BackendSource<'a> {
     Herdr(&'a str),
     Core(&'a Core),
+    /// A Tern pane's omp: the claim's pane and process are proved from the
+    /// Tern CLI's own documents on every read ([`TERN_REPORT`]).
+    Tern(&'a Core),
     Probe(&'a Probe),
 }
 
@@ -704,7 +707,7 @@ fn page(exec: &Exec, source: BackendSource<'_>, request: &Request) -> Result<Res
                 // replacement; adopt it rather than polling the old path forever.
                 let current = match source {
                     BackendSource::Probe(_) => None,
-                    BackendSource::Herdr(_) | BackendSource::Core(_) => {
+                    BackendSource::Herdr(_) | BackendSource::Core(_) | BackendSource::Tern(_) => {
                         parse_instance(Some(0), &output.tail).ok().flatten()
                     }
                 };
@@ -959,7 +962,9 @@ fn reported(
     match source {
         BackendSource::Probe(probe) => omp_probe::bind(pane, pane_id, &probe.terminal)
             .map_err(|reason| Error::Transcript(Stop::Unbound(reason))),
-        BackendSource::Herdr(_) | BackendSource::Core(_) => identity(pane, process),
+        BackendSource::Herdr(_) | BackendSource::Core(_) | BackendSource::Tern(_) => {
+            identity(pane, process)
+        }
     }
 }
 
@@ -1212,6 +1217,29 @@ printf '@@pane\n'
             );
             (report, script)
         }
+        // The pane as Tern's own CLI reports it now; the checker prints a
+        // Herdr-shaped report only while it is exactly this claim.
+        BackendSource::Tern(core) => {
+            let identity = &core.identity;
+            let report = format!(
+                r#"{find}
+p=$("$t" process {pane} --json </dev/null) || exit {EXIT_NO_PANE}
+i=$("$t" inspect --json </dev/null) || exit {EXIT_NO_PANE}
+printf '%s\n@@inspect\n%s' "$p" "$i" | python3 -c {checker} {agent} {path} {pid} {pane} || exit {EXIT_NO_PANE}
+"#,
+                find = crate::tern::FIND,
+                checker = shell_quote(TERN_REPORT),
+                agent = shell_quote(identity.agent.name()),
+                path = shell_quote(&identity.path),
+                pid = shell_quote(&identity.pid.map(|pid| pid.to_string()).unwrap_or_default()),
+            );
+            let script = format!(
+                r#"exec 2>/dev/null
+printf '@@pane\n'
+{report}"#
+            );
+            (report, script)
+        }
         // The terminal as the core in that very session reports it now; the
         // checker prints Herdr-shaped reports from that live record only
         // while it makes exactly this claim, and otherwise stops the command
@@ -1327,7 +1355,7 @@ printf '@@pane\n'
             agent = shell_quote(core.identity.agent.name()),
             id = shell_quote(&core.session_id),
         ),
-        BackendSource::Core(core) => format!(
+        BackendSource::Core(core) | BackendSource::Tern(core) => format!(
             r#"python3 - --core-verify {agent} {path} {id} {argv} "$home""#,
             agent = shell_quote(core.identity.agent.name()),
             path = shell_quote(path),
@@ -1389,6 +1417,8 @@ pub(crate) const RESOLVER: &str = crate::host_assets::TRANSCRIPT_RESOLVE_SESSION
 /// Checks a live herdr-core terminal record against a confirmed claim on
 /// the host, and only then reports it as Herdr would.
 const CORE_REPORT: &str = crate::host_assets::TRANSCRIPT_CORE_REPORT;
+/// The same for a Tern pane, from the Tern CLI's `process` and `inspect`.
+const TERN_REPORT: &str = crate::host_assets::TRANSCRIPT_TERN_REPORT;
 /// The source a Herdline-launched Gemini's identity carries on either backend.
 pub(crate) const GEMINI_SOURCE: &str = gemini::binding::SOURCE;
 /// Names an OMH TUI pane's Hermes session from OMH's own live record, in
@@ -1440,6 +1470,22 @@ pub(crate) fn core_instance(exec: &Exec, core: &Core) -> Result<Option<Identity>
     parse_instance(output.exit_status, &output.tail)
 }
 
+/// Read the current Tern agent through the CLI, checking its claim.
+pub(crate) fn tern_instance(exec: &Exec, core: &Core) -> Result<Option<Identity>> {
+    let output = exec.run(
+        format!(
+            "/bin/sh -c {}",
+            shell_quote(&report_script(
+                BackendSource::Tern(core),
+                &core.identity.pane_id
+            )),
+        ),
+        TIMEOUT,
+        HEADER_ROOM,
+    )?;
+    parse_instance(output.exit_status, &output.tail)
+}
+
 /// Sets `$store`: the blob store OMP process `pid` writes to, resolved by
 /// [`RESOLVER`]'s `--blob-store` from the same profile and agent dir as the
 /// session roots, with its arguments from Herdr's process-info for `pane`
@@ -1453,7 +1499,7 @@ fn blob_store(source: BackendSource<'_>, pane: &str, pid: u32) -> String {
             session = shell_quote(session),
         ),
         // Native checked `pid` is the terminal's foreground leader.
-        BackendSource::Core(core) => format!(
+        BackendSource::Core(core) | BackendSource::Tern(core) => format!(
             r#"python3 - --core-blob-store {argv} "$home""#,
             argv = shell_quote(&Value::from(core.argv.clone()).to_string()),
         ),

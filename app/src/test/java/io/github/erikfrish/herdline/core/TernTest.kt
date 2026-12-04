@@ -20,7 +20,7 @@ class TernTest {
          "tabs":[{"id":"t","workspace":"w","number":1,"label":"","zoomed":false,"focused":true,"status":"idle",
                   "layout":{"split":{"axis":"row","ratio":0.25,"a":{"leaf":"p1"},"b":{"split":{"axis":"column","ratio":0.5,"a":{"leaf":"p2"},"b":{"leaf":"p3"}}}}}},
                  {"id":"u","workspace":"w","number":2,"label":"x","zoomed":false,"focused":false,"status":"idle","layout":null}],
-         "panes":[{"id":"p1","workspace":"w","tab":"t","label":null,"cwd":null,"focused":true,"interactive":false,
+         "panes":[{"id":"p1","workspace":"w","tab":"t","label":null,"cwd":null,"focused":true,"interactive":true,
                    "unsupported":null,"tern":{"program":"zsh","exited":null,"keep_open":false,"cols":80,"rows":24,"active":true,"omp_session_file":"/f.jsonl"}},
                   {"id":"p2","workspace":"w","tab":"t","label":"sh · exit 3","cwd":null,"focused":false,"interactive":false,
                    "unsupported":"terminal_finished","tern":{"program":null,"exited":3,"keep_open":true,"cols":40,"rows":10,"active":false,"omp_session_file":null}}]}
@@ -39,24 +39,25 @@ class TernTest {
         assertEquals("/f.jsonl", live.tern?.ompSessionFile)
         assertEquals(3, ended.tern?.exited)
         assertTrue(ended.tern?.keepOpen == true)
-        assertTrue(live.readOnly && !live.takesInput)
+        assertTrue(live.takesInput && !ended.takesInput)
         // An empty tab label is named by its pane, never blank.
         assertTrue(v.tabTitle("t").isNotBlank())
     }
 
     @Test
-    fun aTernSnapshotIsReadNeverTypedEvenWhenItsProgramEnded() {
+    fun aLiveTernPaneTakesTypingOnceDrawnAndAnEndedOneShowsItsCard() {
         val (live, ended) = ShellView.parse(view).panes
-        assertEquals(TerminalReadiness.ReadOnly, terminalReadiness(live, connected = true, framed = true))
-        assertEquals(TerminalReadiness.ReadOnly, terminalReadiness(ended, connected = true, framed = true))
+        assertEquals(TerminalReadiness.Ready, terminalReadiness(live, connected = true, framed = true))
+        assertEquals(TerminalReadiness.Ended, terminalReadiness(ended, connected = true, framed = true))
         assertEquals(TerminalReadiness.Waiting, terminalReadiness(live, connected = true, framed = false))
     }
 
     @Test
-    fun ternLeavesOutWhatItDoesNotDoAndSaysReadOnlyForChanges() {
-        val caps = Capabilities.parse(JSONObject("""{"pane.focus":null,"tab.create":"unsupported_backend"}"""), Backend.Tern)
+    fun ternOffersWhatItsMapNamesAndRefusesTheRest() {
+        val caps = Capabilities.parse(JSONObject("""{"pane.focus":null,"tab.create":null,"pane.rename":"unsupported_backend"}"""), Backend.Tern)
         assertNull(caps.reason("pane.focus"))
-        assertEquals(ReasonCode.UNSUPPORTED_BACKEND, caps.reason("tab.create"))
+        assertNull(caps.reason("tab.create"))
+        assertEquals(ReasonCode.UNSUPPORTED_BACKEND, caps.reason("pane.rename"))
         assertEquals(ReasonCode.UNSUPPORTED_BACKEND, caps.reason("workspace.rename"))
     }
 
@@ -81,19 +82,19 @@ class TernTest {
     }
 
     @Test
-    fun ternMissingEndsTheLinkAndAChangeIsRefusedAsReadOnlyWithoutBeingSent() = runBlocking {
+    fun ternMissingEndsTheLinkAndAnUnofferedChangeIsRefusedWithoutBeingSent() = runBlocking {
         val link = Link()
         val c = Connection(Node(name = "n", address = "h", user = "u", backendKey = "tern"), link)
         c.start("{}")
         link.events.add(
-            """{"type":"connected","server_version":"0.9","backend":"tern","capabilities":{"pane.focus":null,"tab.create":"unsupported_backend"}}""",
+            """{"type":"connected","server_version":"0.9","backend":"tern","capabilities":{"pane.focus":null,"tab.create":null,"workspace.rename":"unsupported_backend"}}""",
         )
         val deadline = System.currentTimeMillis() + 5_000
         while (c.state.value !is Connection.State.Connected && System.currentTimeMillis() < deadline) Thread.sleep(5)
         assertEquals(Backend.Tern, (c.state.value as Connection.State.Connected).backend)
         assertEquals(
-            RequestReply.Refused(ReasonCode.READ_ONLY),
-            c.awaitRequest("tab.create", JSONObject(), 1_000),
+            RequestReply.Refused(ReasonCode.UNSUPPORTED_BACKEND),
+            c.awaitRequest("workspace.rename", JSONObject(), 1_000),
         )
         assertTrue(link.requests.isEmpty())
         c.setVisible(true)

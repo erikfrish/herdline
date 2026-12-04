@@ -121,9 +121,9 @@ fun drawerRows(
                     add(DrawerRow.Tab(host, space, tab, open, current && !open))
                     if (open) tab.panes.forEach { add(DrawerRow.Pane(host, tab, it, here?.nodeId == host.nodeId && here.paneId == it.id)) }
                 }
-                if (!host.readOnly) add(DrawerRow.NewTab(host, space))
+                add(DrawerRow.NewTab(host, space))
             }
-            if (!many && attached && !host.offline && !host.readOnly) add(DrawerRow.NewWorkspace(host))
+            if (!many && attached && !host.offline) add(DrawerRow.NewWorkspace(host))
         }
         model.hosts.forEach { group(it, true) }
         idle.forEach { group(it, false) }

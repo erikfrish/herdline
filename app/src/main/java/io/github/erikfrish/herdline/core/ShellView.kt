@@ -121,14 +121,11 @@ data class Pane(
      */
     val interactive: Boolean? = null,
     val chatPending: Boolean = false,
-    /** Tern only: a read-only snapshot of its terminal, at the pane's own size. */
+    /** Tern only: what Tern says of the pane; its screen is a snapshot at the pane's own size. */
     val tern: TernPane? = null,
 ) {
     /** Whether typing and paste may go to this pane now. */
     val takesInput: Boolean get() = interactive != false && unsupported == null
-
-    /** A Tern pane that is shown but never typed into. */
-    val readOnly: Boolean get() = tern != null
 }
 
 enum class PaneKind {

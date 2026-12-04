@@ -134,13 +134,20 @@ usable in the **Terminal** view. Per-agent limits, exact versions and setup
 steps are in the [guide](docs/guide.md#chat); what Herdline does not do
 compared with Herdr's own client is in [docs/herdr-parity.md](docs/herdr-parity.md).
 
-### Tern (read-only preview)
+### Tern
 
-Choose **Tern** as the host's server type to look at a Tern session daemon over
-SSH: its sessions appear as workspaces, with their tabs, split panes, exited
-panes and a working flag. Opening a pane shows its screen as a read-only
-snapshot that updates while it is on screen. Nothing can be typed, created,
-renamed or closed yet, and Chat is not available for Tern panes.
+Choose **Tern** as the host's server type to use a Tern session daemon over SSH
+(through the `tern` command on the host, nothing installed there). Its
+sessions appear as workspaces with their tabs, split panes and status. The
+Terminal view takes keys, text, paste and the extra-keys row and refreshes
+within a moment of input; new tab (with a program choice), split, rename,
+close and kill session work as on Herdr. An OMP running in a Tern pane opens in
+native Chat with Send, Steer, Stop and approvals, through OMP's own Herdline
+extension. A pane keeps the size Tern gave it.
+
+Herdline drives Tern only through the `tern` command-line tool installed on
+your host. Tern is made by Stencil; Herdline is an independent project, not
+affiliated with or endorsed by Stencil.
 
 ## Status
 

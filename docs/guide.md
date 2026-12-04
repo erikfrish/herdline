@@ -176,17 +176,28 @@ the computer:
 python3 host/py/herdr/omp_discovery.py uninstall
 ```
 
-### Tern (read-only preview)
+### Tern
 
 Choose **Tern** when adding the SSH host (no session name is needed; Tern runs
 one daemon per user, found as `tern` on the host). Sessions are shown as
 workspaces, Tern tabs as tabs, blocks as panes, with split layout, exited
-panes (labelled with their exit status) and a working flag for busy programs.
-A pane's Terminal is a snapshot at the pane's own size, refreshed only while
-it is on screen, with a *Read-only snapshot* notice; there is no cursor, input
-or resize. Sending, new tabs, renames and closing are refused as read only.
-Focus and zoom stay private to the phone. Chat for OMP panes in Tern is
-planned for a later stage.
+panes (labelled with their exit status) and a status per pane: `working` is
+Tern's own, and for an OMP its title adds *blocked* (waiting for an approval or
+a question) and a finished turn reads *done* until you look.
+
+Terminal is a snapshot of the pane taken from `tern capture`, refreshed while
+it is on screen and in a quick burst after each key, so typing shows within a
+moment. Keys, text (IME included), paste and the extra-keys row go through
+`tern send`. A pane keeps the size Tern gave it: Tern's command line cannot
+size a pane from a client, so there is no Fit and no cursor. **New tab** asks
+for a program as on herdr-core (a shell, OMP with Chat, or any agent found on
+the host); split, rename and close tab or pane, and kill session (Close
+workspace) are Tern's own verbs. Focus and zoom stay private to the phone.
+
+Chat for OMP panes uses the session file Tern reports for the pane, once it
+exists, and OMP's own Herdline extension (see Chat above) for Send, Steer,
+Stop and answers; start OMP with Chat from New tab, or install the extension
+in OMP's discovery as for any host. Other agents open in Terminal.
 
 ### Notifications
 

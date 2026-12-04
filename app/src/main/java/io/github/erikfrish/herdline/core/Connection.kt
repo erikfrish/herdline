@@ -506,12 +506,10 @@ class Connection internal constructor(
 
     /**
      * Why the connected backend does not perform request [method], or null: never sent just to be refused.
-     * Tern leaves out every change as unsupported: for the user that is its read-only state.
      */
     private fun off(method: String): String? {
         val connected = _state.value as? State.Connected ?: return null
-        val reason = connected.capabilities.takeIf { method in Action.REQUESTS }?.reason(method)
-        return if (reason == ReasonCode.UNSUPPORTED_BACKEND && connected.backend == Backend.Tern) ReasonCode.READ_ONLY else reason
+        return connected.capabilities.takeIf { method in Action.REQUESTS }?.reason(method)
     }
 
     /**
