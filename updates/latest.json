@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10222,
-    "versionName": "0.6.168",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.168/herdline-0.6.168.apk",
-    "sha256": "a268c05e9061404b668c14cead74fed5852c8401b1051d1c2d2ae05f6334a26a",
-    "size": 29471858,
+    "versionCode": 10223,
+    "versionName": "0.6.169",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.169/herdline-0.6.169.apk",
+    "sha256": "5c59c0d2dbd550567d4eb7275544606145eefb4b375bb68233cbdc244dd738e9",
+    "size": 29456882,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against sandboxed herdr-core and classic Herdr with mock and real OMP 19.4.2; UI re-shot light and dark; no live-host QA"
+      "reason": "Emulator-checked against a sandboxed herdr-core and a mock agent; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- Slash commands typed in Chat now run in OMP (/new, /compact, extension commands); terminal-only ones are refused with a reason.\n- A quieter Chat: message actions and details on long-press or ⋯, context as \"5% of 200K\", approval commands shown as code with no \"recommended\" on destructive ones, a white composer in light theme.\n- Plainer words: host instead of node, short places instead of raw paths, one offline notice with Details, the finished notification shows the reply's first line.\n- Settings: terminal options in one place with a real terminal preview, one-line help with an ⓘ, current values on the main list.\n- Status: working uses the app's accent, each state has its own shape, an offline host greys its tabs.\n- Fixes: steers on stock OMP show as queued, the open tab survives a herdr-core restart, Restart works on a session nothing was said in yet, images in Chat load again.",
-      "zh": "- 在聊天中输入的斜杠命令现在会在 OMP 中执行（/new、/compact、扩展命令）；仅限终端的命令会说明原因并拒绝。\n- 更安静的聊天：消息操作和详情改为长按或 ⋯，上下文显示为“5% / 200K”，审批命令以代码显示且危险命令不再标“推荐”，浅色主题输入框为白色。\n- 更直白的文字：用“主机”代替“节点”，用简短位置代替原始路径，离线只显示一条提示并可查看详情，完成通知显示回复的第一行。\n- 设置：终端选项集中一处并带真实终端预览，帮助文字一行加 ⓘ，主列表显示当前值。\n- 状态：工作中使用应用主色，每种状态有独立形状，离线主机的标签页会变灰。\n- 修复：原版 OMP 上的引导会显示为排队中，herdr-core 重启后保留当前标签页，尚未发言的会话也能重启，聊天中的图片重新可加载。"
+      "en": "- The session header is one row: tab name with host and status, a compact Chat/Terminal switch, and the menu.\n- The tab strip is optional (Settings › Layout › Tab strip) and has no arrow buttons.\n- The composer keeps one layout in every state: the field, then +, model and context, and one main button (Send, Steer while working, Stop).\n- Notices sit inside the composer as one quiet line; the placeholder says when the agent is working or you are offline.",
+      "zh": "- 会话标题栏合为一行：标签名、主机与状态、紧凑的 Chat/Terminal 切换和菜单。\n- 标签栏可选（设置 › 布局 › 标签栏），不再有箭头按钮。\n- 输入框在所有状态下保持同一布局：输入区，下方是 +、模型、上下文和一个主按钮（发送、工作中引导、停止）。\n- 提示以一行安静文字显示在输入框内；占位文字会提示代理正在工作或当前离线。"
     }
   }
 }
