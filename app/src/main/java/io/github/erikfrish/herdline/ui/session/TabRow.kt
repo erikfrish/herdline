@@ -322,41 +322,6 @@ internal fun TabRow(
                     }
                 }
             }
-            StepButton(
-                Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                stringResource(R.string.session_tab_previous),
-                selected > 0,
-                "session:tab_previous",
-                Modifier.align(Alignment.CenterStart),
-            ) {
-                onTab(tabs[selected - 1].id)
-            }
-            StepButton(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                stringResource(R.string.session_tab_next),
-                selected in 0 until tabs.lastIndex,
-                "session:tab_next",
-                Modifier.align(Alignment.CenterEnd),
-            ) {
-                onTab(tabs[selected + 1].id)
-            }
         }
-    }
-}
-
-/** ‹ or ›: 48 dp square, the row's full height, dimmed at the end of the row. */
-@Composable
-private fun StepButton(icon: ImageVector, label: String, enabled: Boolean, tag: String, modifier: Modifier, onClick: () -> Unit) {
-    val tint = MaterialTheme.colorScheme.onSurface.let { if (enabled) it else it.copy(alpha = 0.3f) }
-    Box(
-        modifier
-            .width(48.dp)
-            .fillMaxHeight()
-            .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick)
-            .semantics { contentDescription = label }
-            .testTag(tag),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, null, tint = tint)
     }
 }

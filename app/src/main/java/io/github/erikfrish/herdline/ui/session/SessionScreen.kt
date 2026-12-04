@@ -109,7 +109,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isContainer
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -213,36 +212,6 @@ import org.json.JSONObject
 
 /** Below this window height (a phone held sideways) the header and tab row share one 48 dp row. */
 private val MergedHeaderHeight: Dp = 480.dp
-/** The widest the place button gets in that merged row, so the tab strip keeps the rest. */
-private val MergedPlaceWidth: Dp = 220.dp
-/** Narrower than this, the place button's second line leaves out the workspace (TalkBack keeps it). */
-private val PlaceNarrow: Dp = 96.dp
-/** The least the place button keeps in the one-row header: one 48 dp target, never collapsed by what follows it. */
-private val PlaceMin: Dp = 48.dp
-/** The header's fixed share beside the place and Chat | Terminal: its 6 dp side padding twice, ← and ⋮ at 48 dp each. */
-private val HeaderFixed: Dp = 12.dp + 48.dp * 2
-
-/** How the phone header lays out Chat | Terminal: as [glyphs] or words, and [wrapped] onto a second row. */
-internal data class HeaderFit(val glyphs: Boolean, val wrapped: Boolean)
-
-/**
- * The one-row header's choice (SESSION-HDR-308, SESSION-HDR-WRAP) for a header [width] wide, with
- * Chat | Terminal [modeWords] wide in words and the need-you [chip] at its own width (null: no chip).
- * Words with 4 dp gaps while they leave the place [PlaceNarrow]; else glyphs with 1 dp gaps, which
- * without the chip always stay on one row (the place keeps its 48 dp floor). With the chip, one row
- * only while the place keeps [PlaceNarrow] and the chip its whole count; else the chip, Chat | Terminal
- * and ⋮ move to a second row under ← and the place, in words if they fit there, else as glyphs.
- * At a larger [fontScale] the place needs as much more room before words win, so the tab's name
- * is not cut to a few letters beside Chat | Terminal.
- */
-internal fun headerFit(width: Dp, modeWords: Dp, chip: Dp?, fontScale: Float = 1f): HeaderFit {
-    val chipWidth = chip?.coerceAtLeast(48.dp)
-    val placeNarrow = PlaceNarrow * fontScale.coerceAtLeast(1f)
-    if (width - HeaderFixed - 4.dp * 3 - (chipWidth?.plus(4.dp) ?: 0.dp) - modeWords >= placeNarrow) return HeaderFit(glyphs = false, wrapped = false)
-    if (chipWidth == null || width - HeaderFixed - 1.dp * 4 - chipWidth - 48.dp * 2 >= PlaceNarrow) return HeaderFit(glyphs = true, wrapped = false)
-    return HeaderFit(glyphs = chipWidth + 4.dp + modeWords + 4.dp + 48.dp > width - 12.dp, wrapped = true)
-}
-
 /** What a confirmation or text dialog is for. */
 internal sealed interface Prompt {
     /** [kind]: the program the form starts on, when this host offers it. */
@@ -1250,12 +1219,11 @@ fun SessionScreen(
                                 // Chat | Terminal control, and ⋮ (Herdr actions, Settings, Disconnect).
                                 // The need-you count stays finite: past 99 it shows 99+, and TalkBack says the exact count.
                                 val needLabel = if (blocked.size > 99) "99+" else blocked.size.toString()
-                                val trailing = @Composable { compactMode: Boolean, modifier: Modifier ->
-                                    // Compact, 1 dp gaps: at 308 dp ←, the place, the chip, two glyph segments and ⋮ (48 dp each) fit.
-                                    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (compactMode) 1.dp else 4.dp)) {
+                                val trailing = @Composable {
+                                    // 4 dp gaps: at 308 dp ←, the place, the chip, the two 40 dp mode glyphs and ⋮ fit one row.
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         if (blocked.isNotEmpty()) {
-                                            // Measured last and at least 48 dp: in a bounded one-row header only its count can ellipsize
-                                            // (headerFit wraps the phone header first), never ⋮ or Chat | Terminal.
+                                            // At least 48 dp: only its count can ellipsize, never ⋮ or Chat | Terminal.
                                             AttentionChip(
                                                 needLabel,
                                                 AgentStatus.Blocked.color(),
@@ -1267,7 +1235,7 @@ fun SessionScreen(
                                             }
                                         }
                                         if (headerMode != null && displayReading?.let { chatOnly(displayView, it) } != true) {
-                                            ModeSwitch(chat = headerMode, chatAvailable = headerMode || chatPane != null, compact = compactMode, onMode = ::chooseMode)
+                                            ModeSwitch(chat = headerMode, chatAvailable = headerMode || chatPane != null, onMode = ::chooseMode)
                                         }
                                         Box {
                                             GlassIconButton(
@@ -1297,31 +1265,10 @@ fun SessionScreen(
                                         }
                                     }
                                 }
-                                // SESSION-HDR-308: the width Chat | Terminal takes with its words in this font and
-                                // language, so the header knows before measuring the row whether they leave the place
-                                // its room. A segment is its label plus 10 dp each side, at least 52 dp.
-                                val headerDensity = LocalDensity.current
-                                val modeMeasurer = rememberTextMeasurer()
-                                val labelStyle = MaterialTheme.typography.labelLarge
-                                val chatWord = stringResource(R.string.chat)
-                                val terminalWord = stringResource(R.string.chat_terminal)
-                                val modeWords = remember(chatWord, terminalWord, labelStyle, headerDensity) {
-                                    with(headerDensity) {
-                                        listOf(chatWord, terminalWord).fold(0.dp) { sum, word ->
-                                            sum + (modeMeasurer.measure(word, labelStyle, maxLines = 1).size.width.toDp() + 20.dp).coerceAtLeast(52.dp)
-                                        }
-                                    }
-                                }
-                                // The need-you chip at its own width (the count, 12 dp padding each side, the 8 dp dot
-                                // and its 6 dp gap), at least 48 dp; null without it.
-                                val chipWidth = remember(needLabel, labelStyle, headerDensity) {
-                                    with(headerDensity) { modeMeasurer.measure(needLabel, labelStyle, maxLines = 1).size.width.toDp() } + 38.dp
-                                }.coerceAtLeast(48.dp).takeIf { blocked.isNotEmpty() }
-                                val chipShare = chipWidth?.plus(4.dp) ?: 0.dp
                                 val readingHereLabel = stringResource(R.string.chat_reading_here)
                                 val onDesktopLabel = stringResource(R.string.chat_on_desktop)
                                 val tabTitle: (Tab) -> String = { t -> displayView?.tabTitle(t.id) ?: readableTitle(t.label) ?: t.number.toString() }
-                                // Every phone orientation keeps direct tab navigation visible.
+                                // Optional (Settings › Layout › Tab strip): the title and the header swipes switch tabs without it.
                                 val tabRow = @Composable {
                                     if (tabs.isNotEmpty()) {
                                         TabRow(
@@ -1354,7 +1301,6 @@ fun SessionScreen(
                                 // shows or folds the sidebar, which is the switcher there.
                                 val tabName = tab?.let(tabTitle) ?: title
                                 val at = tabs.indexOfFirst { it.id == tab?.id }
-                                val position = if (at >= 0) stringResource(R.string.session_tabs_position, at + 1, tabs.size) else null
                                 val heldElsewhere = held.isNotEmpty() && view?.let { v -> tabs.any { it.id != tab?.id && v.heldPaneOf(it.id, held) != null } } == true
                                 val changedElsewhere = unseenTabs.any { it != tab?.id }
                                 // Wide, the tap shows or hides the sidebar, so say which; settings is collected state, so it follows a toggle.
@@ -1417,7 +1363,7 @@ fun SessionScreen(
                                         }
                                     }
                                 }
-                                val place = @Composable { twoLines: Boolean, modifier: Modifier ->
+                                val place = @Composable { modifier: Modifier ->
                                     if (headerMode == null) {
                                         if (state is Connection.State.Connecting || state is Connection.State.Connected) {
                                             Text(stringResource(R.string.connecting), modifier, style = MaterialTheme.typography.titleSmall)
@@ -1428,12 +1374,10 @@ fun SessionScreen(
                                         PlaceButton(
                                             tabName = tabName,
                                             workspace = shownHost,
-                                            position = position,
                                             marked = changedElsewhere || heldElsewhere,
                                             desktopElsewhere = desktopOther != null,
                                             desktop = desktopText,
                                             state = state,
-                                            twoLines = twoLines,
                                             halo = headerColor,
                                             spoken = placeSpoken,
                                             marks = placeMarks,
@@ -1447,63 +1391,18 @@ fun SessionScreen(
                                 if (typingShort) {
                                     // Nothing: the keyboard is up in a short window (see typingShort).
                                 } else {
-                                    BoxWithConstraints(Modifier.fillMaxWidth()) {
-                                        // One rule for Chat and Terminal: Chat | Terminal shows its words only while they
-                                        // leave the place its room (and, merged, the strip its share); else its glyphs.
-                                        // Merged, the place is at most MergedPlaceWidth and the strip keeps at least PlaceNarrow.
-                                        val fit = headerFit(maxWidth, modeWords, chipWidth, LocalDensity.current.fontScale)
-                                        val compactMode = if (short) {
-                                            maxWidth - HeaderFixed - 4.dp * 4 - chipShare - modeWords < MergedPlaceWidth + PlaceNarrow
-                                        } else {
-                                            fit.glyphs
-                                        }
-                                        // The words keep the 4 dp gaps; the glyphs close them to 1 dp, as inside trailing.
-                                        val gap = if (compactMode && (short || !fit.wrapped)) 1.dp else 4.dp
-                                        // What follows the place in the one-row header: all but the padding, ←, its two gaps and the place's 48 dp.
-                                        val trailingMax = (maxWidth - 12.dp - 48.dp - gap * 2 - PlaceMin).coerceAtLeast(0.dp)
-                                        if (short) {
-                                            // Sideways phone: one row, so the content keeps the height. The place
-                                            // button on one line (tab, n/N, marks), then the strip.
-                                            Row(
-                                                Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 6.dp).testTag("session:header_merged"),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(gap),
-                                            ) {
-                                                up()
-                                                place(false, Modifier.widthIn(max = MergedPlaceWidth))
-                                                Box(Modifier.weight(1f)) { tabRow() }
-                                                trailing(compactMode, Modifier)
-                                            }
-                                        } else {
-                                            // One 48 dp row, growing only for a large font; no host, no "N tabs" (n/N says it).
-                                            // The row measures what follows the place first, so that is bounded to leave the
-                                            // place its 48 dp target whatever the font or language. Wrapped, the controls
-                                            // take a second row, so the place keeps its tab name and the chip its count.
-                                            // A Column, as BoxWithConstraints is a Box: the controls row stacks under the header row.
-                                            Column {
-                                                Row(
-                                                    Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 6.dp).testTag("session:header"),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(gap),
-                                                ) {
-                                                    up()
-                                                    place(true, Modifier.weight(1f))
-                                                    if (!fit.wrapped) trailing(compactMode, Modifier.widthIn(max = trailingMax))
-                                                }
-                                                if (fit.wrapped) {
-                                                    Row(
-                                                        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 6.dp).testTag("session:header_controls"),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.End,
-                                                    ) {
-                                                        trailing(compactMode, Modifier)
-                                                    }
-                                                }
-                                            }
-                                        }
+                                    // One row: ←, the place (tab ▾ over host), what needs you, Chat | Terminal, ⋮.
+                                    // 56 dp; 48 in a short window, where the content keeps the height.
+                                    Row(
+                                        Modifier.fillMaxWidth().height(if (short) 48.dp else 56.dp).padding(horizontal = 6.dp).testTag("session:header"),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        up()
+                                        place(Modifier.weight(1f))
+                                        trailing()
                                     }
-                                    // Keep the strip below the header on portrait phones too.
-                                    if (!short) tabRow()
+                                    if (settings.showTabStrip) tabRow()
                                 }
                                 val shown = view
                                 if (paneBar && shown != null && tab != null) {

@@ -336,9 +336,8 @@ internal fun AttentionChip(label: String, color: Color, tag: String, spokenLabel
 
 /**
  * The session header's place (HEADER-COMPACT): the [tabName] on screen with a
- * ▾, then on [twoLines] the link glyph and [PlaceLine] (workspace, n/N, marks,
- * the desktop marker); on one line, in a short window, the glyph, the tab and
- * n/N with the marks. A tap ([onClick]) goes to Tabs, where New tab is; a long
+ * ▾, then the link glyph and [PlaceLine] (host, marks, the desktop marker);
+ * the tab's n/N is only spoken. A tap ([onClick]) goes to Tabs, where New tab is; a long
  * press is the tab's Rename / Close ([TabMenu]), as on the strip. TalkBack
  * reads one node: [spoken], with [marks] as its state.
  */
@@ -347,12 +346,10 @@ internal fun AttentionChip(label: String, color: Color, tag: String, spokenLabel
 internal fun PlaceButton(
     tabName: String,
     workspace: String,
-    position: String?,
     marked: Boolean,
     desktopElsewhere: Boolean,
     desktop: String?,
     state: Connection.State,
-    twoLines: Boolean,
     halo: Color,
     spoken: String,
     marks: String?,
@@ -387,13 +384,10 @@ internal fun PlaceButton(
             .testTag("session:place"),
         contentAlignment = Alignment.CenterStart,
     ) {
-        // W10152: the host is drawn at any width; n/N gives way first, then the host wraps (ContextLine.kt).
+        // W10152: the host is drawn at any width, wrapped before it is cut (ContextLine.kt). The tab's n/N is
+        // spoken, not drawn: an unlabeled "4/68" reads as a count of unread.
         Column(Modifier.clearAndSetSemantics { }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (!twoLines) {
-                    ConnectionGlyph(state)
-                    Spacer(Modifier.width(6.dp))
-                }
                 Text(
                     tabName,
                     style = MaterialTheme.typography.titleSmall,
@@ -403,13 +397,10 @@ internal fun PlaceButton(
                     modifier = Modifier.weight(1f, fill = false).testTag("session:title"),
                 )
                 Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (!twoLines) PlaceLine(null, position, marked, desktopElsewhere, desktop = null, halo = halo)
             }
-            if (twoLines) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    ConnectionGlyph(state)
-                    PlaceLine(workspace, position, marked, desktopElsewhere, desktop, halo, Modifier.testTag("session:context"))
-                }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ConnectionGlyph(state, Modifier.size(8.dp))
+                PlaceLine(workspace, null, marked, desktopElsewhere, desktop, halo, Modifier.testTag("session:context"))
             }
         }
         if (onRename != null && onClose != null) TabMenu(menu, onDismiss = { menu = false }, onRename = onRename, onClose = onClose)
@@ -417,19 +408,18 @@ internal fun PlaceButton(
 }
 
 /**
- * One segmented control for the viewed pane: Chat or Terminal, both always
- * labelled, the selected one under a pill. Chat reads OMP's transcript, so on
- * any other pane it is dimmed and a tap explains why. [compact] (a header too
- * tight for the words, SESSION-HDR-308) draws each segment as its glyph,
- * still a selectable Tab spoken by its label.
+ * One segmented control for the viewed pane: Chat or Terminal as two 40 dp
+ * glyph segments, the selected one filled, no ring. Each is a selectable Tab
+ * spoken by its label. Chat reads OMP's transcript, so on any other pane it
+ * is dimmed and a tap explains why.
  *
  * The pill is one indicator behind both segments, on the edges they were
  * placed at: a tap glides it across, its leading edge first and the trailing
  * one 25 ms after; anything else ([indicatorSnaps]) puts it there at once.
  */
 @Composable
-internal fun ModeSwitch(chat: Boolean, chatAvailable: Boolean, compact: Boolean, onMode: (Boolean) -> Unit) {
-    val outline = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
+internal fun ModeSwitch(chat: Boolean, chatAvailable: Boolean, onMode: (Boolean) -> Unit) {
+    val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     val pill = MaterialTheme.colorScheme.secondaryContainer
     val allowed = motionAllowed()
     var chatEdges by remember { mutableStateOf<Edges?>(null) }
@@ -469,9 +459,9 @@ internal fun ModeSwitch(chat: Boolean, chatAvailable: Boolean, compact: Boolean,
     }
     Row(
         Modifier
-            .height(36.dp)
+            .height(40.dp)
             .clip(CircleShape)
-            .border(1.dp, outline, CircleShape)
+            .background(track)
             .drawBehind {
                 if (placed.value == null) return@drawBehind
                 val w = end.value - start.value
@@ -482,13 +472,13 @@ internal fun ModeSwitch(chat: Boolean, chatAvailable: Boolean, compact: Boolean,
             .selectableGroup()
             .testTag("session:mode"),
     ) {
-        ModeSegment(stringResource(R.string.chat), chat, chatAvailable, "session:chat", ChatIcon.takeIf { compact }, state = stringResource(R.string.harness_chat_state), onEdges = { chatEdges = it }) { pick(true) }
-        ModeSegment(stringResource(R.string.chat_terminal), !chat, true, "session:terminal", TerminalIcon.takeIf { compact }, onEdges = { terminalEdges = it }) { pick(false) }
+        ModeSegment(stringResource(R.string.chat), chat, chatAvailable, "session:chat", ChatIcon, state = stringResource(R.string.harness_chat_state), onEdges = { chatEdges = it }) { pick(true) }
+        ModeSegment(stringResource(R.string.chat_terminal), !chat, true, "session:terminal", TerminalIcon, onEdges = { terminalEdges = it }) { pick(false) }
     }
 }
 
 @Composable
-private fun ModeSegment(label: String, selected: Boolean, enabled: Boolean, tag: String, glyph: ImageVector?, state: String? = null, onEdges: (Edges) -> Unit, onClick: () -> Unit) {
+private fun ModeSegment(label: String, selected: Boolean, enabled: Boolean, tag: String, glyph: ImageVector, state: String? = null, onEdges: (Edges) -> Unit, onClick: () -> Unit) {
     val text = MaterialTheme.colorScheme.onSurface.let { if (enabled) it else it.copy(alpha = 0.38f) }
     // A stateDescription replaces the Tab's own Selected, so a selected unavailable
     // segment says both itself (M5-U1); unselected, it keeps the harness's reason (N1).
@@ -500,7 +490,7 @@ private fun ModeSegment(label: String, selected: Boolean, enabled: Boolean, tag:
     Box(
         Modifier
             .fillMaxHeight()
-            .widthIn(min = if (glyph != null) 48.dp else 52.dp)
+            .width(40.dp)
             .onPlaced {
                 val x = it.positionInParent().x
                 onEdges(Edges(x, x + it.size.width))
@@ -522,19 +512,12 @@ private fun ModeSegment(label: String, selected: Boolean, enabled: Boolean, tag:
                 },
             )
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-            .padding(horizontal = 10.dp)
             .testTag(tag)
             .then(if (unavailable != null) Modifier.semantics { stateDescription = unavailable } else Modifier),
         contentAlignment = Alignment.Center,
     ) {
-        // The filled pill says which mode is on, at no width: both segments keep
-        // labelLarge's one weight, so switching never resizes them.
-        // As a glyph, the label is still what TalkBack reads, with the Tab's selected state.
-        if (glyph != null) {
-            Icon(glyph, label, Modifier.size(20.dp), tint = text)
-        } else {
-            Text(label, color = text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-        }
+        // The filled pill says which mode is on; the label is what TalkBack reads, with the Tab's selected state.
+        Icon(glyph, label, Modifier.size(20.dp), tint = text)
     }
 }
 
