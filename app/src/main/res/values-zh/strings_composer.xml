@@ -4,6 +4,8 @@
     <string name="composer_menu">更多操作</string>
     <string name="composer_message">发消息给 %1$s</string>
     <string name="composer_message_empty">消息…</string>
+    <string name="composer_hint_working">引导或排队…</string>
+    <string name="composer_hint_offline">离线 — 草稿已保留</string>
     <string name="composer_insert_no_enter">插入（不按 Enter）</string>
     <string name="composer_insert_no_enter_help">把文字放到提示符处，由你按 Enter</string>
     <string name="composer_larger_editor">大编辑器</string>

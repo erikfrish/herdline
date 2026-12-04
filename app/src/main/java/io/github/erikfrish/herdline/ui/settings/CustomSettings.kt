@@ -194,6 +194,13 @@ internal fun LazyListScope.layoutSettings(store: SettingsStore, settings: Settin
                 TargetOrder.entries.indexOf(settings.targetOrder),
                 help = stringResource(R.string.order_help),
             ) { index -> store.update { it.copy(targetOrder = TargetOrder.entries[index]) } }
+            GlassDivider()
+            Choice(
+                stringResource(R.string.tab_strip),
+                listOf(stringResource(R.string.tab_strip_show), stringResource(R.string.tab_strip_hide)),
+                if (settings.showTabStrip) 0 else 1,
+                help = stringResource(R.string.tab_strip_help),
+            ) { index -> store.update { it.copy(showTabStrip = index == 0) } }
         }
     }
     item { SectionHeader(stringResource(R.string.section_gestures)) }

@@ -60,16 +60,16 @@ class PaneRowsTest {
     }
 
     @Test
-    fun hidingTheKeyboardIsNotOfferedWhereTheNoticeBlockTakesTheTwelfthRow() {
+    fun hidingTheKeyboardIsNotOfferedWhereTheNoticeLineTakesTheTwelfthRow() {
         // The session screen's budget: the regular composer at its tallest
-        // with its notice, at 2.625 px/dp. The too-short notice offering the
-        // hint is a block: 8 dp padding, two 16 sp lines, 4 dp, its 48 dp
-        // action row, 4 dp padding, then 4 dp to the band.
+        // with its notice, at 2.625 px/dp. The notice is the band's own 48 dp
+        // line above the field, so the worst case is the bare band plus it.
         val pxPerDp = 2.625f
         val fit = ComposerFit.Regular
         val composerPx = ceil(fit.heightDp(fit.maxLines, notice = true) * pxPerDp).toInt()
-        val noticeDp = 8 + 2 * 16 + 4 + 48 + 4 + 4
+        val noticeDp = ComposerFit.ROW_TARGET
         val realComposerPx = ceil((fit.heightDp(fit.maxLines, notice = false) + noticeDp) * pxPerDp).toInt()
+        assertEquals(composerPx, realComposerPx)
         val fits = SessionSpace(1080, 2400, realComposerPx + 12 * cell)
         val short = fits.copy(sharedPx = fits.sharedPx - 1)
         assertTrue(shortPaneReach(6, 6, cell, false, true, fits, fits, composerPx, portraitExtra, false).hideKeyboard)

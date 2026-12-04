@@ -61,12 +61,12 @@ class ComposerFitTest {
     @Test
     fun anEmptyFieldHasTheOneLineBandSoTheFirstKeystrokeChangesNothing() {
         // UR2 (design 528f5b8 §2, 4bced42 §5): the To-line slot is kept while
-        // empty, so the band is the same empty and with one line. Regular holds
-        // the text on the Send axis: max(64, 36 + 28·fs) dp, rounded up with
-        // the 2 × 8 dp outer padding; Compact and Side centre the pair.
+        // empty, so the band is the same empty and with one line. Regular is
+        // two rows: 4 + max(16 + 24 fs, 48) + 48 + 8 dp, rounded up with the
+        // 2 × 8 dp outer padding; Compact and Side centre the pair.
         val side = composerFit(landscape = true, imeVisible = true, screenHeightDp = 411, side = true)
         val scales = listOf(1.0f, 1.3f, 1.45f)
-        val heights = mapOf(ComposerFit.Regular to listOf(80, 89, 93), ComposerFit.Compact to listOf(52, 56, 62), side to listOf(52, 56, 62))
+        val heights = mapOf(ComposerFit.Regular to listOf(124, 128, 134), ComposerFit.Compact to listOf(52, 56, 62), side to listOf(52, 56, 62))
         for ((fit, expected) in heights) {
             scales.zip(expected).forEach { (scale, height) ->
                 for (lines in 0..1) {
@@ -79,13 +79,22 @@ class ComposerFitTest {
 
     @Test
     fun eachFurtherRegularLineAdds24spUntilTheBandMax() {
-        // 4bced42 §5: extra lines push the earlier ones up, the last stays on the axis.
+        // Two rows: the field grows above the fixed 48 dp action row.
         for (scale in listOf(1.0f, 1.3f, 1.45f)) {
-            val one = 36 + 28 * scale
             for (lines in 2..ComposerFit.Regular.maxLines) {
-                val band = (one + 24 * scale * (lines - 1)).coerceAtMost(152f)
+                val band = (4 + 8 + (16 + 24 * lines) * scale + 48).coerceIn(100f, 260f)
                 assertEquals("$lines lines at $scale", kotlin.math.ceil(16 + band - 0.001f).toInt(), ComposerFit.Regular.heightDp(lines, notice = false, scale))
             }
+        }
+    }
+
+    @Test
+    fun theRegularNoticeIsOneFixedLineInsideTheBandNotACardAboveIt() {
+        val regular = ComposerFit.Regular
+        assertTrue(regular.twoRow)
+        for (scale in listOf(1.0f, 1.3f, 1.45f)) {
+            // 48 dp whatever it says, so a notice appearing never moves the field twice.
+            assertEquals(regular.heightDp(1, notice = false, scale) + 48, regular.heightDp(1, notice = true, scale))
         }
     }
 
@@ -129,9 +138,9 @@ class ComposerFitTest {
         assertEquals(ATTACH_LABEL_LINE.toFloat(), HerdlineTypography.bodySmall.lineHeight.value, 0f)
         assertEquals(ATTACH_LABEL_LINE.toFloat(), HerdlineTypography.labelMedium.lineHeight.value, 0f)
         // Regular: the consent line's two lines, a chip of max(48, 12 + 32·fs)
-        // dp (48 / 53.6 / 58.4), and the gaps (80 → 170 dp at 1.0; 89 → 194
-        // at 1.3; 93 → 208 at 1.45).
-        for ((scale, bare, withFiles) in listOf(Triple(1.0f, 80, 170), Triple(1.3f, 89, 194), Triple(1.45f, 93, 208))) {
+        // dp (48 / 53.6 / 58.4), and the gaps (124 → 214 dp at 1.0; 128 → 234
+        // at 1.3; 134 → 249 at 1.45).
+        for ((scale, bare, withFiles) in listOf(Triple(1.0f, 124, 214), Triple(1.3f, 128, 234), Triple(1.45f, 134, 249))) {
             assertEquals(bare, ComposerFit.Regular.heightDp(1, notice = false, scale))
             assertEquals(withFiles, ComposerFit.Regular.heightDp(1, notice = false, scale, attachments = 1))
             // A second file scrolls sideways in the same row.

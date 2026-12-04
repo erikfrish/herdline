@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -105,6 +106,8 @@ import io.github.erikfrish.herdline.core.RenderFrame
 import io.github.erikfrish.herdline.core.ShellView
 import io.github.erikfrish.herdline.data.ComposerAction
 import io.github.erikfrish.herdline.data.Draft
+import io.github.erikfrish.herdline.ui.chat.ChatType
+import io.github.erikfrish.herdline.ui.chat.chatColors
 import io.github.erikfrish.herdline.ui.chat.tsp.field
 import io.github.erikfrish.herdline.ui.components.NoticeAction
 import io.github.erikfrish.herdline.ui.components.glide
@@ -183,6 +186,10 @@ internal fun ComposerBand(
     focusAsk: Int = 0,
     /** omp-native's bar (model, rate, cost) for the band's bottom row; Send moves into it. Null: the band is one row. */
     tspBar: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null,
+    /** The state's notice as the band's one muted line, in the two-row fit; the others take [inlineNotice]. */
+    noticeLine: NoticeLine? = null,
+    /** What the empty field says of the state: working (steer or queue) or offline (draft kept). */
+    fieldHint: FieldHint = FieldHint.Message,
 ) {
     val requester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -207,7 +214,7 @@ internal fun ComposerBand(
     val motion = motionAllowed()
     val sendSlot: @Composable () -> Unit = {
         AnimatedContent(
-            targetState = onStop != null && !hasText,
+            targetState = primaryAction(face, canStop = onStop != null, hasText = hasText) == PrimaryAction.Stop,
             transitionSpec = {
                 if (motion) (scaleIn(glide(), initialScale = 0.6f) + fadeIn(tween(120))) togetherWith (scaleOut(tween(100), targetScale = 0.6f) + fadeOut(tween(100)))
                 else fadeIn(tween(0)) togetherWith fadeOut(tween(0))
@@ -215,7 +222,7 @@ internal fun ComposerBand(
             label = "sendOrStop",
         ) { stops ->
             if (stops) {
-                StopButton(accent) { tick(); onStop?.invoke() }
+                StopButton { tick(); onStop?.invoke() }
             } else Box(
                 Modifier
                     .heightIn(min = 48.dp)
@@ -235,7 +242,7 @@ internal fun ComposerBand(
     }
     val bandModifier = Modifier
         .fillMaxWidth()
-        .heightIn(min = fit.bandMin.dp, max = if (tspBar == null) fit.bandMax.dp else androidx.compose.ui.unit.Dp.Infinity)
+        .heightIn(min = fit.bandMin.dp, max = if (tspBar == null && !fit.twoRow) fit.bandMax.dp else androidx.compose.ui.unit.Dp.Infinity)
         .clip(shape)
         // A held draft's field is read-only and looks it (R1).
         // Light: the surface itself (white), so the composer stands off the page; dark keeps its faint lift.
@@ -248,7 +255,7 @@ internal fun ComposerBand(
         )
         .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f), shape)
         .padding(start = 4.dp, end = 4.dp, top = fit.bandTop.dp, bottom = fit.band.dp)
-    val fieldRow: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+    val plus: @Composable () -> Unit = {
         Box {
             Box(
                 Modifier
@@ -334,8 +341,21 @@ internal fun ComposerBand(
                         )
                     }
                 }
+                // A notice's further actions: the notice line has room for one.
+                noticeLine?.overflow?.forEach { a ->
+                    DropdownMenuItem(
+                        text = { Text(a.label) },
+                        enabled = a.enabled,
+                        onClick = { onMenu(false); a.onClick() },
+                        modifier = a.tag?.let { Modifier.testTag(it) } ?: Modifier,
+                    )
+                }
             }
         }
+    }
+    val fieldRow: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+        // The compact and side fits keep the + before the field; the two-row band has it in its second row.
+        if (!fit.twoRow) plus()
         // The field's inner width, which the To-line is fitted to by display columns (U1-1).
         var fieldPx by remember { mutableIntStateOf(0) }
         BasicTextField(
@@ -403,7 +423,9 @@ internal fun ComposerBand(
                             },
                         ).joinToString(" · ").ifEmpty { null }
                         val lineSpoken = spoken?.let { listOfNotNull(attachmentsLine, it).joinToString(" · ") }
-                        Row(
+                        // The two-row band reserves the To-line only where something fills it (a Terminal composer
+                        // that names its pane, or files); Chat's field is then just the text, centred in its row.
+                        if (!fit.twoRow || line != null || inlineNotice != null) Row(
                             Modifier
                                 .height(toLineDp)
                                 .padding(end = if (expand) EXPAND_TARGET.dp else 0.dp)
@@ -442,7 +464,11 @@ internal fun ComposerBand(
                                 // repeat it; the field's spoken hint always does.
                                 val rowBlank = !(to || lockLine) && inlineNotice == null
                                 Text(
-                                    if (rowBlank) hint else stringResource(R.string.composer_message_empty),
+                                    when (fieldHint) {
+                                        FieldHint.Offline -> stringResource(R.string.composer_hint_offline)
+                                        FieldHint.WorkingQueue -> stringResource(R.string.composer_hint_working)
+                                        FieldHint.Message -> if (rowBlank) hint else stringResource(R.string.composer_message_empty)
+                                    },
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                                     maxLines = 1,
@@ -486,10 +512,25 @@ internal fun ComposerBand(
                     .then(a.tag?.let { Modifier.testTag(it) } ?: Modifier),
             ) { Text(a.label, maxLines = 1) }
         }
-        if (tspBar == null) sendSlot()
+        if (tspBar == null && !fit.twoRow) sendSlot()
     }
-    // omp-native's own composer bar sits in the band's bottom row, left of Send; others keep the one row.
-    if (tspBar == null) {
+    if (fit.twoRow) {
+        // The same slots in every state: the notice line (when there is one), the field, then the + and the
+        // chips on the left with the one primary action on the right.
+        Column(bandModifier) {
+            noticeLine?.let { ComposerNoticeLine(it, accent) }
+            // The field gives way first: weighted children are measured after the fixed bar row.
+            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp).weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically, content = fieldRow)
+            // A fixed height: the keyboard never shrinks this row.
+            Row(Modifier.fillMaxWidth().height(ComposerFit.ROW_TARGET.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    plus()
+                    tspBar?.invoke(this)
+                }
+                sendSlot()
+            }
+        }
+    } else if (tspBar == null) {
         Row(bandModifier, verticalAlignment = Alignment.Bottom, content = fieldRow)
     } else {
         Column(bandModifier) {
@@ -727,9 +768,12 @@ private fun SendButton(enabled: Boolean, accent: Color, hint: String?, face: Slo
     }
 }
 
-/** Stop the running turn: a filled round slot with a square, where Send sits. */
+/**
+ * Stop the running turn: a round slot where Send sits, in the neutral high-contrast ink (onSurface fill, a
+ * surface square), so it never reads as the accent's Send.
+ */
 @Composable
-private fun StopButton(accent: Color, onStop: () -> Unit) {
+private fun StopButton(onStop: () -> Unit) {
     Box(
         Modifier
             .heightIn(min = 48.dp)
@@ -738,8 +782,41 @@ private fun StopButton(accent: Color, onStop: () -> Unit) {
             .testTag("composer:stop"),
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(40.dp).background(accent, CircleShape), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(13.dp).background(Color.White, RoundedCornerShape(3.dp)))
+        Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.onSurface, CircleShape), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(13.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(3.dp)))
+        }
+    }
+}
+
+/**
+ * The band's one muted notice line (the two-row fit): the sentence, three lines at most, with the notice's
+ * first action beside it; a safety notice ([NoticeLine.warning]) keeps its warning ink. 48 dp tall, the
+ * budget [ComposerFit.heightDp] holds for it, whatever it says.
+ */
+@Composable
+private fun ComposerNoticeLine(line: NoticeLine, accent: Color) {
+    val colors = chatColors(accent)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = ComposerFit.ROW_TARGET.dp).padding(start = 12.dp).testTag("composer:notice"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            line.text,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (line.warning) colors.blocked else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        line.action?.let { a ->
+            TextButton(
+                onClick = a.onClick,
+                enabled = a.enabled,
+                colors = ButtonDefaults.textButtonColors(contentColor = colors.accentText),
+                modifier = Modifier
+                    .then(a.tag?.let { Modifier.testTag(it) } ?: Modifier)
+                    .then(a.description?.let { d -> Modifier.semantics { contentDescription = d } } ?: Modifier),
+            ) { Text(a.label, style = ChatType.button, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
     }
 }
@@ -770,7 +847,7 @@ private fun SendFace(enabled: Boolean, accent: Color, face: SlotFace, sends: Int
         steers && enabled -> onSurface
         steers -> onSurface.copy(alpha = 0.38f)
         enabled -> Color.White
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> onSurface.copy(alpha = DISABLED_ALPHA)
     }
     val fill by animateColorAsState(fillTarget, motionSpec(allowed, glide()), label = "sendFill")
     val ink by animateColorAsState(inkTarget, motionSpec(allowed, glide()), label = "sendInk")

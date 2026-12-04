@@ -86,6 +86,8 @@ data class Settings(
     val sheetSections: List<String> = SheetSections.DEFAULT,
     /** Swipes on the session's title row: left/right switch tabs, down opens Tabs, up hides the keyboard. */
     val headerGestures: Boolean = true,
+    /** The row of tabs under the session header; the header's title and swipes switch tabs without it. */
+    val showTabStrip: Boolean = false,
     /** Keyboard suggestions while typing straight into the terminal. */
     val terminalSuggestions: Boolean = false,
     val notifyAttention: Boolean = true,
@@ -136,6 +138,7 @@ data class Settings(
                 composerMenu = d.composerMenu,
                 sheetSections = d.sheetSections,
                 headerGestures = d.headerGestures,
+                showTabStrip = d.showTabStrip,
             )
             ResetScope.Notifications -> copy(
                 notifyAttention = d.notifyAttention,
@@ -209,6 +212,7 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences) {
             composerMenu = ComposerMenu.repaired(savedControls(ids("composer_menu"), ids("composer_menu_known"), ComposerMenu.DEFAULT)),
             sheetSections = savedControls(ids("sheet_sections"), ids("sheet_sections_known"), SheetSections.DEFAULT),
             headerGestures = prefs.getBoolean("header_gestures", d.headerGestures),
+            showTabStrip = prefs.getBoolean("show_tab_strip", d.showTabStrip),
             terminalSuggestions = prefs.getBoolean("terminal_suggestions", d.terminalSuggestions),
             notifyAttention = prefs.getBoolean("notify_attention", d.notifyAttention),
             notifyDone = prefs.getBoolean("notify_done", d.notifyDone),
@@ -253,6 +257,7 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences) {
             .putString("sheet_sections_known", SheetSections.DEFAULT.joinToString(","))
             .putBoolean("terminal_suggestions", next.terminalSuggestions)
             .putBoolean("header_gestures", next.headerGestures)
+            .putBoolean("show_tab_strip", next.showTabStrip)
             .putBoolean("notify_attention", next.notifyAttention)
             .putBoolean("notify_done", next.notifyDone)
             .putBoolean("notify_connection", next.notifyConnection)

@@ -413,6 +413,12 @@ internal data class ComposerFit(
      * shows the chips, so they cost this fit no height.
      */
     val chips: Boolean = false,
+    /**
+     * Fixed slots in every state (Regular): row 1 the field, row 2 the + and the chips on the left and the
+     * one primary action on the right, and a notice as a line in the band above them, so a notice is
+     * never its own card and [noticeBlock] does not apply. The compact and side fits keep their one row.
+     */
+    val twoRow: Boolean = false,
 ) {
     /**
      * The composer's height for a draft of [lines] lines, with or without a
@@ -420,12 +426,16 @@ internal data class ComposerFit(
      * as tall as a one-line draft: its To-line slot is reserved, so the first
      * keystroke moves nothing (UR2). The field's text is 24 sp a line; the dp
      * paddings and 48 dp targets do not scale. Attachments add their row
-     * once, whatever their number or progress.
+     * once, whatever their number or progress. A [twoRow] band adds its 48 dp
+     * action row, and a 48 dp notice line while a notice shows.
      */
     fun heightDp(lines: Int, notice: Boolean, fontScale: Float = 1f, attachments: Int = 0): Int {
         val rows = (toLine + FIELD_LINE * lines.coerceIn(1, maxLines)) * fontScale
-        val band = (bandTop + band + 2 * field + rows + axisGap(fontScale)).coerceIn(bandMin.toFloat(), bandMax.toFloat())
-        val block = if (notice && noticeBlock) noticeBlockDp(fontScale) + noticeGap else 0f
+        val fieldRow = if (twoRow) maxOf(rows + 2 * field, ROW_TARGET.toFloat()) else rows + 2 * field
+        val below = if (twoRow) ROW_TARGET.toFloat() else 0f
+        val line = if (twoRow && notice) ROW_TARGET.toFloat() else 0f
+        val band = (bandTop + band + fieldRow + axisGap(fontScale) + below + line).coerceIn(bandMin.toFloat(), bandMax.toFloat())
+        val block = if (notice && noticeBlock && !twoRow) noticeBlockDp(fontScale) + noticeGap else 0f
         val files = if (attachments > 0 && chips) attachmentsRowDp(fontScale) else 0f
         // Rounded up, but not past a float's last-bit error (40 × 1.3f).
         return ceil(2 * outer + block + files + band - 0.001f).toInt()
@@ -459,12 +469,15 @@ internal data class ComposerFit(
         internal const val FIELD_LINE = 24
         private const val SEND_TARGET = 48
 
+        /** Every row of the two-row band that holds a control, and the notice line: Material's 48 dp target. */
+        internal const val ROW_TARGET = 48
+
         /**
-         * Portrait and the keyboard-down landscape: the text on the + and Send
-         * axis, the To-line directly above it, 4 dp to the band's top (UR2 (b),
-         * design 4bced42): the band is max(64, 36 + 28·fs) dp for one line.
+         * Portrait and the keyboard-down landscape: two rows in every state. Row 1 the field (its To-line
+         * above the text where the pane is named), row 2 the + and the chips left, the primary action right,
+         * 4 dp to the band's top. A notice is a 48 dp line above the field inside the band.
          */
-        val Regular = ComposerFit(compact = false, maxLines = 5, outer = 8, band = 8, bandMin = 64, bandMax = 152, field = 0, onAxis = true, noticeBlock = true, noticeGap = 4, toLine = 16, bandTop = 4, chips = true)
+        val Regular = ComposerFit(compact = false, maxLines = 5, outer = 8, band = 8, bandMin = 100, bandMax = 260, field = 0, onAxis = false, noticeBlock = true, noticeGap = 4, toLine = 16, bandTop = 4, chips = true, twoRow = true)
         val Compact = ComposerFit(compact = true, maxLines = 1, outer = 2, band = 0, bandMin = 48, bandMax = 80, field = 0, onAxis = false, noticeBlock = false, noticeGap = 0, toLine = 16)
 
         /**
@@ -504,10 +517,6 @@ internal fun composerFit(landscape: Boolean, imeVisible: Boolean, screenHeightDp
     typingCompact(landscape, imeVisible, screenHeightDp) -> ComposerFit.Compact
     else -> ComposerFit.Regular
 }
-
-/** The regular fitted Working notice reserves space only for an OMP pane route. */
-internal fun ComposerFit.reservesWorkingNotice(fittedChat: Boolean, agent: String?, probe: IngressProbe?, checkedPane: Boolean): Boolean =
-    fittedChat && this == ComposerFit.Regular && agent.equals("omp", ignoreCase = true) && confirmedPaneRoute(probe, checkedPane)
 
 /**
  * A landscape phone while the keyboard shows: the window's current height

@@ -187,7 +187,6 @@ internal data class Notice(
     val cause: String? = null,
     /** Which notice this is, as far as the slot's face cares ([slotFace]). */
     val role: NoticeRole = NoticeRole.Other,
-    val fittedWorkingTexts: List<String> = emptyList(),
 )
 
 @Composable

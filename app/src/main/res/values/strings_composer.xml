@@ -4,6 +4,8 @@
     <string name="composer_menu">More actions</string>
     <string name="composer_message">Message %1$s</string>
     <string name="composer_message_empty">Message…</string>
+    <string name="composer_hint_working">Steer or queue…</string>
+    <string name="composer_hint_offline">Offline — draft kept</string>
     <string name="composer_insert_no_enter">Insert without Enter</string>
     <string name="composer_insert_no_enter_help">Puts the text at the prompt; you press Enter</string>
     <string name="composer_larger_editor">Larger editor</string>

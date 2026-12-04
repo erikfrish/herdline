@@ -96,10 +96,10 @@ fun RowScope.TspBarParts(composer: TspComposer, live: TspLive, c: TspColors) {
 }
 
 /**
- * The bottom row's parts, whoever feeds them: model chip, then rate and cost. Three children (chip or an
- * empty stand-in, the rate/cost group, then Send) for a row that spreads them. The rate/cost group keeps at
- * most [FACTS_MAX] and drops the rate first, then the cost; the chip takes the rest, its provider prefix
- * ellipsized before the model's own id.
+ * The composer's second-row chips, whoever feeds them: the model pill, then (omp-native only) rate and cost.
+ * The model pill is a 32 dp outline in a 48 dp touch target, as the context pill is, so the two read as
+ * one pair. The rate/cost group keeps at most [FACTS_MAX] and drops the rate first, then the cost; the
+ * pill takes the rest, its provider prefix ellipsized before the model's own id.
  */
 @Composable
 fun RowScope.BarParts(
@@ -113,34 +113,37 @@ fun RowScope.BarParts(
     onCost: (() -> Unit)?,
 ) {
     if (modelName != null) {
-        Row(
-            Modifier.weight(1f, fill = false).heightIn(min = 32.dp).clip(CircleShape).border(1.dp, c.outline, CircleShape)
+        Box(
+            Modifier.weight(1f, fill = false).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                 .let { if (onModel != null) it.clickable(onClick = onModel) else it }
-                .padding(start = 10.dp, end = 6.dp).testTag("tsp:model"),
-            verticalAlignment = Alignment.CenterVertically,
+                .testTag("tsp:model"),
+            contentAlignment = Alignment.CenterStart,
         ) {
-            if (effort != null) {
-                val described = stringResource(R.string.tsp_effort_description, effort)
-                Text(
-                    effortGlyph(effort),
-                    Modifier.clip(CircleShape).let { if (onEffort != null) it.clickable(onClick = onEffort) else it }
-                        .padding(horizontal = 4.dp, vertical = 4.dp).semantics { contentDescription = described }.testTag("tsp:effort"),
-                    color = c.accent, fontSize = 14.sp,
-                )
+            Row(
+                Modifier.heightIn(min = 32.dp).border(1.dp, c.outline, CircleShape).padding(start = 10.dp, end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (effort != null) {
+                    val described = stringResource(R.string.tsp_effort_description, effort)
+                    Text(
+                        effortGlyph(effort),
+                        Modifier.clip(CircleShape).let { if (onEffort != null) it.clickable(onClick = onEffort) else it }
+                            .padding(horizontal = 4.dp, vertical = 4.dp).semantics { contentDescription = described }.testTag("tsp:effort"),
+                        color = c.accent, fontSize = 14.sp,
+                    )
+                }
+                val (prefix, tail) = chipSplit(modelName)
+                Row(Modifier.weight(1f, fill = false).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // Read as one id, "provider/model": the provider gives way, ellipsized, before the model does.
+                    if (prefix != null) TspText(prefix, c, Modifier.weight(1f, fill = false), TextStyle(fontSize = 13.sp), c.muted, maxLines = 1)
+                    TspText(tail, c, Modifier.wrapContentWidth(), TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium), c.accent, maxLines = 1)
+                }
+                if (onModel != null) Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp), tint = c.muted)
+                else Spacer(Modifier.width(8.dp))
             }
-            val (prefix, tail) = chipSplit(modelName)
-            Row(Modifier.weight(1f, fill = false).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                // Read as one id, "provider/model": the provider gives way, ellipsized, before the model does.
-                if (prefix != null) TspText(prefix, c, Modifier.weight(1f, fill = false), TextStyle(fontSize = 13.sp), c.muted, maxLines = 1)
-                TspText(tail, c, Modifier.wrapContentWidth(), TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium), c.accent, maxLines = 1)
-            }
-            if (onModel != null) Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp), tint = c.muted)
-            else Spacer(Modifier.width(8.dp))
         }
-    } else {
-        Spacer(Modifier.weight(1f))
     }
-    TrailingFacts(rate, cost, c, onCost, Modifier.widthIn(max = FACTS_MAX))
+    if (rate != null || cost != null) TrailingFacts(rate, cost, c, onCost, Modifier.widthIn(max = FACTS_MAX))
 }
 
 /** The widest the rate/cost group gets beside the model chip. */

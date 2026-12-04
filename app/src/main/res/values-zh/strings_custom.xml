@@ -39,7 +39,11 @@
 
     <string name="section_gestures">手势</string>
     <string name="header_gestures">导航滑动</string>
-    <string name="header_gestures_help">在聊天内容或工作区/标签页标题上左右滑动即可切换标签页。标签页栏也有上一页/下一页按钮。选择标签页会同时移动主机焦点，无需再点“显示”。在标题上下滑打开标签页面板（宽布局下为侧边栏），上滑收起键盘。到工作区两端即止。聊天的纵向滚动和文字选择保持不变。</string>
+    <string name="tab_strip">标签页栏</string>
+    <string name="tab_strip_show">显示</string>
+    <string name="tab_strip_hide">隐藏</string>
+    <string name="tab_strip_help">会话标题栏下方的一行标签页。隐藏时，可通过标题或在标题栏上滑动来切换标签页。</string>
+    <string name="header_gestures_help">在聊天内容或工作区/标签页标题上左右滑动即可切换标签页。选择标签页会同时移动主机焦点，无需再点“显示”。在标题上下滑打开标签页面板（宽布局下为侧边栏），上滑收起键盘。到工作区两端即止。聊天的纵向滚动和文字选择保持不变。</string>
 
     <string name="hide_help">只有标签页面板和侧边栏会隐藏行，列表下方一行会显示隐藏了多少，并带有“显示”。搜索仍能找到它们。需要你的标签页从不隐藏。手机标签页栏、标签页 n/N、代理和通知始终计入每个标签页。</string>
     <string name="terminal_suggestions">终端中的键盘建议</string>

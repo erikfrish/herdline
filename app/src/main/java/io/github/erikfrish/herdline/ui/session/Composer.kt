@@ -111,7 +111,6 @@ fun Composer(
     onShowShared: (String) -> Unit = { connection.focusPane(it) },
     /** Read-only metadata below notices and attachments, immediately above the input band. */
     beforeInput: (@Composable () -> Unit)? = null,
-    fittedChat: Boolean = false,
     presentation: ShellView? = view,
     sessionReady: Boolean = true,
     /** Chat's memory: a send from Chat shows there at once as its bubble. Null in Terminal. */
@@ -183,7 +182,6 @@ fun Composer(
                     captureViewport = captureViewport,
                     imeVisible = imeVisible,
                     beforeInput = beforeInput,
-                    fittedChat = fittedChat,
                 )
             }
         }

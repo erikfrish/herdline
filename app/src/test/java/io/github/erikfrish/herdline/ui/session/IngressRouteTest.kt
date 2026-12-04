@@ -148,26 +148,24 @@ class IngressRouteTest {
     }
 
     @Test
-    fun fittedWorkingNoticeReservesSpaceWhenBoundChatFallsBackToThePane() {
+    fun theSteerRouteIsTheCheckedPaneOnlyWhenBoundChatFallsBackToIt() {
         val pane = ComposerCheck.Gate(false, "agent_working")
         val unsupported = IngressProbe.Unsupported(listOf("getOpenDialogs"))
         val live = IngressProbe.Live(IngressState(false, emptyList()))
         val unusable = IngressProbe.Unusable("stale")
-        val regular = ComposerFit.Regular
 
         // Bound Chat's absent endpoint still gets the first attempt at delivery.
         assertTrue(endpointRoute(reading = true, instance = instance, submit = true))
         assertEquals(pane, composerSendGate(true, IngressProbe.Absent, pane))
-        assertTrue(regular.reservesWorkingNotice(true, instance.agent, IngressProbe.Absent, checkedPane = false))
-        assertTrue(regular.reservesWorkingNotice(true, instance.agent, unsupported, checkedPane = true))
+        assertTrue(confirmedPaneRoute(IngressProbe.Absent, checkedPane = false))
+        assertTrue(confirmedPaneRoute(unsupported, checkedPane = true))
 
         for (probe in listOf(null, unsupported, live, unusable)) {
-            assertFalse("Unconfirmed pane route: $probe", regular.reservesWorkingNotice(true, instance.agent, probe, checkedPane = false))
+            assertFalse("Unconfirmed pane route: $probe", confirmedPaneRoute(probe, checkedPane = false))
         }
         for (probe in listOf(null, live, unusable)) {
-            assertFalse("Stale checked-pane choice: $probe", regular.reservesWorkingNotice(true, instance.agent, probe, checkedPane = true))
+            assertFalse("Stale checked-pane choice: $probe", confirmedPaneRoute(probe, checkedPane = true))
         }
-        assertFalse(regular.reservesWorkingNotice(false, instance.agent, IngressProbe.Absent, checkedPane = false))
     }
 
     /**

@@ -3,7 +3,6 @@ package io.github.erikfrish.herdline.ui.session
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -13,14 +12,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Edit
@@ -41,7 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.BlendMode
@@ -187,11 +182,9 @@ internal fun TabMenu(expanded: Boolean, onDismiss: () -> Unit, onRename: () -> U
 }
 
 /**
- * The workspace's tabs in Herdr order, one dedicated 48 dp row: ‹ previous,
- * a scrolling strip that keeps the active tab centred and fades where tabs
- * are hidden, and › next. Where it is shown (a short window's merged header
- * and the wide layout), the session's place button beside or above it says
- * n/N and opens Tabs. ‹ and › stop at the ends instead of wrapping. A long
+ * The workspace's tabs in Herdr order, one optional 48 dp row (Settings › Layout › Tab strip): a scrolling strip
+ * that keeps the active tab centred and fades where tabs are hidden; it moves
+ * by swipe or scroll only. The header's place button opens Tabs. A long
  * press on a tab offers rename and close, as the ⋮ menu does for the focused one.
  * [heldPane] names a tab's pane with an unconfirmed delivery, which marks
  * the tab with a lock and "delivery not confirmed" (AUDIT R7); no tap of its own.
@@ -242,18 +235,14 @@ internal fun TabRow(
         Modifier.fillMaxWidth().height(48.dp).testTag("session:tabrow"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // ‹ and › are laid over the strip's ends, after it, so they come later in
-        // the semantics tree. Compose gives a node's accessibility bounds the area
-        // no later node has claimed, without clipping to the parent, so a partly
-        // scrolled tab now loses the overlap to ‹ or › instead of shrinking them.
         Box(Modifier.weight(1f).fillMaxHeight()) {
             val fade = 40.dp
             LazyRow(
                 state = list,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 48.dp)
-                    // Offscreen for the edge fades; clipped so no tab draws under ‹ or ›.
+                    .padding(horizontal = 4.dp)
+                    // Offscreen for the edge fades.
                     .graphicsLayer {
                         compositingStrategy = CompositingStrategy.Offscreen
                         clip = true

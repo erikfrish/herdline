@@ -2003,7 +2003,6 @@ fun SessionScreen(
                             reading = displayReading?.takeIf { chatMode },
                             // The memory Chat reads through, so a send shows there at once.
                             outbox = (retained?.memory ?: chatMemory).takeIf { chatMode },
-                            fittedChat = fittedChatPane != null && fittedChatPane == composerPane,
                             onOpenPane = { if (ready) choosePane(it) },
                             onShowShared = { if (ready) connection.focusPane(it) },
                             onZoom = {

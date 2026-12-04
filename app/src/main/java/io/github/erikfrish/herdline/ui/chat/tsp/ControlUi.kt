@@ -1,6 +1,9 @@
 package io.github.erikfrish.herdline.ui.chat.tsp
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -65,8 +68,9 @@ fun OmpModelSheet(control: AgentControl, c: TspColors, onDismiss: () -> Unit) {
 }
 
 /**
- * The composer's bottom-row parts from the agent's own model and effort; the cost is the session's from
- * the loaded [entries], and a tap on it opens the usage sheet.
+ * The composer's second-row chips from the agent's own model and effort, then the context pill. The cost is
+ * the session's from the loaded [entries]; it is in the usage sheet the context pill opens, and stands in
+ * the pill's place while the agent has not published its context.
  */
 @Composable
 fun RowScope.OmpControlBar(control: AgentControl, models: OmpModels?, entries: List<TranscriptEntry>?, c: TspColors, onModel: () -> Unit, onEffort: () -> Unit) {
@@ -80,19 +84,19 @@ fun RowScope.OmpControlBar(control: AgentControl, models: OmpModels?, entries: L
         modelName = modelChipSpans(models),
         effort = models?.takeIf { it.levels.isNotEmpty() }?.let { it.thinking ?: "off" },
         rate = null,
-        cost = cost,
+        cost = null,
         c = c,
         onModel = onModel,
         onEffort = onEffort,
-        onCost = if (cost != null) ({ usage = true }) else null,
+        onCost = null,
     )
-    ContextMeterChip(context, c) { usage = true }
+    ContextMeterChip(context, c, cost) { usage = true }
     if (usage) UsageDialog(usageFacts(models, context, entries)) { usage = false }
 }
 
 /**
- * The composer's bottom-row parts for any other agent: the model its last reply recorded and the session's
- * cost, read-only. Nothing to pick, so no chevron; a tap on the cost opens the usage sheet.
+ * The composer's second-row chips for any other agent: the model its last reply recorded, read-only (no
+ * chevron), then the context pill, which opens the usage sheet.
  */
 @Composable
 fun RowScope.ChatReadOnlyBar(entries: List<TranscriptEntry>?, context: OmpContext?, c: TspColors) {
@@ -102,11 +106,11 @@ fun RowScope.ChatReadOnlyBar(entries: List<TranscriptEntry>?, context: OmpContex
     val names = ModelNames.get(LocalContext.current)
     BarParts(
         modelName = data?.model?.takeIf { it.isNotBlank() }?.let { recordedModelSpans(it, names.nameOf(it)) },
-        effort = null, rate = null, cost = cost, c = c,
+        effort = null, rate = null, cost = null, c = c,
         onModel = null, onEffort = null,
-        onCost = if (cost != null) ({ usage = true }) else null,
+        onCost = null,
     )
-    ContextMeterChip(context, c) { usage = true }
+    ContextMeterChip(context, c, cost) { usage = true }
     if (usage) UsageDialog(usageFacts(null, context, entries)) { usage = false }
 }
 
@@ -135,25 +139,37 @@ fun OmpFileOver(control: OmpControl, files: HostFiles, cwd: String?, c: TspColor
 }
 
 /**
- * The context meter as one label, "5% of 200K", after a small ring: it sits in the composer's bottom row,
- * and a tap opens the usage sheet. Nothing when the agent has not published its numbers.
+ * The context meter as one pill, "5% of 200K", after a small ring: the model pill's twin (32 dp outline in
+ * a 48 dp touch target) in the composer's second row. A tap opens the usage sheet. While the agent has not
+ * published its numbers the session's [cost], when known, takes the pill's place; with neither, nothing.
  */
 @Composable
-fun ContextMeterChip(context: OmpContext?, c: TspColors, onClick: () -> Unit) {
-    val meter = remember(context) { contextMeter(context) } ?: return
-    val color = c.tone(meter.tone) ?: c.accent
-    val label = if (meter.total.isEmpty()) meter.label else stringResource(R.string.chat_context_meter, meter.label, meter.total)
-    Row(
-        Modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp).testTag("tsp:meter"),
-        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+fun ContextMeterChip(context: OmpContext?, c: TspColors, cost: String?, onClick: () -> Unit) {
+    val meter = remember(context) { contextMeter(context) }
+    if (meter == null && cost == null) return
+    Box(
+        Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick).testTag(if (meter != null) "tsp:meter" else "tsp:cost"),
+        contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(16.dp)) {
-            val stroke = 2.dp.toPx()
-            val inset = stroke / 2
-            val arc = Size(size.width - stroke, size.height - stroke)
-            drawArc(c.hover, 0f, 360f, false, androidx.compose.ui.geometry.Offset(inset, inset), arc, style = Stroke(stroke))
-            drawArc(color, -90f, 360f * meter.value, false, androidx.compose.ui.geometry.Offset(inset, inset), arc, style = Stroke(stroke, cap = StrokeCap.Round))
+        Row(
+            Modifier.heightIn(min = 32.dp).border(1.dp, c.outline, CircleShape).padding(horizontal = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (meter != null) {
+                val color = c.tone(meter.tone) ?: c.accent
+                val label = if (meter.total.isEmpty()) meter.label else stringResource(R.string.chat_context_meter, meter.label, meter.total)
+                Canvas(Modifier.size(16.dp)) {
+                    val stroke = 2.dp.toPx()
+                    val inset = stroke / 2
+                    val arc = Size(size.width - stroke, size.height - stroke)
+                    // A track of the muted ink itself: the palette's hover tint all but vanishes on dark.
+                    drawArc(c.muted.copy(alpha = 0.35f), 0f, 360f, false, androidx.compose.ui.geometry.Offset(inset, inset), arc, style = Stroke(stroke))
+                    drawArc(color, -90f, 360f * meter.value, false, androidx.compose.ui.geometry.Offset(inset, inset), arc, style = Stroke(stroke, cap = StrokeCap.Round))
+                }
+                Text(label, color = c.muted, fontSize = 13.sp, maxLines = 1, softWrap = false)
+            } else {
+                Text(cost.orEmpty(), color = c.muted, fontSize = 13.sp, maxLines = 1, softWrap = false)
+            }
         }
-        Text(label, color = c.muted, fontSize = 12.sp, maxLines = 1, softWrap = false)
     }
 }

@@ -76,7 +76,6 @@ import io.github.erikfrish.herdline.ui.chat.tsp.TspBarParts
 import io.github.erikfrish.herdline.ui.chat.tsp.field
 import io.github.erikfrish.herdline.ui.chat.tsp.rememberTspColors
 import io.github.erikfrish.herdline.ui.components.ConfirmDialog
-import io.github.erikfrish.herdline.ui.components.FittedWorkingNotice
 import io.github.erikfrish.herdline.ui.components.NoticeAction
 import io.github.erikfrish.herdline.ui.inbox.hostLabels
 import kotlinx.coroutines.delay
@@ -124,7 +123,6 @@ internal fun Editor(
     captureViewport: () -> Viewport?,
     imeVisible: Boolean,
     beforeInput: (@Composable () -> Unit)?,
-    fittedChat: Boolean,
 ) {
     val context = LocalContext.current
     // The state machine outlives this composable while a delivery waits for its answer.
@@ -628,10 +626,6 @@ internal fun Editor(
                     text = if (!steerRoute) working else steerHold?.let { stringResource(holdRes(it, SlotFace.Steer)) } ?: steering,
                     first = insertNoEnter,
                     role = if (steerRoute) NoticeRole.Working else NoticeRole.Other,
-                    fittedWorkingTexts = if (fit.reservesWorkingNotice(fittedChat, draft.agent, probe, checkedPane)) listOf(
-                        working, steering, stringResource(R.string.composer_checking_steer),
-                        stringResource(R.string.composer_checking_resizing_steer), stringResource(R.string.reason_unsettled),
-                    ) else emptyList(),
                 )
             }
             // The reason with the pane's actual rows; the offers are optional
@@ -763,14 +757,11 @@ internal fun Editor(
 
     // Compact (J2): the notice is the field's top line (ComposerBand); its
     // actions sit in the band. Side: its own unpadded block above the band.
-    if (fit.noticeBlock) {
+    // The regular fit has no block: its notice is the band's own line.
+    if (fit.noticeBlock && !fit.twoRow) {
         notice?.let {
             val modifier = Modifier.fillMaxWidth().padding(bottom = fit.noticeGap.dp).testTag("composer:notice")
-            if (it.fittedWorkingTexts.isNotEmpty()) {
-                FittedWorkingNotice(it.text, it.fittedWorkingTexts, it.first, accent, modifier)
-            } else {
-                NoticeRow(it, accent, modifier, padded = fit.noticePadded, lines = fit.noticeLines(LocalDensity.current.fontScale))
-            }
+            NoticeRow(it, accent, modifier, padded = fit.noticePadded, lines = fit.noticeLines(LocalDensity.current.fontScale))
         }
     }
 
@@ -842,12 +833,17 @@ internal fun Editor(
         // While Chat's agent works, the empty slot is its Stop; typing turns it back into Send or Steer.
         onStop = outbox?.takeIf { reading }?.of(key.pane)?.workingFooter?.takeIf { !it.stopping }?.onStop,
         focusAsk = focusAsk,
+        noticeLine = noticeLine(notice).takeIf { fit.twoRow },
+        fieldHint = fieldHint(
+            offline = binding == Binding.Offline,
+            working = face != SlotFace.Send || outbox?.takeIf { reading }?.of(key.pane)?.workingFooter?.takeIf { !it.stopping } != null,
+        ),
         tspBar = when {
             tspOn && tspLive != null -> {
                 { TspBarParts(tspComposer(tspView.dock), tspLive, rememberTspColors(accent)) }
             }
-            // While an ask is open the model chip and cost give way to the card.
-            barControl != null && (control == null || control.dialogs.value.isEmpty()) -> {
+            // The model and context chips stay in their slots in every state, an open ask included.
+            barControl != null -> {
                 {
                     val scope = rememberCoroutineScope()
                     OmpControlBar(barControl, barModels, chatKept?.history?.entries, rememberTspColors(accent), onModel = { modelSheet = true }, onEffort = { scope.launch { barControl.cycleThinking() } })

@@ -6,17 +6,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -27,17 +22,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.ui.chat.ChatColors
 import io.github.erikfrish.herdline.ui.chat.ChatType
 import io.github.erikfrish.herdline.ui.chat.chatColors
@@ -118,33 +108,6 @@ internal fun NoticeRow(text: String, actions: List<NoticeAction>, warning: Boole
         Row(block, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             body(Modifier.weight(1f))
             actions.forEach { NoticeButton(it, colors) }
-        }
-    }
-}
-
-/** Fit follows this actual layout. A frame losing Insert/Steer must not give the history extra rows. */
-@Composable
-internal fun FittedWorkingNotice(text: String, alternatives: List<String>, insert: NoticeAction?, accent: Color, modifier: Modifier = Modifier) {
-    val colors = chatColors(accent)
-    val style = MaterialTheme.typography.bodySmall
-    val measurer = rememberTextMeasurer()
-    val insertLabel = stringResource(R.string.composer_insert_no_enter)
-    val buttonPadding = ButtonDefaults.ContentPadding
-    val touchHeight = LocalMinimumInteractiveComponentSize.current
-    BoxWithConstraints(
-        modifier.background(colors.warnBg, MaterialTheme.shapes.medium)
-            .padding(start = NOTICE_PAD_SIDE.dp, end = NOTICE_PAD_SIDE.dp, top = NOTICE_PAD_TOP.dp, bottom = NOTICE_PAD_UNDER_ACTIONS.dp),
-    ) {
-        val density = LocalDensity.current
-        val width = Constraints(maxWidth = constraints.maxWidth)
-        val textHeight = with(density) { alternatives.maxOf { measurer.measure(it, style, constraints = width).size.height }.toDp() }
-        val labelHeight = with(density) { measurer.measure(insertLabel, ChatType.button, maxLines = 1).size.height.toDp() }
-        val actionHeight = maxOf(NOTICE_ACTION.dp, touchHeight, labelHeight + buttonPadding.calculateTopPadding() + buttonPadding.calculateBottomPadding())
-        Column(verticalArrangement = Arrangement.spacedBy(NOTICE_GAP.dp)) {
-            Text(text, Modifier.heightIn(min = textHeight), color = colors.blocked, style = style)
-            // Space only: no invisible button or stale action for TalkBack or taps.
-            if (insert == null) Spacer(Modifier.height(actionHeight))
-            else NoticeButton(insert, colors, Modifier.heightIn(min = actionHeight))
         }
     }
 }
