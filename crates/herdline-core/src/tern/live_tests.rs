@@ -1250,7 +1250,11 @@ fn omp_surface_strings_never_reach_the_screen_even_when_cut_between_chunks() {
     for chunk in stream.as_bytes().chunks(7) {
         screen.vt_write(&filter.filter(chunk));
     }
-    let text: String = frame_of(&screen).runs.iter().map(|run| run.text.as_str()).collect();
+    let text: String = frame_of(&screen)
+        .runs
+        .iter()
+        .map(|run| run.text.as_str())
+        .collect();
     assert_eq!(text, "beforeafter");
     // An escape that does not start an APC passes through whole.
     let mut filter = super::live::ApcFilter::default();
@@ -1332,7 +1336,11 @@ fn output_frame(seq: u64, data: &[u8]) -> Vec<u8> {
 }
 
 /// A pane through welcome and token to a live `name` snapshot, and the daemon's end of its socket.
-fn live_pane(name: &str, lines: u64, epoch: u64) -> (super::live::TestPane, std::os::unix::net::UnixStream) {
+fn live_pane(
+    name: &str,
+    lines: u64,
+    epoch: u64,
+) -> (super::live::TestPane, std::os::unix::net::UnixStream) {
     let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
     theirs.set_nonblocking(true).unwrap();
     let mut pane = super::live::TestPane::new(PANE, ours);
@@ -1378,7 +1386,9 @@ fn a_resize_keeps_the_view_scrolled_back_and_asks_its_lines_again() {
         pages: std::collections::BTreeMap::new(),
         asked: std::collections::HashSet::new(),
     };
-    scroll.pages.insert(128, (0..72).map(|_| Vec::new()).collect());
+    scroll
+        .pages
+        .insert(128, (0..72).map(|_| Vec::new()).collect());
     pane.set_scroll(scroll);
     // The keyboard goes away: the pane is 40 x 10 now, and its history reflowed.
     pane.feed(&snapshot_frame("small")).unwrap();
@@ -1388,11 +1398,18 @@ fn a_resize_keeps_the_view_scrolled_back_and_asks_its_lines_again() {
     assert!(held.pages.is_empty(), "pages of the old width are dropped");
     pane.feed(&status_frame(0, 150, 2)).unwrap();
     let held = pane.scroll().unwrap();
-    assert_eq!((held.offset, held.total, held.epoch, held.fresh), (10, 150, 2, true));
+    assert_eq!(
+        (held.offset, held.total, held.epoch, held.fresh),
+        (10, 150, 2, true)
+    );
     // The lowest line in view, 0-based 149, is asked of the new epoch.
     let sent = drain(&theirs);
     assert_eq!(kinds(&sent), [60]);
-    let asked = wire::Fields::parse(&sent[4..]).unwrap().message(60).unwrap().unwrap();
+    let asked = wire::Fields::parse(&sent[4..])
+        .unwrap()
+        .message(60)
+        .unwrap()
+        .unwrap();
     assert_eq!((asked.num(2), asked.num(4)), (Some(150), Some(2)));
 }
 

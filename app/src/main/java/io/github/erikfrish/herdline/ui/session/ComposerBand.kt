@@ -1008,6 +1008,8 @@ internal fun reasonRes(reason: String): Int =
         "no_receipt" -> R.string.reason_no_receipt
         "unsettled", MOVE_UNSETTLED -> R.string.reason_unsettled
         MOVE_TARGET_HELD -> R.string.reason_move_target_held
+        PICKS_WHILE_BUSY -> R.string.reason_picks_while_busy
+        PICKS_OVER_LIMIT -> R.string.reason_picks_over_limit
         "agent_restarted" -> R.string.reason_agent_restarted
         "instance_unknown" -> R.string.reason_instance_unknown
         "agent_idle" -> R.string.agent_idle

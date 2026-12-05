@@ -505,18 +505,39 @@ class TerminalView(context: Context) : View(context) {
 
     // Drawing
 
+    /**
+     * The last frame a previous view of this session drew: shown, untouched,
+     * while this one has no settled frame yet, so a reconnect keeps the screen
+     * instead of blinking between it and a blank one.
+     */
+    private var drewOwn = false
+    var held: RenderFrame? = null
+        set(value) {
+            if (value === field || (value != null && drewOwn)) return
+            field = value
+            if (frame == null || entering) invalidate()
+        }
+
     override fun onDraw(canvas: Canvas) {
         val frame = frame
-        if (frame == null) {
-            canvas.drawColor((0xff000000 or scheme.background).toInt())
+        if (frame == null || entering) {
+            val held = held
+            if (held != null) {
+                draw(canvas, held)
+            } else {
+                canvas.drawColor(frame?.background ?: (0xff000000 or scheme.background).toInt())
+            }
             record(null)
             return
         }
-        if (entering) {
-            canvas.drawColor(frame.background)
-            record(null)
-            return
-        }
+        draw(canvas, frame)
+        record(frame)
+        // Its own frame is on screen: the old one is never drawn again.
+        drewOwn = true
+        held = null
+    }
+
+    private fun draw(canvas: Canvas, frame: RenderFrame) {
         canvas.drawColor(frame.background)
         canvas.save()
         canvas.translate(0f, offsetY)
@@ -530,7 +551,6 @@ class TerminalView(context: Context) : View(context) {
         for (run in frame.runs) drawRun(canvas, run, run.fg)
         drawCursor(canvas, frame)
         canvas.restore()
-        record(frame)
     }
 
     private fun x(col: Int) = col * cellWidth
@@ -961,6 +981,23 @@ class TerminalView(context: Context) : View(context) {
     /** A special key from the extra-keys row, with any latched modifiers. */
     fun sendKey(keyCode: Int, metaState: Int, unicode: Int, repeat: Boolean) {
         sendKeyNow(keyCode, metaState, unicode, repeat)
+        resetLine()
+    }
+
+    /**
+     * Text from the extra-keys row. A latched Ctrl or Alt makes a single
+     * character a chord, as a typed one is; the latch is used up either way.
+     */
+    fun sendText(text: String) {
+        val meta = latchedMeta
+        if (meta and (KEY_CTRL or KEY_ALT) != 0 && text.codePointCount(0, text.length) == 1) {
+            var codepoint = text.codePointAt(0)
+            if (meta and KEY_SHIFT != 0) codepoint = Character.toUpperCase(codepoint)
+            listener?.onChord(codepoint, meta)
+        } else {
+            listener?.onText(text)
+        }
+        consumeLatch()
         resetLine()
     }
 

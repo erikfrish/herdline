@@ -155,6 +155,8 @@
     <string name="reason_attachment_target">An attachment was uploaded for another pane. Nothing sent.</string>
     <string name="reason_attachment_needs_agent">Files can be sent only to an agent that accepts attachments. Nothing sent.</string>
     <string name="reason_attachment_steer">A steer can\'t carry files. Nothing sent.</string>
+    <string name="reason_picks_while_busy">Files not added: a delivery is still on its way. Pick them again once it lands.</string>
+    <string name="reason_picks_over_limit">Some files were not added: a draft holds at most 10.</string>
     <string name="reason_attachment_missing">An uploaded file is gone from the host. Upload it again.</string>
     <string name="reason_attachment_too_many">OpenCode takes at most 10 files in one message. Remove some. Nothing sent.</string>
     <string name="reason_attachment_too_large">A file is over OpenCode\'s 20 MiB limit for one file. Remove it. Nothing sent.</string>

@@ -366,6 +366,12 @@ internal fun moveDraft(
 /** Refusal of a move while the source or the target delivery is unsettled. */
 internal const val MOVE_UNSETTLED = "move_unsettled"
 
+/** Picked files dropped: the draft was held by a delivery in flight. */
+internal const val PICKS_WHILE_BUSY = "picks_while_busy"
+
+/** Picked files over the draft's limit, not added. */
+internal const val PICKS_OVER_LIMIT = "picks_over_limit"
+
 /** Refusal of a move onto a pane whose own last delivery is unsettled. */
 internal const val MOVE_TARGET_HELD = "move_target_held"
 

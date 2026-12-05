@@ -51,7 +51,18 @@ pub const OMP_WITH_CHAT: &str = "herdline-omp";
 pub fn is_shell(name: &str) -> bool {
     matches!(
         name.strip_prefix('-').unwrap_or(name),
-        "zsh" | "bash" | "sh" | "fish" | "dash" | "ksh" | "mksh" | "tcsh" | "csh" | "nu" | "xonsh" | "elvish"
+        "zsh"
+            | "bash"
+            | "sh"
+            | "fish"
+            | "dash"
+            | "ksh"
+            | "mksh"
+            | "tcsh"
+            | "csh"
+            | "nu"
+            | "xonsh"
+            | "elvish"
     )
 }
 

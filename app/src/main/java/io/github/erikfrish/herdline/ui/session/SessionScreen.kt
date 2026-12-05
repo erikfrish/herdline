@@ -124,6 +124,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.erikfrish.herdline.HerdlineApp
 import io.github.erikfrish.herdline.R
+import io.github.erikfrish.herdline.core.RenderFrame
 import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.core.AttachmentStager
 import io.github.erikfrish.herdline.core.Connection
@@ -259,6 +260,8 @@ fun SessionScreen(
     val state by key(connection) { connection.state.collectAsState() }
     val view by key(connection) { connection.view.collectAsState() }
     val frame by key(connection) { connection.frame.collectAsState() }
+    // The last frame drawn while ready, across reconnects: a new terminal view shows it until its own frame settles.
+    val heldFrame = remember { arrayOfNulls<RenderFrame>(1) }
     val snackbar = remember { SnackbarHostState() }
     // Herdr's notifications and the host's problems, as the top banner (BN-1), one shown at a time.
     var banners by remember { mutableStateOf(BannerQueue()) }
@@ -302,6 +305,8 @@ fun SessionScreen(
     // while it opens and if it couldn't; [terminalFailed]: the pane it couldn't open, said once with Try again.
     var terminalOpening by remember(connection) { mutableStateOf<TerminalOpening?>(null) }
     var terminalLate by remember { mutableStateOf<TerminalOpening?>(null) }
+    // The pane of a new tab whose program the phone is still starting.
+    var agentStarting by remember(connection) { mutableStateOf<String?>(null) }
     var terminalTitle by remember { mutableStateOf("") }
     var terminalFailed by remember { mutableStateOf<String?>(null) }
     // The user's choices on this screen (Chat, a pane, tab or workspace): a newer one cancels a pending Terminal.
@@ -605,7 +610,7 @@ fun SessionScreen(
     // drawn from the first frame of a launch or a reconnect from it, so nothing is revealed once the link is up.
     val look = checkpoint?.takeIf { it.title != null && (focusPane == null || focusPane == it.pane) }.takeIf { !ready && retained == null }
     val headerMode = sessionHeaderMode(ready, chatMode, retained?.chat) ?: look?.chat
-    val inputReady by rememberUpdatedState(terminalReady && (!chatMode || rawKeys))
+    val inputReady by rememberUpdatedState(terminalReady && (!chatMode || rawKeys) && agentStarting.let { it == null || it != desktopPane })
     val displayView = retained?.view ?: view.takeIf { ready }
     val displayReading = retained?.takeIf { it.chat }?.pane ?: reading?.pane
     val chatProbed = retained?.probed ?: (chatMode && displayReading?.let { hooklessOmp(view, it) } == true)
@@ -1431,6 +1436,7 @@ fun SessionScreen(
                                 factory = { ctx ->
                                     TerminalView(ctx).also { view ->
                                         view.fontSizeSp = app.settings.settings.value.fontSize
+                                        view.held = heldFrame[0]
                                         typefaces?.let(view::setTypefaces)
                                         view.listener = terminalListener(
                                             app,
@@ -1456,7 +1462,8 @@ fun SessionScreen(
                                     view.chatSettled = chatSettled
                                     view.chatFitViewport = fitViewport
                                     view.scheme = scheme
-                                    view.frame = frame.takeIf { ready }
+                                    view.frame = frame.takeIf { ready }?.also { heldFrame[0] = it }
+                                    view.held = heldFrame[0]
                                     // While the hint is hidden, TalkBack hears it on the terminal instead (QF-9b S2).
                                     view.contentDescription = terminalDescription(hintWanted, hintTop, tapToType)
                                 },
@@ -1776,7 +1783,7 @@ fun SessionScreen(
                                     onToggleKeyboard = { if (imeVisible) terminal?.hideKeyboard() else { rawKeys = true; terminal?.showKeyboard() } },
                                     onLatch = { latched = it; terminal?.latchedMeta = it },
                                     onKey = { code, repeat -> terminal?.sendKey(code, 0, 0, repeat) },
-                                    onText = { typedOnce = true; connection.text(focusedPane, it) },
+                                    onText = { typedOnce = true; terminal?.sendText(it) },
                                     compact = LocalCompact.current,
                                     rowsOf = extraKeyRowCount(
                                         landscape = orientation == Configuration.ORIENTATION_LANDSCAPE,
@@ -1907,7 +1914,15 @@ fun SessionScreen(
                 createdTab = created
                 createdAtChoice = choices
                 if (kind != null) scope.launch {
-                    connection.startAgent(created, kind).onFailure { error ->
+                    // Until the program runs, the new tab says so and takes no keys: typing would mix with its command.
+                    agentStarting = created.pane
+                    val notice = launch {
+                        snackbar.showSnackbar(context.getString(R.string.agent_starting), duration = SnackbarDuration.Indefinite)
+                    }
+                    val result = connection.startAgent(created, kind)
+                    notice.cancel()
+                    if (agentStarting == created.pane) agentStarting = null
+                    result.onFailure { error ->
                         snackbar.showSnackbar(startFailureText(context, error), duration = SnackbarDuration.Long)
                     }
                 }

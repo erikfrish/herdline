@@ -10,6 +10,8 @@ use super::{
     link::{self, Incoming, Link},
     lock,
     modes::Tracker,
+    omp_guard::Guard,
+    restart,
     wire::{self, Frame, Kind},
 };
 use crate::{
@@ -55,6 +57,8 @@ const HISTORY: usize = 1000;
 pub(super) struct Term {
     pub vt: Terminal<'static, 'static>,
     pub tracker: Tracker,
+    /// Drops the modes omp's unsanitized previews leak, for omp terminals.
+    pub guard: Guard,
     pub channel: Option<u32>,
     pub observe: bool,
     /// The core ended its stream; it is attached again only after
@@ -571,6 +575,16 @@ impl Pump {
         self.stream(&terminal, frame)
     }
 
+    /// Whether `terminal` runs omp, by its hook's claim or its foreground.
+    fn runs_omp(&self, terminal: &str) -> bool {
+        self.claims
+            .current
+            .get(terminal)
+            .map(|(_, claim)| claim.identity.agent)
+            .or_else(|| self.records.get(terminal).and_then(restart::agent_in))
+            == Some(crate::agent::Agent::Omp)
+    }
+
     pub(super) fn credit(&self, channel: u32, len: usize) -> Result<()> {
         let len = u32::try_from(len).unwrap_or(u32::MAX);
         self.link.frame(channel, Kind::Credit, &len.to_le_bytes())
@@ -581,6 +595,7 @@ impl Pump {
         let channel = frame.channel;
         match frame.kind {
             Some(Kind::Data) => {
+                let omp = self.runs_omp(terminal);
                 if let Some(term) = self.terms.get_mut(terminal) {
                     if frame.payload.first() == Some(&0x18) {
                         // A first paint: start over from a blank screen.
@@ -588,8 +603,16 @@ impl Pump {
                         term.tracker.reset();
                         term.offset = 0;
                     }
-                    term.vt.vt_write(&frame.payload);
-                    term.tracker.feed(&frame.payload);
+                    if omp {
+                        let mut bytes = Vec::new();
+                        term.guard.filter(&frame.payload, &mut bytes);
+                        term.vt.vt_write(&bytes);
+                        term.tracker.feed(&bytes);
+                    } else {
+                        term.guard.reset();
+                        term.vt.vt_write(&frame.payload);
+                        term.tracker.feed(&frame.payload);
+                    }
                     self.dirty_frame = true;
                 }
                 self.credit(channel, frame.payload.len())
@@ -754,6 +777,7 @@ impl Pump {
                         Term {
                             vt,
                             tracker: Tracker::default(),
+                            guard: Guard::default(),
                             channel: None,
                             observe: true,
                             ended: true,
@@ -807,6 +831,7 @@ impl Pump {
             Term {
                 vt,
                 tracker: Tracker::default(),
+                guard: Guard::default(),
                 channel: Some(channel),
                 observe,
                 ended: false,

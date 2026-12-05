@@ -114,7 +114,11 @@ fn shell_in_front(report: &model::ProcessReport) -> bool {
 
 /// A screen's last non-blank line, trimmed.
 fn last_line(screen: &str) -> Option<&str> {
-    screen.lines().rev().map(str::trim).find(|line| !line.is_empty())
+    screen
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
 }
 
 /// What a pane said after a launch that did not show: its last line that is
@@ -933,10 +937,15 @@ impl Core {
         // The screen as it was last read before typing: its prompt is no reason for a failure.
         let before = loop {
             let report = host::reports(&*runner, &id)?.remove(pane).flatten();
-            if report.as_ref().is_some_and(|report| !shell_in_front(report)) {
+            if report
+                .as_ref()
+                .is_some_and(|report| !shell_in_front(report))
+            {
                 return refused("pane_busy", "");
             }
-            let screen = host::captures(&*runner, &id)?.remove(pane).unwrap_or_default();
+            let screen = host::captures(&*runner, &id)?
+                .remove(pane)
+                .unwrap_or_default();
             // No prompt ever showing (a shell that prints none) is tried anyway.
             if prompt.settled(&screen)
                 || std::time::Instant::now() >= deadline
@@ -1081,8 +1090,7 @@ impl Core {
                 {
                     return true;
                 }
-                if std::time::Instant::now() >= deadline
-                    || self.shared.stop.load(Ordering::Acquire)
+                if std::time::Instant::now() >= deadline || self.shared.stop.load(Ordering::Acquire)
                 {
                     return false;
                 }
@@ -1096,16 +1104,17 @@ impl Core {
         let mut prompt = Prompt::default();
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         while std::time::Instant::now() < deadline {
-            let screen = host::captures(&*runner, &id)?.remove(pane).unwrap_or_default();
+            let screen = host::captures(&*runner, &id)?
+                .remove(pane)
+                .unwrap_or_default();
             if prompt.settled(&screen) {
                 break;
             }
             thread::sleep(Duration::from_millis(250));
         }
         let argv = rehook(&plan.argv, entry, ingress);
-        let (argv, fresh) = restart::relaunch(plan.agent, &argv, &current, |file| {
-            self.missing_file(file)
-        });
+        let (argv, fresh) =
+            restart::relaunch(plan.agent, &argv, &current, |file| self.missing_file(file));
         // Only an omp this app launched was put on the classic screen; one the user
         // started keeps the screen they chose.
         let classic = lock(&self.shared.classic).contains(pane);

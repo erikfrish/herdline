@@ -20,6 +20,7 @@ pub(crate) mod layout;
 pub(crate) mod link;
 pub(crate) mod modes;
 pub(crate) mod omp_discovery;
+mod omp_guard;
 mod present;
 mod pump;
 pub(crate) mod restart;

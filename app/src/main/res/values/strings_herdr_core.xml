@@ -47,4 +47,5 @@
     <string name="hc_chat_hint_setup" translatable="false">@string/new_tab</string>
     <string name="hc_chat_hint_installed">Chat is installed. Restart the session to load it.</string>
     <string name="hc_chat_hint_close">Close</string>
+    <string name="agent_starting">Starting the program in the new tab… Typing turns on once it runs.</string>
 </resources>

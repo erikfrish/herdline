@@ -1,13 +1,14 @@
 use super::{
-    Core, Incoming, LocalRunner, Prompt, Runner, host, launch_line, rehook, said_after, shell_in_front,
+    Core, Incoming, LocalRunner, Prompt, Runner, host, launch_line,
     model::{self, Inspect, Node},
+    rehook, said_after, shell_in_front,
     view::{self, Focus, Input},
 };
 use crate::{
     render::Rect,
-    util::lock,
     session::{self, UiEvent},
     theme::Theme,
+    util::lock,
 };
 use crossbeam_channel::bounded;
 use serde_json::{Value, json};
@@ -823,7 +824,10 @@ fn a_launch_that_does_not_happen_says_why() {
     let core = connected(&host);
     // A program the host does not have.
     let reply = start(&core, "nonesuch", SHELL_PANE);
-    assert_eq!((reply["started"].clone(), reply["reason"].clone()), (json!(false), json!("not_found")));
+    assert_eq!(
+        (reply["started"].clone(), reply["reason"].clone()),
+        (json!(false), json!("not_found"))
+    );
     // A pane whose foreground is a program is never typed over.
     fake_agent(&host, "claude");
     let reply = start(&core, "claude", OMP);
@@ -842,7 +846,11 @@ fn omp_is_one_launcher_that_starts_with_chat_and_the_classic_screen() {
     let launchers = listed["launchers"].as_array().unwrap();
     let omp: Vec<_> = launchers
         .iter()
-        .filter(|launcher| launcher["label"].as_str().is_some_and(|label| label.eq_ignore_ascii_case("omp")))
+        .filter(|launcher| {
+            launcher["label"]
+                .as_str()
+                .is_some_and(|label| label.eq_ignore_ascii_case("omp"))
+        })
         .collect();
     assert_eq!(omp.len(), 1, "{launchers:?}");
     // Where the bundled runtime can be staged (an SSH session) the one choice is
@@ -858,13 +866,20 @@ fn a_shell_that_has_not_drawn_its_prompt_is_not_typed_into() {
     assert!(!prompt.settled("last login"), "a screen that just changed");
     assert!(!prompt.settled("last login"));
     assert!(prompt.settled("last login"), "the same screen twice more");
-    assert!(!prompt.settled("last login\n% "), "output again starts over");
+    assert!(
+        !prompt.settled("last login\n% "),
+        "output again starts over"
+    );
 }
 
 #[test]
 fn a_prompt_with_a_clock_on_its_last_line_still_settles() {
     let mut prompt = Prompt::default();
-    let reads = ["motd\nuser@host ~ 12:00:01", "motd\nuser@host ~ 12:00:02", "motd\nuser@host ~ 12:00:03"];
+    let reads = [
+        "motd\nuser@host ~ 12:00:01",
+        "motd\nuser@host ~ 12:00:02",
+        "motd\nuser@host ~ 12:00:03",
+    ];
     let settled: Vec<bool> = reads.iter().map(|screen| prompt.settled(screen)).collect();
     assert_eq!(settled, [false, false, true]);
 }
@@ -872,8 +887,18 @@ fn a_prompt_with_a_clock_on_its_last_line_still_settles() {
 #[test]
 fn a_login_shell_or_a_less_common_one_is_a_shell_to_type_into() {
     let report = |name: &str| model::ProcessReport {
-        child: Some(model::Process { pid: 10, name: name.to_owned(), argv: vec![], cwd: None }),
-        foreground: Some(model::Process { pid: 10, name: name.to_owned(), argv: vec![], cwd: None }),
+        child: Some(model::Process {
+            pid: 10,
+            name: name.to_owned(),
+            argv: vec![],
+            cwd: None,
+        }),
+        foreground: Some(model::Process {
+            pid: 10,
+            name: name.to_owned(),
+            argv: vec![],
+            cwd: None,
+        }),
     };
     for shell in ["-zsh", "/bin/bash", "ksh", "nu", "xonsh"] {
         assert!(shell_in_front(&report(shell)), "{shell}");
@@ -884,30 +909,69 @@ fn a_login_shell_or_a_less_common_one_is_a_shell_to_type_into() {
 
 #[test]
 fn a_failed_launch_quotes_the_pane_only_when_it_said_something_new() {
-    assert_eq!(said_after("% ", "% omp\nzsh: command not found: omp\n% "), Some("zsh: command not found: omp".to_owned()));
+    assert_eq!(
+        said_after("% ", "% omp\nzsh: command not found: omp\n% "),
+        Some("zsh: command not found: omp".to_owned())
+    );
     assert_eq!(said_after("% ", "% omp"), None);
     assert_eq!(said_after("user@host ~ %", "user@host ~ %"), None);
 }
 
 #[test]
 fn only_an_omp_the_app_launched_comes_back_on_the_classic_screen() {
-    assert_eq!(launch_line(true, Some("/run/x"), "omp -c"), "PI_TUI_NATIVE=0 XDG_RUNTIME_DIR='/run/x' omp -c");
+    assert_eq!(
+        launch_line(true, Some("/run/x"), "omp -c"),
+        "PI_TUI_NATIVE=0 XDG_RUNTIME_DIR='/run/x' omp -c"
+    );
     assert_eq!(launch_line(false, None, "omp -c"), "omp -c");
 }
 
 #[test]
 fn a_restart_keeps_the_command_line_and_loads_the_staged_hook() {
-    let argv = |words: &[&str]| words.iter().map(|word| word.to_string()).collect::<Vec<_>>();
-    let old = argv(&["/h/.bun/bin/omp", "-e", "/h/.herdline-chat/aa/herdline-core.ts", "-e", "/h/.herdline-chat/aa/herdline-ingress.ts", "--resume=/s/x.jsonl"]);
+    let argv = |words: &[&str]| {
+        words
+            .iter()
+            .map(|word| word.to_string())
+            .collect::<Vec<_>>()
+    };
+    let old = argv(&[
+        "/h/.bun/bin/omp",
+        "-e",
+        "/h/.herdline-chat/aa/herdline-core.ts",
+        "-e",
+        "/h/.herdline-chat/aa/herdline-ingress.ts",
+        "--resume=/s/x.jsonl",
+    ]);
     assert_eq!(
-        rehook(&old, "/h/.herdline-chat/bb/herdline-core.ts", "/h/.herdline-chat/bb/herdline-ingress.ts"),
-        argv(&["/h/.bun/bin/omp", "-e", "/h/.herdline-chat/bb/herdline-core.ts", "-e", "/h/.herdline-chat/bb/herdline-ingress.ts", "--resume=/s/x.jsonl"]),
+        rehook(
+            &old,
+            "/h/.herdline-chat/bb/herdline-core.ts",
+            "/h/.herdline-chat/bb/herdline-ingress.ts"
+        ),
+        argv(&[
+            "/h/.bun/bin/omp",
+            "-e",
+            "/h/.herdline-chat/bb/herdline-core.ts",
+            "-e",
+            "/h/.herdline-chat/bb/herdline-ingress.ts",
+            "--resume=/s/x.jsonl"
+        ]),
     );
     // A bare omp comes back with Chat; the user's own extensions stay.
     let bare = argv(&["omp", "-e", "/mine/ext.ts", "--model", "m"]);
     assert_eq!(
         rehook(&bare, "/c/core.ts", "/c/ingress.ts"),
-        argv(&["omp", "-e", "/c/core.ts", "-e", "/c/ingress.ts", "-e", "/mine/ext.ts", "--model", "m"]),
+        argv(&[
+            "omp",
+            "-e",
+            "/c/core.ts",
+            "-e",
+            "/c/ingress.ts",
+            "-e",
+            "/mine/ext.ts",
+            "--model",
+            "m"
+        ]),
     );
 }
 
@@ -915,7 +979,8 @@ fn a_restart_keeps_the_command_line_and_loads_the_staged_hook() {
 fn a_restart_is_refused_with_its_reason_where_it_cannot_be_done() {
     let host = Host::new();
     let core = connected(&host);
-    let said = |pane: &str| -> Value { serde_json::from_str(&core.restart_agent(pane).unwrap()).unwrap() };
+    let said =
+        |pane: &str| -> Value { serde_json::from_str(&core.restart_agent(pane).unwrap()).unwrap() };
     // A shell is not omp.
     assert_eq!(said(SHELL_PANE)["reason"], "not_omp");
     // omp started by bun is not a command a restart can type again.

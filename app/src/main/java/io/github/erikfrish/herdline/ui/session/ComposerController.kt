@@ -978,7 +978,12 @@ internal class ComposerController(
         scope.launch {
             val room = (MAX_ATTACHMENTS - draft.attachments.size).coerceAtLeast(0)
             val picked = withContext(Dispatchers.IO) { uris.take(room).map { pickedAttachment(context.contentResolver, it) } }
-            if (picked.isEmpty() || waiting || draft.unsettled) return@launch
+            if (waiting || draft.unsettled) {
+                refusalNotice = ComposerRefusal(PICKS_WHILE_BUSY)
+                return@launch
+            }
+            if (uris.size > room) refusalNotice = ComposerRefusal(PICKS_OVER_LIMIT)
+            if (picked.isEmpty()) return@launch
             save(draft.copy(attachments = draft.attachments + picked))
             picked.forEach { upload(it.id) }
         }

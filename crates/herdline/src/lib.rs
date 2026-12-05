@@ -487,24 +487,32 @@ pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_agentLaunch
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_startAgent<'local>(
-    mut env: EnvUnowned<'local>, _class: JClass<'local>, id: jlong, request: JString<'local>,
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+    request: JString<'local>,
 ) -> JString<'local> {
     env.with_env(|env| -> Result<_> {
         let request = string(env, &request)?;
         let answer = session(id)?.start_agent(&request)?;
         Ok(env.new_string(answer)?)
-    }).resolve::<ThrowIo>()
+    })
+    .resolve::<ThrowIo>()
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_restartAgent<'local>(
-    mut env: EnvUnowned<'local>, _class: JClass<'local>, id: jlong, pane: JString<'local>,
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+    pane: JString<'local>,
 ) -> JString<'local> {
     env.with_env(|env| -> Result<_> {
         let pane = string(env, &pane)?;
         let answer = session(id)?.restart_agent(&pane)?;
         Ok(env.new_string(answer)?)
-    }).resolve::<ThrowIo>()
+    })
+    .resolve::<ThrowIo>()
 }
 
 #[unsafe(no_mangle)]
@@ -842,7 +850,9 @@ pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_ompChatInte
 /// `status`, `install` or `uninstall` of the Herdline hook in the host's
 /// Claude Code settings; one JSON line. Blocks on the host.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_claudeChatIntegration<'local>(
+pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_claudeChatIntegration<
+    'local,
+>(
     mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     id: jlong,
@@ -859,7 +869,9 @@ pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_claudeChatI
 /// `status`, `install` or `uninstall` of Herdline's Gemini launcher and
 /// session hook on the host; one JSON line. Blocks on the host.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_geminiChatIntegration<'local>(
+pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_geminiChatIntegration<
+    'local,
+>(
     mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     id: jlong,

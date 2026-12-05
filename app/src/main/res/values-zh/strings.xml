@@ -422,6 +422,8 @@
     <string name="reason_attachment_target">有附件是为其他窗格上传的。未发送任何内容。</string>
     <string name="reason_attachment_needs_agent">文件只能发送给接受附件的代理。未发送任何内容。</string>
     <string name="reason_attachment_steer">引导消息不能携带文件。未发送任何内容。</string>
+    <string name="reason_picks_while_busy">文件未添加：上一条投递仍在进行中。完成后请重新选择。</string>
+    <string name="reason_picks_over_limit">部分文件未添加：一份草稿最多容纳 10 个文件。</string>
     <string name="reason_attachment_missing">已上传的文件已不在主机上。请重新上传。</string>
     <string name="reason_attachment_too_many">OpenCode 一条消息最多接受 10 个文件。请移除一些。未发送任何内容。</string>
     <string name="reason_attachment_too_large">有文件超过 OpenCode 单个文件 20 MiB 的上限。请移除它。未发送任何内容。</string>
@@ -511,4 +513,5 @@
     <string name="chat_gemini_launcher_install">安装</string>
     <string name="chat_claude_hook_install">安装</string>
     <string name="chat_codex_attach_hint">这个 Codex 不是由 Herdline 启动的，这里只能查看。从“新建”标签页启动的 Codex 可以在手机上控制。</string>
+    <string name="agent_starting">正在新标签页中启动程序… 启动后即可输入。</string>
 </resources>

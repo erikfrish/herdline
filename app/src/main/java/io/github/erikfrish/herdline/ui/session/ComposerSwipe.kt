@@ -3,6 +3,7 @@ package io.github.erikfrish.herdline.ui.session
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.WindowInsets
@@ -14,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
@@ -28,7 +30,9 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.min
 
@@ -40,6 +44,12 @@ internal const val BAR_SWIPE_COMMIT = 0.35f
 
 /** Speed in px/s that switches tabs from a shorter flick. */
 internal const val BAR_SWIPE_FLICK = 1200f
+
+/** How long a committed swipe takes to leave the bar. */
+private const val BAR_SWIPE_OUT_MS = 120
+
+/** Longest a committed swipe waits off-screen for the tab to change. */
+private const val BAR_SWIPE_HOLD_MS = 3000L
 
 /** Past the end of the tabs the bar follows the finger this much. */
 private const val RUBBER = 0.2f
@@ -120,8 +130,16 @@ internal fun Modifier.composerSwipe(
                                     animate(drag, 0f, animationSpec = spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium)) { v, _ -> drag = v }
                                 }
                                 else -> {
-                                    drag = 0f
+                                  // Out to the edge, the new tab's name filling the bar, and held there until the
+                                  // tab has changed; a step that never lands springs back.
+                                  val width = size.width.toFloat()
+                                  val before = previousNow to nextNow
+                                  scope.launch {
+                                    animate(drag, if (outcome == BarSwipe.Next) -width else width, animationSpec = tween(BAR_SWIPE_OUT_MS)) { v, _ -> drag = v }
                                     stepNow(if (outcome == BarSwipe.Next) 1 else -1)
+                                    if (changesWithin(BAR_SWIPE_HOLD_MS, before) { previousNow to nextNow }) drag = 0f
+                                    else animate(drag, 0f, animationSpec = spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium)) { v, _ -> drag = v }
+                                  }
                                 }
                             }
                             return@awaitEachGesture
@@ -146,3 +164,7 @@ internal fun Modifier.composerSwipe(
             translate(left = shift) { this@drawWithContent.drawContent() }
         }
 }
+
+/** Whether [read] moves off [from] within [timeout] ms. */
+private suspend fun <T> changesWithin(timeout: Long, from: T, read: () -> T): Boolean =
+    withTimeoutOrNull(timeout) { snapshotFlow(read).first { it != from } } != null
