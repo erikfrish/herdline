@@ -46,9 +46,13 @@ pub const CATALOGUE: &[(&str, &str)] = &[
 /// it as the one `omp` choice wherever it can be staged.
 pub const OMP_WITH_CHAT: &str = "herdline-omp";
 
-/// Whether `name` is an interactive shell a program may be typed into.
+/// Whether `name` is an interactive shell a program may be typed into; a login
+/// shell's leading `-` (`-zsh`) is no part of its name.
 pub fn is_shell(name: &str) -> bool {
-    matches!(name, "zsh" | "bash" | "sh" | "fish" | "dash")
+    matches!(
+        name.strip_prefix('-').unwrap_or(name),
+        "zsh" | "bash" | "sh" | "fish" | "dash" | "ksh" | "mksh" | "tcsh" | "csh" | "nu" | "xonsh" | "elvish"
+    )
 }
 
 /// What one herdr-core host probe found: the supported agents' absolute

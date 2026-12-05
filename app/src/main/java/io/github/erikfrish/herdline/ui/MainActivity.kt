@@ -94,9 +94,8 @@ import io.github.erikfrish.herdline.ui.theme.isDark
 import io.github.erikfrish.herdline.ui.theme.palette
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -121,7 +120,7 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -476,9 +475,15 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
     }
 
     val width = LocalConfiguration.current.screenWidthDp.dp
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    // The edge swipe starts where the system's back gesture zone ends, so the two never fight over the same touch.
+    val systemEdge = with(density) { WindowInsets.systemGestures.getLeft(this, direction).toDp() }
+    val edgeTop = with(density) { WindowInsets.statusBars.getTop(this).toDp() } + EDGE_TOP_DP.dp
+    val edgeActive by rememberUpdatedState(showSession && drawer.currentValue == DrawerValue.Closed && direction == LayoutDirection.Ltr)
     ModalNavigationDrawer(
         drawerState = drawer,
-        // Closed, the drawer is opened by EdgeSwipe alone, never from mid-screen.
+        // Closed, the drawer is opened by the edge swipe alone, never from mid-screen.
         gesturesEnabled = onMain && drawer.currentValue == DrawerValue.Open,
         drawerContent = {
             ModalDrawerSheet(
@@ -497,7 +502,18 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
             }
         },
     ) {
-        Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier.fillMaxSize().testTag("drawer:edge").drawerEdge(
+                active = { edgeActive },
+                edge = systemEdge, band = EDGE_SWIPE_DP.dp, top = edgeTop,
+                onStart = { drawerHost = null; drawerSeq++ },
+                onDrag = { delta -> DrawerDrag.of(drawer).dispatchRawDelta(delta) },
+                onEnd = { velocity ->
+                    val open = drawerSettlesOpen(DrawerDrag.of(drawer).progress(DrawerValue.Closed, DrawerValue.Open), velocity / density.density)
+                    scope.launch { if (open) drawer.open() else drawer.close() }
+                },
+            ),
+        ) {
             AnimatedContent(
                 targetState = route,
                 transitionSpec = {
@@ -510,9 +526,6 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
                 saved.SaveableStateProvider(if (target == MAIN) "main:$here" else target) {
                     CompositionLocalProvider(LocalWindowClass provides windowClass) { Screen(target) }
                 }
-            }
-            if (showSession && drawer.currentValue == DrawerValue.Closed) {
-                EdgeSwipe(Modifier.align(Alignment.CenterStart)) { openDrawer(null) }
             }
             GlassSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
         }
@@ -538,36 +551,11 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
     }
 }
 
-/**
- * A strip on the left edge of the session: a right swipe from it opens the drawer. Every other
- * horizontal gesture stays with the screen, and the strip is narrower than the system's own back gesture zone, which keeps the very edge.
- */
-@Composable
-private fun EdgeSwipe(modifier: Modifier, onOpen: () -> Unit) {
-    val travel = with(LocalDensity.current) { 48.dp.toPx() }
-    // Starts where the system's back gesture zone ends, so the two never fight over the same touch.
-    val systemEdge = with(LocalDensity.current) { WindowInsets.systemGestures.getLeft(this, LocalLayoutDirection.current).toDp() }
-    Box(
-        modifier.statusBarsPadding().padding(start = systemEdge, top = 64.dp).width(EDGE_SWIPE_DP.dp).fillMaxHeight().testTag("drawer:edge").pointerInput(Unit) {
-            var total = 0f
-            detectHorizontalDragGestures(
-                onDragStart = { total = 0f },
-                onDragEnd = { total = 0f },
-                onDragCancel = { total = 0f },
-            ) { change, delta ->
-                total += delta
-                if (total > travel) {
-                    change.consume()
-                    total = Float.NEGATIVE_INFINITY
-                    onOpen()
-                }
-            }
-        },
-    )
-}
-
-/** The width of the Terminal edge strip, 24 dp, beside the system's own back gesture zone and under the header. */
+/** The width of the drawer's edge band, 24 dp, beside the system's own back gesture zone. */
 internal const val EDGE_SWIPE_DP = 24
+
+/** How far under the status bar the edge band starts: the header's own swipes keep the header. */
+private const val EDGE_TOP_DP = 64
 
 /** The session screen of a saved host that has no connection: ☰ for the drawer, and Connect. */
 @Composable

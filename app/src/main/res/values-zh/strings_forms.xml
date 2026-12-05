@@ -12,6 +12,7 @@
     <string name="form_decline">拒绝</string>
     <string name="form_answering">正在回答…</string>
     <string name="form_declining">正在拒绝…</string>
+    <string name="form_blocked_offline">离线 · 恢复连接后再回答</string>
     <string name="form_settled_answered">已回答：%1$s</string>
     <string name="form_settled_declined">已拒绝</string>
     <string name="form_settled_gone">已不再询问</string>

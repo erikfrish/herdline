@@ -155,7 +155,8 @@
     <string name="new_tab_discovery_failed">Could not check installed harnesses: %1$s. Shell is still available.</string>
     <string name="new_tab_creating">Creating tab…</string>
     <string name="new_tab_create_failed">Creation was not confirmed: %1$s. Check Tabs before creating another; nothing is retried automatically.</string>
-    <string name="new_tab_start_failed">The tab was created, but harness startup was not confirmed: %1$s. Check its terminal; nothing is retried.</string>
+    <!-- %1$s: why, one or two whole sentences. -->
+    <string name="new_tab_start_failed">Tab created; its program did not start. %1$s Check its terminal; nothing is retried.</string>
     <string name="status_working">Working</string>
     <string name="status_blocked">Needs input</string>
     <string name="status_done">Done</string>

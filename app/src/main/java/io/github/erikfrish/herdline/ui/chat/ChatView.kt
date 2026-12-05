@@ -1016,10 +1016,11 @@ private fun ChatContent(
                             LiveGap {
                                 ChatFormCard(
                                     dialog, colors,
-                                    submitting = !linkLive || dialogProblem != null || submittingDialog == dialog.id || uncertainDialogs[dialog.id] == true,
+                                    submitting = submittingDialog == dialog.id || uncertainDialogs[dialog.id] == true,
                                     submitError = dialogErrors[dialog.id],
                                     onSubmit = { answer, summary -> submitDialog(dialog, answer, summary) },
                                     onCancel = if (dialog.cancellable) ({ cancelDialog(dialog) }) else null,
+                                    blocked = if (!linkLive) stringResource(R.string.form_blocked_offline) else dialogProblem?.let { stringResource(hostErrorRes(it)) },
                                 )
                             }
                         }

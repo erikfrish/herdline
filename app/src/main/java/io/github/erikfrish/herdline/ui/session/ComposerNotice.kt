@@ -206,5 +206,6 @@ internal fun restartReasonRes(code: String): Int = when (code) {
     "did_not_exit" -> R.string.restart_reason_did_not_exit
     "did_not_start" -> R.string.restart_reason_did_not_start
     "session_unknown" -> R.string.restart_reason_session_unknown
+    "editor_not_empty" -> R.string.restart_reason_editor_not_empty
     else -> R.string.restart_reason_failed
 }

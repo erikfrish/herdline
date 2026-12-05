@@ -10,6 +10,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertAll
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.isNotEnabled
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -92,5 +96,25 @@ class ChatFormInteractionTest {
         compose.onNodeWithText("Tests", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Red", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Other: custom", useUnmergedTree = true).assertExists()
+    }
+
+    @Test fun aBlockedCardSaysWhyAndNeverClaimsToBeSending() {
+        val choice = """{"kind":"choice","name":"store","label":[],"required":true,"multi":false,"select":false,"other":false,"options":[{"value":"sqlite","label":[{"text":"SQLite"}],"checked":true,"disabled":false}]}"""
+        val form = """{"sections":[{"title":[{"text":"Store"}],"blocks":[{"kind":"field","field":$choice}]}],"fields":[$choice]}"""
+        val asked = ChatDialog.parse(JSONObject("""{"dialogId":"q","kind":"ask","title":"Database","submittable":true,"form":$form}"""))
+        val cancellable = ChatDialog.parse(JSONObject("""{"dialogId":"c","kind":"ask","title":"Plan","submittable":true,"cancellable":true,"form":$form}"""))
+        compose.setContent {
+            HerdlineTheme(dark = true) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    ChatFormCard(asked, chatColors(Color(0xFF57C6BC)), submitting = false, submitError = null, onSubmit = { _, _ -> }, blocked = "Offline · answer when back")
+                    ChatFormCard(cancellable, chatColors(Color(0xFF57C6BC)), submitting = false, submitError = null, onSubmit = { _, _ -> }, onCancel = {}, blocked = "Offline · answer when back")
+                }
+            }
+        }
+        compose.onAllNodesWithText("Sending answers…").assertCountEquals(0)
+        compose.onAllNodesWithText("Answering…").assertCountEquals(0)
+        compose.onAllNodesWithTag("chat:form:blocked").assertCountEquals(2)
+        compose.onAllNodesWithTag("chat:form:submit").assertAll(isNotEnabled())
+        compose.onNodeWithTag("chat:form:decline").assertIsNotEnabled()
     }
 }

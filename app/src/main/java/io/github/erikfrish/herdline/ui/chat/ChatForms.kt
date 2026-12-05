@@ -231,9 +231,11 @@ internal fun answersSaver(secret: Set<String>) = Saver<FormAnswers, String>(
  * [ChatDialog.id], so a new dialog never inherits an old answer, and it
  * survives a failed submit. While [submitting], or once the host says the
  * dialog is no longer open, the form shows the answer but takes no input.
- * [onCancel], when the host takes a decline, is a Decline as easy as Submit:
- * same row, same size, neither focused first. [settled] shows how it ended
- * in place of the form.
+ * [blocked], the reason no answer can go now (offline, a failed read), takes
+ * no input either, and says so in one line instead of a progress the user
+ * never started. [onCancel], when the host takes a decline, is a Decline as
+ * easy as Submit: same row, same size, neither focused first. [settled]
+ * shows how it ended in place of the form.
  */
 @Composable
 fun ChatFormCard(
@@ -244,6 +246,7 @@ fun ChatFormCard(
     onSubmit: (JSONObject, String) -> Unit,
     modifier: Modifier = Modifier,
     onCancel: (() -> Unit)? = null,
+    blocked: String? = null,
     settled: DialogSettled? = null,
 ) {
     FormFrame(colors, modifier.testTag("chat:form")) {
@@ -269,11 +272,11 @@ fun ChatFormCard(
             form == null -> {
                 Unsupported(dialog, colors)
                 if (onCancel != null) {
-                    ChatActions { DeclineButton(colors, enabled = !submitting, onCancel) }
-                    if (submitting) Progress(R.string.form_declining, colors)
+                    ChatActions { DeclineButton(colors, enabled = !submitting && blocked == null, onCancel) }
+                    if (submitting) Progress(R.string.form_declining, colors) else if (blocked != null) Blocked(blocked, colors)
                 }
             }
-            else -> FormEditor(dialog.id, form, colors, submitting, submitError, onSubmit, dialog.submittable, onCancel)
+            else -> FormEditor(dialog.id, form, colors, submitting, blocked, submitError, onSubmit, dialog.submittable, onCancel)
         }
     }
 }
@@ -375,12 +378,19 @@ private fun Progress(text: Int, colors: ChatColors) {
     }
 }
 
+/** Why the card takes no answer right now, where its progress would be. */
+@Composable
+private fun Blocked(reason: String, colors: ChatColors) {
+    Text(reason, style = ChatType.meta.copy(color = colors.muted), modifier = Modifier.testTag("chat:form:blocked"))
+}
+
 @Composable
 private fun FormEditor(
     id: String,
     form: ChatForm,
     colors: ChatColors,
     submitting: Boolean,
+    blocked: String?,
     submitError: String?,
     onSubmit: (JSONObject, String) -> Unit,
     submittable: Boolean,
@@ -395,7 +405,7 @@ private fun FormEditor(
     val steps = form.sections.size.coerceAtLeast(1)
     val at = step.coerceIn(0, steps - 1)
     val closed = submitError == FORM_NOT_OPEN
-    val editable = submittable && !submitting && !closed
+    val editable = submittable && !submitting && blocked == null && !closed
     val active = activeNames(form, answers)
     val errors = formErrors(form, answers).filterKeys { tried || it in touched }
     if (steps > 1) {
@@ -429,7 +439,7 @@ private fun FormEditor(
     if ((submittable || onCancel != null) && !closed) {
         ChatActions {
             // Decline first, the primary action last; neither takes focus first.
-            if (onCancel != null) DeclineButton(colors, enabled = !submitting, { declining = true; onCancel() })
+            if (onCancel != null) DeclineButton(colors, enabled = !submitting && blocked == null, { declining = true; onCancel() })
             if (at > 0) ChatButton({ step = at - 1 }, colors, Modifier.testTag("chat:form:back")) { ChatButtonText(stringResource(R.string.ask_back)) }
             if (at < steps - 1) {
                 ChatButton({ step = at + 1 }, colors, Modifier.testTag("chat:form:next"), ChatButtonKind.Primary) { ChatButtonText(stringResource(R.string.ask_next)) }
@@ -449,6 +459,7 @@ private fun FormEditor(
             }
         }
         if (submitting && onCancel != null) Progress(if (declining) R.string.form_declining else R.string.form_answering, colors)
+        if (!submitting && blocked != null) Blocked(blocked, colors)
     }
 }
 

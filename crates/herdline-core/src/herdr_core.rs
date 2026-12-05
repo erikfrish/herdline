@@ -1544,6 +1544,13 @@ impl Core {
                 None => return refused(Reason::SessionUnknown),
             },
         };
+        // Typed after a draft, the quit command would be part of it: refuse instead.
+        let drafted = self.shared.out.shown().frame().cloned().and_then(|frame| {
+            composer::lit_pane_rows(&frame, pane).map(|rows| restart::draft_in(plan.agent, &rows))
+        });
+        if drafted == Some(true) {
+            return refused(Reason::EditorNotEmpty);
+        }
         if !self.type_line(pane, &terminal, plan.quit(), false)
             || !self.await_record(&terminal, RESTART_EXIT_WAIT, |record| {
                 restart::at_shell(record, &plan)

@@ -250,7 +250,6 @@ fun SessionScreen(
     onMenu: (host: Boolean) -> Unit,
     /** The ☰'s badge: what needs the user, on every host. */
     needsYou: () -> Int,
-    /** Whether a swipe anywhere opens the drawer (Chat), or only the left edge (Terminal, which keeps its gestures). */
 ) {
     val context = LocalContext.current
     // The bell's feedback goes through the screen's root view, so Chat and Terminal both feel it.

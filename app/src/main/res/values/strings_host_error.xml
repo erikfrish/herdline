@@ -6,6 +6,6 @@
     <string name="start_reason_not_found">That program was not found on this host.</string>
     <string name="start_reason_pane_busy">The new tab\'s shell is busy with another program, so nothing was typed.</string>
     <string name="start_reason_provision_failed">Chat\'s extensions could not be installed on the host.</string>
-    <string name="start_reason_unconfirmed">the program did not start</string>
-    <string name="start_said">%1$s The pane said: %2$s</string>
+    <string name="start_reason_unconfirmed">It did not show in the pane in time.</string>
+    <string name="start_said">%1$s The pane said: “%2$s”.</string>
 </resources>

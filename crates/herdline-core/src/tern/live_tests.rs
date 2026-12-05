@@ -1193,7 +1193,9 @@ fn the_status_tells_how_many_lines_of_history_the_pane_holds() {
         machine.on(status, &mut out).unwrap(),
         Event::Lines {
             total: 477,
-            epoch: 2
+            epoch: 2,
+            // The first snapshot: nothing was fed before it to run on from, nor missed.
+            continued: true,
         }
     );
 }
@@ -1255,4 +1257,181 @@ fn omp_surface_strings_never_reach_the_screen_even_when_cut_between_chunks() {
     assert_eq!(filter.filter(b"a\x1b[1mb"), b"a\x1b[1mb");
     assert_eq!(filter.filter(b"\x1b"), b"");
     assert_eq!(filter.filter(b"[0m"), b"\x1b[0m");
+}
+
+#[test]
+fn other_apc_strings_such_as_kitty_graphics_reach_the_terminal() {
+    let mut filter = super::live::ApcFilter::default();
+    let kitty = b"a\x1b_Gf=24,s=1,v=1;AAAA\x1b\\b";
+    let mut passed = Vec::new();
+    for chunk in kitty.chunks(3) {
+        passed.extend(filter.filter(chunk));
+    }
+    assert_eq!(passed, kitty);
+    // A string that starts like omp's and is not passes whole too.
+    assert_eq!(filter.filter(b"\x1b_tsx\x1b\\"), b"\x1b_tsx\x1b\\");
+    assert_eq!(filter.filter(b"\x1b_tsp;x\x1b\\c"), b"c");
+}
+
+// ---- a live pane driven by daemon frames -----------------------------------
+
+fn put_varint(buf: &mut Vec<u8>, mut value: u64) {
+    while value >= 0x80 {
+        buf.push((value & 0x7f) as u8 | 0x80);
+        value >>= 7;
+    }
+    buf.push(value as u8);
+}
+
+/// A daemon frame body: message `kind` holding varint fields `nums` and bytes fields `bytes`.
+fn daemon(kind: u32, nums: &[(u32, u64)], bytes: &[(u32, &[u8])]) -> Vec<u8> {
+    let mut inner = Vec::new();
+    for (field, value) in nums {
+        put_varint(&mut inner, u64::from(*field) << 3);
+        put_varint(&mut inner, *value);
+    }
+    for (field, value) in bytes {
+        put_varint(&mut inner, u64::from(*field) << 3 | 2);
+        put_varint(&mut inner, value.len() as u64);
+        inner.extend_from_slice(value);
+    }
+    let mut out = Vec::new();
+    put_varint(&mut out, u64::from(kind) << 3 | 2);
+    put_varint(&mut out, inner.len() as u64);
+    out.extend(inner);
+    out
+}
+
+/// The recorded snapshot `name`, as a frame for pane [`PANE`].
+fn snapshot_frame(name: &str) -> Vec<u8> {
+    let body = hex(std::fs::read_to_string(dir().join(format!("{name}.snap")))
+        .unwrap()
+        .trim());
+    // Field 1, the pane, comes first: put ours in its place.
+    assert_eq!(body[0], 0x08);
+    let mut at = 1;
+    while body[at] & 0x80 != 0 {
+        at += 1;
+    }
+    let mut mine = vec![0x08];
+    put_varint(&mut mine, PANE);
+    mine.extend_from_slice(&body[at + 1..]);
+    let mut out = Vec::new();
+    put_varint(&mut out, 2 << 3 | 2);
+    put_varint(&mut out, mine.len() as u64);
+    out.extend(mine);
+    out
+}
+
+fn status_frame(floor: u64, lines: u64, epoch: u64) -> Vec<u8> {
+    daemon(48, &[(1, PANE), (2, floor), (3, lines), (6, epoch)], &[])
+}
+
+fn output_frame(seq: u64, data: &[u8]) -> Vec<u8> {
+    daemon(4, &[(1, PANE), (3, seq), (6, 1)], &[(2, data)])
+}
+
+/// A pane through welcome and token to a live `name` snapshot, and the daemon's end of its socket.
+fn live_pane(name: &str, lines: u64, epoch: u64) -> (super::live::TestPane, std::os::unix::net::UnixStream) {
+    let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+    theirs.set_nonblocking(true).unwrap();
+    let mut pane = super::live::TestPane::new(PANE, ours);
+    pane.feed(&daemon(1, &[(7, 67)], &[])).unwrap();
+    pane.feed(&daemon(47, &[(1, TOKEN)], &[])).unwrap();
+    pane.feed(&snapshot_frame(name)).unwrap();
+    pane.feed(&status_frame(0, lines, epoch)).unwrap();
+    drain(&theirs);
+    (pane, theirs)
+}
+
+/// What the pane sent since last drained.
+fn drain(theirs: &std::os::unix::net::UnixStream) -> Vec<u8> {
+    use std::io::Read as _;
+    let mut got = Vec::new();
+    let mut buf = [0u8; 4096];
+    loop {
+        match (&*theirs).read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => got.extend_from_slice(&buf[..n]),
+            Err(_) => break,
+        }
+    }
+    got
+}
+
+fn screen_text(pane: &super::live::TestPane) -> String {
+    frame_of(pane.terminal().unwrap())
+        .runs
+        .iter()
+        .map(|run| run.text.as_str())
+        .collect()
+}
+
+#[test]
+fn a_resize_keeps_the_view_scrolled_back_and_asks_its_lines_again() {
+    let (mut pane, theirs) = live_pane("styled", 200, 1);
+    let mut scroll = Scroll {
+        offset: 10,
+        total: 200,
+        epoch: 1,
+        fresh: true,
+        pages: std::collections::BTreeMap::new(),
+        asked: std::collections::HashSet::new(),
+    };
+    scroll.pages.insert(128, (0..72).map(|_| Vec::new()).collect());
+    pane.set_scroll(scroll);
+    // The keyboard goes away: the pane is 40 x 10 now, and its history reflowed.
+    pane.feed(&snapshot_frame("small")).unwrap();
+    // Still scrolled back after the resize.
+    let held = pane.scroll().unwrap();
+    assert_eq!(held.offset, 10);
+    assert!(held.pages.is_empty(), "pages of the old width are dropped");
+    pane.feed(&status_frame(0, 150, 2)).unwrap();
+    let held = pane.scroll().unwrap();
+    assert_eq!((held.offset, held.total, held.epoch, held.fresh), (10, 150, 2, true));
+    // The lowest line in view, 0-based 149, is asked of the new epoch.
+    let sent = drain(&theirs);
+    assert_eq!(kinds(&sent), [60]);
+    let asked = wire::Fields::parse(&sent[4..]).unwrap().message(60).unwrap().unwrap();
+    assert_eq!((asked.num(2), asked.num(4)), (Some(150), Some(2)));
+}
+
+#[test]
+fn a_resize_into_less_history_than_the_offset_stops_at_its_top() {
+    let (mut pane, _theirs) = live_pane("styled", 200, 1);
+    pane.set_scroll(Scroll {
+        offset: 120,
+        total: 200,
+        epoch: 1,
+        fresh: true,
+        pages: std::collections::BTreeMap::new(),
+        asked: std::collections::HashSet::new(),
+    });
+    pane.feed(&snapshot_frame("small")).unwrap();
+    pane.feed(&status_frame(0, 90, 2)).unwrap();
+    assert_eq!(pane.scroll().map(|scroll| scroll.offset), Some(90));
+}
+
+#[test]
+fn an_omp_string_cut_by_a_snapshot_stays_hidden_when_the_output_runs_on() {
+    let (mut pane, _theirs) = live_pane("small", 0, 0);
+    pane.feed(&output_frame(1, b"\x1b_tsp;{\"a\":")).unwrap();
+    // A snapshot that holds exactly what was fed: the output after it runs on.
+    pane.feed(&snapshot_frame("small")).unwrap();
+    pane.feed(&status_frame(1, 0, 0)).unwrap();
+    pane.feed(&output_frame(2, b"1}\x1b\\after")).unwrap();
+    let text = screen_text(&pane);
+    assert!(text.contains("after"), "{text}");
+    assert!(!text.contains("1}"), "{text}");
+}
+
+#[test]
+fn a_snapshot_past_missed_output_starts_the_filter_over() {
+    let (mut pane, _theirs) = live_pane("small", 0, 0);
+    pane.feed(&output_frame(1, b"\x1b_tsp;{\"a\":")).unwrap();
+    // Output 2 (which ended the string) was missed; the snapshot holds up to 3.
+    pane.feed(&snapshot_frame("small")).unwrap();
+    pane.feed(&status_frame(3, 0, 0)).unwrap();
+    pane.feed(&output_frame(4, b"after")).unwrap();
+    assert!(screen_text(&pane).contains("after"));
 }

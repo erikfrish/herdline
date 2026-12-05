@@ -6,6 +6,6 @@
     <string name="start_reason_not_found">在此主机上找不到该程序。</string>
     <string name="start_reason_pane_busy">新标签页的 Shell 正被其他程序占用，未输入任何内容。</string>
     <string name="start_reason_provision_failed">无法在主机上安装聊天扩展。</string>
-    <string name="start_reason_unconfirmed">程序未启动</string>
-    <string name="start_said">%1$s 窗格显示：%2$s</string>
+    <string name="start_reason_unconfirmed">它没有及时出现在窗格中。</string>
+    <string name="start_said">%1$s窗格显示：“%2$s”。</string>
 </resources>

@@ -54,6 +54,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
+import io.github.erikfrish.herdline.data.NewTabMemory
+import io.github.erikfrish.herdline.data.newTabChoice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -128,16 +131,24 @@ internal const val HERDLINE_OMP = "herdline-omp"
 /** The launcher for herdr-app's omp-native panel, offered only where that mod is installed. */
 internal const val OMP_NATIVE = "omp-native"
 
-/** Creates exactly once, then opens the reply's pane before any explicitly selected agent starts; starts on [kind] if offered. */
+/**
+ * Creates exactly once, then opens the reply's pane before any explicitly selected agent starts; starts on [kind] if
+ * offered, else on the program last created with on this host, else omp. The host's last listing draws at once and the
+ * fresh one only confirms it, so neither the choice nor the button moves under the finger.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NewTabSheet(
     connection: Connection, workspace: String, kind: String?, onDone: () -> Unit,
     onCreated: (Connection.CreatedTab, String?) -> Unit,
 ) {
+    val memory = NewTabMemory.get(LocalContext.current)
+    val host = connection.node.id
     var label by remember { mutableStateOf("") }
-    var launchers by remember { mutableStateOf<List<AgentLauncher>>(emptyList()) }
-    var selected by remember { mutableStateOf<String?>(null) }
+    var launchers by remember { mutableStateOf(memory.launchers(host)) }
+    // The user's own pick is never moved by a listing that arrives after it.
+    var picked by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(newTabChoice(kind, memory.lastKind(host), launchers.map { it.kind })) }
     var discovering by remember { mutableStateOf(true) }
     var discoveryError by remember { mutableStateOf<HostError?>(null) }
     var creating by remember { mutableStateOf(false) }
@@ -148,7 +159,8 @@ private fun NewTabSheet(
         connection.agentLaunchers()
             .onSuccess { found ->
                 launchers = found
-                if (selected == null && !attempted && found.any { it.kind == kind }) selected = kind
+                memory.listed(host, found)
+                if (!picked && !attempted) selected = newTabChoice(kind, memory.lastKind(host), found.map { it.kind })
             }
             .onFailure { discoveryError = it.hostError }
         discovering = false
@@ -165,6 +177,7 @@ private fun NewTabSheet(
             creating = true
             scope.launch {
                 connection.createTab(workspace, label).onSuccess { created ->
+                    memory.chose(host, selected)
                     onCreated(created, selected)
                     onDone()
                 }.onFailure { failure -> error = failure.hostError }
@@ -189,10 +202,11 @@ private fun NewTabSheet(
                     modifier = Modifier.fillMaxWidth().testTag("new_tab:label"),
                 )
                 Text(stringResource(R.string.new_tab_program), style = MaterialTheme.typography.labelLarge)
-                Column(Modifier.selectableGroup().testTag("new_tab:program")) {
-                    StartOption(stringResource(R.string.new_tab_shell), selected == null, !attempted, "new_tab:shell") { selected = null }
+                // Before the first listing on this host, room for the usual few rows, so the help and Create stay put.
+                Column(Modifier.selectableGroup().heightIn(min = if (discovering && launchers.isEmpty()) 144.dp else 0.dp).testTag("new_tab:program")) {
+                    StartOption(stringResource(R.string.new_tab_shell), selected == null, !attempted, "new_tab:shell") { picked = true; selected = null }
                     launchers.forEach { launcher ->
-                        StartOption(launcherLabel(launcher), selected == launcher.kind, !attempted, "new_tab:kind:${launcher.kind}") { selected = launcher.kind }
+                        StartOption(launcherLabel(launcher), selected == launcher.kind, !attempted, "new_tab:kind:${launcher.kind}") { picked = true; selected = launcher.kind }
                     }
                 }
                 Text(

@@ -52,7 +52,7 @@ use crossbeam_channel::{Receiver, Sender, TrySendError, bounded};
 use herdr_client::shell_quote;
 use herdr_client::{ConnectOptions, protocol::ClientPaneInputEvent};
 use serde_json::{Map, Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::{
     io::Read,
     net::Shutdown,
@@ -86,6 +86,49 @@ const SHELL_QUIET: u32 = 2;
 /// How long a restart waits for omp to quit, and then to be back.
 const RESTART_EXIT_WAIT: Duration = Duration::from_secs(10);
 const RESTART_START_WAIT: Duration = Duration::from_secs(20);
+
+/// The line typed into a pane's shell to run `command`: on omp's classic screen
+/// when `classic`, with the staged runtime's `XDG_RUNTIME_DIR` when there is one.
+fn launch_line(classic: bool, runtime: Option<&str>, command: &str) -> String {
+    let mut line = String::new();
+    if classic {
+        line.push_str("PI_TUI_NATIVE=0 ");
+    }
+    if let Some(runtime) = runtime {
+        line.push_str(&format!("XDG_RUNTIME_DIR={} ", shell_quote(runtime)));
+    }
+    line.push_str(command);
+    line
+}
+
+/// Whether the pane's shell is in front, so a command typed reaches its
+/// prompt: nothing in front, or a process named as a shell (a login shell's
+/// `-zsh` too). The pane's own child is no proof: a pane can be started on
+/// omp itself.
+fn shell_in_front(report: &model::ProcessReport) -> bool {
+    report
+        .foreground
+        .as_ref()
+        .is_none_or(|foreground| launchers::is_shell(host::base(&foreground.name)))
+}
+
+/// A screen's last non-blank line, trimmed.
+fn last_line(screen: &str) -> Option<&str> {
+    screen.lines().rev().map(str::trim).find(|line| !line.is_empty())
+}
+
+/// What a pane said after a launch that did not show: its last line that is
+/// neither the prompt it showed before the command was typed nor the typed
+/// command echoed after that prompt, which say nothing about why.
+fn said_after(before: &str, after: &str) -> Option<String> {
+    let prompt = last_line(before).unwrap_or_default();
+    after
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|line| !line.is_empty() && (prompt.is_empty() || !line.starts_with(prompt)))
+        .map(str::to_owned)
+}
 
 /// `argv` with Herdline's staged hook files replaced by `entry` and `ingress`:
 /// the same command line, loading the current hook.
@@ -139,20 +182,28 @@ fn restart_state(
 /// starting throws away what is typed into it.
 #[derive(Debug, Default)]
 struct Prompt {
-    last: Option<String>,
+    /// The last read's line count and its lines above the last one.
+    last: Option<(usize, String)>,
     same: u32,
 }
 
 impl Prompt {
-    /// Whether `screen` holds text and has not changed for [`SHELL_QUIET`] reads.
+    /// Whether `screen` holds text and has not changed for [`SHELL_QUIET`]
+    /// reads, its last line aside: a prompt with a clock or a spinner redraws
+    /// that line on every read, and what is above it has settled all the same.
+    /// A new line is output, and starts over.
     fn settled(&mut self, screen: &str) -> bool {
         let drawn = !screen.trim().is_empty();
-        self.same = if drawn && self.last.as_deref() == Some(screen) {
-            self.same + 1
-        } else {
-            0
-        };
-        self.last = Some(screen.to_owned());
+        let kept = screen.trim_end();
+        let lines = kept.lines().count();
+        // A one-line screen is all prompt: it must hold still whole.
+        let above = kept.rsplit_once('\n').map_or(kept, |(above, _)| above);
+        let same = self
+            .last
+            .as_ref()
+            .is_some_and(|(count, held)| *count == lines && held == above);
+        self.same = if drawn && same { self.same + 1 } else { 0 };
+        self.last = Some((lines, above.to_owned()));
         self.same >= SHELL_QUIET
     }
 }
@@ -223,6 +274,9 @@ struct Shared {
     stop: AtomicBool,
     /// Tern's own last line was `the session daemon stopped`.
     daemon_stopped: AtomicBool,
+    /// Panes this app started omp in with the classic screen (`PI_TUI_NATIVE=0`):
+    /// a restart there keeps it, and one anywhere else keeps the user's own.
+    classic: Mutex<HashSet<String>>,
 }
 
 impl Shared {
@@ -430,6 +484,7 @@ impl Core {
             closer: Mutex::default(),
             stop: AtomicBool::default(),
             daemon_stopped: AtomicBool::default(),
+            classic: Mutex::default(),
         });
         (shared, events, commands, commands_rx)
     }
@@ -858,17 +913,13 @@ impl Core {
             };
             // Inside a Tern pane omp draws its UI as surfaces over APC and leaves the
             // pane's grid blank; the phone shows the grid, so it gets the classic screen.
-            let mut line = String::from("PI_TUI_NATIVE=0 ");
-            if let Some(runtime) = path("runtime") {
-                line.push_str(&format!("XDG_RUNTIME_DIR={} ", shell_quote(runtime)));
-            }
-            line.push_str(&format!(
+            let command = format!(
                 "{} -e {} -e {}",
                 shell_quote(exe),
                 shell_quote(entry),
                 shell_quote(ingress)
-            ));
-            (line, "omp")
+            );
+            (launch_line(true, path("runtime"), &command), "omp")
         } else {
             let Some((name, exe)) = host.agents.iter().find(|(known, _)| *known == kind) else {
                 return refused("not_found", "");
@@ -879,15 +930,10 @@ impl Core {
         // Only a shell at its prompt is started over: never an agent or a program.
         let deadline = std::time::Instant::now() + SHELL_WAIT;
         let mut prompt = Prompt::default();
-        loop {
+        // The screen as it was last read before typing: its prompt is no reason for a failure.
+        let before = loop {
             let report = host::reports(&*runner, &id)?.remove(pane).flatten();
-            let busy = report.as_ref().is_some_and(|report| {
-                report
-                    .foreground
-                    .as_ref()
-                    .is_some_and(|process| !launchers::is_shell(host::base(&process.name)))
-            });
-            if busy {
+            if report.as_ref().is_some_and(|report| !shell_in_front(report)) {
                 return refused("pane_busy", "");
             }
             let screen = host::captures(&*runner, &id)?.remove(pane).unwrap_or_default();
@@ -896,31 +942,26 @@ impl Core {
                 || std::time::Instant::now() >= deadline
                 || self.shared.stop.load(Ordering::Acquire)
             {
-                break;
+                break screen;
             }
             thread::sleep(Duration::from_millis(250));
-        }
+        };
         host::run_line(&*runner, pane, &line)?;
         let deadline = std::time::Instant::now() + START_WAIT;
         while std::time::Instant::now() < deadline && !self.shared.stop.load(Ordering::Acquire) {
             if host::foreground(&*runner, pane)?
                 .is_some_and(|process| host::base(&process.name) == name)
             {
+                if kind == launchers::OMP_WITH_CHAT {
+                    lock(&self.shared.classic).insert(pane.to_owned());
+                }
                 return Ok(json!({"started": true}).to_string());
             }
             thread::sleep(Duration::from_millis(300));
         }
-        // What the shell said instead: its last non-blank line.
         let said = host::captures(&*runner, &id)?
             .remove(pane)
-            .and_then(|screen| {
-                screen
-                    .lines()
-                    .rev()
-                    .map(str::trim)
-                    .find(|line| !line.is_empty())
-                    .map(str::to_owned)
-            })
+            .and_then(|screen| said_after(&before, &screen))
             .unwrap_or_default();
         refused("start_unconfirmed", &said)
     }
@@ -1016,6 +1057,15 @@ impl Core {
             None if restart::names_session(plan.agent, &plan.argv) => String::new(),
             None => return refused(Reason::SessionUnknown),
         };
+        // Typed after a draft, `/exit` would be part of it: refuse instead. Read from the
+        // pane as the phone draws it, without omp's ghost text; a pane not shown is not read.
+        let drafted = self.shared.out.shown().frame().cloned().and_then(|frame| {
+            crate::composer::lit_pane_rows(&frame, pane)
+                .map(|rows| restart::draft_in(plan.agent, &rows))
+        });
+        if drafted == Some(true) {
+            return refused(Reason::EditorNotEmpty);
+        }
         let quit = [
             host::InputOp::Text(plan.quit().to_owned()),
             host::InputOp::Keys(vec!["Enter".to_owned()]),
@@ -1056,11 +1106,10 @@ impl Core {
         let (argv, fresh) = restart::relaunch(plan.agent, &argv, &current, |file| {
             self.missing_file(file)
         });
-        let mut line = String::from("PI_TUI_NATIVE=0 ");
-        if let Some(runtime) = path("runtime") {
-            line.push_str(&format!("XDG_RUNTIME_DIR={} ", shell_quote(runtime)));
-        }
-        line.push_str(&restart::command_line(&argv));
+        // Only an omp this app launched was put on the classic screen; one the user
+        // started keeps the screen they chose.
+        let classic = lock(&self.shared.classic).contains(pane);
+        let line = launch_line(classic, path("runtime"), &restart::command_line(&argv));
         if host::run_line(&*runner, pane, &line).is_err() || !back(false, RESTART_START_WAIT) {
             return refused(Reason::DidNotStart);
         }

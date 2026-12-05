@@ -253,8 +253,9 @@ fn await_record(
 }
 
 /// Restart the OMP or Pi in `pane`: see [`crate::herdr_core::restart::plan`]
-/// for the preconditions. Blocks up to about 30 s on the host.
-pub(super) fn run(exec: &Exec, session: &str, pane: &str) -> Result<String> {
+/// for the preconditions. `rows` are the pane as the phone draws it now: a
+/// draft in the agent's box refuses. Blocks up to about 30 s on the host.
+pub(super) fn run(exec: &Exec, session: &str, pane: &str, rows: Option<&[String]>) -> Result<String> {
     let refused = |reason| Ok(Reply::Refused { reason }.json());
     let Some((report, record)) = observe(exec, session, pane) else {
         return refused(Reason::UnknownCommand);
@@ -267,6 +268,9 @@ pub(super) fn run(exec: &Exec, session: &str, pane: &str) -> Result<String> {
     // line must, or the restart could come back on another session.
     if report.session.is_none() && !restart::names_session(plan.agent, &plan.argv) {
         return refused(Reason::SessionUnknown);
+    }
+    if rows.is_some_and(|rows| restart::draft_in(plan.agent, rows)) {
+        return refused(Reason::EditorNotEmpty);
     }
     if !type_line(exec, session, pane, plan.quit())
         || !await_record(exec, session, pane, EXIT_WAIT, |record| {

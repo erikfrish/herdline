@@ -100,6 +100,7 @@
     <string name="restart_reason_did_not_exit">智能体没有退出，未做任何重启。</string>
     <string name="restart_reason_did_not_start">智能体已退出但没有重新启动，请查看终端。</string>
     <string name="restart_reason_session_unknown">未重启：无法确定此处打开的是哪个会话，重启后可能回到别的会话。</string>
+    <string name="restart_reason_editor_not_empty">未重启：智能体的输入框里还有文字。请先发送或清空，再重启。</string>
     <string name="restart_reason_failed">无法重启会话。</string>
     <string name="composer_hint_steer">引导当前运行…</string>
 </resources>

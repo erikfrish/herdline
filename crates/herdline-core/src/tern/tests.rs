@@ -1,5 +1,5 @@
 use super::{
-    Core, Incoming, LocalRunner, Prompt, Runner, host, rehook,
+    Core, Incoming, LocalRunner, Prompt, Runner, host, launch_line, rehook, said_after, shell_in_front,
     model::{self, Inspect, Node},
     view::{self, Focus, Input},
 };
@@ -859,6 +859,40 @@ fn a_shell_that_has_not_drawn_its_prompt_is_not_typed_into() {
     assert!(!prompt.settled("last login"));
     assert!(prompt.settled("last login"), "the same screen twice more");
     assert!(!prompt.settled("last login\n% "), "output again starts over");
+}
+
+#[test]
+fn a_prompt_with_a_clock_on_its_last_line_still_settles() {
+    let mut prompt = Prompt::default();
+    let reads = ["motd\nuser@host ~ 12:00:01", "motd\nuser@host ~ 12:00:02", "motd\nuser@host ~ 12:00:03"];
+    let settled: Vec<bool> = reads.iter().map(|screen| prompt.settled(screen)).collect();
+    assert_eq!(settled, [false, false, true]);
+}
+
+#[test]
+fn a_login_shell_or_a_less_common_one_is_a_shell_to_type_into() {
+    let report = |name: &str| model::ProcessReport {
+        child: Some(model::Process { pid: 10, name: name.to_owned(), argv: vec![], cwd: None }),
+        foreground: Some(model::Process { pid: 10, name: name.to_owned(), argv: vec![], cwd: None }),
+    };
+    for shell in ["-zsh", "/bin/bash", "ksh", "nu", "xonsh"] {
+        assert!(shell_in_front(&report(shell)), "{shell}");
+    }
+    assert!(!shell_in_front(&report("omp")));
+    assert!(!shell_in_front(&report("vim")));
+}
+
+#[test]
+fn a_failed_launch_quotes_the_pane_only_when_it_said_something_new() {
+    assert_eq!(said_after("% ", "% omp\nzsh: command not found: omp\n% "), Some("zsh: command not found: omp".to_owned()));
+    assert_eq!(said_after("% ", "% omp"), None);
+    assert_eq!(said_after("user@host ~ %", "user@host ~ %"), None);
+}
+
+#[test]
+fn only_an_omp_the_app_launched_comes_back_on_the_classic_screen() {
+    assert_eq!(launch_line(true, Some("/run/x"), "omp -c"), "PI_TUI_NATIVE=0 XDG_RUNTIME_DIR='/run/x' omp -c");
+    assert_eq!(launch_line(false, None, "omp -c"), "omp -c");
 }
 
 #[test]

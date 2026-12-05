@@ -23,6 +23,9 @@ pub enum Reason {
     /// Which session file to resume is unknown: the command names none, and
     /// no hook has said which one is open.
     SessionUnknown,
+    /// The agent's own input box holds text: the quit command typed after it
+    /// would go to the agent as part of that draft, so nothing is typed.
+    EditorNotEmpty,
 }
 
 /// The typed reply: `{"outcome":"ok"}` (with `"fresh":true` when the agent
@@ -108,6 +111,19 @@ pub fn plan(record: &Value, agent: Agent) -> Result<Plan, Reason> {
         return Err(Reason::LauncherStarted);
     }
     Ok(Plan { agent, argv, shell })
+}
+
+/// Whether the agent's input box, read from the pane's `rows` as drawn, holds
+/// a draft the quit command would be typed after. Only a box read as holding
+/// text refuses: a box that cannot be read (omp's native surfaces, a pane off
+/// the surface) is left to the quit's own wait, as before.
+pub fn draft_in(agent: Agent, rows: &[String]) -> bool {
+    let editor = match agent {
+        Agent::Omp => crate::composer::omp_editor(rows),
+        Agent::Pi => crate::composer::pi_editor(rows),
+        _ => return false,
+    };
+    editor == Ok(crate::composer::Editor::Draft)
 }
 
 /// The terminal is live and its foreground is the program shell again.
@@ -342,6 +358,16 @@ mod tests {
     fn record(state: &str, pid: u64, foreground: u64, argv: &[&str]) -> Value {
         json!({"state": "live", "pid": pid, "status": {"state": state},
                "foreground": {"pid": foreground, "argv": argv}})
+    }
+
+    #[test]
+    fn a_draft_in_the_box_refuses_the_quit_and_an_empty_or_unread_box_does_not() {
+        use crate::composer::tests::{EMPTY, ONE_LINE, rows};
+        assert!(draft_in(Agent::Omp, &rows(ONE_LINE)));
+        assert!(!draft_in(Agent::Omp, &rows(EMPTY)));
+        // omp's native surfaces draw no box: nothing to read, nothing refused.
+        assert!(!draft_in(Agent::Omp, &rows("omp\nv18.18.8\nhello mock")));
+        assert!(!draft_in(Agent::Claude, &rows(ONE_LINE)));
     }
 
     #[test]

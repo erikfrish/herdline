@@ -25,7 +25,7 @@
     <string name="tab_strip_show">显示</string>
     <string name="tab_strip_hide">隐藏</string>
     <string name="tab_strip_help">会话标题栏下方的一行标签页。隐藏时，可通过标题或在标题栏上滑动来切换标签页。</string>
-    <string name="header_gestures_help">在聊天内容或工作区/标签页标题上左右滑动即可切换标签页。选择标签页会同时移动主机焦点，无需再点“显示”。在标题上下滑打开标签页面板（宽布局下为侧边栏），上滑收起键盘。到工作区两端即止。聊天的纵向滚动和文字选择保持不变。</string>
+    <string name="header_gestures_help">在聊天、终端、底栏或标题上左右滑动即可切换标签页；关闭此项会同时关闭这些滑动。从左边缘内侧向右滑动或点按 ☰ 打开抽屉。在标题上下滑打开标签页面板（宽布局下为侧边栏），上滑收起键盘。到工作区两端即止。</string>
 
     <string name="terminal_suggestions">终端中的键盘建议</string>
     <string name="section_extra_keys">额外按键</string>

@@ -71,14 +71,19 @@ impl Scroll {
     }
 }
 
-/// Drops APC strings (`ESC _ … ESC \`) from a pane's output. omp in a Tern pane
-/// sends its UI as `tsp` APC envelopes for Tern's own window; libghostty prints
-/// the non-ASCII bytes of such a string instead of skipping it, so the phone
-/// would show the JSON. A string may be cut between two chunks.
+/// Drops omp's `tsp` APC strings (`ESC _ tsp; … ESC \`) from a pane's output.
+/// omp in a Tern pane sends its UI as such envelopes for Tern's own window;
+/// libghostty prints the non-ASCII bytes of such a string instead of skipping
+/// it, so the phone would show the JSON. Any other APC string (Kitty graphics,
+/// `ESC _ G…`) is the terminal's and passes through. A string may be cut
+/// between two chunks.
 #[derive(Debug, Default)]
 pub(super) struct ApcFilter {
     state: ApcState,
 }
+
+/// What marks an APC string as omp's.
+const TSP: &[u8] = b"tsp;";
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 enum ApcState {
@@ -86,14 +91,16 @@ enum ApcState {
     Text,
     /// An ESC that may start `ESC _`.
     Escape,
-    /// Inside an APC string.
+    /// `ESC _` and this many bytes of [`TSP`], held until it is known whose string it is.
+    Prefix(usize),
+    /// Inside a `tsp` string.
     Inside,
-    /// An ESC inside an APC string: `\` ends it.
+    /// An ESC inside a `tsp` string: `\` ends it.
     InsideEscape,
 }
 
 impl ApcFilter {
-    /// `bytes` without the APC strings in them.
+    /// `bytes` without the `tsp` strings in them.
     pub(super) fn filter(&mut self, bytes: &[u8]) -> Vec<u8> {
         let mut out = Vec::with_capacity(bytes.len());
         for &byte in bytes {
@@ -103,13 +110,27 @@ impl ApcFilter {
                     out.push(byte);
                     ApcState::Text
                 }
-                (ApcState::Escape, b'_') => ApcState::Inside,
+                (ApcState::Escape, b'_') => ApcState::Prefix(0),
                 (ApcState::Escape, 0x1b) => {
                     out.push(0x1b);
                     ApcState::Escape
                 }
                 (ApcState::Escape, _) => {
                     out.extend([0x1b, byte]);
+                    ApcState::Text
+                }
+                (ApcState::Prefix(held), _) if byte == TSP[held] => {
+                    if held + 1 == TSP.len() {
+                        ApcState::Inside
+                    } else {
+                        ApcState::Prefix(held + 1)
+                    }
+                }
+                // Another program's APC string: the terminal's to read, as it came.
+                (ApcState::Prefix(held), _) => {
+                    out.extend([0x1b, b'_']);
+                    out.extend(&TSP[..held]);
+                    out.push(byte);
                     ApcState::Text
                 }
                 (ApcState::Inside | ApcState::InsideEscape, 0x1b) => ApcState::InsideEscape,
@@ -168,6 +189,47 @@ impl LivePane {
 
     fn ready(&self) -> bool {
         self.writer.is_some() && self.stream.live() && self.terminal.is_some()
+    }
+}
+
+/// One pane's conversation and terminal driven by daemon frames, for tests.
+#[cfg(test)]
+pub(super) struct TestPane(LivePane);
+
+#[cfg(test)]
+impl TestPane {
+    /// A pane `id` whose writes go to `writer`, sized to nothing yet.
+    pub(super) fn new(id: u64, writer: UnixStream) -> Self {
+        Self(LivePane {
+            id,
+            conn: 1,
+            stream: PaneStream::new(id, None),
+            writer: Some(writer),
+            terminal: None,
+            dirty: false,
+            asked: Instant::now(),
+            asks: 0,
+            mouse: false,
+            alternate: false,
+            scroll: None,
+            apc: ApcFilter::default(),
+        })
+    }
+
+    pub(super) fn feed(&mut self, data: &[u8]) -> Result<(), String> {
+        frame(&mut self.0, data, &Theme::DARK, Instant::now())
+    }
+
+    pub(super) fn scroll(&self) -> Option<&Scroll> {
+        self.0.scroll.as_ref()
+    }
+
+    pub(super) fn set_scroll(&mut self, scroll: Scroll) {
+        self.0.scroll = Some(scroll);
+    }
+
+    pub(super) fn terminal(&self) -> Option<&Terminal<'static, 'static>> {
+        self.0.terminal.as_ref()
     }
 }
 
@@ -616,16 +678,18 @@ fn frame(live: &mut LivePane, data: &[u8], theme: &Theme, now: Instant) -> Resul
                 .apply(&mut terminal)
                 .map_err(|error| error.to_string())?;
             terminal.vt_write(&painted.vt);
-            // A snapshot at another size (a resize) reflowed the history: start over at the bottom.
-            // One at the same size (asked again while waiting) leaves the view where it is.
+            // A snapshot at another size (a resize, the keyboard going away) reflowed the history:
+            // the view keeps its distance from the bottom and stays drawn, its lines blank until
+            // the snapshot's status says how many there are now and they are asked again. One at
+            // the same size (asked again while waiting) leaves the view as it is.
             let resized = live.terminal.as_ref().is_some_and(|held| {
                 (held.cols().ok(), held.rows().ok()) != (Some(painted.cols), Some(painted.rows))
             });
-            if resized {
-                live.scroll = None;
+            if resized && let Some(scroll) = live.scroll.as_mut() {
+                scroll.pages.clear();
+                scroll.asked.clear();
             }
             live.terminal = Some(terminal);
-            live.apc = ApcFilter::default();
             live.asks = 0;
             live.dirty = true;
         }
@@ -642,7 +706,17 @@ fn frame(live: &mut LivePane, data: &[u8], theme: &Theme, now: Instant) -> Resul
             live.stream.resync(&mut out);
         }
         Event::Refused => return Err(HELD.to_owned()),
-        Event::Lines { total, epoch } => {
+        Event::Lines {
+            total,
+            epoch,
+            continued,
+        } => {
+            // The output after this snapshot follows on from the last chunk fed only when no
+            // chunk was missed between; otherwise a `tsp` string the filter is inside may have
+            // ended unseen.
+            if !continued {
+                live.apc = ApcFilter::default();
+            }
             let rows = live
                 .terminal
                 .as_ref()

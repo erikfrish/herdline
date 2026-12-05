@@ -1077,7 +1077,15 @@ impl Herdr {
     /// background thread.
     pub fn restart_agent(&self, pane: &str) -> Result<String> {
         let exec = lock(&self.shared.exec).clone().ok_or(Error::NotReady)?;
-        restart::run(&exec, &self.shared.session, pane)
+        // The pane's rows as drawn now, for the draft check before the quit is typed.
+        let rows = self
+            .shared
+            .out
+            .shown()
+            .frame()
+            .cloned()
+            .and_then(|frame| composer::lit_pane_rows(&frame, pane));
+        restart::run(&exec, &self.shared.session, pane, rows.as_deref())
     }
 
     pub fn start_agent(&self, request: &str) -> Result<String> {

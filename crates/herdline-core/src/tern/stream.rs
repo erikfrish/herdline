@@ -61,10 +61,13 @@ pub(super) enum Event<'a> {
     Resync,
     /// The daemon will not stream this pane.
     Refused,
-    /// The status of a snapshot: how many lines of scrollback the pane holds.
+    /// The status of a snapshot: how many lines of scrollback the pane holds,
+    /// and whether the output after it follows straight on from the last chunk
+    /// fed (`continued`), so a string cut by the snapshot is still open.
     Lines {
         total: u64,
         epoch: u64,
+        continued: bool,
     },
     /// A scrollback page: the lines after the first `start` ones.
     Page {
@@ -217,12 +220,14 @@ impl PaneStream {
                     return Ok(Event::Refused);
                 }
                 if self.phase == Phase::Snapshot && self.shown.is_some() {
+                    let continued = floor + 1 == self.next;
                     self.floor = floor;
                     self.next = floor + 1;
                     self.phase = Phase::Live;
                     return Ok(Event::Lines {
                         total: lines,
                         epoch,
+                        continued,
                     });
                 }
                 Event::Nothing

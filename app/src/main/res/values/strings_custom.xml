@@ -26,7 +26,7 @@
     <string name="tab_strip_show">Show</string>
     <string name="tab_strip_hide">Hide</string>
     <string name="tab_strip_help">A row of tabs under the session header. Hidden, switch tabs from the title or by swiping the header.</string>
-    <string name="header_gestures_help">Swipe left or right in Chat or on the workspace/tab title to change tabs. A tab choice moves host focus with it; no separate Show is needed. On the title, swipe down for Tabs (the sidebar on wide layouts), or up to hide the keyboard. Tabs stop at workspace ends. Chat vertical scrolling and text selection stay unchanged.</string>
+    <string name="header_gestures_help">Swipe sideways on Chat, the terminal, the bottom bar or the title to change tabs; turning this off turns them all off. Swipe right from just inside the left edge, or tap ☰, for the drawer. On the title, swipe down for Tabs (the sidebar on wide layouts), or up to hide the keyboard. Tabs stop at workspace ends.</string>
 
     <!-- The Tabs sheet's view chooser; %1$s is the current view. -->
     <string name="terminal_suggestions">Keyboard suggestions in the terminal</string>

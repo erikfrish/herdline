@@ -159,7 +159,7 @@
     <string name="new_tab_discovery_failed">无法检查已安装的工具：%1$s。仍可选择 Shell。</string>
     <string name="new_tab_creating">正在创建标签页…</string>
     <string name="new_tab_create_failed">未确认创建结果：%1$s。再次创建前请检查标签页面板；不会自动重试。</string>
-    <string name="new_tab_start_failed">标签页已创建，但未确认工具启动结果：%1$s。请检查其终端；不会重试。</string>
+    <string name="new_tab_start_failed">标签页已创建，但程序未启动。%1$s请检查其终端；不会重试。</string>
     <string name="status_working">工作中</string>
     <string name="status_blocked">需要输入</string>
     <string name="status_done">已完成</string>
