@@ -5,11 +5,18 @@
 //! nothing changes, and for screens only while the app shows a terminal.
 //! After input the screen is read again at once and in a short burst, so a
 //! keystroke shows within a read or two.
+//!
+//! Where the daemon's own socket can be reached (over the route's SSH
+//! session) the visible panes are live instead: each one is a connection
+//! speaking the daemon's protocol, [`Live`], and the CLI only lists, edits and
+//! reads the panes that have no ready connection.
 
 use super::{
     Command, Incoming, Shared,
     host::{self, Runner},
+    live::Live,
     model::{self, Inspect, Process},
+    stream::{self, Size, Wire},
     view::{self, Focus, Input, View},
 };
 use crate::{
@@ -78,6 +85,11 @@ pub(super) struct Pump {
     theme: Theme,
     reader: Reader,
     size: (u16, u16),
+    /// The pixel size of one cell, which a live pane is told.
+    cell: (u32, u32),
+    /// The panes' own connections, when the host's daemon can be spoken to.
+    live: Option<Live>,
+    wire: Receiver<Wire>,
     boot: String,
     /// The daemon's identity on the host; a different one is a restart.
     token: String,
@@ -228,6 +240,9 @@ pub(super) fn drive(
             options.surface_size.cols.max(1),
             options.surface_size.rows.max(1),
         ),
+        cell: (options.cell_width_px, options.cell_height_px),
+        live: None,
+        wire: crossbeam_channel::never(),
         boot: String::new(),
         token: String::new(),
         version,
@@ -276,15 +291,49 @@ impl Pump {
         *lock(&self.shared.boot) = Some(self.boot.clone());
         *lock(&self.shared.runner) = Some(self.runner.clone());
         *lock(&self.shared.exec) = self.runner.exec();
+        self.choose_transport();
         self.shared.emit(UiEvent::Connected {
             server_version: self.version.clone(),
             backend: "tern",
-            capabilities: super::capabilities(),
+            capabilities: super::capabilities(self.live.is_some()),
         });
         self.apply(inspect)
     }
 
+    /// Protocol first, CLI as the fallback: the daemon's socket is used when the
+    /// host has one this client can say hello to. Says which in the log.
+    fn choose_transport(&mut self) {
+        let reason = match host::socket(&*self.runner) {
+            Ok(Some(path)) => match stream::probe(&*self.runner, &path) {
+                Ok(()) => {
+                    tracing::info!(socket = %path, "tern transport: protocol (live panes over the daemon socket)");
+                    let live = Live::new(self.runner.clone(), path);
+                    self.wire = live.receiver();
+                    self.live = Some(live);
+                    return;
+                }
+                Err(error) => format!("the daemon socket did not answer: {error}"),
+            },
+            Ok(None) => "the host has no daemon socket to reach".to_owned(),
+            Err(error) => format!("the socket could not be looked up: {error}"),
+        };
+        tracing::info!(%reason, "tern transport: CLI (screens read with `tern capture`)");
+    }
+
     fn run(&mut self, lines: &Receiver<Incoming>, commands: &Receiver<Command>) {
+        let wire = self.wire.clone();
+        self.run_loop(lines, commands, &wire);
+        if let Some(live) = &mut self.live {
+            live.shutdown();
+        }
+    }
+
+    fn run_loop(
+        &mut self,
+        lines: &Receiver<Incoming>,
+        commands: &Receiver<Command>,
+        wire: &Receiver<Wire>,
+    ) {
         while !self.ended {
             if self.shared.stop.load(Ordering::Acquire) {
                 self.end("disconnected".to_owned());
@@ -301,6 +350,11 @@ impl Pump {
                 recv(commands) -> command => match command {
                     Ok(command) => self.take(command, commands),
                     Err(_) => self.end("disconnected".to_owned()),
+                },
+                recv(wire) -> message => {
+                    if let Ok(message) = message {
+                        self.wire_in(message, wire);
+                    }
                 },
                 default(Duration::from_millis(100)) => {}
             }
@@ -350,9 +404,115 @@ impl Pump {
         if self.ended {
             return;
         }
+        self.keep_live();
         if self.visible && Instant::now() >= self.next_capture {
             self.capture();
         }
+    }
+
+    /// Connect the panes the phone shows, and let go of the rest.
+    fn keep_live(&mut self) {
+        if self.live.is_none() {
+            return;
+        }
+        let wanted: Vec<(String, (u16, u16))> = if self.visible {
+            let placed = self.placed();
+            placed
+                .iter()
+                .take(CAPTURE_PANES)
+                .map(|(id, _)| {
+                    let size = self
+                        .inspect
+                        .panes
+                        .iter()
+                        .find(|info| info.pane.0 == *id)
+                        .map_or((80, 24), |info| (info.cols, info.rows));
+                    (id.clone(), size)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let now = Instant::now();
+        let Some(live) = self.live.as_mut() else {
+            return;
+        };
+        live.sync(
+            &wanted,
+            Size {
+                cols: self.size.0,
+                rows: self.size.1,
+                cell: self.cell,
+            },
+            self.visible,
+            now,
+        );
+        let lost = live.tick(now);
+        self.lost(lost);
+    }
+
+    /// Connections that ended: the CLI reads those panes meanwhile.
+    fn lost(&mut self, lost: Vec<super::live::Lost>) {
+        if lost.is_empty() {
+            return;
+        }
+        for lost in &lost {
+            tracing::warn!(pane = %lost.pane, why = %lost.why, "tern live pane lost; reading it with the CLI");
+        }
+        if self.live.as_ref().is_some_and(|live| !live.on()) {
+            tracing::info!("tern transport: CLI (the daemon socket kept failing)");
+        }
+        self.next_capture = Instant::now();
+        self.quiet_captures = 0;
+    }
+
+    /// One message from a pane's connection, and whatever else is already waiting.
+    fn wire_in(&mut self, first: Wire, wire: &Receiver<Wire>) {
+        let now = Instant::now();
+        let mut lost = Vec::new();
+        let Some(live) = self.live.as_mut() else {
+            return;
+        };
+        let mut next = Some(first);
+        for _ in 0..256 {
+            let Some(message) = next.take() else { break };
+            lost.extend(live.handle(message, &self.theme, now));
+            next = wire.try_recv().ok();
+        }
+        // More than a batch waiting: handled on the next turn of the loop.
+        if let Some(message) = next {
+            lost.extend(live.handle(message, &self.theme, now));
+        }
+        self.lost(lost);
+        self.show_live();
+    }
+
+    /// Draw the live panes whose terminal changed.
+    fn show_live(&mut self) {
+        // Terminals keep up with the stream while nothing is on screen; a frame is
+        // read when the phone looks again.
+        if !self.visible {
+            return;
+        }
+        let Some(live) = self.live.as_mut() else {
+            return;
+        };
+        let frames = live.frames(&mut self.reader);
+        if frames.is_empty() {
+            return;
+        }
+        for (id, frame) in frames {
+            self.screens.insert(
+                id,
+                Screen {
+                    text: String::new(),
+                    frame,
+                },
+            );
+        }
+        self.quiet_captures = 0;
+        let placed = self.placed();
+        self.render(&placed);
     }
 
     /// Read the structure again and publish what changed.
@@ -629,7 +789,18 @@ impl Pump {
             .collect();
         let was_shown = std::mem::replace(&mut self.shown, ids.clone());
         let mut changed = was_shown != ids;
-        match host::captures(&*self.runner, &ids) {
+        // A pane with a ready connection is drawn from the stream, not read.
+        let read: Vec<String> = ids
+            .iter()
+            .filter(|id| !self.live.as_ref().is_some_and(|live| live.ready(id)))
+            .cloned()
+            .collect();
+        let captured = if read.is_empty() {
+            Ok(HashMap::new())
+        } else {
+            host::captures(&*self.runner, &read)
+        };
+        match captured {
             Ok(texts) => {
                 self.failures = 0;
                 for id in &ids {
@@ -716,14 +887,20 @@ impl Pump {
             .and_then(|tab| view::focused_pane_of(tab, &self.focus));
         let parts: Vec<Part<'_>> = placed
             .iter()
-            .map(|(id, rect)| Part {
-                pane: id,
-                rect: *rect,
-                screen: self.screens.get(id).map(|screen| &screen.frame),
-                focused: focused.as_deref() == Some(id.as_str()),
-                mouse_reporting: false,
-                alternate_screen: false,
-                scrolled: false,
+            .map(|(id, rect)| {
+                let (mouse_reporting, alternate_screen) = self
+                    .live
+                    .as_ref()
+                    .map_or((false, false), |live| live.flags(id));
+                Part {
+                    pane: id,
+                    rect: *rect,
+                    screen: self.screens.get(id).map(|screen| &screen.frame),
+                    focused: focused.as_deref() == Some(id.as_str()),
+                    mouse_reporting,
+                    alternate_screen,
+                    scrolled: false,
+                }
             })
             .collect();
         let colors = (
@@ -793,6 +970,15 @@ impl Pump {
 
     /// Send input to a pane and start the quick screen reads that follow it.
     fn send_input(&mut self, pane: &str, events: &[ClientPaneInputEvent]) -> Result<()> {
+        // Over the pane's own connection the answer comes back as output, with no read to ask for.
+        if self
+            .live
+            .as_mut()
+            .is_some_and(|live| live.input(pane, events))
+        {
+            self.finished.remove(pane);
+            return Ok(());
+        }
         let ops = host::input_ops(events);
         let sent = host::send(&*self.runner, pane, &ops);
         // Read the screen at once, and in a burst while it settles.
@@ -836,8 +1022,21 @@ impl Pump {
                 }
             }
             Command::Request { id, method, params } => self.request(&id, &method, &params),
-            Command::Resize(size) => {
+            Command::Resize(size, cell) => {
                 self.size = size;
+                self.cell = cell;
+                if let Some(live) = self.live.as_mut() {
+                    // The panes take the phone's size: no more fixed 80x24.
+                    let lost = live.resize(
+                        Size {
+                            cols: size.0,
+                            rows: size.1,
+                            cell,
+                        },
+                        Instant::now(),
+                    );
+                    self.lost(lost);
+                }
                 if self.visible {
                     // The held screens fit the new grid now: the phone gets a frame
                     // of that size even when the host's text has not changed.
@@ -846,11 +1045,22 @@ impl Pump {
                     self.next_capture = Instant::now();
                 }
             }
+            Command::Touch { pane, events } => {
+                // A tap or a wheel reaches only a pane with its own connection: the
+                // CLI has no way to scroll, and a tap on a shell means nothing.
+                if let Some(live) = self.live.as_mut() {
+                    live.input(&pane, &events);
+                }
+            }
             Command::Visible(visible) => self.show(visible),
             Command::Theme(theme) => {
                 self.theme = theme;
                 // Screens keep their old colours until their text changes.
                 self.screens.clear();
+                if let Some(live) = self.live.as_mut() {
+                    live.set_theme(&self.theme);
+                }
+                self.show_live();
                 if self.visible {
                     self.next_capture = Instant::now();
                 }
@@ -872,6 +1082,11 @@ impl Pump {
         }
         self.visible = visible;
         if visible {
+            // Screens held before the phone looked away may be older than the terminals.
+            if let Some(live) = self.live.as_mut() {
+                live.touch_all();
+            }
+            self.show_live();
             self.next_capture = Instant::now();
             self.quiet_captures = 0;
             self.repaint = REPAINTS;

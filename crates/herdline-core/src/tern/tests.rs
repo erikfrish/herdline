@@ -58,7 +58,7 @@ fn pane<'a>(view: &'a Value, id: &str) -> &'a Value {
         .unwrap()
 }
 
-const OMP: &str = "103079215106";
+pub(super) const OMP: &str = "103079215106";
 const ALPHA_SPLIT: &str = "51539607554";
 
 #[test]
@@ -282,11 +282,15 @@ fn only_the_focused_pane_of_a_split_tab_is_placed_at_the_top_left() {
     assert_eq!(view::place(tab, &zoomed, area)[0].0, "77309411329");
 }
 
+pub(super) fn host() -> Host {
+    Host::new()
+}
+
 // ---- the host layer, over a fake `tern` on PATH --------------------------
 
 /// A host whose `tern` serves the recorded fixtures, as the account an SSH
 /// command would run as: a HOME, a PATH and a runtime directory only.
-struct Host {
+pub(super) struct Host {
     dir: tempfile::TempDir,
 }
 
@@ -323,11 +327,11 @@ esac
         Self { dir }
     }
 
-    fn path(&self) -> &Path {
+    pub(super) fn path(&self) -> &Path {
         self.dir.path()
     }
 
-    fn runner(&self) -> LocalRunner {
+    pub(super) fn runner(&self) -> LocalRunner {
         LocalRunner {
             env: Some(vec![
                 ("HOME".into(), self.path().display().to_string()),
@@ -341,6 +345,7 @@ esac
                 ),
             ]),
             wrapper: None,
+            no_socket: false,
         }
     }
 }
@@ -407,7 +412,7 @@ fn processes_and_captures_come_back_per_pane() {
     assert!(shots["55834574851"].contains("labhost"));
 }
 
-fn lines(host: &Host) -> crossbeam_channel::Receiver<Incoming> {
+pub(super) fn lines(host: &Host) -> crossbeam_channel::Receiver<Incoming> {
     let (tx, rx) = bounded(64);
     tx.send(Incoming::Line("HERDLINE_TERN tern 0.9.36 (7123a24)".into()))
         .unwrap();
@@ -420,7 +425,11 @@ fn lines(host: &Host) -> crossbeam_channel::Receiver<Incoming> {
     rx
 }
 
-fn wait_for(core: &Core, what: &str, mut accept: impl FnMut(&UiEvent) -> bool) -> UiEvent {
+pub(super) fn wait_for(
+    core: &Core,
+    what: &str,
+    mut accept: impl FnMut(&UiEvent) -> bool,
+) -> UiEvent {
     let deadline = Instant::now() + Duration::from_secs(20);
     while Instant::now() < deadline {
         if let Some(event) = core.next_event(Duration::from_millis(100))
@@ -561,7 +570,7 @@ fn a_restarted_daemon_ends_the_link_instead_of_mixing_two_runs() {
     assert_eq!(reason, "core_restarted");
 }
 
-fn calls(host: &Host) -> Vec<String> {
+pub(super) fn calls(host: &Host) -> Vec<String> {
     std::fs::read_to_string(host.path().join("calls.log"))
         .unwrap_or_default()
         .lines()

@@ -137,16 +137,20 @@ compared with Herdr's own client is in [docs/herdr-parity.md](docs/herdr-parity.
 ### Tern
 
 Choose **Tern** as the host's server type to use a Tern session daemon over SSH
-(through the `tern` command on the host, nothing installed there). Its
-sessions appear as workspaces with their tabs, split panes and status. The
-Terminal view takes keys, text, paste and the extra-keys row and refreshes
-within a moment of input; new tab (with a program choice), split, rename,
-close and kill session work as on Herdr. An OMP running in a Tern pane opens in
-native Chat with Send, Steer, Stop and approvals, through OMP's own Herdline
-extension. A pane keeps the size Tern gave it.
+(nothing installed there). Its sessions appear as workspaces with their tabs,
+split panes and status. The Terminal view is live where the host's daemon
+socket can be reached over SSH: output streams as the program writes it, the
+pane takes the phone's own columns and rows, and full-screen programs draw
+with their cursor. It takes keys, text, paste and the extra-keys row; new tab
+(with a program choice), split, rename, close and kill session work as on
+Herdr. An OMP running in a Tern pane opens in native Chat with Send, Steer,
+Stop and approvals, through OMP's own Herdline extension. When the socket
+cannot be reached, Herdline falls back to the `tern` command on the host: the
+terminal is then a snapshot refreshed within a moment of input, and a pane
+keeps the size Tern gave it.
 
-Herdline drives Tern only through the `tern` command-line tool installed on
-your host. Tern is made by Stencil; Herdline is an independent project, not
+Herdline drives Tern through the daemon's local socket (over SSH) and the
+`tern` command-line tool installed on your host. Tern is made by Stencil; Herdline is an independent project, not
 affiliated with or endorsed by Stencil.
 
 ## Status

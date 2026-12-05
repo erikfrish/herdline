@@ -6,18 +6,28 @@
 //! open as a hint that something changed. Every verb lives in [`host`], so
 //! the transport can be swapped without touching the rest.
 //!
-//! A Tern session is a workspace, a tab a tab, a block a pane. Panes are
-//! drawn from `capture --ansi` snapshots, polled only while the app says a
-//! terminal is on screen ([`Core::set_visible`]), and fast for a moment
-//! after input. Chat reads an omp pane's session file and sends through
-//! omp's own ingress endpoint, as on herdr-core. Focus and zoom are the
-//! phone's own and never touch the desktop window. A pane keeps the size
-//! Tern gave it: the CLI has no way to size one from a client.
+//! A Tern session is a workspace, a tab a tab, a block a pane. Where the
+//! host's daemon socket can be reached over the route's SSH session (a
+//! `direct-streamlocal` channel, or a `python3` relay on hosts that forbid
+//! forwarding), the panes on screen are live: each is a connection speaking
+//! the daemon's own protocol ([`wire`], [`stream`]), a snapshot followed by the
+//! pane's raw output fed to a libghostty terminal, and the phone's own
+//! columns and rows are the pane's size. Otherwise, and for any pane without
+//! a ready connection, panes are drawn from `capture --ansi` snapshots polled
+//! only while the app says a terminal is on screen ([`Core::set_visible`]), and
+//! fast for a moment after input; there a pane keeps the size Tern gave it.
+//! The pump logs which transport a link uses. Chat reads an omp pane's session
+//! file and sends through omp's own ingress endpoint, as on herdr-core. Focus
+//! and zoom are the phone's own and never touch the desktop window.
 
 mod host;
+mod live;
 mod model;
 mod pump;
+mod snapshot;
+mod stream;
 mod view;
+mod wire;
 
 pub(crate) use host::FIND;
 pub use host::{LocalRunner, Runner};
@@ -91,7 +101,13 @@ pub(crate) enum Command {
         pane: Option<String>,
         events: Vec<ClientPaneInputEvent>,
     },
-    Resize((u16, u16)),
+    /// The phone's grid in cells, and one cell in pixels.
+    Resize((u16, u16), (u32, u32)),
+    /// A tap or a wheel step at a cell of `pane`, for a live pane to take.
+    Touch {
+        pane: String,
+        events: Vec<ClientPaneInputEvent>,
+    },
     Visible(bool),
     Theme(Theme),
     Liveness,
@@ -172,9 +188,11 @@ fn read_lines(mut stream: UnixStream, to: Sender<Incoming>) -> Result<()> {
 }
 
 /// What this backend can do, by capability key: `null` when it can, else
-/// the reason code the UI shows. Focus and zoom are the phone's own; a pane
-/// keeps the size Tern gave it, and Tern has no pane names apart from its tabs.
-pub fn capabilities() -> Value {
+/// the reason code the UI shows. Focus and zoom are the phone's own; Tern has
+/// no pane names apart from its tabs. `live` is whether the panes are spoken
+/// to over the daemon's protocol, which is the only way to size one: over
+/// the CLI a pane keeps the size Tern gave it.
+pub fn capabilities(live: bool) -> Value {
     const KEYS: [&str; 22] = [
         "workspace.create",
         "workspace.rename",
@@ -203,7 +221,8 @@ pub fn capabilities() -> Value {
     for key in KEYS {
         let reason = match key {
             "herdr.setup" => Some("core_managed"),
-            "pane.rename" | "terminal.resize" => Some(UNSUPPORTED),
+            "pane.rename" => Some(UNSUPPORTED),
+            "terminal.resize" if !live => Some(UNSUPPORTED),
             _ => None,
         };
         out.insert(key.to_owned(), reason.map_or(Value::Null, Value::from));
@@ -392,7 +411,10 @@ impl Core {
 
     pub fn resize(&self, options: ConnectOptions) -> Result<()> {
         let size = options.surface_size;
-        self.send(Command::Resize((size.cols.max(1), size.rows.max(1))))
+        self.send(Command::Resize(
+            (size.cols.max(1), size.rows.max(1)),
+            (options.cell_width_px, options.cell_height_px),
+        ))
     }
 
     /// Queue one of the Kotlin app's methods; its answer arrives as a
@@ -687,17 +709,14 @@ impl Core {
         Ok(delivery::refused(Refusal::SteerExpired))
     }
 
-    /// A tap or a scroll: Tern's CLI has no scrollback to move and the
-    /// snapshot has no pointer, so there is nothing to do.
-    pub fn touch(
-        &self,
-        _pane: &str,
-        _kind: Touch,
-        _column: u16,
-        _row: u16,
-        _lines: u16,
-    ) -> Result<()> {
-        Ok(())
+    /// A tap or a scroll step. Over the daemon's protocol they reach the
+    /// program as mouse events, which it reads when it asked for the mouse; the
+    /// CLI has no scrollback to move and no pointer, so there it does nothing.
+    pub fn touch(&self, pane: &str, kind: Touch, column: u16, row: u16, lines: u16) -> Result<()> {
+        self.send(Command::Touch {
+            pane: pane.to_owned(),
+            events: input::touch(kind, column, row, lines),
+        })
     }
 
     /// The programs the host can start in a new tab: omp with Chat's
@@ -929,6 +948,9 @@ impl Drop for Core {
     }
 }
 
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod live_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests;

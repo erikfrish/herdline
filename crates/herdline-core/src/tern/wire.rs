@@ -1,0 +1,381 @@
+//! The session daemon's socket protocol: a `u32` little-endian length, then
+//! one protobuf message whose only field is the message type and whose value
+//! is the message itself. Only what the live terminal needs is spoken, and
+//! type 28 (which stops a daemon) has no builder here and never will.
+
+use crate::{Error, Result};
+use std::io::{ErrorKind, Read};
+
+/// The protocol level this client speaks and the daemon must report.
+pub(super) const LEVEL: u64 = 67;
+/// A viewer that gets live output and holds no exclusive claim on a pane.
+pub(super) const KIND_VIEWER: u64 = 1;
+/// The most a frame may carry (the daemon's own chunks stop at 1 MiB).
+const FRAME_LIMIT: usize = 64 << 20;
+
+/// Client to daemon message types.
+mod to {
+    pub const HELLO: u32 = 1;
+    pub const INPUT: u32 = 3;
+    pub const RESIZE: u32 = 4;
+    pub const ACTIVE: u32 = 9;
+    pub const SEND_KEY: u32 = 18;
+    pub const SEND_MOUSE: u32 = 19;
+    pub const PASTE: u32 = 20;
+    pub const SUBSCRIBE_EVENTS: u32 = 21;
+    pub const SUBSCRIBE: u32 = 59;
+    pub const ACK: u32 = 75;
+}
+
+/// Daemon to client message types.
+mod from {
+    pub const WELCOME: u32 = 1;
+    pub const SNAPSHOT: u32 = 2;
+    pub const OUTPUT: u32 = 4;
+    pub const EVENT: u32 = 16;
+    pub const SNAPSHOT_END: u32 = 31;
+    pub const TOKEN: u32 = 47;
+    pub const STATUS: u32 = 48;
+}
+
+/// The `pane_resized` event's number in an event push, and its mask bit.
+const EVENT_PANE_RESIZED: u32 = 4;
+pub(super) const MASK_PANE_RESIZED: u64 = 1 << (EVENT_PANE_RESIZED - 1);
+
+// ---- protobuf -------------------------------------------------------------
+
+fn put_varint(buf: &mut Vec<u8>, mut value: u64) {
+    while value >= 0x80 {
+        buf.push((value & 0x7f) as u8 | 0x80);
+        value >>= 7;
+    }
+    buf.push(value as u8);
+}
+
+/// A varint field; zero is left out, as proto3 does.
+fn put_num(buf: &mut Vec<u8>, field: u32, value: u64) {
+    if value != 0 {
+        put_varint(buf, u64::from(field) << 3);
+        put_varint(buf, value);
+    }
+}
+
+fn put_bytes(buf: &mut Vec<u8>, field: u32, bytes: &[u8]) {
+    put_varint(buf, u64::from(field) << 3 | 2);
+    put_varint(buf, bytes.len() as u64);
+    buf.extend_from_slice(bytes);
+}
+
+/// What one field of a message holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Value<'a> {
+    Varint(u64),
+    Bytes(&'a [u8]),
+    /// A fixed32 or fixed64.
+    Fixed(u64),
+}
+
+fn varint(buf: &[u8], pos: &mut usize) -> Result<u64> {
+    let mut value = 0u64;
+    for shift in (0..64).step_by(7) {
+        let byte = *buf.get(*pos).ok_or_else(|| bad("a varint is cut off"))?;
+        *pos += 1;
+        value |= u64::from(byte & 0x7f) << shift;
+        if byte & 0x80 == 0 {
+            return Ok(value);
+        }
+    }
+    Err(bad("a varint is too long"))
+}
+
+pub(super) fn bad(what: &str) -> Error {
+    Error::TernProtocol(what.to_owned())
+}
+
+/// The fields of a message, in order; a repeated field appears once per value.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Fields<'a>(Vec<(u32, Value<'a>)>);
+
+impl<'a> Fields<'a> {
+    pub(super) fn parse(buf: &'a [u8]) -> Result<Self> {
+        let mut fields = Vec::with_capacity(8);
+        let mut pos = 0;
+        while pos < buf.len() {
+            let key = varint(buf, &mut pos)?;
+            let number = u32::try_from(key >> 3).map_err(|_| bad("a field number is too big"))?;
+            let value = match key & 7 {
+                0 => Value::Varint(varint(buf, &mut pos)?),
+                1 => Value::Fixed(u64::from_le_bytes(take(buf, &mut pos)?)),
+                5 => Value::Fixed(u64::from(u32::from_le_bytes(take(buf, &mut pos)?))),
+                2 => {
+                    let len = usize::try_from(varint(buf, &mut pos)?)
+                        .map_err(|_| bad("a field is too long"))?;
+                    let end = pos
+                        .checked_add(len)
+                        .filter(|end| *end <= buf.len())
+                        .ok_or_else(|| bad("a field runs past its message"))?;
+                    let bytes = &buf[pos..end];
+                    pos = end;
+                    Value::Bytes(bytes)
+                }
+                _ => return Err(bad("a field has an unknown wire type")),
+            };
+            fields.push((number, value));
+        }
+        Ok(Self(fields))
+    }
+
+    /// The number of the first field: a frame's message type.
+    #[cfg(test)]
+    pub(super) fn first_field(&self) -> u32 {
+        self.0.first().map_or(0, |(number, _)| *number)
+    }
+
+    pub(super) fn num(&self, field: u32) -> Option<u64> {
+        self.0.iter().find_map(|(number, value)| match value {
+            Value::Varint(value) | Value::Fixed(value) if *number == field => Some(*value),
+            _ => None,
+        })
+    }
+
+    pub(super) fn bytes(&self, field: u32) -> Option<&'a [u8]> {
+        self.0.iter().find_map(|(number, value)| match value {
+            Value::Bytes(bytes) if *number == field => Some(*bytes),
+            _ => None,
+        })
+    }
+
+    pub(super) fn message(&self, field: u32) -> Result<Option<Fields<'a>>> {
+        self.bytes(field).map(Fields::parse).transpose()
+    }
+}
+
+fn take<const N: usize>(buf: &[u8], pos: &mut usize) -> Result<[u8; N]> {
+    let end = pos
+        .checked_add(N)
+        .filter(|end| *end <= buf.len())
+        .ok_or_else(|| bad("a fixed field is cut off"))?;
+    let mut out = [0; N];
+    out.copy_from_slice(&buf[*pos..end]);
+    *pos = end;
+    Ok(out)
+}
+
+/// The packed varints of a field, as the daemon writes lists of ids and tab stops.
+pub(super) fn packed(buf: &[u8]) -> Result<Vec<u64>> {
+    let mut pos = 0;
+    let mut out = Vec::new();
+    while pos < buf.len() {
+        out.push(varint(buf, &mut pos)?);
+    }
+    Ok(out)
+}
+
+// ---- frames ---------------------------------------------------------------
+
+/// Read one frame's message. `Ok(None)` is the peer closing between frames.
+pub(super) fn read_frame(from: &mut impl Read) -> Result<Option<Vec<u8>>> {
+    let mut len = [0u8; 4];
+    match from.read_exact(&mut len) {
+        Ok(()) => {}
+        Err(error) if error.kind() == ErrorKind::UnexpectedEof => return Ok(None),
+        Err(error) => return Err(error.into()),
+    }
+    let len = u32::from_le_bytes(len) as usize;
+    if len > FRAME_LIMIT {
+        return Err(bad("a frame is far larger than the daemon sends"));
+    }
+    let mut body = vec![0; len];
+    from.read_exact(&mut body)?;
+    Ok(Some(body))
+}
+
+/// Append one frame: `kind` holding what `fill` writes.
+fn frame(buf: &mut Vec<u8>, kind: u32, fill: impl FnOnce(&mut Vec<u8>)) {
+    let mut inner = Vec::new();
+    fill(&mut inner);
+    let mut envelope = Vec::with_capacity(inner.len() + 8);
+    put_bytes(&mut envelope, kind, &inner);
+    buf.extend_from_slice(&(envelope.len() as u32).to_le_bytes());
+    buf.extend_from_slice(&envelope);
+}
+
+// ---- client to daemon -----------------------------------------------------
+
+pub(super) fn hello(buf: &mut Vec<u8>) {
+    frame(buf, to::HELLO, |m| {
+        put_num(m, 1, LEVEL);
+        put_num(m, 3, KIND_VIEWER);
+    });
+}
+
+/// Ask for a pane's snapshot and live output; `token` is the daemon's
+/// instance token, which it does not check but a client echoes.
+pub(super) fn subscribe(buf: &mut Vec<u8>, pane: u64, token: u64) {
+    frame(buf, to::SUBSCRIBE, |m| {
+        put_num(m, 1, pane);
+        put_num(m, 2, token);
+    });
+}
+
+/// Give back the credit of what was received. Unacked output stops the daemon.
+pub(super) fn ack(buf: &mut Vec<u8>, pane: u64, cost: u64) {
+    frame(buf, to::ACK, |m| {
+        put_num(m, 1, pane);
+        put_num(m, 2, cost);
+    });
+}
+
+pub(super) fn input(buf: &mut Vec<u8>, pane: u64, bytes: &[u8]) {
+    frame(buf, to::INPUT, |m| {
+        put_num(m, 1, pane);
+        put_bytes(m, 2, bytes);
+    });
+}
+
+pub(super) fn paste(buf: &mut Vec<u8>, pane: u64, text: &str) {
+    frame(buf, to::PASTE, |m| {
+        put_num(m, 1, pane);
+        put_bytes(m, 2, text.as_bytes());
+    });
+}
+
+/// A key by name (`Enter`, `Up`, `F5`, or one character) with Tern's modifier
+/// bits (shift 1, alt 2, ctrl 4, meta 8): the daemon encodes it for the
+/// pane's keyboard mode.
+pub(super) fn send_key(buf: &mut Vec<u8>, pane: u64, key: &str, modifiers: u8) {
+    frame(buf, to::SEND_KEY, |m| {
+        put_num(m, 1, pane);
+        put_bytes(m, 2, key.as_bytes());
+        put_num(m, 3, u64::from(modifiers));
+    });
+}
+
+/// What a mouse message does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum MouseAction {
+    Press = 1,
+    Release = 2,
+    Move = 3,
+}
+
+/// A mouse event at a 0-based cell. Buttons: 1 left, 2 middle, 3 right,
+/// 4 and 5 wheel up and down, 6 and 7 wheel left and right.
+pub(super) fn send_mouse(
+    buf: &mut Vec<u8>,
+    pane: u64,
+    action: MouseAction,
+    button: u8,
+    column: u16,
+    row: u16,
+    modifiers: u8,
+) {
+    frame(buf, to::SEND_MOUSE, |m| {
+        put_num(m, 1, pane);
+        put_num(m, 2, action as u64);
+        put_num(m, 3, u64::from(button));
+        put_num(m, 4, u64::from(column));
+        put_num(m, 5, u64::from(row));
+        put_num(m, 6, u64::from(modifiers));
+    });
+}
+
+/// Size the pane to `cols` x `rows`. The daemon keeps one size per client and
+/// applies the one of whoever was last [`active`]; nothing is answered.
+pub(super) fn resize(buf: &mut Vec<u8>, pane: u64, cols: u16, rows: u16, cell: (u32, u32)) {
+    frame(buf, to::RESIZE, |m| {
+        put_num(m, 1, pane);
+        put_num(m, 2, u64::from(cols));
+        put_num(m, 3, u64::from(rows));
+        put_num(m, 4, u64::from(cell.0) * u64::from(cols));
+        put_num(m, 5, u64::from(cell.1) * u64::from(rows));
+    });
+}
+
+/// "This client is the one in use": the PTY takes this client's size.
+pub(super) fn active(buf: &mut Vec<u8>) {
+    frame(buf, to::ACTIVE, |_| {});
+}
+
+pub(super) fn subscribe_events(buf: &mut Vec<u8>, mask: u64) {
+    frame(buf, to::SUBSCRIBE_EVENTS, |m| put_num(m, 1, mask));
+}
+
+// ---- daemon to client -----------------------------------------------------
+
+/// One message from the daemon, borrowing the frame it was read from.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum In<'a> {
+    Welcome {
+        /// The daemon's protocol level.
+        level: u64,
+    },
+    Token(u64),
+    /// A pane's whole screen; `body` is read by [`super::snapshot`].
+    Snapshot {
+        pane: u64,
+        body: &'a [u8],
+    },
+    SnapshotEnd(u64),
+    Status {
+        pane: u64,
+        /// Another window holds the pane, or there is no such pane: no stream follows.
+        refused: bool,
+        /// The last output sequence the snapshot already contains.
+        floor: u64,
+    },
+    Output {
+        pane: u64,
+        data: &'a [u8],
+        /// This chunk's number, per pane; `0` on a credit marker.
+        seq: u64,
+        /// What to acknowledge: the chunk's cost, or the snapshot's marker cost.
+        credit: u64,
+    },
+    PaneResized {
+        pane: u64,
+        cols: u16,
+        rows: u16,
+    },
+    /// Any other message; ignoring what is not understood is the protocol's rule.
+    Other(u32),
+}
+
+pub(super) fn decode(frame: &[u8]) -> Result<In<'_>> {
+    let envelope = Fields::parse(frame)?;
+    let Some((kind, Value::Bytes(body))) = envelope.0.first().copied() else {
+        return Err(bad("a frame has no message"));
+    };
+    let m = Fields::parse(body)?;
+    Ok(match kind {
+        from::WELCOME => In::Welcome {
+            level: m.num(7).unwrap_or(0),
+        },
+        from::TOKEN => In::Token(m.num(1).unwrap_or(0)),
+        from::SNAPSHOT => In::Snapshot {
+            pane: m.num(1).unwrap_or(0),
+            body,
+        },
+        from::SNAPSHOT_END => In::SnapshotEnd(m.num(1).unwrap_or(0)),
+        from::STATUS => In::Status {
+            pane: m.num(1).unwrap_or(0),
+            refused: m.num(5) == Some(1),
+            floor: m.num(2).unwrap_or(0),
+        },
+        from::OUTPUT => In::Output {
+            pane: m.num(1).unwrap_or(0),
+            data: m.bytes(2).unwrap_or_default(),
+            seq: m.num(3).unwrap_or(0),
+            credit: m.num(6).or_else(|| m.num(4)).unwrap_or(0),
+        },
+        from::EVENT => match m.message(EVENT_PANE_RESIZED)? {
+            Some(resized) => In::PaneResized {
+                pane: resized.num(1).unwrap_or(0),
+                cols: u16::try_from(resized.num(2).unwrap_or(0)).unwrap_or(0),
+                rows: u16::try_from(resized.num(3).unwrap_or(0)).unwrap_or(0),
+            },
+            None => In::Other(kind),
+        },
+        other => In::Other(other),
+    })
+}

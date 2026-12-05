@@ -18,6 +18,7 @@ use herdr_client::{
 };
 use std::{
     collections::{HashMap, HashSet},
+    os::unix::net::UnixStream,
     time::Duration,
 };
 
@@ -34,6 +35,13 @@ pub trait Runner: Send + Sync {
     /// Run `command` under `sh -c`, keeping the last `limit` bytes of its
     /// output. Blocks for at most `timeout`.
     fn run(&self, command: String, timeout: Duration, limit: usize) -> Result<Output>;
+
+    /// A byte stream to the Unix socket at `path` on the host, which is
+    /// where the session daemon speaks its own protocol. A runner with no way
+    /// to open one says so, and the backend stays on the CLI.
+    fn connect_socket(&self, _path: &str) -> Result<UnixStream> {
+        Err(Error::InvalidRequest("no socket on this runner"))
+    }
 }
 
 impl Runner for Exec {
@@ -43,6 +51,12 @@ impl Runner for Exec {
 
     fn run(&self, command: String, timeout: Duration, limit: usize) -> Result<Output> {
         Exec::run(self, command, timeout, limit)
+    }
+
+    fn connect_socket(&self, path: &str) -> Result<UnixStream> {
+        let (stream, route) = Exec::connect_socket(self, path)?;
+        tracing::info!(?route, "tern daemon socket reached");
+        Ok(stream)
     }
 }
 
@@ -115,6 +129,19 @@ pub fn inspect(runner: &dyn Runner) -> Result<(String, Inspect)> {
     let inspect = serde_json::from_str(json)
         .map_err(|error| Error::TernProtocol(format!("inspect is not readable: {error}")))?;
     Ok((token, inspect))
+}
+
+/// The daemon's socket on the host, as the CLI finds it (`$TERN_DAEMON_SOCKET`,
+/// else `$XDG_RUNTIME_DIR/tern/daemon.sock`); `None` unless it is a socket.
+pub fn socket(runner: &dyn Runner) -> Result<Option<String>> {
+    let command = script(
+        r#"s=${TERN_DAEMON_SOCKET:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/tern/daemon.sock}; [ -S "$s" ] && printf '%s\n' "$s""#,
+    );
+    let output = runner.run(command, WAIT, 4096)?;
+    Ok((output.exit_status == Some(0))
+        .then(|| text(&output).lines().last().map(str::to_owned))
+        .flatten()
+        .filter(|path| path.starts_with('/')))
 }
 
 /// Ids are numbers; anything else never reaches a shell.
@@ -540,6 +567,8 @@ pub struct LocalRunner {
     /// A program (and arguments) that runs the command line, as the lab's
     /// `enter.sh` does; `None` runs `/bin/sh -c` directly.
     pub wrapper: Option<Vec<String>>,
+    /// Never offer the daemon's socket, so the backend runs on the CLI alone.
+    pub no_socket: bool,
 }
 
 impl LocalRunner {
@@ -561,6 +590,14 @@ impl LocalRunner {
 }
 
 impl Runner for LocalRunner {
+    /// The lab's daemon socket is a path on this machine, wrapper or not.
+    fn connect_socket(&self, path: &str) -> Result<UnixStream> {
+        if self.no_socket {
+            return Err(Error::InvalidRequest("no socket on this runner"));
+        }
+        Ok(UnixStream::connect(path)?)
+    }
+
     fn run(&self, command: String, timeout: Duration, limit: usize) -> Result<Output> {
         let mut child = self
             .command(&format!("({command}) 2>&1"))

@@ -36,4 +36,5 @@ S=$("$T" split "$AB" right --json | python3 -c 'import json,sys; print(json.load
 sleep 3
 T_CARGO=${CARGO_HOME:-$HOME/.local/share/mobile-trials/tools/cargo}
 export PATH="$HOME/.rustup/toolchains/1.96.1-x86_64-unknown-linux-gnu/bin:$T_CARGO/bin:$PATH" CARGO_NET_OFFLINE=true
-HERDLINE_TERN_LAB_ENTER="$L/enter.sh" cargo test --offline -p herdline-core --test tern_lab -- --nocapture
+# One test at a time: the live-pane tests make their own `hl-` sessions, which the mapping test would count.
+HERDLINE_TERN_LAB_ENTER="$L/enter.sh" cargo test --offline -p herdline-core --test tern_lab -- --nocapture --test-threads=1
