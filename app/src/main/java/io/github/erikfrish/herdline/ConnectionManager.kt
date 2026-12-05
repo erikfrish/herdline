@@ -5,6 +5,7 @@ import io.github.erikfrish.herdline.core.Connection
 import io.github.erikfrish.herdline.core.HerdrSetup
 import io.github.erikfrish.herdline.core.Native
 import io.github.erikfrish.herdline.core.Routes
+import io.github.erikfrish.herdline.data.Backend
 import io.github.erikfrish.herdline.data.Keychain
 import io.github.erikfrish.herdline.data.Node
 import io.github.erikfrish.herdline.data.NodeStore
@@ -207,6 +208,36 @@ class ConnectionManager(
             if (!setup.succeeded) return@launch connection.setupFailed(setup)
             withContext(Dispatchers.Main) {
                 // Leaving the screen meanwhile disconnects; then there is nothing to resume.
+                if (_connections.value[node.id] === connection) reconnect(current, passwords, dark, remember)
+            }
+        }
+    }
+
+    /**
+     * Start [node]'s server on its host (herdr-core's core or Tern's daemon),
+     * only because the user asked, then reconnect. The node's connection
+     * shows the progress and any failure, as setting Herdr up does.
+     */
+    fun startServer(node: Node, passwords: Map<String, String>, dark: Boolean, remember: Boolean = false) {
+        val connection = _connections.value[node.id] ?: return
+        val current = nodes.get(node.id) ?: node
+        val server = when (current.backend) {
+            Backend.Tern -> "tern"
+            Backend.HerdrCore -> "herdr-core"
+            else -> return
+        }
+        connection.settingUp()
+        scope.launch(Dispatchers.IO) {
+            val document = routeDocument(current, passwords, dark, remember).getOrElse {
+                return@launch connection.setupFailed(HerdrSetup(null, it.message.orEmpty()))
+            }
+            val start = try {
+                HerdrSetup.parse(Native.startServer(document, server))
+            } catch (e: IOException) {
+                HerdrSetup(null, e.message.orEmpty())
+            }
+            if (!start.succeeded) return@launch connection.setupFailed(start)
+            withContext(Dispatchers.Main) {
                 if (_connections.value[node.id] === connection) reconnect(current, passwords, dark, remember)
             }
         }

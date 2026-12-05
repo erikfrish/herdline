@@ -20,7 +20,7 @@
 //! file and sends through omp's own ingress endpoint, as on herdr-core. Focus
 //! and zoom are the phone's own and never touch the desktop window.
 
-mod host;
+pub(crate) mod host;
 mod live;
 mod model;
 mod pump;
@@ -240,6 +240,9 @@ pub(crate) enum Command {
     Visible(bool),
     Theme(Theme),
     Liveness,
+    /// A pane's foreground changed behind the listing's back (a restart's new
+    /// omp under the same title): read it again with the next listing, now.
+    Reread(String),
     Disconnect,
 }
 
@@ -578,17 +581,21 @@ impl Core {
     }
 
     /// The confirmed omp instance in `pane`: the session file Tern reports
-    /// for it, once the file exists.
+    /// for it, once the host confirmed it (written or not yet).
     fn instance(&self, pane: &str) -> Option<transcript::Core> {
         lock(&self.shared.index).instances.get(pane).cloned()
     }
 
     /// The instance as the host proves it now: the same omp process in the
-    /// pane's foreground, on the same session file.
+    /// pane's foreground, on the same session file. One that is not (omp
+    /// restarted in the pane, under the same title) has the pane read again.
     fn current_identity(&self, pane: &str) -> Option<transcript::Identity> {
         let core = self.instance(pane)?;
-        let current = transcript::tern_instance(&self.exec().ok()?, &core).ok()??;
-        (current == core.identity).then_some(current)
+        let current = transcript::tern_instance(&self.exec().ok()?, &core).ok()?;
+        if current.as_ref() != Some(&core.identity) {
+            self.reread(pane);
+        }
+        current.filter(|current| *current == core.identity)
     }
 
     fn check_instance(
@@ -604,7 +611,13 @@ impl Core {
         let exec = self.exec()?;
         let request: transcript::Request = serde_json::from_str(request)?;
         let core = self.instance(&request.pane).ok_or(Error::NoTranscript)?;
-        let response = transcript::fetch(&exec, transcript::BackendSource::Tern(&core), &request)?;
+        let response = transcript::fetch(&exec, transcript::BackendSource::Tern(&core), &request)
+            .inspect_err(|error| {
+                // The pane no longer runs that omp: the next listing names the one it runs.
+                if matches!(error, Error::PaneGone) {
+                    self.reread(&request.pane);
+                }
+            })?;
         Ok(serde_json::to_string(&response)?)
     }
 
@@ -1119,10 +1132,19 @@ impl Core {
         // started keeps the screen they chose.
         let classic = lock(&self.shared.classic).contains(pane);
         let line = launch_line(classic, path("runtime"), &restart::command_line(&argv));
-        if host::run_line(&*runner, pane, &line).is_err() || !back(false, RESTART_START_WAIT) {
+        let started =
+            host::run_line(&*runner, pane, &line).is_ok() && back(false, RESTART_START_WAIT);
+        // The new omp has another pid under the same title: Chat follows it at once.
+        self.reread(pane);
+        if !started {
             return refused(Reason::DidNotStart);
         }
         Ok(Reply::Ok { fresh }.json())
+    }
+
+    /// Read `pane`'s foreground again with a listing now.
+    fn reread(&self, pane: &str) {
+        let _ = self.commands.try_send(Command::Reread(pane.to_owned()));
     }
 
     /// Whether the host says `file` is not there; a host that cannot be asked says nothing.

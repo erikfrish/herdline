@@ -18,6 +18,7 @@ mod error;
 mod herdr_config;
 pub mod herdr_core;
 pub mod herdr_setup;
+pub mod server_start;
 mod hold;
 mod host_assets;
 mod ingress;

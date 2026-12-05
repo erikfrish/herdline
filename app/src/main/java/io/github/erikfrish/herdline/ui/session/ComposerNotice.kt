@@ -66,13 +66,14 @@ internal sealed interface RestartPhase {
 
 /**
  * Whether the quiet restart line is offered in ordinary Chat on OMP or Pi: an idle
- * one whose endpoint lacks the hooks, or one whose hook stayed on the session
- * OMP rolled out of (hooks before that fix never followed it); a busy restart
- * is refused in its own words.
+ * one whose endpoint lacks the hooks or has none at all (Tern reads an OMP started
+ * without Herdline's hook: a restart loads it), or one whose hook stayed on the
+ * session OMP rolled out of (hooks before that fix never followed it); a busy
+ * restart is refused in its own words.
  */
 internal fun olderHookOffer(reading: Boolean, agent: String?, probe: IngressProbe?, status: AgentStatus?): Boolean =
     reading && (agent.equals("omp", ignoreCase = true) || agent.equals("pi", ignoreCase = true)) && when (probe) {
-        is IngressProbe.Unsupported -> status == AgentStatus.Idle || status == AgentStatus.Done
+        is IngressProbe.Unsupported, IngressProbe.Absent -> status == AgentStatus.Idle || status == AgentStatus.Done
         is IngressProbe.Unusable -> probe.reason == SESSION_MOVED
         else -> false
     }

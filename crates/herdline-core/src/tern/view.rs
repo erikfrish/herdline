@@ -23,8 +23,8 @@ pub struct Focus {
     pub zoomed: HashMap<String, String>,
 }
 
-/// Why Chat cannot read a pane: omp has not reported a session file that exists yet,
-/// or the pane runs no omp.
+/// Why Chat cannot read a pane: it runs no omp, or the host did not confirm the
+/// session file omp reports (outside omp's roots, or a header naming another session).
 pub const CHAT_OFF: &str = "identity_unknown";
 /// Output within this long counts as recent activity.
 const ACTIVE_MS: u64 = 3000;
@@ -152,7 +152,7 @@ pub struct Input<'a> {
     pub inspect: &'a Inspect,
     /// The foreground process of each pane the host was asked about.
     pub foreground: &'a HashMap<String, Option<Process>>,
-    /// omp session files that exist on the host.
+    /// omp session files the host confirmed for Chat: written with their id, or not yet.
     pub omp_files: &'a HashSet<String>,
     /// The poll at which each pane's status last changed.
     pub seqs: &'a HashMap<String, u64>,

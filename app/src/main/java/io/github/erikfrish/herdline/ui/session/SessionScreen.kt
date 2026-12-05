@@ -380,6 +380,11 @@ fun SessionScreen(
         }
     }
 
+    fun startServer() {
+        val needed = app.passwordsToAsk(app.nodes.get(node.id) ?: node)
+        if (needed.isEmpty()) app.startServer(node, emptyMap(), dark) else askPasswords = needed
+    }
+
     // Automatic password fallback: a typed rejection of an implicit device
     // key asks for that hop's password once — a saved one retries at once
     // with no dialog. Cancel, or a wrong password, never reopens on its own.
@@ -1432,7 +1437,11 @@ fun SessionScreen(
                             } else null
                             AndroidView(
                                 // TerminalView fills its canvas with drawColor; unclipped it would paint over the header.
-                                modifier = Modifier.fillMaxSize().clipToBounds().testTag("terminal"),
+                                // Before the session's mode is known it is laid out but not drawn: a pane that opens in
+                                // Chat never shows its terminal on the way in. A retained or remembered look draws it.
+                                modifier = Modifier.fillMaxSize().clipToBounds()
+                                    .alpha(if (ready || retained != null || look?.chat == false) 1f else 0f)
+                                    .testTag("terminal"),
                                 factory = { ctx ->
                                     TerminalView(ctx).also { view ->
                                         view.fontSizeSp = app.settings.settings.value.fontSize
@@ -1559,10 +1568,13 @@ fun SessionScreen(
                         var shownChatPane by remember { mutableStateOf(chatSurface) }
                         if (chatSurface != null) shownChatPane = chatSurface
                         // A fade only (graphicsLayer alpha): no size, focus or scroll change, and with
-                        // animator scale 0 Compose's motion scale makes both ends instant.
+                        // animator scale 0 Compose's motion scale makes both ends instant. The first Chat of a
+                        // screen appears at once: fading it in would show the terminal beneath on the way in.
+                        var chatSeen by remember(connection) { mutableStateOf(false) }
+                        if (chatSurface != null) SideEffect { chatSeen = true }
                         androidx.compose.animation.AnimatedVisibility(
                             visible = chatSurface != null,
-                            enter = fadeIn(tween(150, easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f))),
+                            enter = if (chatSeen) fadeIn(tween(150, easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f))) else EnterTransition.None,
                             exit = fadeOut(tween(100)),
                         ) {
                             val leaving = transition.targetState != EnterExitState.Visible
@@ -1609,7 +1621,8 @@ fun SessionScreen(
                         // terminal, one the core is still starting) says so, never blank. Only while connected,
                         // and before the outage strip in source order: off the link, Not connected and its
                         // Retry are what the user needs, and the card's tap-eating surface would cover them.
-                        if (state is Connection.State.Connected) paneUnsupported?.let { reason ->
+                        // Only once the mode is known: before it, a pane that opens in Chat would flash this card.
+                        if (state is Connection.State.Connected && (ready || retained != null)) paneUnsupported?.let { reason ->
                             // The ⋮ menu's rule: the pane of a split closes alone, a tab's only pane closes with its tab.
                             val record = desktopRecord
                             val split = record != null && (view?.panes?.count { it.tab == record.tab } ?: 0) > 1
@@ -1679,11 +1692,16 @@ fun SessionScreen(
                                 }
                             }
                         }
+                        val hostEmpty = state is Connection.State.Connected && view?.let { it.panes.isEmpty() && it.workspaces.isEmpty() } == true
                         // A live terminal not yet drawn or held by this phone says it waits, and offers no typing.
-                        if (!chatMode && !noRoom && paneUnsupported == null && view != null &&
+                        if (!chatMode && !noRoom && paneUnsupported == null && view != null && !hostEmpty &&
                             state is Connection.State.Connected && readiness == TerminalReadiness.Waiting
                         ) {
                             TerminalWaitingPill()
+                        }
+                        // Nothing runs on the host yet (a server just started): say so and offer the first session.
+                        if (hostEmpty) {
+                            EmptyHost(accent) { prompt = Prompt.NewWorkspace(null) }
                         }
                         if (!lostLive) {
                             // A password host signs in with its saved password, which never enters the
@@ -1706,6 +1724,7 @@ fun SessionScreen(
                                     retry()
                                 },
                                 onSetup = ::setupHerdr,
+                                onStartServer = ::startServer,
                                 core = node.backend == Backend.HerdrCore,
                                 onLeave = { onMenu(false) },
                             )

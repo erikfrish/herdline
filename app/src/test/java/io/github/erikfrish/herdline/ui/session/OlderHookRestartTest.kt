@@ -36,7 +36,9 @@ class OlderHookRestartTest {
         assertFalse(olderHookOffer(false, "omp", unsupported, AgentStatus.Idle))
         assertTrue(olderHookOffer(true, "pi", unsupported, AgentStatus.Idle))
         assertFalse(olderHookOffer(true, "claude", unsupported, AgentStatus.Idle))
-        assertFalse(olderHookOffer(true, "omp", IngressProbe.Absent, AgentStatus.Idle))
+        // No endpoint at all (an OMP started without Herdline's hook, which Tern still reads): a restart loads it.
+        assertTrue(olderHookOffer(true, "omp", IngressProbe.Absent, AgentStatus.Idle))
+        assertFalse(olderHookOffer(true, "omp", IngressProbe.Absent, AgentStatus.Working))
         assertFalse(olderHookOffer(true, "omp", null, AgentStatus.Idle))
         // A hook left on the session OMP rolled out of: offered even mid-turn, the restart itself refuses a busy OMP.
         assertTrue(olderHookOffer(true, "omp", IngressProbe.Unusable(SESSION_MOVED), AgentStatus.Working))

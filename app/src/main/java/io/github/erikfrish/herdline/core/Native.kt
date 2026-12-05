@@ -36,6 +36,13 @@ object Native {
      */
     external fun setupHerdr(configJson: String): String
 
+    /**
+     * Starts [server] ("herdr-core" or "tern") on the route document's last
+     * host and returns `{"exit_status": …, "output": …}`. Blocks up to a
+     * minute; throws when the host cannot be reached.
+     */
+    external fun startServer(configJson: String, server: String): String
+
     /** `{"private": …, "info": {algorithm, fingerprint, comment, public}}`; throws when unreadable. */
     external fun importKey(text: String, passphrase: String?): String
 

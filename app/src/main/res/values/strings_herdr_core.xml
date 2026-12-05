@@ -9,7 +9,7 @@
     <string name="hc_reason_terminal_finished">The program in this pane has ended, so there is nothing to type into. Close the pane, or open a new tab.</string>
     <string name="hc_reason_terminal_starting">herdr-core has not started this pane’s program yet. Typing turns on once it runs.</string>
     <string name="hc_reason_unsupported_backend">Not supported by this host’s server type, so nothing was done.</string>
-    <string name="tern_reason_not_running">No Tern session daemon is running on the host. Start Tern there, then reconnect.</string>
+    <string name="tern_reason_not_running">The host is reachable, but Tern’s session daemon isn’t running there.</string>
     <string name="host_state_no_tern">Tern not found</string>
     <string name="tern_missing_title">No Tern on the host</string>
     <string name="tern_missing_text">No tern command was found on this host.\n\nInstall Tern on the host yourself, then tap Reconnect. Herdline does not install it.</string>
@@ -48,4 +48,7 @@
     <string name="hc_chat_hint_installed">Chat is installed. Restart the session to load it.</string>
     <string name="hc_chat_hint_close">Close</string>
     <string name="agent_starting">Starting the program in the new tab… Typing turns on once it runs.</string>
+    <string name="start_server_tern">Start Tern on the host</string>
+    <string name="empty_host_title">Nothing is open on this host</string>
+    <string name="empty_host_text">Start a session to get a shell or an agent here.</string>
 </resources>

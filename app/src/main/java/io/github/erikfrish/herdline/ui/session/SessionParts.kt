@@ -656,6 +656,8 @@ internal fun StateCard(
     onSignIn: () -> Unit,
     onTrust: (Connection.State.UntrustedHostKey) -> Unit,
     onSetup: () -> Unit,
+    /** Start the node's server on the host (Tern's daemon when none runs), then reconnect. */
+    onStartServer: () -> Unit,
     /** The node runs herdr-core: the user installs and updates it on the host; no Install or Update here. */
     core: Boolean,
     onLeave: () -> Unit,
@@ -760,6 +762,17 @@ internal fun StateCard(
                     modifier = Modifier.fillMaxWidth().testTag("session:setup_herdr"),
                 )
             }
+            // SSH reached the host and its server is not running: one tap starts it there, then reconnects.
+            val startable = state is Connection.State.Disconnected && state.reason == Connection.State.Disconnected.TERN_NOT_RUNNING
+            if (startable) {
+                GlassButton(
+                    stringResource(R.string.start_server_tern),
+                    onClick = onStartServer,
+                    primary = true,
+                    accent = accent,
+                    modifier = Modifier.fillMaxWidth().testTag("session:start_server"),
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
                 GlassButton(stringResource(R.string.nodes), onClick = onLeave, modifier = Modifier.weight(1f))
                 val (label, action) = when (state) {
@@ -774,7 +787,7 @@ internal fun StateCard(
                 GlassButton(
                     label,
                     onClick = action,
-                    primary = setupLabel == null,
+                    primary = setupLabel == null && !startable,
                     accent = if (warning) MaterialTheme.colorScheme.error else accent,
                     modifier = Modifier.weight(1.4f).testTag("session:primary_action"),
                 )

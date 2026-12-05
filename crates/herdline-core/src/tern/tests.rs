@@ -233,7 +233,7 @@ fn the_foreground_program_names_the_agent_and_gives_the_cwd() {
 }
 
 #[test]
-fn an_omp_session_file_is_reported_only_once_it_exists() {
+fn an_omp_session_file_is_reported_only_once_the_host_confirmed_it() {
     let file = inspect()
         .panes
         .iter()
@@ -443,42 +443,54 @@ pub(super) fn wait_for(
     panic!("no {what}");
 }
 
-/// An omp pane whose reported session file exists on the host reads as Chat: the pane's
-/// `chat` is absent (not a reason), the agent is omp and the instance is the one Chat reads.
+/// An omp pane reads as Chat once the host confirms the session file Tern reports for
+/// it: written with a header naming its id, or not written yet, as omp leaves a session
+/// nothing was said in. The pane's `chat` is then absent (not a reason), the agent is
+/// omp and the instance is the one Chat reads. A file outside omp's roots is not read.
 #[test]
-fn an_omp_pane_with_an_existing_session_file_opens_chat() {
-    let host = Host::new();
-    let file = host
-        .path()
-        .join("2026-12-04T14-41-17-636Z_01a24180-9d44-77fd-8ca2-c799db996059.jsonl");
-    std::fs::write(&file, "{}\n").unwrap();
-    let listing = read("inspect.json").replace(
-        "/home/user/lab/home/.omp/agent/sessions/--tmp-herdline-lab-labhost-work--/2026-12-04T14-41-17-636Z_01a24180-9d44-77fd-8ca2-c799db996059.jsonl",
-        &file.display().to_string(),
-    );
-    std::fs::write(host.path().join("inspect.json"), listing).unwrap();
-    let core = Core::connect_with(
-        Arc::new(host.runner()),
-        lines(&host),
-        session::options(80, 24, 9, 18),
-        Theme::DARK,
-    )
-    .unwrap();
-    wait_for(&core, "snapshot", |e| matches!(e, UiEvent::Snapshot));
-    let view: Value = serde_json::from_str(&core.take_view().unwrap()).unwrap();
-    let omp = pane(&view, OMP);
-    assert_eq!(omp["chat"], Value::Null, "{omp}");
-    assert_eq!(omp["tern"]["omp_session_file"], file.display().to_string());
-    assert!(
-        view["agents"]
+fn an_omp_pane_opens_chat_on_its_session_written_or_not_yet() {
+    const ID: &str = "01a24180-9d44-77fd-8ca2-c799db996059";
+    let name = format!("2026-12-04T14-41-17-636Z_{ID}.jsonl");
+    let opens = |place: &str, header: Option<&str>| -> Value {
+        let host = Host::new();
+        let dir = host.path().join(place);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(&name);
+        if let Some(header) = header {
+            std::fs::write(&file, header).unwrap();
+        }
+        let listing = read("inspect.json").replace(
+            &format!("/home/user/lab/home/.omp/agent/sessions/--tmp-herdline-lab-labhost-work--/{name}"),
+            &file.display().to_string(),
+        );
+        std::fs::write(host.path().join("inspect.json"), listing).unwrap();
+        let core = connected(&host);
+        let view: Value = serde_json::from_str(&core.take_view().unwrap()).unwrap();
+        core.disconnect();
+        let omp = pane(&view, OMP).clone();
+        let agent = view["agents"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|a| a["pane"] == OMP && a["agent"] == "omp")
-    );
-    // A pane that runs no omp stays Terminal, with the reason.
-    assert_eq!(pane(&view, "55834574851")["chat"], "identity_unknown");
-    core.disconnect();
+            .any(|a| a["pane"] == OMP && a["agent"] == "omp");
+        assert!(agent, "{view}");
+        // A pane that runs no omp stays Terminal, with the reason.
+        assert_eq!(pane(&view, SHELL_PANE)["chat"], "identity_unknown");
+        json!({"chat": omp["chat"], "file": omp["tern"]["omp_session_file"], "path": file.display().to_string()})
+    };
+    let sessions = ".omp/agent/sessions/-tmp";
+    let header = format!("{{\"type\":\"session\",\"id\":\"{ID}\"}}\n");
+    for written in [Some(header.as_str()), None] {
+        let seen = opens(sessions, written);
+        assert_eq!(seen["chat"], Value::Null, "{written:?}: {seen}");
+        assert_eq!(seen["file"], seen["path"]);
+    }
+    // Outside omp's session roots, or a header naming another session: Terminal.
+    let elsewhere = opens("elsewhere", Some(&header));
+    assert_eq!(elsewhere["chat"], "identity_unknown");
+    assert_eq!(elsewhere["file"], Value::Null);
+    let other = opens(sessions, Some("{\"type\":\"session\",\"id\":\"other\"}\n"));
+    assert_eq!(other["chat"], "identity_unknown");
 }
 
 #[test]

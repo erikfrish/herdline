@@ -237,25 +237,53 @@ pub fn captures(runner: &dyn Runner, ids: &[String]) -> Result<HashMap<String, S
         .collect())
 }
 
-/// The files of `paths` that exist on the host.
-pub fn existing(runner: &dyn Runner, paths: &[String]) -> Result<HashSet<String>> {
-    if paths.is_empty() {
+/// The omp session files of `claims` (file, the session id its name
+/// carries, omp's argv, which picks its profile and so its roots) that Chat
+/// may read, in one command: confined to omp's session roots with a header
+/// naming that id, or not written yet, exactly as herdr-core checks a hook's
+/// claim ([`crate::herdr_core::identity::verify_command`]). omp names its
+/// file at start and writes it with the first turn, so a session nothing was
+/// said in yet is a live, empty Chat whose first prompt goes through its
+/// ingress.
+pub fn readable_sessions(
+    runner: &dyn Runner,
+    claims: &[(String, String, Vec<String>)],
+) -> Result<HashSet<String>> {
+    if claims.is_empty() {
         return Ok(HashSet::new());
     }
-    let list = paths
+    let mut body = format!(
+        "hl_resolver=$(cat <<'HERDLINE_RESOLVE'\n{}\nHERDLINE_RESOLVE\n)\nhome=$(realpath -- \"$HOME\") || exit 0\n",
+        crate::transcript::RESOLVER
+    );
+    for (at, (file, id, argv)) in claims.iter().enumerate() {
+        let argv = serde_json::to_string(argv).unwrap_or_else(|_| "[]".to_owned());
+        body.push_str(&format!(
+            "printf '%s\\n' \"$hl_resolver\" | python3 - --core-verify omp {} {} {} \"$home\" >/dev/null 2>&1; printf '{MARK}%s\\n%s\\n' {at} \"$?\"\n",
+            shell_quote(file),
+            shell_quote(id),
+            shell_quote(&argv),
+        ));
+    }
+    let output = runner.run(sh(&body), WAIT, INSPECT_LIMIT)?;
+    let found = sections(&output);
+    Ok(claims
         .iter()
-        .filter(|path| !path.contains(char::is_control))
-        .map(|path| shell_quote(path))
-        .collect::<Vec<_>>()
-        .join(" ");
-    let output = runner.run(
-        sh(&format!(
-            r#"for f in {list}; do [ -f "$f" ] && printf '%s\n' "$f"; done; true"#
-        )),
-        WAIT,
-        INSPECT_LIMIT,
-    )?;
-    Ok(text(&output).lines().map(str::to_owned).collect())
+        .enumerate()
+        .filter(|(at, _)| {
+            found
+                .get(&at.to_string())
+                .and_then(|code| code.trim().parse::<u32>().ok())
+                .is_some_and(|code| {
+                    matches!(
+                        crate::herdr_core::identity::verdict(Some(code)),
+                        crate::herdr_core::identity::Verdict::Confirmed
+                            | crate::herdr_core::identity::Verdict::Pending
+                    )
+                })
+        })
+        .map(|(_, (file, ..))| file.clone())
+        .collect())
 }
 
 /// One step of input to a pane, as `tern send` takes it.

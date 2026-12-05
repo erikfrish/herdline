@@ -72,6 +72,17 @@ struct Signature {
     program: Option<String>,
     title: Option<String>,
     exited: Option<i64>,
+    /// omp moving to another session file is often another omp process.
+    omp_session_file: Option<String>,
+}
+
+/// The session id in an omp session file's name (`<time>_<id>.jsonl`).
+fn session_of(file: &str) -> Option<&str> {
+    file.rsplit('/')
+        .next()
+        .and_then(|name| name.strip_suffix(".jsonl"))
+        .and_then(|name| name.rsplit_once('_').map(|(_, id)| id))
+        .filter(|id| crate::transcript::session_id(id))
 }
 
 struct Screen {
@@ -571,6 +582,7 @@ impl Pump {
                 program: info.program.clone(),
                 title: info.title.clone(),
                 exited: info.exited,
+                omp_session_file: info.omp_session_file.clone(),
             };
             match self.foreground.get(id) {
                 Some((held, _)) if *held == signature => {}
@@ -591,16 +603,27 @@ impl Pump {
                 self.foreground.insert(id, (signature, process));
             }
         }
-        // omp reports its session file before it has created it.
-        let unknown: Vec<String> = inspect
+        // Sessions Chat may read, checked once per file on the host. omp names its file
+        // at start and writes it only with the first turn: an unwritten one counts too.
+        let unknown: Vec<(String, String, Vec<String>)> = inspect
             .panes
             .iter()
-            .filter_map(|info| info.omp_session_file.clone())
-            .filter(|file| !self.omp_files.contains(file))
+            .filter(|info| info.exited.is_none())
+            .filter_map(|info| {
+                let file = info.omp_session_file.as_deref()?;
+                if self.omp_files.contains(file) {
+                    return None;
+                }
+                let (_, Some(process)) = self.foreground.get(&info.pane.0)? else {
+                    return None;
+                };
+                (host::base(&process.name) == "omp").then_some(())?;
+                Some((file.to_owned(), session_of(file)?.to_owned(), process.argv.clone()))
+            })
             .collect();
         if !unknown.is_empty() {
             self.omp_files
-                .extend(host::existing(&*self.runner, &unknown)?);
+                .extend(host::readable_sessions(&*self.runner, &unknown)?);
         }
         self.inspect = inspect;
         self.publish();
@@ -642,13 +665,7 @@ impl Pump {
             }) else {
                 continue;
             };
-            let Some(session_id) = file
-                .rsplit('/')
-                .next()
-                .and_then(|name| name.strip_suffix(".jsonl"))
-                .and_then(|name| name.rsplit_once('_').map(|(_, id)| id))
-                .filter(|id| crate::transcript::session_id(id))
-            else {
+            let Some(session_id) = session_of(file) else {
                 continue;
             };
             let Ok(pid) = u32::try_from(process.pid) else {
@@ -1070,6 +1087,11 @@ impl Pump {
                 }
             }
             Command::Liveness => {
+                self.next_poll = Instant::now();
+                self.last_poll = Instant::now() - MIN_GAP;
+            }
+            Command::Reread(pane) => {
+                self.foreground.remove(&pane);
                 self.next_poll = Instant::now();
                 self.last_poll = Instant::now() - MIN_GAP;
             }

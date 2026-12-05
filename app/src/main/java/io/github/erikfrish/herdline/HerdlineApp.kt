@@ -155,6 +155,9 @@ class HerdlineApp : Application() {
     fun setupHerdr(node: Node, passwords: Map<String, String>, dark: Boolean, remember: Boolean = false) =
         connectionManager.setupHerdr(node, passwords, dark, remember)
 
+    fun startServer(node: Node, passwords: Map<String, String>, dark: Boolean, remember: Boolean = false) =
+        connectionManager.startServer(node, passwords, dark, remember)
+
     fun passwordsToAsk(node: Node): List<Node> = connectionManager.passwordsToAsk(node)
 
     companion object {

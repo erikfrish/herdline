@@ -207,6 +207,27 @@ pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_setupHerdr<
     .resolve::<ThrowIo>()
 }
 
+/// Start `server` ("herdr-core" or "tern") on the last host of the route
+/// document; returns `{"exit_status": …, "output": …}`. Blocks up to a
+/// minute: never call it on the main thread.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_startServer<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    config_json: JString<'local>,
+    server: JString<'local>,
+) -> JString<'local> {
+    env.with_env(|env| -> Result<_> {
+        let json = Zeroizing::new(string(env, &config_json)?);
+        let name = string(env, &server)?;
+        let server = herdline_core::server_start::Server::parse(&name)
+            .ok_or(Error::InvalidRequest("server"))?;
+        let outcome = herdline_core::server_start::run(config::parse(&json)?.route, server)?;
+        Ok(env.new_string(outcome.to_json())?)
+    })
+    .resolve::<ThrowIo>()
+}
+
 /// Import key text; returns `{"private": …, "info": KeyInfo}`, the private
 /// key decrypted for storage.
 #[unsafe(no_mangle)]
