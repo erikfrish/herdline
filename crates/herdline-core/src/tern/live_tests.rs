@@ -3,6 +3,7 @@
 //! conversation's state machine.
 
 use super::{
+    live::{Scroll, history},
     snapshot,
     stream::{self, Event, PaneStream, Size},
     wire::{self, In},
@@ -148,7 +149,9 @@ fn recorded_daemon_messages_decode() {
         In::Status {
             pane: 3,
             refused: false,
-            floor: 3
+            floor: 3,
+            lines: 0,
+            epoch: 0,
         }
     );
     // The snapshot's credit marker carries no sequence number.
@@ -186,7 +189,9 @@ fn recorded_daemon_messages_decode() {
         In::Status {
             pane: 3,
             refused: true,
-            floor: 0
+            floor: 0,
+            lines: 0,
+            epoch: 0,
         }
     );
     assert_eq!(
@@ -430,6 +435,8 @@ fn live(imposed: Option<Size>) -> (PaneStream, Vec<u8>) {
                 pane: PANE,
                 refused: false,
                 floor: 0,
+                lines: 0,
+                epoch: 0,
             },
             &mut out,
         )
@@ -514,6 +521,8 @@ fn output_the_snapshot_already_holds_is_acknowledged_and_dropped() {
                 pane: PANE,
                 refused: false,
                 floor: 5,
+                lines: 0,
+                epoch: 0,
             },
             &mut out,
         )
@@ -574,6 +583,8 @@ fn a_snapshot_on_a_live_pane_replaces_the_screen() {
                 pane: PANE,
                 refused: false,
                 floor: 1,
+                lines: 0,
+                epoch: 0,
             },
             &mut out,
         )
@@ -596,6 +607,8 @@ fn a_refused_pane_is_reported_and_not_live() {
                 pane: PANE,
                 refused: true,
                 floor: 0,
+                lines: 0,
+                epoch: 0,
             },
             &mut out,
         )
@@ -1052,4 +1065,174 @@ mod backend {
         assert_eq!(capabilities["terminal.resize"], "unsupported_backend");
         core.disconnect();
     }
+}
+
+// ---- scrollback pages --------------------------------------------------------
+
+/// A page the daemon sent for `seq 1 500` on an 80x24 pane (`rec.py` style
+/// recordings): asked at line 300 it holds lines 257..=300.
+fn page_reply(name: &str) -> Vec<u8> {
+    let message = hex(std::fs::read_to_string(dir().join(name)).unwrap().trim());
+    // Type 3 holding the message: key, length varint, body.
+    let mut envelope = vec![0x1a];
+    let mut len = message.len();
+    while len >= 0x80 {
+        envelope.push((len & 0x7f) as u8 | 0x80);
+        len >>= 7;
+    }
+    envelope.push(len as u8);
+    envelope.extend(message);
+    envelope
+}
+
+fn texts(rows: &[Vec<snapshot::Run>]) -> Vec<String> {
+    rows.iter()
+        .map(|runs| {
+            runs.iter()
+                .map(|run| run.text.replace('\0', " "))
+                .collect::<String>()
+                .trim_end()
+                .to_owned()
+        })
+        .collect()
+}
+
+#[test]
+fn a_scrollback_page_inflates_to_the_lines_it_starts_at() {
+    let frame = page_reply("page300.reply");
+    let In::Page { pane, start, rows } = wire::decode(&frame).unwrap() else {
+        panic!("not a page");
+    };
+    assert_eq!((pane != 0, start), (true, 256));
+    let rows = snapshot::page(&rows).unwrap();
+    let lines = texts(&rows);
+    // Lines 257..=300 of `seq 1 500` (the 23 lines still on screen are not history).
+    assert_eq!(lines.len(), 44);
+    assert_eq!(lines.first().unwrap(), "257");
+    assert_eq!(lines.last().unwrap(), "300");
+}
+
+#[test]
+fn a_sealed_page_is_a_whole_128_lines_and_the_first_starts_at_zero() {
+    let frame = page_reply("page128.reply");
+    let In::Page { start, rows, .. } = wire::decode(&frame).unwrap() else {
+        panic!("not a page");
+    };
+    assert_eq!(start, 0);
+    let lines = texts(&snapshot::page(&rows).unwrap());
+    assert_eq!(
+        (lines.len(), lines[0].as_str(), lines[127].as_str()),
+        (128, "1", "128")
+    );
+}
+
+#[test]
+fn a_page_is_delivered_only_to_a_live_pane_and_asked_by_line() {
+    let (mut machine, _) = live(None);
+    let mut out = Vec::new();
+    let frame = page_reply("page300.reply");
+    let In::Page { start, rows, .. } = wire::decode(&frame).unwrap() else {
+        panic!("not a page");
+    };
+    // The recording is of another pane: its messages are ignored here.
+    let other = In::Page {
+        pane: PANE + 1,
+        start,
+        rows: rows.clone(),
+    };
+    assert_eq!(machine.on(other, &mut out).unwrap(), Event::Nothing);
+    let mine = In::Page {
+        pane: PANE,
+        start,
+        rows,
+    };
+    let event = machine.on(mine, &mut out).unwrap();
+    let Event::Page { start, rows } = event else {
+        panic!("{event:?}");
+    };
+    assert_eq!((start, rows.len()), (256, 44));
+    assert!(out.is_empty());
+    // C→S 60 {1 pane, 2 line}.
+    wire::scrollback(&mut out, 3, 300, 2);
+    assert_eq!(kinds(&out), [60]);
+    let sent = wire::Fields::parse(&out[4..])
+        .unwrap()
+        .message(60)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (sent.num(1), sent.num(2), sent.num(4)),
+        (Some(3), Some(300), Some(2))
+    );
+}
+
+#[test]
+fn the_status_tells_how_many_lines_of_history_the_pane_holds() {
+    let mut machine = PaneStream::new(PANE, None);
+    let mut out = Vec::new();
+    machine.on(In::Welcome { level: 67 }, &mut out).unwrap();
+    machine.on(In::Token(TOKEN), &mut out).unwrap();
+    let body = snapshot_body();
+    machine
+        .on(
+            In::Snapshot {
+                pane: PANE,
+                body: &body,
+            },
+            &mut out,
+        )
+        .unwrap();
+    let status = In::Status {
+        pane: PANE,
+        refused: false,
+        floor: 0,
+        lines: 477,
+        epoch: 2,
+    };
+    assert_eq!(
+        machine.on(status, &mut out).unwrap(),
+        Event::Lines {
+            total: 477,
+            epoch: 2
+        }
+    );
+}
+
+#[test]
+fn history_lines_are_drawn_above_the_live_screen_whole_rows_at_a_time() {
+    let frame = page_reply("page300.reply");
+    let In::Page { start, rows, .. } = wire::decode(&frame).unwrap() else {
+        panic!("not a page");
+    };
+    let rows = snapshot::page(&rows).unwrap();
+    let mut screen = terminal(20, 5);
+    screen.vt_write(b"live 1\r\nlive 2");
+    let live_frame = frame_of(&screen);
+    let mut reader = Reader::new().unwrap();
+    // Use the page we hold: pretend the pane holds 302 lines, so the view starts at line 299.
+    let mut scroll = Scroll {
+        offset: 3,
+        total: 302,
+        epoch: 0,
+        fresh: true,
+        pages: std::collections::BTreeMap::new(),
+        asked: std::collections::HashSet::new(),
+    };
+    scroll.pages.insert(start, rows);
+    let merged = history(&mut reader, &Theme::DARK, &scroll, &live_frame).unwrap();
+    let row_text = |frame: &RenderFrame, y: u16| {
+        frame
+            .runs
+            .iter()
+            .filter(|run| run.row == y)
+            .map(|run| run.text.as_str())
+            .collect::<String>()
+            .replace(' ', "")
+    };
+    // Only line 300 (0-based 299) of the three is held; 300 and 301 are not: blank rows.
+    assert_eq!(row_text(&merged, 0).trim(), "300");
+    assert_eq!(row_text(&merged, 3), "live1");
+    assert_eq!(row_text(&merged, 4), "live2");
+    assert_eq!(merged.rows, 5);
+    assert!(!merged.cursor.visible);
 }

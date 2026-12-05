@@ -8,7 +8,8 @@ import kotlin.math.min
 
 /**
  * Where [TerminalView] draws a frame's row 0, in px from the view's top: the
- * frame's bottom on the view's bottom while it is taller than the view. The
+ * frame's bottom at the view's bottom, rounded to whole cut rows so the top
+ * row starts whole, while it is taller than the view. The
  * native core recomputes it with the same arithmetic (`visible::view_offset_at`,
  * with no hidden rows and no bottom clip, which the app always reports) before
  * it trusts a viewport, so the two must stay identical.
@@ -20,7 +21,9 @@ import kotlin.math.min
  * rows, never past row 0 nor below the anchor.
  */
 internal fun viewOffset(viewHeightPx: Int, cellPx: Float, frameRows: Int, cursorRow: Int? = null): Float {
-    val anchor = min(0f, viewHeightPx - frameRows * cellPx)
+    // Whole rows are cut, so the top row never starts half-hidden (Sol #12).
+    val cut = max(0f, ceil((frameRows * cellPx - viewHeightPx - EDGE_SLACK_PX) / cellPx))
+    val anchor = if (cut == 0f) 0f else -cut * cellPx
     return if (cursorRow == null) anchor else max(anchor, -cursorRow * cellPx)
 }
 

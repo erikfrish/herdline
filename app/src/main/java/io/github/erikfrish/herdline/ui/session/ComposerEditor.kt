@@ -839,7 +839,8 @@ internal fun Editor(
         focusAsk = focusAsk,
         noticeLine = noticeLine(notice).takeIf { fit.twoRow },
         fieldHint = fieldHint(
-            offline = binding == Binding.Offline,
+            // Only a lost link says "offline": a session still entering (not ready) has no check either.
+            offline = binding == Binding.Offline && state !is Connection.State.Connected,
             working = face != SlotFace.Send || outbox?.takeIf { reading }?.of(key.pane)?.workingFooter?.takeIf { !it.stopping } != null,
             queues = face == SlotFace.Queue,
         ),

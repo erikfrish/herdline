@@ -34,6 +34,11 @@ class DrawnRowsTest {
         // A held grid two rows taller than the view: its top two rows are cut.
         assertEquals(-2f * cell, viewOffset(8 * cell.toInt(), cell, 10))
         assertEquals(0f, viewOffset(12 * cell.toInt(), cell, 10))
+        // A view that is not a whole number of rows still starts on a whole row.
+        for (tenths in 0..9) {
+            val offset = viewOffset((8 * cell + cell * tenths / 10).toInt(), cell, 10)
+            assertEquals(0f, offset / cell - Math.round(offset / cell), 0.001f)
+        }
     }
 
     @Test
@@ -52,7 +57,8 @@ class DrawnRowsTest {
         // Already whole under the bottom anchor: the anchor stays.
         assertEquals(-2f * cell, viewOffset(8 * cell.toInt(), cell, 10, cursorRow = 2))
         assertEquals(-2f * cell, viewOffset(8 * cell.toInt(), cell, 10, cursorRow = 9))
-        assertEquals(-1.5f * cell, viewOffset((8.5f * cell).toInt(), cell, 10, cursorRow = 2))
+        // Eight and a half rows: whole rows are cut, never a half-cut top row.
+        assertEquals(-2f * cell, viewOffset((8.5f * cell).toInt(), cell, 10, cursorRow = 2))
         // No cursor shown: the anchor.
         assertEquals(-2f * cell, viewOffset(8 * cell.toInt(), cell, 10, cursorRow = null))
         // A frame no taller than the view: from the top, wherever the cursor.

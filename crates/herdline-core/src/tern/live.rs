@@ -6,15 +6,16 @@
 
 use super::{
     Runner,
+    snapshot::{self, Run},
     stream::{self, Event, PaneStream, Size, Wire},
     wire,
 };
 use crate::{render::RenderFrame, screen::Reader, theme::Theme};
 use crossbeam_channel::{Receiver, Sender, bounded};
-use herdr_client::protocol::ClientPaneInputEvent;
+use herdr_client::protocol::{ClientMouseKind, ClientPaneInputEvent};
 use libghostty_vt::{Terminal, terminal::Options};
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap, HashSet},
     io::Write,
     os::unix::net::UnixStream,
     sync::Arc,
@@ -40,6 +41,36 @@ const RESUBSCRIBES: u32 = 20;
 /// While the phone shows no terminal, panes stay connected this long.
 const IDLE: Duration = Duration::from_secs(30);
 
+/// A pane scrolled back into the daemon's history. The view's top is line
+/// `total - offset` of the document `history ++ screen`.
+pub(super) struct Scroll {
+    /// Lines above the live screen's top row the view is scrolled by.
+    pub offset: u64,
+    /// Lines of history the pane held at its last snapshot; the view is
+    /// only drawn once a snapshot has told it (`fresh`).
+    pub total: u64,
+    pub epoch: u64,
+    pub fresh: bool,
+    /// Pages received, by the 0-based line each starts at.
+    pub pages: BTreeMap<u64, Vec<Vec<Run>>>,
+    /// Lines a page was already asked for, so a line no page holds is not
+    /// asked for again.
+    pub asked: HashSet<u64>,
+}
+
+impl Scroll {
+    fn line(&self, at: u64) -> Option<&Vec<Run>> {
+        let (start, rows) = self.pages.range(..=at).next_back()?;
+        rows.get(usize::try_from(at - start).ok()?)
+    }
+
+    /// The lines of history in view in a screen of `rows` rows.
+    fn shown(&self, rows: u64) -> std::ops::Range<u64> {
+        let top = self.total.saturating_sub(self.offset);
+        top..top + rows.min(self.offset)
+    }
+}
+
 struct LivePane {
     id: u64,
     conn: u64,
@@ -52,9 +83,28 @@ struct LivePane {
     /// The program in the pane reads the mouse, and which screen it draws on.
     mouse: bool,
     alternate: bool,
+    scroll: Option<Scroll>,
 }
 
 impl LivePane {
+    /// Ask for the page of the lowest line in view that is not here. A page
+    /// reply holds the lines from its page start up to the asked line, so the
+    /// highest missing line brings the most; its arrival asks for what is left.
+    fn want(&mut self, rows: u16, out: &mut Vec<u8>) {
+        let Some(scroll) = self.scroll.as_mut().filter(|scroll| scroll.fresh) else {
+            return;
+        };
+        let missing = scroll
+            .shown(u64::from(rows))
+            .rev()
+            .find(|at| scroll.line(*at).is_none());
+        if let Some(at) = missing
+            && scroll.asked.insert(at)
+        {
+            wire::scrollback(out, self.id, at + 1, scroll.epoch);
+        }
+    }
+
     /// Write `bytes`; false when the connection cannot take them.
     fn send(&mut self, bytes: &[u8]) -> bool {
         if bytes.is_empty() {
@@ -123,6 +173,13 @@ impl Live {
     /// `pane` is drawn from its own live terminal: the CLI need not read it.
     pub(super) fn ready(&self, pane: &str) -> bool {
         self.panes.get(pane).is_some_and(LivePane::ready)
+    }
+
+    /// Whether `pane` is scrolled back into its history.
+    pub(super) fn scrolled(&self, pane: &str) -> bool {
+        self.panes
+            .get(pane)
+            .is_some_and(|live| live.scroll.as_ref().is_some_and(|scroll| scroll.fresh))
     }
 
     /// Whether the program in `pane` reads the mouse, and whether it is on the alternate screen.
@@ -194,6 +251,7 @@ impl Live {
                     asks: 0,
                     mouse: false,
                     alternate: false,
+                    scroll: None,
                 },
             );
         }
@@ -317,8 +375,13 @@ impl Live {
         }
     }
 
-    /// The frames of the panes whose terminal changed since last asked.
-    pub(super) fn frames(&mut self, reader: &mut Reader) -> Vec<(String, RenderFrame)> {
+    /// The frames of the panes whose terminal changed since last asked. A pane
+    /// scrolled into its history draws the lines in view above the live screen.
+    pub(super) fn frames(
+        &mut self,
+        reader: &mut Reader,
+        theme: &Theme,
+    ) -> Vec<(String, RenderFrame)> {
         let mut out = Vec::new();
         for (id, live) in &mut self.panes {
             if !std::mem::take(&mut live.dirty) {
@@ -327,12 +390,102 @@ impl Live {
             let Some(terminal) = &live.terminal else {
                 continue;
             };
-            match reader.read(terminal) {
-                Ok(frame) => out.push((id.clone(), frame)),
-                Err(error) => tracing::warn!(%error, "tern live screen not read"),
+            let mut frame = match reader.read(terminal) {
+                Ok(frame) => frame,
+                Err(error) => {
+                    tracing::warn!(%error, "tern live screen not read");
+                    continue;
+                }
+            };
+            if let Some(scroll) = live.scroll.as_ref().filter(|scroll| scroll.fresh) {
+                match history(reader, theme, scroll, &frame) {
+                    Ok(merged) => frame = merged,
+                    Err(error) => tracing::warn!(%error, "tern history not drawn"),
+                }
             }
+            out.push((id.clone(), frame));
         }
         out
+    }
+
+    /// Scroll `pane` by the wheel steps in `events` when the program does not
+    /// read the wheel itself; false when it does (or there is no pane), and
+    /// the events are the program's.
+    pub(super) fn scroll(
+        &mut self,
+        pane: &str,
+        events: &[ClientPaneInputEvent],
+        now: Instant,
+    ) -> bool {
+        let Some(live) = self.panes.get_mut(pane).filter(|live| live.ready()) else {
+            return false;
+        };
+        if live.mouse || live.alternate {
+            return false;
+        }
+        let steps: Vec<(bool, u64)> = events
+            .iter()
+            .filter_map(|event| match event {
+                ClientPaneInputEvent::Mouse {
+                    kind: ClientMouseKind::ScrollUp,
+                    lines,
+                    ..
+                } => Some((true, u64::from(*lines).max(1))),
+                ClientPaneInputEvent::Mouse {
+                    kind: ClientMouseKind::ScrollDown,
+                    lines,
+                    ..
+                } => Some((false, u64::from(*lines).max(1))),
+                _ => None,
+            })
+            .collect();
+        if steps.is_empty() {
+            return false;
+        }
+        let mut out = Vec::new();
+        for (up, lines) in steps {
+            match (&mut live.scroll, up) {
+                // The pane's line count is only known from a snapshot: ask for a fresh one.
+                (None, true) => {
+                    live.scroll = Some(Scroll {
+                        offset: lines,
+                        total: 0,
+                        epoch: 0,
+                        fresh: false,
+                        pages: BTreeMap::new(),
+                        asked: HashSet::new(),
+                    });
+                    live.asked = now;
+                    live.asks = 0;
+                    live.stream.resync(&mut out);
+                }
+                (None, false) => {}
+                (Some(scroll), up) => {
+                    scroll.offset = if up {
+                        let more = scroll.offset.saturating_add(lines);
+                        if scroll.fresh {
+                            more.min(scroll.total)
+                        } else {
+                            more
+                        }
+                    } else {
+                        scroll.offset.saturating_sub(lines)
+                    };
+                    if scroll.offset == 0 {
+                        live.scroll = None;
+                    }
+                }
+            }
+        }
+        live.dirty = true;
+        let rows = live
+            .terminal
+            .as_ref()
+            .and_then(|t| t.rows().ok())
+            .unwrap_or(0);
+        live.want(rows, &mut out);
+        live.send(&out);
+        true
     }
 
     /// Send `events` to `pane` over its connection; false when it has none ready.
@@ -341,6 +494,13 @@ impl Live {
             return false;
         };
         let mut out = Vec::new();
+        // Typing, a key or a paste brings the live screen back; a tap does not.
+        let typed = events
+            .iter()
+            .any(|event| !matches!(event, ClientPaneInputEvent::Mouse { .. }));
+        if typed && live.scroll.take().is_some() {
+            live.dirty = true;
+        }
         live.stream.reclaim(&mut out);
         stream::input(live.id, events, &mut out);
         live.send(&out)
@@ -385,6 +545,7 @@ fn conn_of(message: &Wire) -> u64 {
 /// Run one frame from the daemon through the pane's conversation and terminal.
 fn frame(live: &mut LivePane, data: &[u8], theme: &Theme, now: Instant) -> Result<(), String> {
     let message = wire::decode(data).map_err(|error| error.to_string())?;
+
     let mut out = Vec::new();
     let event = live
         .stream
@@ -403,6 +564,14 @@ fn frame(live: &mut LivePane, data: &[u8], theme: &Theme, now: Instant) -> Resul
                 .apply(&mut terminal)
                 .map_err(|error| error.to_string())?;
             terminal.vt_write(&painted.vt);
+            // A snapshot at another size (a resize) reflowed the history: start over at the bottom.
+            // One at the same size (asked again while waiting) leaves the view where it is.
+            let resized = live.terminal.as_ref().is_some_and(|held| {
+                (held.cols().ok(), held.rows().ok()) != (Some(painted.cols), Some(painted.rows))
+            });
+            if resized {
+                live.scroll = None;
+            }
             live.terminal = Some(terminal);
             live.asks = 0;
             live.dirty = true;
@@ -419,6 +588,47 @@ fn frame(live: &mut LivePane, data: &[u8], theme: &Theme, now: Instant) -> Resul
             live.stream.resync(&mut out);
         }
         Event::Refused => return Err(HELD.to_owned()),
+        Event::Lines { total, epoch } => {
+            let rows = live
+                .terminal
+                .as_ref()
+                .and_then(|t| t.rows().ok())
+                .unwrap_or(0);
+            if let Some(scroll) = live.scroll.as_mut() {
+                scroll.total = total;
+                if scroll.epoch != epoch {
+                    scroll.pages.clear();
+                    scroll.asked.clear();
+                }
+                scroll.epoch = epoch;
+                scroll.offset = scroll.offset.min(total);
+                scroll.fresh = true;
+                live.dirty = true;
+                if scroll.offset == 0 {
+                    live.scroll = None;
+                }
+                live.want(rows, &mut out);
+            }
+        }
+        Event::Page { start, rows } => {
+            let height = live
+                .terminal
+                .as_ref()
+                .and_then(|t| t.rows().ok())
+                .unwrap_or(0);
+            if let Some(scroll) = live.scroll.as_mut() {
+                // The same page asked at another line comes shorter or longer: keep the longer.
+                if scroll
+                    .pages
+                    .get(&start)
+                    .is_none_or(|held| held.len() < rows.len())
+                {
+                    scroll.pages.insert(start, rows);
+                }
+                live.dirty = true;
+                live.want(height, &mut out);
+            }
+        }
     }
     if let Some(terminal) = &live.terminal {
         live.mouse = terminal.is_mouse_tracking().unwrap_or(false);
@@ -430,4 +640,38 @@ fn frame(live: &mut LivePane, data: &[u8], theme: &Theme, now: Instant) -> Resul
     } else {
         Err("write failed".to_owned())
     }
+}
+
+/// `frame` (the live screen) with the history lines in view drawn above it.
+pub(super) fn history(
+    reader: &mut Reader,
+    theme: &Theme,
+    scroll: &Scroll,
+    frame: &RenderFrame,
+) -> crate::Result<RenderFrame> {
+    let shown = scroll.shown(u64::from(frame.rows));
+    let held = u16::try_from(shown.end - shown.start).unwrap_or(frame.rows);
+    let mut merged = RenderFrame {
+        cursor: crate::render::Cursor::default(),
+        runs: Vec::new(),
+        ..frame.clone()
+    };
+    if held > 0 {
+        let rows: Vec<Option<&Vec<Run>>> = shown.map(|at| scroll.line(at)).collect();
+        let mut terminal = Terminal::new(Options {
+            cols: frame.cols.max(1),
+            rows: held,
+            max_scrollback: 0,
+        })?;
+        theme.apply(&mut terminal)?;
+        let mut vt = String::new();
+        snapshot::lines_vt(&rows, &mut vt);
+        terminal.vt_write(vt.as_bytes());
+        merged.runs = reader.read(&terminal)?.runs;
+    }
+    merged.runs.extend(frame.runs.iter().filter_map(|run| {
+        let row = run.row.checked_add(held)?;
+        (row < frame.rows).then(|| crate::render::Run { row, ..run.clone() })
+    }));
+    Ok(merged)
 }

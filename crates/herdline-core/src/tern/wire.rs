@@ -24,6 +24,7 @@ mod to {
     pub const PASTE: u32 = 20;
     pub const SUBSCRIBE_EVENTS: u32 = 21;
     pub const SUBSCRIBE: u32 = 59;
+    pub const SCROLLBACK: u32 = 60;
     pub const ACK: u32 = 75;
 }
 
@@ -31,6 +32,7 @@ mod to {
 mod from {
     pub const WELCOME: u32 = 1;
     pub const SNAPSHOT: u32 = 2;
+    pub const SCROLLBACK_PAGE: u32 = 3;
     pub const OUTPUT: u32 = 4;
     pub const EVENT: u32 = 16;
     pub const SNAPSHOT_END: u32 = 31;
@@ -145,6 +147,16 @@ impl<'a> Fields<'a> {
         })
     }
 
+    /// Every value of a repeated length-delimited field, in order.
+    pub(super) fn all_bytes(&self, field: u32) -> impl Iterator<Item = &'a [u8]> + '_ {
+        self.0
+            .iter()
+            .filter_map(move |(number, value)| match value {
+                Value::Bytes(bytes) if *number == field => Some(*bytes),
+                _ => None,
+            })
+    }
+
     pub(super) fn message(&self, field: u32) -> Result<Option<Fields<'a>>> {
         self.bytes(field).map(Fields::parse).transpose()
     }
@@ -215,6 +227,20 @@ pub(super) fn subscribe(buf: &mut Vec<u8>, pane: u64, token: u64) {
     frame(buf, to::SUBSCRIBE, |m| {
         put_num(m, 1, pane);
         put_num(m, 2, token);
+    });
+}
+
+/// Ask for the scrollback page that holds line `line` (1-based from the
+/// oldest line), cut at it; a line past the end gets the last page.
+///
+/// `epoch` is the status's scrollback epoch (`S→C 48.6`, 0 while absent): the
+/// daemon answers a page only for the epoch it is at, and otherwise sends a
+/// fresh snapshot instead.
+pub(super) fn scrollback(buf: &mut Vec<u8>, pane: u64, line: u64, epoch: u64) {
+    frame(buf, to::SCROLLBACK, |m| {
+        put_num(m, 1, pane);
+        put_num(m, 2, line);
+        put_num(m, 4, epoch);
     });
 }
 
@@ -323,6 +349,10 @@ pub(super) enum In<'a> {
         refused: bool,
         /// The last output sequence the snapshot already contains.
         floor: u64,
+        /// Lines of scrollback the pane holds.
+        lines: u64,
+        /// The scrollback epoch: it changes when a resize reflows the history.
+        epoch: u64,
     },
     Output {
         pane: u64,
@@ -336,6 +366,12 @@ pub(super) enum In<'a> {
         pane: u64,
         cols: u16,
         rows: u16,
+    },
+    /// A scrollback page: the rows after `start` lines, in the grid row encoding.
+    Page {
+        pane: u64,
+        start: u64,
+        rows: Vec<u8>,
     },
     /// Any other message; ignoring what is not understood is the protocol's rule.
     Other(u32),
@@ -361,12 +397,19 @@ pub(super) fn decode(frame: &[u8]) -> Result<In<'_>> {
             pane: m.num(1).unwrap_or(0),
             refused: m.num(5) == Some(1),
             floor: m.num(2).unwrap_or(0),
+            lines: m.num(3).unwrap_or(0),
+            epoch: m.num(6).unwrap_or(0),
         },
         from::OUTPUT => In::Output {
             pane: m.num(1).unwrap_or(0),
             data: m.bytes(2).unwrap_or_default(),
             seq: m.num(3).unwrap_or(0),
             credit: m.num(6).or_else(|| m.num(4)).unwrap_or(0),
+        },
+        from::SCROLLBACK_PAGE => In::Page {
+            pane: m.num(1).unwrap_or(0),
+            start: m.num(4).unwrap_or(0),
+            rows: inflate(&m)?,
         },
         from::EVENT => match m.message(EVENT_PANE_RESIZED)? {
             Some(resized) => In::PaneResized {
@@ -379,3 +422,24 @@ pub(super) fn decode(frame: &[u8]) -> Result<In<'_>> {
         other => In::Other(other),
     })
 }
+
+/// The rows of a scrollback page: each block is raw deflate, a sealed full
+/// page in field 3 or the open tail in field 5 (its line count, field 4,
+/// is implied by the rows themselves).
+fn inflate(page: &Fields<'_>) -> Result<Vec<u8>> {
+    use std::io::Read as _;
+    let mut out = Vec::new();
+    for block in page.all_bytes(3) {
+        let block = Fields::parse(block)?;
+        for compressed in block.all_bytes(3).chain(block.all_bytes(5)) {
+            flate2::read::DeflateDecoder::new(compressed)
+                .take(PAGE_LIMIT)
+                .read_to_end(&mut out)
+                .map_err(|_| bad("a scrollback page does not inflate"))?;
+        }
+    }
+    Ok(out)
+}
+
+/// The most one block may inflate to.
+const PAGE_LIMIT: u64 = 8 << 20;

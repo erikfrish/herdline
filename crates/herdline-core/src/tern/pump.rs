@@ -497,7 +497,7 @@ impl Pump {
         let Some(live) = self.live.as_mut() else {
             return;
         };
-        let frames = live.frames(&mut self.reader);
+        let frames = live.frames(&mut self.reader, &self.theme);
         if frames.is_empty() {
             return;
         }
@@ -899,7 +899,7 @@ impl Pump {
                     focused: focused.as_deref() == Some(id.as_str()),
                     mouse_reporting,
                     alternate_screen,
-                    scrolled: false,
+                    scrolled: self.live.as_ref().is_some_and(|live| live.scrolled(id)),
                 }
             })
             .collect();
@@ -915,7 +915,7 @@ impl Pump {
                 (
                     id.clone(),
                     PaneScroll {
-                        scrolled: false,
+                        scrolled: self.live.as_ref().is_some_and(|live| live.scrolled(id)),
                         rows: u64::from(rect.height),
                     },
                 )
@@ -1049,7 +1049,11 @@ impl Pump {
                 // A tap or a wheel reaches only a pane with its own connection: the
                 // CLI has no way to scroll, and a tap on a shell means nothing.
                 if let Some(live) = self.live.as_mut() {
-                    live.input(&pane, &events);
+                    if live.scroll(&pane, &events, Instant::now()) {
+                        self.show_live();
+                    } else {
+                        live.input(&pane, &events);
+                    }
                 }
             }
             Command::Visible(visible) => self.show(visible),

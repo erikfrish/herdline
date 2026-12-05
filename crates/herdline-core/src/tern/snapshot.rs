@@ -60,10 +60,11 @@ impl Style {
 }
 
 /// One run of a row: text, and the style it is drawn in.
-struct Run {
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Run {
     style: Style,
     /// One character per cell (wide characters once); NUL for a cell never written.
-    text: String,
+    pub text: String,
 }
 
 fn varint(buf: &[u8], pos: &mut usize) -> Result<u64> {
@@ -131,45 +132,63 @@ fn rows_of(grid: &[u8], rows: usize) -> Result<Vec<Vec<Run>>> {
     let mut pos = 0;
     let mut out = Vec::with_capacity(rows);
     for _ in 0..rows {
-        let header = byte(grid, &mut pos)?;
+        out.push(row_at(grid, &mut pos)?);
+    }
+    Ok(out)
+}
+
+/// Every row `grid` holds: a scrollback page has no row count of its own.
+fn all_rows(grid: &[u8]) -> Result<Vec<Vec<Run>>> {
+    let mut pos = 0;
+    let mut out = Vec::new();
+    while pos < grid.len() {
+        out.push(row_at(grid, &mut pos)?);
+    }
+    Ok(out)
+}
+
+/// The row of `grid` that starts at `pos`.
+fn row_at(grid: &[u8], pos: &mut usize) -> Result<Vec<Run>> {
+    {
+        let header = byte(grid, pos)?;
         // Shell-integration marks come before the column count: one extra byte,
         // and a length-prefixed prompt document (seen on a pane running zsh with Tern's hooks).
         if header & 8 != 0 {
-            byte(grid, &mut pos)?;
+            byte(grid, pos)?;
         }
         if header & 16 != 0 {
-            let len = count(grid, &mut pos)?;
-            slice(grid, &mut pos, len)?;
+            let len = count(grid, pos)?;
+            slice(grid, pos, len)?;
         }
-        let cols = count(grid, &mut pos)?;
+        let cols = count(grid, pos)?;
         let mut runs = Vec::new();
         let (mut seen, mut style) = (0usize, Style::default());
         while seen < cols {
-            let tag = byte(grid, &mut pos)?;
+            let tag = byte(grid, pos)?;
             if tag & 2 != 0 {
-                style = grid_style(grid, &mut pos)?;
+                style = grid_style(grid, pos)?;
             }
             if tag & 4 != 0 {
-                varint(grid, &mut pos)?;
+                varint(grid, pos)?;
             }
             let (cells, text) = if tag & 1 != 0 {
-                let cells = count(grid, &mut pos)?;
-                let len = count(grid, &mut pos)?;
-                let text = String::from_utf8_lossy(slice(grid, &mut pos, len)?).into_owned();
+                let cells = count(grid, pos)?;
+                let len = count(grid, pos)?;
+                let text = String::from_utf8_lossy(slice(grid, pos, len)?).into_owned();
                 (cells, text)
             } else {
-                let cells = count(grid, &mut pos)?;
+                let cells = count(grid, pos)?;
                 let mut text = String::new();
                 for _ in 0..cells {
-                    match byte(grid, &mut pos)? {
-                        1 => text.push(char_of(varint(grid, &mut pos)?)?),
+                    match byte(grid, pos)? {
+                        1 => text.push(char_of(varint(grid, pos)?)?),
                         2 => {
-                            byte(grid, &mut pos)?;
+                            byte(grid, pos)?;
                         }
                         4 | 5 => {
-                            text.push(char_of(varint(grid, &mut pos)?)?);
-                            let len = count(grid, &mut pos)?;
-                            text.push_str(&String::from_utf8_lossy(slice(grid, &mut pos, len)?));
+                            text.push(char_of(varint(grid, pos)?)?);
+                            let len = count(grid, pos)?;
+                            text.push_str(&String::from_utf8_lossy(slice(grid, pos, len)?));
                         }
                         _ => return Err(bad("a grid cell is unknown")),
                     }
@@ -182,9 +201,8 @@ fn rows_of(grid: &[u8], rows: usize) -> Result<Vec<Vec<Run>>> {
             seen += cells;
             runs.push(Run { style, text });
         }
-        out.push(runs);
+        Ok(runs)
     }
-    Ok(out)
 }
 
 /// Paint `rows` at the top-left with autowrap off: each row placed by itself.
@@ -211,6 +229,37 @@ fn paint(rows: &[Vec<Run>], out: &mut String) {
         }
         out.push_str(ESC);
         out.push_str("[0m");
+    }
+}
+
+/// The rows of a scrollback page (`S→C 3`'s inflated rows).
+pub(super) fn page(rows: &[u8]) -> Result<Vec<Vec<Run>>> {
+    all_rows(rows)
+}
+
+/// `rows` as VT text, joined by line breaks: written into a terminal with
+/// autowrap off they fill its rows from the top.
+pub(super) fn lines_vt(rows: &[Option<&Vec<Run>>], out: &mut String) {
+    out.push_str("\x1b[?7l\x1b[?25l");
+    for (at, runs) in rows.iter().enumerate() {
+        if at > 0 {
+            out.push_str("\r\n");
+        }
+        let Some(runs) = runs else { continue };
+        let end = runs
+            .iter()
+            .rposition(|run| !(run.style == Style::default() && blank(&run.text)))
+            .map_or(0, |last| last + 1);
+        let mut pen = Style::default();
+        out.push_str(ESC);
+        out.push_str("[0m");
+        for run in &runs[..end] {
+            if run.style != pen {
+                run.style.sgr(out);
+                pen = run.style;
+            }
+            out.extend(run.text.chars().map(|c| if c == '\0' { ' ' } else { c }));
+        }
     }
 }
 

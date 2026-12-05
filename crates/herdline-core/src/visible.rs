@@ -166,7 +166,8 @@ pub fn drawn_rows(
 }
 
 /// Where TerminalView draws row 0 (its `offsetY`) for no cursor: the
-/// frame's bottom on the view's bottom when it is taller than the view.
+/// frame's bottom at the view's bottom, rounded to a whole cut row so the
+/// top row starts whole, when it is taller than the view.
 /// Retained wire inputs can hide bottom rows above a clip; current Android
 /// reports zero for both.
 #[cfg(test)]
@@ -202,7 +203,12 @@ pub fn view_offset_at(
 ) -> f32 {
     let rows = f32::from(frame_rows);
     if hidden_rows == 0 && clip_bottom_px <= 0.0 {
-        let anchor = (view_height_px - rows * cell_px).min(0.0);
+        // Whole rows are cut, so the top row never starts half-hidden (Sol
+        // #12); the view's bottom may keep a sub-row gap instead.
+        let cut = ((rows * cell_px - view_height_px - EDGE_SLACK_PX) / cell_px)
+            .ceil()
+            .max(0.0);
+        let anchor = -cut * cell_px;
         return cursor_row.map_or(anchor, |row| anchor.max(-f32::from(row) * cell_px));
     }
     let fits = ((view_height_px - clip_bottom_px) / cell_px).floor();

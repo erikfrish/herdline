@@ -133,6 +133,17 @@ fn the_offset_is_terminal_views() {
     assert_eq!(view_offset(rows_px(12), 0.0, 0, CELL_H, 10), 0.0);
     // Output focus: two rows scrolled past the bottom of a view that fits.
     assert_eq!(view_offset(rows_px(10), 0.0, 2, CELL_H, 10), 2.0 * CELL_H);
+    // A view that is not a whole number of rows: whole rows are cut (Sol #12).
+    for tenths in 0..=9 {
+        let height = rows_px(8) + CELL_H * tenths as f32 / 10.0;
+        let offset = view_offset(height, 0.0, 0, CELL_H, 10);
+        assert_eq!(offset % CELL_H, 0.0, "{tenths}/10 row");
+        let bottom = offset + 10.0 * CELL_H;
+        assert!(
+            bottom <= height + 0.01 && bottom > height - CELL_H,
+            "gap under a row"
+        );
+    }
     // A strip over the bottom row's space, nothing hidden: one row up.
     assert_eq!(view_offset(rows_px(10), CELL_H, 0, CELL_H, 10), -CELL_H);
 }
@@ -157,7 +168,8 @@ fn a_cursor_in_the_window_hidden_or_under_output_focus_keeps_the_offset() {
     // Already whole under the bottom anchor: the anchor stays.
     assert_eq!(at(rows_px(8), Some(2)), -2.0 * CELL_H);
     assert_eq!(at(rows_px(8), Some(9)), -2.0 * CELL_H);
-    assert_eq!(at(rows_px(8) + CELL_H / 2.0, Some(2)), -1.5 * CELL_H);
+    // Eight and a half rows: the cut is whole rows, never a half-cut top row.
+    assert_eq!(at(rows_px(8) + CELL_H / 2.0, Some(2)), -2.0 * CELL_H);
     // No cursor shown: the anchor.
     assert_eq!(at(rows_px(8), None), -2.0 * CELL_H);
     // A frame no taller than the view: from the top, wherever the cursor.
