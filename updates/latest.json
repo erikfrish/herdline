@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10234,
-    "versionName": "0.6.180",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.180/herdline-0.6.180.apk",
-    "sha256": "8abbf230cb249cb56cd1e8a0d83c51783e810eb00157d428ede89e2491e9192e",
-    "size": 30321790,
+    "versionCode": 10235,
+    "versionName": "0.6.181",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.181/herdline-0.6.181.apk",
+    "sha256": "0334c9d781c7d745d296d2a97e2b6aa4cf8c283fbdf09647a447c4afc87a2c9c",
+    "size": 30368150,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Scroll up in a live Tern pane to read its history; typing or a key brings you back to the live screen.\n- The terminal no longer starts on a half-cut row at the top.\n- \"Offline · draft kept\" shows only when the connection is really down, not while a session is opening.",
-      "zh": "- 在实时 Tern 窗格中向上滚动即可查看历史；输入或按键会回到实时画面。\n- 终端顶部不再出现被截掉一半的行。\n- “离线 · 草稿已保留”只在连接真正断开时显示，会话打开过程中不再出现。"
+      "en": "- Tern: \"omp\" in a new tab now starts and shows its screen; if it can't start, a message says why.\n- Tern: Restart really restarts omp and Chat comes back with its history.\n- New tab offers one \"omp\" choice; it always comes with Chat, and Terminal is one tap away.\n- Terminal scrolling works again: a drag that starts just below the last row no longer does nothing.\n- The side panel opens only from the screen edge; swipe mid-screen or along the message bar to switch tabs, like in a browser. The system Back gesture is left alone.\n- Chat: subagents and the todo list sit at the end of the conversation and scroll with it instead of floating over it.\n- When Steer waits because the pane is sized for another screen, the notice says so and offers Fit to phone.",
+      "zh": "- Tern：新标签页中的“omp”现在会启动并显示画面；无法启动时会提示原因。\n- Tern：“重启”会真正重启 omp，聊天会带着历史记录恢复。\n- 新标签页只提供一个“omp”选项，始终带聊天，终端一键可达。\n- 终端滚动恢复正常：从最后一行下方开始的拖动不再无效。\n- 侧边栏只从屏幕边缘打开；在屏幕中间或沿消息栏滑动即可切换标签页，就像浏览器一样，不影响系统返回手势。\n- 聊天：子代理和待办列表位于对话末尾，随对话滚动，不再浮在上方。\n- 当 Steer 因窗格尺寸属于另一块屏幕而等待时，提示会说明原因并提供“适配手机”。"
     }
   }
 }
