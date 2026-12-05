@@ -583,7 +583,7 @@ impl Pump {
             "env": {"TERM": "xterm-256color", "COLORTERM": "truecolor", "TERM_PROGRAM": "herdr"},
             "labels": {"herdr.space": space, "herdr.tab": tab, "herdr.seen": "0"},
         });
-        if kind == "herdline-omp" {
+        if kind == crate::launchers::OMP_WITH_CHAT {
             let spec = &params["managed_omp"];
             let path = |key: &str| {
                 spec[key]

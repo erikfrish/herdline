@@ -155,7 +155,7 @@ private fun NewTabSheet(
     }
     @Composable
     fun launcherLabel(launcher: AgentLauncher): String = when (launcher.kind) {
-        HERDLINE_OMP -> stringResource(R.string.new_tab_omp_chat)
+        HERDLINE_OMP -> stringResource(R.string.new_tab_omp)
         OMP_NATIVE -> stringResource(R.string.new_tab_omp_native)
         else -> launcher.label
     }
@@ -198,7 +198,7 @@ private fun NewTabSheet(
                 Text(
                     stringResource(
                         when (selected) {
-                            HERDLINE_OMP -> R.string.new_tab_omp_chat_help
+                            HERDLINE_OMP -> R.string.new_tab_omp_help
                             OMP_NATIVE -> R.string.new_tab_omp_native_help
                             else -> R.string.new_tab_program_help
                         },

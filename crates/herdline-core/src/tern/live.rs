@@ -71,6 +71,56 @@ impl Scroll {
     }
 }
 
+/// Drops APC strings (`ESC _ … ESC \`) from a pane's output. omp in a Tern pane
+/// sends its UI as `tsp` APC envelopes for Tern's own window; libghostty prints
+/// the non-ASCII bytes of such a string instead of skipping it, so the phone
+/// would show the JSON. A string may be cut between two chunks.
+#[derive(Debug, Default)]
+pub(super) struct ApcFilter {
+    state: ApcState,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum ApcState {
+    #[default]
+    Text,
+    /// An ESC that may start `ESC _`.
+    Escape,
+    /// Inside an APC string.
+    Inside,
+    /// An ESC inside an APC string: `\` ends it.
+    InsideEscape,
+}
+
+impl ApcFilter {
+    /// `bytes` without the APC strings in them.
+    pub(super) fn filter(&mut self, bytes: &[u8]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(bytes.len());
+        for &byte in bytes {
+            self.state = match (self.state, byte) {
+                (ApcState::Text, 0x1b) => ApcState::Escape,
+                (ApcState::Text, _) => {
+                    out.push(byte);
+                    ApcState::Text
+                }
+                (ApcState::Escape, b'_') => ApcState::Inside,
+                (ApcState::Escape, 0x1b) => {
+                    out.push(0x1b);
+                    ApcState::Escape
+                }
+                (ApcState::Escape, _) => {
+                    out.extend([0x1b, byte]);
+                    ApcState::Text
+                }
+                (ApcState::Inside | ApcState::InsideEscape, 0x1b) => ApcState::InsideEscape,
+                (ApcState::InsideEscape, b'\\') => ApcState::Text,
+                (ApcState::Inside | ApcState::InsideEscape, _) => ApcState::Inside,
+            };
+        }
+        out
+    }
+}
+
 struct LivePane {
     id: u64,
     conn: u64,
@@ -84,6 +134,7 @@ struct LivePane {
     mouse: bool,
     alternate: bool,
     scroll: Option<Scroll>,
+    apc: ApcFilter,
 }
 
 impl LivePane {
@@ -252,6 +303,7 @@ impl Live {
                     mouse: false,
                     alternate: false,
                     scroll: None,
+                    apc: ApcFilter::default(),
                 },
             );
         }
@@ -573,12 +625,14 @@ fn frame(live: &mut LivePane, data: &[u8], theme: &Theme, now: Instant) -> Resul
                 live.scroll = None;
             }
             live.terminal = Some(terminal);
+            live.apc = ApcFilter::default();
             live.asks = 0;
             live.dirty = true;
         }
         Event::Bytes(bytes) => {
+            let bytes = live.apc.filter(bytes);
             if let Some(terminal) = &mut live.terminal {
-                terminal.vt_write(bytes);
+                terminal.vt_write(&bytes);
                 live.dirty = true;
             }
         }

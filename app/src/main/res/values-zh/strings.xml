@@ -150,10 +150,10 @@
     <string name="create">创建</string>
     <string name="new_tab_program">在新标签页中启动</string>
     <string name="new_tab_shell">Shell</string>
-    <string name="new_tab_omp_chat">OMP（支持聊天）</string>
+    <string name="new_tab_omp">omp</string>
     <string name="new_tab_omp_native">OMP 原生面板</string>
     <string name="new_tab_omp_native_help">在原生面板中启动 OMP，与桌面版 herdr-app 的 omp-native 模组相同。不会发送任何内容。</string>
-    <string name="new_tab_omp_chat_help">创建时会在此 SSH 主机上安装随应用提供的聊天扩展并启动 OMP。不会发送提示或修改运行中的会话。</string>
+    <string name="new_tab_omp_help">启动带聊天功能的 omp。创建时会先在此 SSH 主机上安装随应用提供的聊天扩展。不会发送提示，也不会修改运行中的会话。</string>
     <string name="new_tab_program_help">仅列出此主机上找到的程序。创建后立即打开新标签页。选择的工具在其中启动，不会发送提示；Shell 不启动代理。</string>
     <string name="new_tab_discovering">正在检查已安装的工具…</string>
     <string name="new_tab_discovery_failed">无法检查已安装的工具：%1$s。仍可选择 Shell。</string>

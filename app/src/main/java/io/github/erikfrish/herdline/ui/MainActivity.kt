@@ -305,8 +305,6 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
     val snackbar = remember { SnackbarHostState() }
     var request by remember { mutableStateOf<PaneRequest?>(null) }
     var requests by remember { mutableIntStateOf(0) }
-    // Chat takes a swipe anywhere; Terminal needs its horizontal gestures, so only its left edge opens the drawer.
-    var swipeAnywhere by remember { mutableStateOf(true) }
     // Hosts the user disconnected: a launch connects the host last viewed, but never one the user left.
     val left = remember { mutableSetOf<String>() }
 
@@ -470,7 +468,6 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
                             },
                             onMenu = { host -> openDrawer(if (host) nodeId else null) },
                             needsYou = { places.value.needsYou },
-                            onSwipeMode = { swipeAnywhere = it },
                         )
                     }
                 }
@@ -481,7 +478,8 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
     val width = LocalConfiguration.current.screenWidthDp.dp
     ModalNavigationDrawer(
         drawerState = drawer,
-        gesturesEnabled = onMain && (swipeAnywhere || drawer.currentValue == DrawerValue.Open),
+        // Closed, the drawer is opened by EdgeSwipe alone, never from mid-screen.
+        gesturesEnabled = onMain && drawer.currentValue == DrawerValue.Open,
         drawerContent = {
             ModalDrawerSheet(
                 modifier = Modifier.width(minOf(width * 0.85f, 360.dp)),
@@ -513,7 +511,7 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
                     CompositionLocalProvider(LocalWindowClass provides windowClass) { Screen(target) }
                 }
             }
-            if (showSession && !swipeAnywhere && drawer.currentValue == DrawerValue.Closed) {
+            if (showSession && drawer.currentValue == DrawerValue.Closed) {
                 EdgeSwipe(Modifier.align(Alignment.CenterStart)) { openDrawer(null) }
             }
             GlassSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
@@ -541,8 +539,8 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
 }
 
 /**
- * A strip on the left edge of Terminal: a right swipe from it opens the drawer. Terminal keeps every other
- * horizontal gesture, and the strip is narrower than the system's own back gesture zone, which keeps the very edge.
+ * A strip on the left edge of the session: a right swipe from it opens the drawer. Every other
+ * horizontal gesture stays with the screen, and the strip is narrower than the system's own back gesture zone, which keeps the very edge.
  */
 @Composable
 private fun EdgeSwipe(modifier: Modifier, onOpen: () -> Unit) {

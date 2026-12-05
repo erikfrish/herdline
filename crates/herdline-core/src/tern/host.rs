@@ -173,6 +173,17 @@ fn sections(output: &Output) -> HashMap<String, String> {
 /// Each pane's foreground process (`None` for an exited pane or one the
 /// CLI could not report), in one command.
 pub fn processes(runner: &dyn Runner, ids: &[String]) -> Result<HashMap<String, Option<Process>>> {
+    Ok(reports(runner, ids)?
+        .into_iter()
+        .map(|(id, report)| (id, report.and_then(|report| report.foreground)))
+        .collect())
+}
+
+/// Each pane's process report: the shell it runs and what is in its foreground.
+pub fn reports(
+    runner: &dyn Runner,
+    ids: &[String],
+) -> Result<HashMap<String, Option<ProcessReport>>> {
     let ids: Vec<&String> = ids.iter().filter(|id| safe(id)).collect();
     if ids.is_empty() {
         return Ok(HashMap::new());
@@ -196,7 +207,7 @@ pub fn processes(runner: &dyn Runner, ids: &[String]) -> Result<HashMap<String, 
             let report = found
                 .remove(id)
                 .and_then(|body| serde_json::from_str::<ProcessReport>(body.trim()).ok());
-            (id.clone(), report.and_then(|report| report.foreground))
+            (id.clone(), report)
         })
         .collect())
 }

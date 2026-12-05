@@ -1236,3 +1236,23 @@ fn history_lines_are_drawn_above_the_live_screen_whole_rows_at_a_time() {
     assert_eq!(merged.rows, 5);
     assert!(!merged.cursor.visible);
 }
+
+// ---- omp's APC surfaces ----------------------------------------------------
+
+#[test]
+fn omp_surface_strings_never_reach_the_screen_even_when_cut_between_chunks() {
+    let mut filter = super::live::ApcFilter::default();
+    let mut screen = terminal(40, 3);
+    // As recorded from an omp pane in Tern: a hello, then a frame carrying non-ASCII text.
+    let stream = "\x1b[?2004hbefore\x1b_tsp;q;{\"q\":\"hello\"}\x1b\\\x1b_tsp;f;{\"t\":\"\u{201c}quoted\u{201d} \u{4e2d}\"}\x1b\\after";
+    for chunk in stream.as_bytes().chunks(7) {
+        screen.vt_write(&filter.filter(chunk));
+    }
+    let text: String = frame_of(&screen).runs.iter().map(|run| run.text.as_str()).collect();
+    assert_eq!(text, "beforeafter");
+    // An escape that does not start an APC passes through whole.
+    let mut filter = super::live::ApcFilter::default();
+    assert_eq!(filter.filter(b"a\x1b[1mb"), b"a\x1b[1mb");
+    assert_eq!(filter.filter(b"\x1b"), b"");
+    assert_eq!(filter.filter(b"[0m"), b"\x1b[0m");
+}

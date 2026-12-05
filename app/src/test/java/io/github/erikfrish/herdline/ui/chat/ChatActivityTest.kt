@@ -67,4 +67,11 @@ class ChatActivityTest {
         // A newer page that carries no list keeps the one already known.
         assertEquals(newer, history.merge(latest.copy(todos = null), appended = true).todos)
     }
+
+    @Test
+    fun activityIsDrawnOnlyWithAnOpenTodoOrALiveSubagent() {
+        assertEquals(false, hasActivity(null, emptyList()))
+        assertEquals(false, hasActivity(listOf(phase("One", "a" to "completed")), emptyList()))
+        assertEquals(true, hasActivity(listOf(phase("One", "a" to "pending")), emptyList()))
+    }
 }

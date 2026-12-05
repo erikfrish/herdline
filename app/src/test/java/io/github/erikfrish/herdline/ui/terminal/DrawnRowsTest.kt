@@ -2,6 +2,7 @@ package io.github.erikfrish.herdline.ui.terminal
 
 import io.github.erikfrish.herdline.core.RenderFrame
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -133,5 +134,13 @@ class DrawnRowsTest {
         assertEquals(-20f, drawnAt(split(), 4))
         assertEquals(2, shownAnchorRow(split(cursorRow = 2), 80, 20f))
         assertEquals(7, shownAnchorRow(split(), 160, 20f))
+    }
+
+    @Test
+    fun a_touch_in_the_gap_under_the_grid_belongs_to_the_last_row() {
+        assertArrayEquals(intArrayOf(3, 9), nearestCell(3, 10, 80, 10))
+        assertArrayEquals(intArrayOf(0, 0), nearestCell(-1, -2, 80, 10))
+        assertArrayEquals(intArrayOf(79, 5), nearestCell(90, 5, 80, 10))
+        assertNull(nearestCell(1, 1, 0, 10))
     }
 }

@@ -32,7 +32,7 @@ data class AgentLauncher(val kind: String, val label: String) {
         }
 
         /**
-         * Picker order: OMP with Chat, OMP native panel, plain OMP, then the
+         * Picker order: omp (always with Chat), the OMP native panel, a bare omp, then the
          * rest alphabetically by label. Shell is the dialog's own fixed row.
          */
         fun ordered(launchers: List<AgentLauncher>): List<AgentLauncher> =
@@ -121,7 +121,7 @@ suspend fun Connection.startAgent(created: Connection.CreatedTab, kind: String):
                 val request = created.toJson().put("kind", kind).put("name", name)
                 val reply = withContext(io) { JSONObject(link.startAgent(session, request.toString())) }
                 if (reply.optBoolean("started")) Result.success(Unit)
-                else startRefused(reply.optString("reason", "outcome_unknown"))
+                else Result.failure(StartRefused(reply.optString("reason").ifEmpty { "outcome_unknown" }, reply.optString("detail")))
             } catch (error: IOException) {
                 Result.failure(error)
             } catch (error: org.json.JSONException) {
@@ -132,6 +132,13 @@ suspend fun Connection.startAgent(created: Connection.CreatedTab, kind: String):
 }
 
 private fun startRefused(reason: String): Result<Unit> = Result.failure(refused(reason))
+
+/**
+ * A launch the host did not confirm: [reason] is the core's code (`not_found`, `pane_busy`,
+ * `provision_failed`, `start_unconfirmed`), or, from Herdr, its own sentence; [detail] is what the
+ * pane's shell said instead, when it said anything.
+ */
+class StartRefused(val reason: String, val detail: String = "") : HostException(HostError.Refused(reason))
 
 /**
  * The agent launchers the host's exec shell finds, read-only (`command -v`

@@ -251,7 +251,6 @@ fun SessionScreen(
     /** The ☰'s badge: what needs the user, on every host. */
     needsYou: () -> Int,
     /** Whether a swipe anywhere opens the drawer (Chat), or only the left edge (Terminal, which keeps its gestures). */
-    onSwipeMode: (anywhere: Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     // The bell's feedback goes through the screen's root view, so Chat and Terminal both feel it.
@@ -888,8 +887,19 @@ fun SessionScreen(
     val navigationTarget = remember(node.id, node.session, view?.boot, workspace?.id, tab?.id, focusedPane, chatMode) { Any() }
     val navigationEnabled = settings.headerGestures && ready && !closed &&
         pendingTab == null && terminalOpening == null
-    // Chat takes a drawer swipe anywhere (its sideways drags are the drawer's); Terminal keeps them and opens it from the edge.
-    LaunchedEffect(chatMode) { onSwipeMode(chatMode) }
+    // The drawer opens from the screen's edge only; a sideways swipe elsewhere changes tab.
+    val chatSwipes = if (navigationEnabled) Modifier.headerSwipes(
+        enabled = true, target = navigationTarget, horizontalOnly = true,
+    ) { swipe ->
+        when (swipe) {
+            HeaderSwipe.Left -> step(1)
+            HeaderSwipe.Right -> step(-1)
+            else -> Unit
+        }
+    } else Modifier
+    val tabIndex = tabs.indexOfFirst { it.id == tab?.id }
+    val previousTab = tabs.getOrNull(tabIndex - 1)?.takeIf { tabIndex > 0 }?.let { displayView?.tabTitle(it.id) }
+    val nextTab = tabs.getOrNull(tabIndex + 1)?.takeIf { tabIndex >= 0 }?.let { displayView?.tabTitle(it.id) }
 
     // A Terminal tab or workspace choice lands where Herdr puts the focus: that pane is then the one read here.
     LaunchedEffect(pendingTab, desktopPane) {
@@ -1364,7 +1374,9 @@ fun SessionScreen(
                     // Nothing in Chat or Terminal draws above this box, under the
                     // tab row and its accent line: overscroll stretch and bubble
                     // shadows would otherwise spill up (lab.7 L3).
-                    Box(Modifier.layoutId(ContentSlot).fillMaxSize().clipToBounds().onSizeChanged { contentPx = it.height }) {
+                    // A pane with no terminal (lost, ended) draws a card, not a TerminalView: the card takes the tab swipe.
+                    val cardSwipes = if (!chatMode && (paneUnsupported == ReasonCode.TERMINAL_LOST || paneUnsupported == ReasonCode.TERMINAL_FINISHED)) chatSwipes else Modifier
+                    Box(Modifier.layoutId(ContentSlot).fillMaxSize().clipToBounds().then(cardSwipes).onSizeChanged { contentPx = it.height }) {
                         var historyBounds by remember(connection, view?.boot, chatPane, chatWanted) { mutableStateOf<Rect?>(null) }
                         // QF-6c, QF9-N: Terminal on a pane Herdr leaves no row of its own, keyboard up or down;
                         // its notice covers the terminal. Not while the keyboard is up for the composer's field.
@@ -1565,7 +1577,7 @@ fun SessionScreen(
                                             }
                                         }
                                     } else {
-                                        Modifier
+                                        chatSwipes
                                     },
                                     // The tab's readable title (Titles.kt), never a pane ID.
                                     tabTitle = tab?.let { t -> displayView?.tabTitle(t.id) },
@@ -1866,7 +1878,7 @@ fun SessionScreen(
                                 // Zoom is shared with the desktop: only ever turn it on here, never toggle it off by surprise.
                                 if (target != null && targetTab?.zoomed == false) connection.toggleZoom(target)
                             },
-                            modifier = Modifier.onSizeChanged { composerPx = it.height }.navigationBarsPadding(),
+                            modifier = Modifier.composerSwipe(navigationEnabled, previousTab, nextTab) { step(it) }.onSizeChanged { composerPx = it.height }.navigationBarsPadding(),
                             hideKeyboardReachesSend = reach.hideKeyboard,
                             portraitReachesSend = reach.portrait,
                             side = sideComposer != null,
@@ -1897,7 +1909,7 @@ fun SessionScreen(
                 createdAtChoice = choices
                 if (kind != null) scope.launch {
                     connection.startAgent(created, kind).onFailure { error ->
-                        snackbar.showSnackbar(context.getString(R.string.new_tab_start_failed, context.getString(hostErrorRes(error.hostError))), duration = SnackbarDuration.Long)
+                        snackbar.showSnackbar(startFailureText(context, error), duration = SnackbarDuration.Long)
                     }
                 }
             },

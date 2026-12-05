@@ -1,10 +1,11 @@
 use super::{
-    Core, Incoming, LocalRunner, Runner, host,
+    Core, Incoming, LocalRunner, Prompt, Runner, host, rehook,
     model::{self, Inspect, Node},
     view::{self, Focus, Input},
 };
 use crate::{
     render::Rect,
+    util::lock,
     session::{self, UiEvent},
     theme::Theme,
 };
@@ -306,11 +307,11 @@ case "$1" in
   --version) echo "tern 0.9.36 (7123a24)";;
   inspect) [ -f "$HOME/down" ] && {{ echo "tern inspect: no Tern is running (no session daemon on x)" >&2; exit 1; }}
            cat "${{HOME}}/inspect.json" 2>/dev/null || cat "$F/inspect.json";;
-  process) cat "$F/process/$2.json" 2>/dev/null || {{ echo "no such block" >&2; exit 1; }};;
+  process) cat "$HOME/fg-$2.json" 2>/dev/null || cat "$F/process/$2.json" 2>/dev/null || {{ echo "no such block" >&2; exit 1; }};;
   capture) f="$F/capture/$2.ansi.txt"; [ "$3" = --surfaces ] && f="$F/capture/$2.surfaces.txt"
            cat "$f" 2>/dev/null;;
   send) printf '%s\n' "$*" >> "$HOME/calls.log";;
-  run) printf '%s\n' "$*" >> "$HOME/calls.log";;
+  run) printf '%s\n' "$*" >> "$HOME/calls.log"; [ -f "$HOME/after-run.json" ] && cp "$HOME/after-run.json" "$HOME/fg-$2.json"; true;;
   new) printf '%s\n' "$*" >> "$HOME/calls.log"; case "$2" in session) echo '{{"session":901,"tab":902,"block":903}}';; *) echo '{{"session":1,"tab":904,"block":905}}';; esac;;
   split) printf '%s\n' "$*" >> "$HOME/calls.log"; echo '{{"session":1,"tab":2,"block":906}}';;
   rename|close|kill) printf '%s\n' "$*" >> "$HOME/calls.log"; echo '{{}}';;
@@ -777,4 +778,113 @@ fn a_pane_is_reported_only_while_it_is_still_the_confirmed_omp() {
         report(process, &ended, ["omp", "/h/s_1.jsonl", "42", "7"]).0,
         Some(3)
     );
+}
+
+const SHELL_PANE: &str = "55834574851";
+
+fn start(core: &Core, kind: &str, pane: &str) -> Value {
+    let boot = lock(&core.shared.boot).clone().unwrap();
+    let request = json!({"boot": boot, "kind": kind, "pane": pane, "tab": "1", "terminal": pane, "name": "x"});
+    serde_json::from_str(&core.start_agent(&request.to_string()).unwrap()).unwrap()
+}
+
+fn fake_agent(host: &Host, name: &str) {
+    let bin = host.path().join("bin").join(name);
+    std::fs::write(&bin, "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(&bin, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+}
+
+#[test]
+fn a_program_is_typed_into_the_new_tabs_shell_and_confirmed_by_its_foreground() {
+    let host = Host::new();
+    fake_agent(&host, "claude");
+    let core = connected(&host);
+    // After the line is typed the pane's foreground is the program.
+    let shell = read(&format!("process/{SHELL_PANE}.json"));
+    std::fs::write(
+        host.path().join("after-run.json"),
+        shell.replace("\"name\": \"zsh\"", "\"name\": \"claude\""),
+    )
+    .unwrap();
+    let reply = start(&core, "claude", SHELL_PANE);
+    assert_eq!(reply["started"], true, "{reply}");
+    let typed: Vec<_> = calls(&host)
+        .into_iter()
+        .filter(|call| call.starts_with("run "))
+        .collect();
+    assert_eq!(typed.len(), 1, "{typed:?}");
+    assert!(typed[0].contains("claude"), "{typed:?}");
+    core.disconnect();
+}
+
+#[test]
+fn a_launch_that_does_not_happen_says_why() {
+    let host = Host::new();
+    let core = connected(&host);
+    // A program the host does not have.
+    let reply = start(&core, "nonesuch", SHELL_PANE);
+    assert_eq!((reply["started"].clone(), reply["reason"].clone()), (json!(false), json!("not_found")));
+    // A pane whose foreground is a program is never typed over.
+    fake_agent(&host, "claude");
+    let reply = start(&core, "claude", OMP);
+    assert_eq!(reply["reason"], "pane_busy", "{reply}");
+    assert!(calls(&host).iter().all(|call| !call.starts_with("run ")));
+    core.disconnect();
+}
+
+#[test]
+fn omp_is_one_launcher_that_starts_with_chat_and_the_classic_screen() {
+    let host = Host::new();
+    fake_agent(&host, "omp");
+    fake_agent(&host, "claude");
+    let core = connected(&host);
+    let listed: Value = serde_json::from_str(&core.agent_launchers().unwrap()).unwrap();
+    let launchers = listed["launchers"].as_array().unwrap();
+    let omp: Vec<_> = launchers
+        .iter()
+        .filter(|launcher| launcher["label"].as_str().is_some_and(|label| label.eq_ignore_ascii_case("omp")))
+        .collect();
+    assert_eq!(omp.len(), 1, "{launchers:?}");
+    // Where the bundled runtime can be staged (an SSH session) the one choice is
+    // omp with Chat; this runner has none, so it is the program itself.
+    assert_eq!(omp[0]["label"], "omp");
+    core.disconnect();
+}
+
+#[test]
+fn a_shell_that_has_not_drawn_its_prompt_is_not_typed_into() {
+    let mut prompt = Prompt::default();
+    assert!(!prompt.settled(""), "a blank screen is no prompt");
+    assert!(!prompt.settled("last login"), "a screen that just changed");
+    assert!(!prompt.settled("last login"));
+    assert!(prompt.settled("last login"), "the same screen twice more");
+    assert!(!prompt.settled("last login\n% "), "output again starts over");
+}
+
+#[test]
+fn a_restart_keeps_the_command_line_and_loads_the_staged_hook() {
+    let argv = |words: &[&str]| words.iter().map(|word| word.to_string()).collect::<Vec<_>>();
+    let old = argv(&["/h/.bun/bin/omp", "-e", "/h/.herdline-chat/aa/herdline-core.ts", "-e", "/h/.herdline-chat/aa/herdline-ingress.ts", "--resume=/s/x.jsonl"]);
+    assert_eq!(
+        rehook(&old, "/h/.herdline-chat/bb/herdline-core.ts", "/h/.herdline-chat/bb/herdline-ingress.ts"),
+        argv(&["/h/.bun/bin/omp", "-e", "/h/.herdline-chat/bb/herdline-core.ts", "-e", "/h/.herdline-chat/bb/herdline-ingress.ts", "--resume=/s/x.jsonl"]),
+    );
+    // A bare omp comes back with Chat; the user's own extensions stay.
+    let bare = argv(&["omp", "-e", "/mine/ext.ts", "--model", "m"]);
+    assert_eq!(
+        rehook(&bare, "/c/core.ts", "/c/ingress.ts"),
+        argv(&["omp", "-e", "/c/core.ts", "-e", "/c/ingress.ts", "-e", "/mine/ext.ts", "--model", "m"]),
+    );
+}
+
+#[test]
+fn a_restart_is_refused_with_its_reason_where_it_cannot_be_done() {
+    let host = Host::new();
+    let core = connected(&host);
+    let said = |pane: &str| -> Value { serde_json::from_str(&core.restart_agent(pane).unwrap()).unwrap() };
+    // A shell is not omp.
+    assert_eq!(said(SHELL_PANE)["reason"], "not_omp");
+    // omp started by bun is not a command a restart can type again.
+    assert_eq!(said("not a pane")["reason"], "not_omp");
+    core.disconnect();
 }

@@ -62,5 +62,12 @@ internal fun drawnRows(heightPx: Float, offsetPx: Float, cellPx: Float, frameRow
     return first.toInt()..last.toInt()
 }
 
+/**
+ * The cell of a `cols` x `rows` grid nearest to ([column], [row]), which may lie outside it (the sub-row gap
+ * under a grid cut to whole rows); null for an empty grid.
+ */
+internal fun nearestCell(column: Int, row: Int, cols: Int, rows: Int): IntArray? =
+    if (cols <= 0 || rows <= 0) null else intArrayOf(column.coerceIn(0, cols - 1), row.coerceIn(0, rows - 1))
+
 /** Float error allowed at a row's edge; far below a pixel. */
 private const val EDGE_SLACK_PX = 0.01f

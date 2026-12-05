@@ -732,7 +732,32 @@ internal fun Editor(
         // report), and names a resize the check sees right now (10018 RZ-text).
         null -> null
         SendHold.Unsettled -> Notice(stringResource(holdRes(hold, face)), role = if (face == SlotFace.Steer) NoticeRole.Working else NoticeRole.Other)
-        else -> Notice(stringResource(holdRes(hold, face)), warning = false, role = if (face == SlotFace.Steer) NoticeRole.Working else NoticeRole.Other)
+        else -> {
+            // "Checking" only while something is really being checked: a send in flight, or a pane read that gave
+            // no answer yet. A gate that already answered no says why in one line; with no reason at all the slot
+            // stays quiet rather than claim a check that is not running.
+            val refused = slotGate?.takeIf { !it.ok }?.reason?.takeIf { it.isNotEmpty() && !resizingReason(it) }
+            when {
+                controller.sending || slotGate == null || resizingReason(slotGate.reason) ->
+                    Notice(stringResource(holdRes(hold, face)), warning = false, role = if (face == SlotFace.Steer) NoticeRole.Working else NoticeRole.Other)
+                refused == "pane_sized_elsewhere" -> {
+                    // The Steer gate alone can refuse for the size (no primary notice names it): offer the same Fit.
+                    val moves = reading && desktop != key.pane
+                    Notice(
+                        stringResource(reasonRes(refused)),
+                        NoticeAction(
+                            stringResource(if (moves) R.string.composer_fit_pane_moves else R.string.composer_fit_pane),
+                            tag = "composer:fit_pane",
+                            description = stringResource(if (moves) R.string.composer_fit_pane_moves_spoken else R.string.composer_fit_pane_spoken, draftTitle),
+                        ) { onFitPane(key.pane) },
+                        warning = false,
+                        role = if (face == SlotFace.Steer) NoticeRole.Working else NoticeRole.Other,
+                    )
+                }
+                refused != null -> Notice(stringResource(reasonRes(refused)), warning = false, role = if (face == SlotFace.Steer) NoticeRole.Working else NoticeRole.Other)
+                else -> null
+            }
+        }
     }
     val slotHint = if (face == SlotFace.Steer) {
         stringResource(R.string.steer_route, draftTitle)

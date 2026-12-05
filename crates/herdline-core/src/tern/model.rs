@@ -132,6 +132,9 @@ pub struct Process {
 /// `tern process BLOCK --json`; both are `null` for an exited pane.
 #[derive(Debug, Deserialize)]
 pub struct ProcessReport {
+    /// The pane's own program, the shell a program is typed into.
+    #[serde(default)]
+    pub child: Option<Process>,
     #[serde(default)]
     pub foreground: Option<Process>,
 }

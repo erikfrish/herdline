@@ -24,7 +24,7 @@ import io.github.erikfrish.herdline.core.startAgent
 import io.github.erikfrish.herdline.core.visibleDialogs
 import io.github.erikfrish.herdline.ui.session.Prompt
 import io.github.erikfrish.herdline.ui.session.PromptDialog
-import io.github.erikfrish.herdline.ui.session.hostErrorRes
+import io.github.erikfrish.herdline.ui.session.startFailureText
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
@@ -111,7 +111,7 @@ internal fun PromptHost(app: HerdlineApp, prompt: Pair<String, Prompt>?, snackba
             onOpen(nodeId, created.pane)
             if (kind != null) scope.launch {
                 connection.startAgent(created, kind).onFailure { error ->
-                    snackbar.showSnackbar(context.getString(R.string.new_tab_start_failed, context.getString(hostErrorRes(error.hostError))))
+                    snackbar.showSnackbar(startFailureText(context, error))
                 }
             }
         },

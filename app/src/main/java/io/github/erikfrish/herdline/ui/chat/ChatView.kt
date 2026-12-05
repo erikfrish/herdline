@@ -626,6 +626,7 @@ private fun ChatContent(
     // The endpoint's live children, folded into the task calls that spawned them.
     var liveSubagents by remember(dialogTarget) { mutableStateOf<List<IngressSubagent>>(emptyList()) }
     val items = remember(persistedItems, liveSubagents) { withLiveSubagents(persistedItems, liveSubagents) }
+    val aliveKids = remember(items) { aliveSubagents(items) }
     var dialogs by remember(dialogTarget) { mutableStateOf<List<ChatDialog>>(emptyList()) }
     var dialogProblem by remember(dialogTarget) { mutableStateOf<HostError?>(null) }
     // The server holds more open dialogs than the snapshot shows: said, never passed off as all of them.
@@ -1090,6 +1091,10 @@ private fun ChatContent(
                         failure != null -> item(key = "error") { LiveGap { ErrorRow(failure, colors, onTerminal) } }
                         else -> Unit
                     }
+                    // The last items of the transcript, as omp ends on them: they scroll away with the chat, never float over it.
+                    if (shown != null && !dense && hasActivity(shown.todos, aliveKids)) {
+                        item(key = "activity") { LiveGap { ChatActivity(shown.todos, aliveKids, colors) } }
+                    }
                 } }
             }
             }
@@ -1111,8 +1116,6 @@ private fun ChatContent(
                 if (pill) LatestPill(fresh, colors, place, compact = dense, onClick = jump) else JumpToLatest(colors, place, onClick = jump)
             }
         }
-        // What the agent is doing now, pinned just above the composer; the short window over the keyboard has no room for it.
-        if (shown != null && !dense) ChatActivity(shown.todos, remember(items) { aliveSubagents(items) }, colors)
     }
 }
 

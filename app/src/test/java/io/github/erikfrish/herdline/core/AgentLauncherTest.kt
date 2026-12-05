@@ -13,7 +13,7 @@ class AgentLauncherTest {
             {"kind":"omp","label":"OMP"},
             {"kind":"omp-native","label":"OMP native panel"},
             {"kind":"opencode","label":"OpenCode"},
-            {"kind":"herdline-omp","label":"OMP with Chat"},
+            {"kind":"herdline-omp","label":"omp"},
             {"kind":"","label":"skipped"}
         ]}"""
         val launchers = AgentLauncher.parse(json)

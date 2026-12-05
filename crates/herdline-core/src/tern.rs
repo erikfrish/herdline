@@ -79,9 +79,83 @@ const READ_WAIT: Duration = Duration::from_secs(15);
 const STOP_WAIT: Duration = Duration::from_secs(10);
 /// A launched program is looked for in the pane's foreground this long.
 const START_WAIT: Duration = Duration::from_secs(12);
-/// Said when a launch is not confirmed, as on Herdr.
-const START_UNCONFIRMED: &str =
-    "Harness startup was not confirmed; check its terminal before retrying";
+/// A new pane's shell is given this long to draw its prompt before the
+/// command is typed anyway, and must show the same screen this many reads in a row.
+const SHELL_WAIT: Duration = Duration::from_secs(20);
+const SHELL_QUIET: u32 = 2;
+/// How long a restart waits for omp to quit, and then to be back.
+const RESTART_EXIT_WAIT: Duration = Duration::from_secs(10);
+const RESTART_START_WAIT: Duration = Duration::from_secs(20);
+
+/// `argv` with Herdline's staged hook files replaced by `entry` and `ingress`:
+/// the same command line, loading the current hook.
+fn rehook(argv: &[String], entry: &str, ingress: &str) -> Vec<String> {
+    let mut rest = Vec::with_capacity(argv.len());
+    let mut at = 1;
+    while at < argv.len() {
+        let staged = argv[at] == "-e"
+            && argv
+                .get(at + 1)
+                .is_some_and(|file| file.contains("/.herdline-chat/"));
+        if staged {
+            at += 2;
+        } else {
+            rest.push(argv[at].clone());
+            at += 1;
+        }
+    }
+    let mut out = vec![argv[0].clone()];
+    out.extend(["-e", entry, "-e", ingress].map(str::to_owned));
+    out.extend(rest);
+    out
+}
+
+/// Whether `report` shows the pane's shell alone in the foreground (`shell`),
+/// or the planned agent running again from that same shell.
+fn restart_state(
+    report: &model::ProcessReport,
+    plan: &crate::herdr_core::restart::Plan,
+    shell: bool,
+) -> bool {
+    let (Some(child), Some(foreground)) = (report.child.as_ref(), report.foreground.as_ref())
+    else {
+        return false;
+    };
+    if child.pid != plan.shell {
+        return false;
+    }
+    if shell {
+        foreground.pid == plan.shell
+    } else {
+        foreground.pid != plan.shell
+            && foreground
+                .argv
+                .first()
+                .is_some_and(|first| host::base(first) == plan.agent.name())
+    }
+}
+
+/// A new pane's shell, watched until it has drawn its prompt: a shell still
+/// starting throws away what is typed into it.
+#[derive(Debug, Default)]
+struct Prompt {
+    last: Option<String>,
+    same: u32,
+}
+
+impl Prompt {
+    /// Whether `screen` holds text and has not changed for [`SHELL_QUIET`] reads.
+    fn settled(&mut self, screen: &str) -> bool {
+        let drawn = !screen.trim().is_empty();
+        self.same = if drawn && self.last.as_deref() == Some(screen) {
+            self.same + 1
+        } else {
+            0
+        };
+        self.last = Some(screen.to_owned());
+        self.same >= SHELL_QUIET
+    }
+}
 
 /// What the UI thread hands the pump.
 pub(crate) enum Command {
@@ -719,32 +793,36 @@ impl Core {
         })
     }
 
-    /// The programs the host can start in a new tab: omp with Chat's
-    /// extensions (where omp is found) and each agent found on PATH.
+    /// The programs the host can start in a new tab: `omp`, which always
+    /// starts with Chat's extensions (where the bundled runtime can be
+    /// staged), and each other agent found on PATH.
     pub fn agent_launchers(&self) -> Result<String> {
         let output = self
             .runner()?
             .run(sh(&launchers::core_probe_command()), READ_WAIT, 4096)?;
         let host = launchers::parse_core_probe(&output)?;
-        let mut list: Vec<Value> = host
+        let chat = self.exec().is_ok();
+        let list: Vec<Value> = host
             .agents
             .iter()
-            .map(|(kind, _)| {
-                let label = crate::agent::Agent::parse(kind)
-                    .map(launchers::agent_label)
-                    .unwrap_or(kind);
-                json!({"kind": kind, "label": label})
+            .map(|(kind, _)| match *kind {
+                "omp" if chat => json!({"kind": launchers::OMP_WITH_CHAT, "label": "omp"}),
+                kind => {
+                    let label = crate::agent::Agent::parse(kind)
+                        .map(launchers::agent_label)
+                        .unwrap_or(kind);
+                    json!({"kind": kind, "label": label})
+                }
             })
             .collect();
-        if host.agents.iter().any(|(kind, _)| *kind == "omp") && self.exec().is_ok() {
-            list.insert(0, json!({"kind": "herdline-omp", "label": "OMP with Chat"}));
-        }
         Ok(json!({"launchers": list}).to_string())
     }
 
     /// Start `kind` in the fresh pane the UI just made, by typing its
-    /// command line into the pane's shell, and wait for the program to show
-    /// as the pane's foreground. Blocks.
+    /// command line into the pane's shell once that shell has drawn its
+    /// prompt, and wait for the program to show as the pane's foreground.
+    /// Always answers `{"started": bool, "reason": code, "detail": text}`: a
+    /// launch that does not happen says why. Blocks.
     pub fn start_agent(&self, request: &str) -> Result<String> {
         let value: Value = serde_json::from_str(request)?;
         let boot = lock(&self.shared.boot).clone();
@@ -759,27 +837,28 @@ impl Core {
         };
         let (kind, pane) = (text("kind")?, text("pane")?);
         let runner = self.runner()?;
-        let not_found = || {
-            Ok(
-                json!({"started": false, "reason": "This program was not found on the host."})
-                    .to_string(),
-            )
+        let refused = |reason: &str, detail: &str| {
+            Ok(json!({"started": false, "reason": reason, "detail": detail}).to_string())
         };
         let output = runner.run(sh(&launchers::core_probe_command()), READ_WAIT, 4096)?;
         let host = launchers::parse_core_probe(&output)?;
-        let (line, name) = if kind == "herdline-omp" {
-            let Some((_, omp)) = host.agents.iter().find(|(kind, _)| *kind == "omp") else {
-                return not_found();
+        let (line, name) = if kind == launchers::OMP_WITH_CHAT {
+            if !host.agents.iter().any(|(kind, _)| *kind == "omp") {
+                return refused("not_found", "");
+            }
+            let spec = match self.provision_omp() {
+                Ok(spec) => spec,
+                Err(error) => return refused("provision_failed", &error.to_string()),
             };
-            let _ = omp;
-            let spec = self.provision_omp()?;
             let path = |key: &str| spec[key].as_str().filter(|p| p.starts_with('/'));
             let (Some(exe), Some(entry), Some(ingress)) =
                 (path("exe"), path("entry"), path("ingress"))
             else {
-                return Ok(json!({"started": false, "reason": START_UNCONFIRMED}).to_string());
+                return refused("provision_failed", "");
             };
-            let mut line = String::new();
+            // Inside a Tern pane omp draws its UI as surfaces over APC and leaves the
+            // pane's grid blank; the phone shows the grid, so it gets the classic screen.
+            let mut line = String::from("PI_TUI_NATIVE=0 ");
             if let Some(runtime) = path("runtime") {
                 line.push_str(&format!("XDG_RUNTIME_DIR={} ", shell_quote(runtime)));
             }
@@ -792,18 +871,34 @@ impl Core {
             (line, "omp")
         } else {
             let Some((name, exe)) = host.agents.iter().find(|(known, _)| *known == kind) else {
-                return not_found();
+                return refused("not_found", "");
             };
             (shell_quote(exe), *name)
         };
+        let id = [pane.to_owned()];
         // Only a shell at its prompt is started over: never an agent or a program.
-        if host::foreground(&*runner, pane)?.is_some_and(|process| {
-            !matches!(
-                host::base(&process.name),
-                "zsh" | "bash" | "sh" | "fish" | "dash"
-            )
-        }) {
-            return Ok(json!({"started": false, "reason": "The pane is busy."}).to_string());
+        let deadline = std::time::Instant::now() + SHELL_WAIT;
+        let mut prompt = Prompt::default();
+        loop {
+            let report = host::reports(&*runner, &id)?.remove(pane).flatten();
+            let busy = report.as_ref().is_some_and(|report| {
+                report
+                    .foreground
+                    .as_ref()
+                    .is_some_and(|process| !launchers::is_shell(host::base(&process.name)))
+            });
+            if busy {
+                return refused("pane_busy", "");
+            }
+            let screen = host::captures(&*runner, &id)?.remove(pane).unwrap_or_default();
+            // No prompt ever showing (a shell that prints none) is tried anyway.
+            if prompt.settled(&screen)
+                || std::time::Instant::now() >= deadline
+                || self.shared.stop.load(Ordering::Acquire)
+            {
+                break;
+            }
+            thread::sleep(Duration::from_millis(250));
         }
         host::run_line(&*runner, pane, &line)?;
         let deadline = std::time::Instant::now() + START_WAIT;
@@ -815,7 +910,19 @@ impl Core {
             }
             thread::sleep(Duration::from_millis(300));
         }
-        Ok(json!({"started": false, "reason": START_UNCONFIRMED}).to_string())
+        // What the shell said instead: its last non-blank line.
+        let said = host::captures(&*runner, &id)?
+            .remove(pane)
+            .and_then(|screen| {
+                screen
+                    .lines()
+                    .rev()
+                    .map(str::trim)
+                    .find(|line| !line.is_empty())
+                    .map(str::to_owned)
+            })
+            .unwrap_or_default();
+        refused("start_unconfirmed", &said)
     }
 
     /// Stage the bundled omp runtime on the host.
@@ -844,12 +951,133 @@ impl Core {
         serde_json::from_str(text.lines().last().ok_or(Error::BadReply)?).map_err(Into::into)
     }
 
-    pub fn restart_agent(&self, _pane: &str) -> Result<String> {
-        use crate::herdr_core::restart::{Reason, Reply};
-        Ok(Reply::Refused {
-            reason: Reason::NotOmp,
+    /// Restart the omp in `pane` so it loads the current Chat hook: `/exit`
+    /// back to the shell it was started from, then its own command line typed
+    /// again with the freshly staged hook, resuming the session file open now.
+    /// Refused, with the reason, unless omp is idle or done and was started
+    /// from a shell (see [`crate::herdr_core::restart::plan`]). Blocks up to
+    /// about 45 s.
+    pub fn restart_agent(&self, pane: &str) -> Result<String> {
+        use crate::herdr_core::restart::{self, Reason, Reply};
+        let refused = |reason| Ok(Reply::Refused { reason }.json());
+        if !host::safe(pane) {
+            return refused(Reason::NotOmp);
         }
-        .json())
+        let runner = self.runner()?;
+        let id = [pane.to_owned()];
+        let record = |report: &model::ProcessReport, status: &str| {
+            json!({
+                "state": "live",
+                "status": {"state": status},
+                "pid": report.child.as_ref().map(|process| process.pid),
+                "foreground": report.foreground.as_ref().map(|process| json!({
+                    "pid": process.pid,
+                    "argv": process.argv,
+                })),
+            })
+        };
+        let status = lock(&self.shared.index).status.get(pane).copied();
+        let Some(report) = host::reports(&*runner, &id)?.remove(pane).flatten() else {
+            return refused(Reason::UnknownCommand);
+        };
+        let first = record(&report, status.unwrap_or("working"));
+        let Some(agent) = restart::agent_in(&first) else {
+            return refused(Reason::NotOmp);
+        };
+        let plan = match restart::plan(&first, agent) {
+            Ok(plan) => plan,
+            Err(reason) => return refused(reason),
+        };
+        let spec = match self.provision_omp() {
+            Ok(spec) => spec,
+            Err(error) => {
+                tracing::warn!(%error, "omp runtime not staged for a restart");
+                return refused(Reason::DidNotStart);
+            }
+        };
+        let path = |key: &str| spec[key].as_str().filter(|p| p.starts_with('/'));
+        let (Some(entry), Some(ingress)) = (path("entry"), path("ingress")) else {
+            return refused(Reason::DidNotStart);
+        };
+        // The session file open now: the confirmed one, else the one Tern says omp
+        // reported (which a session nothing was said in has not written yet).
+        let current = match self.instance(pane) {
+            Some(core) => Some(core.identity.path),
+            None => host::inspect(&*runner).ok().and_then(|(_, inspect)| {
+                inspect
+                    .panes
+                    .into_iter()
+                    .find(|info| info.pane.0 == pane)
+                    .and_then(|info| info.omp_session_file)
+            }),
+        };
+        let current = match current {
+            Some(file) => file,
+            None if restart::names_session(plan.agent, &plan.argv) => String::new(),
+            None => return refused(Reason::SessionUnknown),
+        };
+        let quit = [
+            host::InputOp::Text(plan.quit().to_owned()),
+            host::InputOp::Keys(vec!["Enter".to_owned()]),
+        ];
+        let back = |expect_shell: bool, wait: Duration| {
+            let deadline = std::time::Instant::now() + wait;
+            loop {
+                let seen = host::reports(&*runner, &id)
+                    .ok()
+                    .and_then(|mut found| found.remove(pane).flatten());
+                if let Some(report) = seen
+                    && restart_state(&report, &plan, expect_shell)
+                {
+                    return true;
+                }
+                if std::time::Instant::now() >= deadline
+                    || self.shared.stop.load(Ordering::Acquire)
+                {
+                    return false;
+                }
+                thread::sleep(Duration::from_millis(250));
+            }
+        };
+        if host::send(&*runner, pane, &quit).is_err() || !back(true, RESTART_EXIT_WAIT) {
+            return refused(Reason::DidNotExit);
+        }
+        // The shell is back; its prompt is drawn before the command is typed.
+        let mut prompt = Prompt::default();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while std::time::Instant::now() < deadline {
+            let screen = host::captures(&*runner, &id)?.remove(pane).unwrap_or_default();
+            if prompt.settled(&screen) {
+                break;
+            }
+            thread::sleep(Duration::from_millis(250));
+        }
+        let argv = rehook(&plan.argv, entry, ingress);
+        let (argv, fresh) = restart::relaunch(plan.agent, &argv, &current, |file| {
+            self.missing_file(file)
+        });
+        let mut line = String::from("PI_TUI_NATIVE=0 ");
+        if let Some(runtime) = path("runtime") {
+            line.push_str(&format!("XDG_RUNTIME_DIR={} ", shell_quote(runtime)));
+        }
+        line.push_str(&restart::command_line(&argv));
+        if host::run_line(&*runner, pane, &line).is_err() || !back(false, RESTART_START_WAIT) {
+            return refused(Reason::DidNotStart);
+        }
+        Ok(Reply::Ok { fresh }.json())
+    }
+
+    /// Whether the host says `file` is not there; a host that cannot be asked says nothing.
+    fn missing_file(&self, file: &str) -> bool {
+        let Some(exec) = self.exec().ok() else {
+            return false;
+        };
+        exec.run(
+            sh(&crate::herdr_core::restart::exists_script(file)),
+            READ_WAIT,
+            64,
+        )
+        .is_ok_and(|output| output.exit_status == Some(1))
     }
 
     /// Stop the working omp in `pane` with one Escape, behind the same

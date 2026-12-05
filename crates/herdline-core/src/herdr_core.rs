@@ -1317,22 +1317,24 @@ impl Core {
             });
         }
         let templates = usable_templates(&reply);
+        let host = self.core_host()?;
+        let omp_found = host.agents.iter().any(|(kind, _)| *kind == "omp");
+        // omp is one choice, and it always starts with Chat's extensions: neither
+        // an `omp` template nor the bare program is offered beside it.
         let mut launchers: Vec<Value> = templates
             .iter()
-            .filter(|(name, _)| name != "herdline-omp")
+            .filter(|(name, _)| name != launchers::OMP_WITH_CHAT && !(omp_found && name == "omp"))
             .map(|(name, description)| {
                 json!({
                     "kind": name,
-                    "label": if name == "omp" { "omp (template)" } else { name },
+                    "label": name,
                     "description": description,
                 })
             })
             .collect();
-        let host = self.core_host()?;
-        let omp_found = host.agents.iter().any(|(kind, _)| *kind == "omp");
         // One entry per kind: a template of an agent's name already starts it.
         for (kind, _) in &host.agents {
-            if templates.iter().any(|(name, _)| name == kind) {
+            if templates.iter().any(|(name, _)| name == kind) || (omp_found && *kind == "omp") {
                 continue;
             }
             let agent = Agent::parse(kind)
@@ -1341,7 +1343,7 @@ impl Core {
             launchers.push(json!({"kind": kind, "label": agent}));
         }
         if omp_found {
-            launchers.insert(0, json!({"kind": "herdline-omp", "label": "OMP with Chat"}));
+            launchers.insert(0, json!({"kind": launchers::OMP_WITH_CHAT, "label": "omp"}));
         }
         if host.native_mod && omp_found && host.bun.is_some() {
             launchers.push(json!({"kind": "omp-native", "label": "OMP native panel"}));
@@ -1388,7 +1390,7 @@ impl Core {
             "kind": kind,
             "name": value["name"].as_str().unwrap_or_default(),
         });
-        if kind == "herdline-omp" {
+        if kind == launchers::OMP_WITH_CHAT {
             params["managed_omp"] = self.provision_omp()?;
         } else if kind == "omp-native" {
             let host = self.core_host()?;

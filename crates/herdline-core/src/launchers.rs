@@ -24,7 +24,7 @@ pub const CATALOGUE: &[(&str, &str)] = &[
     ("devin", "Devin"),
     ("agy", "Antigravity"),
     ("cline", "Cline"),
-    ("omp", "OMP"),
+    ("omp", "omp"),
     ("mastracode", "Mastracode"),
     ("opencode", "OpenCode"),
     ("copilot", "Copilot"),
@@ -42,6 +42,15 @@ pub const CATALOGUE: &[(&str, &str)] = &[
     ("muse", "Muse"),
 ];
 
+/// The launcher kind that starts omp with Chat's extensions. The phone offers
+/// it as the one `omp` choice wherever it can be staged.
+pub const OMP_WITH_CHAT: &str = "herdline-omp";
+
+/// Whether `name` is an interactive shell a program may be typed into.
+pub fn is_shell(name: &str) -> bool {
+    matches!(name, "zsh" | "bash" | "sh" | "fish" | "dash")
+}
+
 /// What one herdr-core host probe found: the supported agents' absolute
 /// paths, bun, the home folder, and whether the herdr-app omp-native mod
 /// is installed.
@@ -57,7 +66,7 @@ pub struct CoreHost {
 /// The label the picker shows for a supported agent.
 pub fn agent_label(agent: Agent) -> &'static str {
     match agent {
-        Agent::Omp => "OMP",
+        Agent::Omp => "omp",
         Agent::Pi => "Pi",
         Agent::Claude => "Claude Code",
         Agent::Codex => "Codex",

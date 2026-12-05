@@ -75,16 +75,19 @@ internal fun todoMark(status: String): String = when (status) {
 internal fun aliveSubagents(items: List<ChatItem>): List<Subagent> =
     items.asSequence().filterIsInstance<ChatItem.Tool>().flatMap { it.subagents.asSequence() }.filter { it.alive }.distinctBy { it.id }.toList()
 
+/** Whether [ChatActivity] has anything to draw: an open todo, or a live subagent. */
+internal fun hasActivity(todos: List<TranscriptTodoPhase>?, subagents: List<Subagent>): Boolean = subagents.isNotEmpty() || todoSummary(todos) != null
+
 /**
- * The quiet activity block above the composer: the todo line and the live
+ * The quiet activity block ending the transcript, inside the list's gutters: the todo line and the live
  * subagents line, each opening on a tap. Nothing is drawn when neither has anything to show.
  */
 @Composable
 internal fun ChatActivity(todos: List<TranscriptTodoPhase>?, subagents: List<Subagent>, colors: ChatColors, modifier: Modifier = Modifier) {
     val summary = remember(todos) { todoSummary(todos) }
-    if (summary == null && subagents.isEmpty()) return
+    if (!hasActivity(todos, subagents)) return
     Column(modifier.fillMaxWidth().testTag("chat:activity")) {
-        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(1.dp).background(colors.rule))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.rule))
         if (summary != null) TodoLine(todos.orEmpty(), summary, colors)
         if (subagents.isNotEmpty()) SubagentsLine(subagents, colors)
     }
@@ -102,7 +105,6 @@ private fun ActivityHeader(label: String, open: Boolean, colors: ChatColors, tag
                 contentDescription = label
                 stateDescription = state
             }
-            .padding(horizontal = 16.dp)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -119,7 +121,7 @@ private fun TodoLine(phases: List<TranscriptTodoPhase>, summary: TodoSummary, co
         ActivityHeader(todoLine(summary), open, colors, "chat:activity:todo") { open = !open }
         if (open) {
             Column(
-                Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()).padding(bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 phases.forEach { phase ->
@@ -148,7 +150,7 @@ private fun SubagentsLine(subagents: List<Subagent>, colors: ChatColors) {
     Column(Modifier.fillMaxWidth().animateContentSize()) {
         ActivityHeader(pluralStringResource(R.plurals.chat_activity_subagents, subagents.size, subagents.size), open, colors, "chat:activity:subagents") { open = !open }
         if (open) {
-            Column(Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
                 SubagentSection(subagents, colors, expanded, "activity")
             }
         }

@@ -630,10 +630,13 @@ class TerminalView(context: Context) : View(context) {
 
     // Touch
 
-    private fun cellAt(ex: Float, ey: Float): IntArray? {
+    private fun cellAt(ex: Float, ey: Float, clamp: Boolean = false): IntArray? {
         val frame = frame ?: return null
         val column = floor(ex / cellWidth).toInt()
         val row = floor((ey - offsetY) / cellHeight).toInt()
+        // A scroll may start in the sub-row gap whole-row cutting leaves under the grid (or beside a
+        // narrow one): it belongs to the nearest cell, as it did when the grid filled the view.
+        if (clamp) return nearestCell(column, row, frame.cols, frame.rows)
         if (column < 0 || row < 0 || column >= frame.cols || row >= frame.rows) return null
         return intArrayOf(column, row)
     }
@@ -657,7 +660,7 @@ class TerminalView(context: Context) : View(context) {
             scrollDirectionDecided = false
             scroller.forceFinished(true)
             scrollRemainder = 0f
-            scrollPin = cellAt(e.x, e.y)?.let { target(it[0], it[1]) }?.let { (pane, column, row) ->
+            scrollPin = cellAt(e.x, e.y, clamp = true)?.let { target(it[0], it[1]) }?.let { (pane, column, row) ->
                 ScrollPin(pane?.id, column, row)
             }
             return true
