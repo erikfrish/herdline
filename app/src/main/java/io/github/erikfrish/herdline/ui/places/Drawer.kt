@@ -95,7 +95,26 @@ class DrawerActions(
     val hosts: () -> Unit,
     val addHost: () -> Unit,
     val settings: () -> Unit,
-)
+) {
+    companion object {
+        /**
+         * Actions that always run what [latest] gives now. The drawer keeps one set of actions across recompositions,
+         * but what they act on (the host on screen, its connection, a new request) is the screen's state at the time
+         * of the tap, not the state when the set was first made.
+         */
+        fun following(latest: () -> DrawerActions) = DrawerActions(
+            openPane = { node, pane, key -> latest().openPane(node, pane, key) },
+            prompt = { node, p -> latest().prompt(node, p) },
+            pin = { node, key -> latest().pin(node, key) },
+            connect = { latest().connect(it) },
+            disconnect = { latest().disconnect(it) },
+            edit = { latest().edit(it) },
+            hosts = { latest().hosts() },
+            addHost = { latest().addHost() },
+            settings = { latest().settings() },
+        )
+    }
+}
 
 /** The drawer's sheet content: Jump, Needs you, every host's places, and the fixed footer. */
 @Composable
@@ -332,6 +351,10 @@ internal fun TabGlyph(status: AgentStatus, agentTab: Boolean, offline: Boolean) 
     }
 }
 
+/** What a needs-you row says under its title: the question, led by its host when several are attached; null without one. */
+internal fun askedDetail(host: String?, question: String?): String? =
+    question?.takeIf { it.isNotBlank() }?.let { listOfNotNull(host, it).joinToString(" · ") }
+
 @Composable
 private fun LeafRow(
     leaf: PlaceLeaf, here: Here?, showHost: Boolean, question: String?, query: String?,
@@ -340,7 +363,8 @@ private fun LeafRow(
     val status = leaf.pane.status.toAgent()
     val key = leaf.pane.key
     val pinned = key in pins[leaf.nodeId].orEmpty()
-    val detail = question?.takeIf { it.isNotBlank() } ?: listOfNotNull(
+    // The question stands in for the where-line, but never for the host: the same tab on two hosts must tell apart.
+    val detail = askedDetail(leaf.host.takeIf { showHost }, question) ?: listOfNotNull(
         leaf.host.takeIf { showHost },
         leaf.where.takeIf { it.isNotBlank() },
         leaf.pane.program ?: stringResource(R.string.switcher_shell),
