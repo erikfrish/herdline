@@ -27,6 +27,10 @@
         <item quantity="other">已隐藏 %d 个标签页</item>
     </plurals>
     <string name="view_none">没有符合此视图的标签页。</string>
+    <string name="view_host_title">%1$s 的视图</string>
+    <string name="view_host_default">使用默认视图。在此所做的选择只作用于这台主机。</string>
+    <string name="view_host_own">这台主机使用自己的视图。</string>
+    <string name="view_use_default">使用默认视图</string>
     <plurals name="order_update">
         <item quantity="other">%d 项变化 · 更新顺序</item>
     </plurals>

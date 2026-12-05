@@ -94,8 +94,10 @@ internal fun chatReadable(view: ShellView?, pane: String): Boolean =
     view != null && isChatAgent(view.agentIn(pane)?.agent) && view.panes.firstOrNull { it.id == pane }?.chat == null
 
 /**
- * Whether Chat is the only view of [pane]: a desktop mod panel Chat reads
- * (the omp-native mod's OMP), which has no terminal the phone could show.
+ * Whether Chat is the only view of [pane]: a native omp Chat reads, which has
+ * no terminal the phone could show. Both backends name it [PaneKind.Mod]:
+ * herdr-core's omp-native mod panel, and an omp in a Tern pane drawing its UI
+ * as Tern surfaces.
  */
 internal fun chatOnly(view: ShellView?, pane: String): Boolean =
     view?.panes?.firstOrNull { it.id == pane }?.kind == io.github.erikfrish.herdline.core.PaneKind.Mod && chatReadable(view, pane)

@@ -165,10 +165,13 @@ private fun NewTabSheet(
             .onFailure { discoveryError = it.hostError }
         discovering = false
     }
+    // Where herdr-app's omp-native panel can be made, it is "omp", as a native omp in Tern is; the omp
+    // with Chat in a terminal pane is the other choice. On Tern the one omp is native itself.
+    val native = launchers.any { it.kind == OMP_NATIVE }
     @Composable
     fun launcherLabel(launcher: AgentLauncher): String = when (launcher.kind) {
-        HERDLINE_OMP -> stringResource(R.string.new_tab_omp)
-        OMP_NATIVE -> stringResource(R.string.new_tab_omp_native)
+        HERDLINE_OMP -> stringResource(if (native) R.string.new_tab_omp_terminal else R.string.new_tab_omp)
+        OMP_NATIVE -> stringResource(R.string.new_tab_omp)
         else -> launcher.label
     }
     val create = {

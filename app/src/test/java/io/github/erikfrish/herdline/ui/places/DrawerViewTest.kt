@@ -10,6 +10,7 @@ import io.github.erikfrish.herdline.core.Workspace
 import io.github.erikfrish.herdline.data.DrawerLayout
 import io.github.erikfrish.herdline.data.DrawerOrder
 import io.github.erikfrish.herdline.data.DrawerShow
+import io.github.erikfrish.herdline.data.DrawerView
 import io.github.erikfrish.herdline.data.Node
 import io.github.erikfrish.herdline.data.Settings
 import org.junit.Assert.assertEquals
@@ -266,5 +267,49 @@ class DrawerViewTest {
         assertEquals(4, grid.size)
         assertEquals(1.0f, grid.sumOf { (it.w * it.h).toDouble() }.toFloat(), 1e-5f)
         assertEquals(emptyList<MapCell>(), miniMap(null, emptyList()))
+    }
+
+    private val two = model(
+        lab to view("api" to listOf(T("a", listOf(idle), 1), T("sh", listOf(null)))),
+        other to view("w" to listOf(T("b", listOf(work), 2), T("c", listOf(idle), 3), T("sh2", listOf(null)))),
+    )
+
+    @Test
+    fun eachHostWearsItsOwnViewOrTheDefault() {
+        val cards = DrawerView(layout = DrawerLayout.Cards)
+        val r = drawerRows(two, emptyList(), null, DrawerFolds(), "", DrawerView(), emptyMap(), own = mapOf("b" to cards))
+        assertEquals(mapOf("a" to null, "b" to cards), r.filterIsInstance<DrawerRow.Host>().associate { it.host.nodeId to it.own })
+        assertEquals(setOf("a"), r.filterIsInstance<DrawerRow.Tab>().map { it.host.nodeId }.toSet())
+        assertEquals(setOf("b"), r.filterIsInstance<DrawerRow.Cards>().flatMap { c -> c.entries.map { it.host.nodeId } }.toSet())
+    }
+
+    @Test
+    fun aHostsOwnFilterLeavesTheOtherHostsAndThePillAlone() {
+        val own = mapOf("b" to DrawerView(hideShells = true))
+        val r = drawerRows(two, emptyList(), null, DrawerFolds(), "", DrawerView(), emptyMap(), own)
+        assertEquals(listOf("a", "sh", "b", "c"), r.filterIsInstance<DrawerRow.Tab>().map { it.tab.title })
+        // The pill counts what the default view hides on the hosts that wear it; a host's sheet counts its own.
+        assertEquals(1, two.hiddenTabs(DrawerView(hideShells = true), mapOf("b" to DrawerView())))
+        assertEquals(1, two.hosts.first { it.nodeId == "b" }.hiddenTabs(own.getValue("b")))
+        assertEquals(listOf("b:w0-t0", "b:w0-t1"), two.hosts.filter { it.nodeId == "b" }.activityKeys(DrawerView(), own).map { it.key })
+    }
+
+    @Test
+    fun aLoneHostHasNoHeaderSoTheDefaultViewIsItsView() {
+        val one = model(lab to view("api" to listOf(T("a", listOf(idle), 1))))
+        val r = drawerRows(one, emptyList(), null, DrawerFolds(), "", DrawerView(), emptyMap(), own = mapOf("a" to DrawerView(layout = DrawerLayout.Cards)))
+        assertTrue(r.none { it is DrawerRow.Cards })
+        assertEquals(1, r.count { it is DrawerRow.Tab })
+    }
+
+    @Test
+    fun aHostFollowsTheDefaultUntilItGetsItsOwnView() {
+        val default = DrawerView(layout = DrawerLayout.Compact)
+        val s = Settings().withView(default)
+        assertEquals(default, s.viewFor("a"))
+        val rails = DrawerView(layout = DrawerLayout.Rails)
+        assertEquals(rails, s.withHostView("a", rails).viewFor("a"))
+        assertEquals(default, s.withHostView("a", rails).viewFor("b"))
+        assertEquals(default, s.withHostView("a", rails).withHostView("a", null).viewFor("a"))
     }
 }

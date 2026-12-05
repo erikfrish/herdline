@@ -2,6 +2,7 @@ package io.github.erikfrish.herdline.ui.places
 
 import io.github.erikfrish.herdline.data.DrawerLayout
 import io.github.erikfrish.herdline.data.DrawerOrder
+import io.github.erikfrish.herdline.data.DrawerView
 import io.github.erikfrish.herdline.data.Node
 
 /** The pane on screen: host and pane id. */
@@ -27,8 +28,8 @@ sealed interface DrawerRow {
         override val key get() = "n:" + leaf.key
     }
 
-    /** A host group header; [attached] is false for a saved host with no connection. */
-    data class Host(val host: PlaceHost, val attached: Boolean, val collapsed: Boolean) : DrawerRow {
+    /** A host group header; [attached] is false for a saved host with no connection, [own] its own view, null on the default. */
+    data class Host(val host: PlaceHost, val attached: Boolean, val collapsed: Boolean, val own: DrawerView? = null) : DrawerRow {
         override val key get() = "h:" + host.nodeId
     }
 
@@ -113,7 +114,8 @@ fun Here?.holds(host: PlaceHost, tab: PlaceTab): Boolean =
  * The drawer's rows. A [query] replaces them with what Jump finds across every host. Otherwise: Needs you (only when
  * something is asking), then each host as a group; the host header only with more than one host, attached or saved
  * ([idle] are the saved hosts with no connection). Folded hosts and workspaces list nothing under them. [view] picks the
- * layout and which tabs show; under Last activity [ranks] is the held order of the tabs (see [heldOrder]).
+ * layout and which tabs show, for every host but those with their [own] view; under Last activity [ranks] is the held
+ * order of the tabs (see [heldOrder]).
  */
 fun drawerRows(
     model: PlacesModel,
@@ -123,6 +125,7 @@ fun drawerRows(
     query: String,
     view: DrawerView = DrawerView(),
     ranks: Map<String, Int> = emptyMap(),
+    own: Map<String, DrawerView> = emptyMap(),
 ): List<DrawerRow> {
     if (query.isNotBlank()) {
         val found = model.leaves.jump(query)
@@ -130,14 +133,13 @@ fun drawerRows(
     }
     if (model.hosts.isEmpty() && idle.isEmpty()) return listOf(DrawerRow.NoHosts)
     val many = model.hosts.size + idle.size > 1
-    val activity = view.order == DrawerOrder.LastActivity
+    val default = view
     return buildList {
         val asking = model.asking()
         if (asking.isNotEmpty()) {
             add(DrawerRow.NeedsHeader(asking.size))
             asking.forEach { add(DrawerRow.Needs(it)) }
         }
-        fun List<TabEntry>.ordered() = if (activity) sortedBy { ranks[it.key] ?: Int.MAX_VALUE } else this
         fun tabRow(host: PlaceHost, space: PlaceSpace, tab: PlaceTab, flat: Boolean, dense: Boolean = false) {
             val split = tab.panes.size > 1
             val open = split && folds.isOpen(host, tab, here)
@@ -148,8 +150,13 @@ fun drawerRows(
             entries.chunked(2).forEach { add(DrawerRow.Cards(it, workspace)) }
         }
         fun group(host: PlaceHost, attached: Boolean) {
+            // A lone host has no header to pick its own view from: the View pill is its view.
+            val mine = if (many) own[host.nodeId] else null
+            val view = mine ?: default
+            val activity = view.order == DrawerOrder.LastActivity
+            fun List<TabEntry>.ordered() = if (activity) sortedBy { ranks[it.key] ?: Int.MAX_VALUE } else this
             val collapsed = host.nodeId in folds.hosts
-            if (many) add(DrawerRow.Host(host, attached, collapsed))
+            if (many) add(DrawerRow.Host(host, attached, collapsed, mine))
             if (collapsed && many) return
             if (host.spaces.isEmpty()) {
                 add(DrawerRow.Note(host, attached))

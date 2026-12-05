@@ -118,4 +118,26 @@ class SettingsStoreTest {
         reloaded.restore(ResetScope.Layout)
         assertEquals(true, reloaded.settings.value.headerGestures)
     }
+
+    @Test
+    fun aHostsOwnViewSurvivesARestartAndGoesWithTheHost() {
+        val prefs = MemoryPrefs()
+        val own = DrawerView(DrawerLayout.Cards, DrawerOrder.LastActivity, DrawerShow.Working, hideShells = true)
+        SettingsStore(prefs).update { it.copy(hostViews = mapOf("n1" to own, "n2" to DrawerView(layout = DrawerLayout.Rails))) }
+        val reloaded = SettingsStore(prefs)
+        assertEquals(mapOf("n1" to own, "n2" to DrawerView(layout = DrawerLayout.Rails)), reloaded.settings.value.hostViews)
+        reloaded.forgetHost("n1")
+        assertEquals(setOf("n2"), SettingsStore(prefs).settings.value.hostViews.keys)
+    }
+
+    @Test
+    fun aHostViewFromANewerBuildKeepsWhatItCanRead() {
+        // A layout this build does not know is the default layout; the host keeps its other choices.
+        val saved = """{"n1":{"layout":"Galaxy","order":"LastActivity","show":"Ready","hideShells":true,"hideIdleDone":false}}"""
+        assertEquals(
+            mapOf("n1" to DrawerView(DrawerLayout.List, DrawerOrder.LastActivity, DrawerShow.Ready, hideShells = true)),
+            store("drawer_host_views" to saved).settings.value.hostViews,
+        )
+        assertEquals(emptyMap<String, DrawerView>(), store("drawer_host_views" to "not json").settings.value.hostViews)
+    }
 }

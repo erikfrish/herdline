@@ -127,6 +127,72 @@ pub struct Process {
     pub argv: Vec<String>,
     #[serde(default)]
     pub cwd: Option<String>,
+    /// How the process draws its UI, read from its environment beside the
+    /// report; `None` where the host could not read it.
+    #[serde(skip)]
+    pub screen: Option<Screen>,
+}
+
+/// How an omp in a Tern pane draws: as Tern surfaces over APC (`native`, no
+/// grid for the phone to show), or on the pane's grid (the classic TUI).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Screen {
+    pub native: bool,
+    /// Its own `PI_TUI_NATIVE`, which a restart types again so it keeps its mode.
+    pub choice: Option<String>,
+}
+
+/// The environment variables [`Screen::of`] reads.
+pub const SCREEN_ENV: &[&str] = &[
+    "TERM_PROGRAM",
+    "PI_TUI_NATIVE",
+    "TMUX",
+    "STY",
+    "ZELLIJ",
+    "HERDR_ENV",
+    "HERDR_PANE_ID",
+    "HERDR_TAB_ID",
+    "HERDR_WORKSPACE_ID",
+    "CMUX_WORKSPACE_ID",
+    "CMUX_SURFACE_ID",
+    "CMUX_REMOTE_TRANSPORT",
+    "WMUX",
+    "WMUX_SURFACE_ID",
+    "DEVENV_RELOAD_FILE",
+];
+
+impl Screen {
+    /// What omp decides from `env` (`NAME=value` lines) before it offers Tern
+    /// its surfaces: `PI_TUI_NATIVE=0` keeps the grid; tmux swallows APC; `=1`
+    /// forces surfaces; otherwise a Tern pane (`TERM_PROGRAM=tern`) not inside
+    /// another multiplexer's session, nor devenv's reloading shell, gets them.
+    pub fn of(env: &str) -> Self {
+        let get = |name: &str| {
+            env.lines()
+                .filter_map(|line| line.split_once('='))
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value)
+                .filter(|value| !value.is_empty())
+        };
+        let choice = get("PI_TUI_NATIVE");
+        let native = match choice {
+            Some("0") => false,
+            _ if get("TMUX").is_some() => false,
+            Some("1") => true,
+            _ => {
+                get("TERM_PROGRAM").is_some_and(|program| program.eq_ignore_ascii_case("tern"))
+                    && get("HERDR_ENV") != Some("1")
+                    && SCREEN_ENV[3..]
+                        .iter()
+                        .filter(|name| **name != "HERDR_ENV")
+                        .all(|name| get(name).is_none())
+            }
+        };
+        Self {
+            native,
+            choice: choice.map(str::to_owned),
+        }
+    }
 }
 
 /// `tern process BLOCK --json`; both are `null` for an exited pane.

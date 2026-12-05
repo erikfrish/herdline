@@ -1,9 +1,9 @@
 package io.github.erikfrish.herdline.ui.places
 
 import io.github.erikfrish.herdline.core.Layout
-import io.github.erikfrish.herdline.data.DrawerLayout
 import io.github.erikfrish.herdline.data.DrawerOrder
 import io.github.erikfrish.herdline.data.DrawerShow
+import io.github.erikfrish.herdline.data.DrawerView
 import io.github.erikfrish.herdline.data.Settings
 
 /*
@@ -11,25 +11,19 @@ import io.github.erikfrish.herdline.data.Settings
  * with its hold and the pane map are tested without a screen. The order's meaning is in docs/ordering.md.
  */
 
-/** The five saved choices behind the drawer's View pill. */
-data class DrawerView(
-    val layout: DrawerLayout = DrawerLayout.List,
-    val order: DrawerOrder = DrawerOrder.Workspace,
-    val show: DrawerShow = DrawerShow.All,
-    val hideShells: Boolean = false,
-    val hideIdleDone: Boolean = false,
-) {
-    /** Some tab may be left out: the list then drops empty workspaces and the New tab rows. */
-    val narrowing: Boolean get() = show != DrawerShow.All || hideShells || hideIdleDone
-    val isDefault: Boolean get() = this == DrawerView()
-}
-
 fun Settings.drawerView() = DrawerView(drawerLayout, drawerOrder, drawerShow, hideShells, hideIdleDone)
 
 fun Settings.withView(view: DrawerView) = copy(
     drawerLayout = view.layout, drawerOrder = view.order, drawerShow = view.show,
     hideShells = view.hideShells, hideIdleDone = view.hideIdleDone,
 )
+
+/** [nodeId]'s own view, or the default one when the host follows it. */
+fun Settings.viewFor(nodeId: String): DrawerView = hostViews[nodeId] ?: drawerView()
+
+/** These settings with [nodeId] wearing [view]; null puts the host back on the default view. */
+fun Settings.withHostView(nodeId: String, view: DrawerView?) =
+    copy(hostViews = if (view == null) hostViews - nodeId else hostViews + (nodeId to view))
 
 /** What the pill's label names, in order: the layout, then the order and the status choice when they are not the defaults. */
 fun DrawerView.labelParts(): List<Enum<*>> = buildList {
@@ -71,9 +65,13 @@ data class TabEntry(val host: PlaceHost, val space: PlaceSpace, val tab: PlaceTa
 fun PlaceHost.entries(view: DrawerView): List<TabEntry> =
     spaces.flatMap { space -> space.tabs.filter { it.shown(view) }.map { TabEntry(this, space, it) } }
 
-/** How many tabs [view] leaves out, on every host. */
-fun PlacesModel.hiddenTabs(view: DrawerView): Int =
-    if (!view.narrowing) 0 else hosts.sumOf { host -> host.spaces.sumOf { s -> s.tabs.count { !it.shown(view) } } }
+/** How many of this host's tabs [view] leaves out. */
+fun PlaceHost.hiddenTabs(view: DrawerView): Int =
+    if (!view.narrowing) 0 else spaces.sumOf { s -> s.tabs.count { !it.shown(view) } }
+
+/** How many tabs [view] leaves out on the hosts that wear it: every host but those with their [own] view. */
+fun PlacesModel.hiddenTabs(view: DrawerView, own: Map<String, DrawerView> = emptyMap()): Int =
+    hosts.sumOf { if (it.nodeId in own) 0 else it.hiddenTabs(view) }
 
 /** The muted workspace a flat row says before its title: the last path part, at most 12 characters; blank when it has no name. */
 fun workspacePrefix(space: PlaceSpace): String = space.label.trimEnd('/').substringAfterLast('/').trim().let { if (it.length > PREFIX_MAX) it.take(PREFIX_MAX - 1) + "…" else it }
@@ -86,9 +84,9 @@ private const val PREFIX_MAX = 12
  */
 data class ActivityKey(val key: String, val boot: String, val seq: Long?)
 
-/** The listed tabs as keys, in Herdr's order, each with its seq. */
-fun List<PlaceHost>.activityKeys(view: DrawerView): List<ActivityKey> =
-    flatMap { host -> host.entries(view).map { ActivityKey(it.key, host.boot, it.tab.seq) } }
+/** The listed tabs as keys, in Herdr's order, each with its seq; a host with its [own] view lists what that view does. */
+fun List<PlaceHost>.activityKeys(view: DrawerView, own: Map<String, DrawerView> = emptyMap()): List<ActivityKey> =
+    flatMap { host -> host.entries(own[host.nodeId] ?: view).map { ActivityKey(it.key, host.boot, it.tab.seq) } }
 
 /**
  * [rows], most recent state change first. They arrive in Herdr's order, which breaks ties and orders the rows without a

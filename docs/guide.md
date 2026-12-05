@@ -135,7 +135,9 @@ The visible **Terminal** takes input and uses the phone's terminal size
 automatically. Switching away from that pane, opening Chat, or leaving the
 app's foreground releases control. There is no interactive-mode switch.
 
-Choose **OMP with Chat** when creating a tab. Herdline stages its bundled
+Choose **omp** when creating a tab: where the omp-native mod is installed it is
+the native panel above, and **omp (terminal)** is OMP with Chat in a terminal
+pane; elsewhere **omp** is OMP with Chat. For OMP with Chat Herdline stages its bundled
 Chat extensions under `~/.herdline-chat` on the SSH host and loads them into
 the new OMP process. This requires Python 3 on the host and does not edit
 global OMP configuration or reload an already-running agent. Custom
@@ -204,6 +206,13 @@ Chat for OMP panes uses the session file Tern reports for the pane, once it
 exists, and OMP's own Herdline extension (see Chat above) for Send, Steer,
 Stop and answers; start OMP with Chat from New tab, or install the extension
 in OMP's discovery as for any host. Other agents open in Terminal.
+An OMP that draws its UI natively as Tern surfaces (the default inside a Tern
+pane; Herdline reads the variables OMP decides by, such as `PI_TUI_NATIVE`,
+from the process's environment) has no terminal grid for the phone: like
+herdr-core's omp-native panel it opens in Chat with no Terminal view. An OMP on
+the classic screen (`PI_TUI_NATIVE=0`, or inside tmux) keeps both views. OMP
+started from **New tab** is native, and **Restart** keeps each OMP on the screen
+it had.
 
 ### Notifications
 

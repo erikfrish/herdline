@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
@@ -139,25 +140,29 @@ fun DrawerContent(
     }
     val settings by app.settings.settings.collectAsState()
     val view = settings.drawerView()
+    val showHost = places.hosts.size + idle.size > 1
+    // A lone host has no header to pick its own view from: the pill's view is its view (as in drawerRows).
+    val own = if (showHost) settings.hostViews else emptyMap()
     var sheet by rememberSaveable { mutableStateOf(false) }
+    var hostSheet by rememberSaveable { mutableStateOf<String?>(null) }
     // Last activity: the order on screen is held from the moment the drawer opens (and from a change of order), each
     // tab with the rank it had then; live changes only count towards "N changed · Update order".
-    val fresh = remember(places, view) {
-        if (view.order == DrawerOrder.LastActivity) lastActivityOrder(places.hosts.activityKeys(view)) else emptyList()
+    val fresh = remember(places, view, own) {
+        val hosts = places.hosts.filter { (own[it.nodeId] ?: view).order == DrawerOrder.LastActivity }
+        if (hosts.isEmpty()) emptyList() else lastActivityOrder(hosts.activityKeys(view, own))
     }
-    var held by remember(openSeq, view.order) { mutableStateOf(emptyList<ActivityKey>()) }
+    var held by remember(openSeq, view.order, own.mapValues { it.value.order }) { mutableStateOf(emptyList<ActivityKey>()) }
     val onScreen = heldOrder(held, fresh)
     SideEffect { held = onScreen }
     val changed = changedSince(onScreen, fresh)
     val ranks = remember(onScreen) { onScreen.ranks() }
-    val hiddenTabs = remember(places, view) { places.hiddenTabs(view) }
-    val rows = remember(places, idle, here, folds, query, view, ranks) { drawerRows(places, idle, here, folds, query, view, ranks) }
+    val hiddenTabs = remember(places, view, own) { places.hiddenTabs(view, own) }
+    val rows = remember(places, idle, here, folds, query, view, ranks, own) { drawerRows(places, idle, here, folds, query, view, ranks, own) }
     val questions = rememberQuestions(app, places.leaves)
     val state = rememberLazyListState()
     LaunchedEffect(openSeq) {
         state.scrollToItem(if (scrollHost == null) 0 else rows.hostIndex(scrollHost))
     }
-    val showHost = places.hosts.size + idle.size > 1
     Column(modifier.fillMaxSize().statusBarsPadding().testTag("drawer")) {
         Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Box(Modifier.weight(1f)) { SearchField(query, { query = it }, stringResource(R.string.drawer_jump), tag = "drawer:jump") }
@@ -171,7 +176,7 @@ fun DrawerContent(
                         is DrawerRow.NeedsHeader -> SectionLabel(stringResource(R.string.drawer_needs_you) + " · " + row.count, AgentStatus.Blocked)
                         is DrawerRow.Needs -> LeafRow(row.leaf, here, showHost, questions[row.leaf.eventKey], null, actions, pins, "needs")
                         is DrawerRow.Found -> LeafRow(row.leaf, here, showHost, null, query, actions, pins, "jump")
-                        is DrawerRow.Host -> HostHeader(row, actions) { host ->
+                        is DrawerRow.Host -> HostHeader(row, actions, { hostSheet = row.host.nodeId }) { host ->
                             folds = folds.copy(hosts = if (host in folds.hosts) folds.hosts - host else folds.hosts + host)
                         }
                         is DrawerRow.Note -> HostNote(row, showHost, actions)
@@ -202,6 +207,19 @@ fun DrawerContent(
         if (changed > 0 && query.isBlank()) UpdateOrderPill(changed, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) { held = fresh }
         }
         if (sheet) ViewSheet(view, hiddenTabs, { app.settings.update { s -> s.withView(it) } }, { sheet = false })
+        hostSheet?.let { id ->
+            val host = places.hosts.firstOrNull { it.nodeId == id } ?: idle.firstOrNull { it.nodeId == id }
+            if (host == null) {
+                // The host went away (removed) under its open sheet.
+                SideEffect { hostSheet = null }
+            } else {
+                val hostView = own[id] ?: view
+                ViewSheet(
+                    hostView, host.hiddenTabs(hostView), { v -> app.settings.update { it.withHostView(id, v) } }, { hostSheet = null },
+                    host = host.label, own = id in own, onReset = { app.settings.update { it.withHostView(id, null) } },
+                )
+            }
+        }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp)) {
             FooterItem(Modifier.weight(1f), stringResource(R.string.drawer_hosts), Icons.Default.Home, "drawer:hosts", false, actions.hosts)
@@ -389,7 +407,7 @@ internal fun PinItem(pinned: Boolean, close: () -> Unit, onClick: () -> Unit) {
 }
 
 @Composable
-private fun HostHeader(row: DrawerRow.Host, actions: DrawerActions, toggle: (String) -> Unit) {
+private fun HostHeader(row: DrawerRow.Host, actions: DrawerActions, onView: () -> Unit, toggle: (String) -> Unit) {
     val host = row.host
     val node = host.node
     val state = when {
@@ -407,9 +425,12 @@ private fun HostHeader(row: DrawerRow.Host, actions: DrawerActions, toggle: (Str
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         NodeAvatar(node.title, node.color, size = 28.dp)
+        // A host with its own view says it under its name, so the different list below it is never a surprise.
+        val ownLabel = row.own?.label()
         Column(Modifier.weight(1f)) {
             Text(host.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (state != null) Text(state, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val sub = listOfNotNull(state, ownLabel).joinToString(" · ")
+            if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (row.attached && host.status != PlaceStatus.Idle) StatusGlyph(host.status.toAgent(), 8.dp, slot = 20.dp, offline = host.offline)
         Icon(
@@ -431,6 +452,10 @@ private fun HostHeader(row: DrawerRow.Host, actions: DrawerActions, toggle: (Str
                 if (row.attached && !host.offline) {
                     GlassMenuItem(stringResource(R.string.new_workspace), Icons.Default.Add, onClick = { open = false; actions.prompt(node.id, Prompt.NewWorkspace(null)) })
                 }
+                GlassMenuItem(
+                    stringResource(R.string.view_name) + (ownLabel?.let { " · $it" } ?: ""), Icons.AutoMirrored.Filled.List,
+                    onClick = { open = false; onView() },
+                )
             }
         }
     }

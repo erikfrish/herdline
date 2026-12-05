@@ -11,14 +11,14 @@ class AgentLauncherTest {
             {"kind":"reviewer","label":"reviewer"},
             {"kind":"claude","label":"Claude Code"},
             {"kind":"omp","label":"OMP"},
-            {"kind":"omp-native","label":"OMP native panel"},
+            {"kind":"omp-native","label":"omp"},
             {"kind":"opencode","label":"OpenCode"},
             {"kind":"herdline-omp","label":"omp"},
             {"kind":"","label":"skipped"}
         ]}"""
         val launchers = AgentLauncher.parse(json)
         assertEquals(
-            listOf("herdline-omp", "omp-native", "omp", "claude", "codex", "opencode", "reviewer"),
+            listOf("omp-native", "herdline-omp", "omp", "claude", "codex", "opencode", "reviewer"),
             launchers.map { it.kind },
         )
         assertEquals("Claude Code", launchers.first { it.kind == "claude" }.label)

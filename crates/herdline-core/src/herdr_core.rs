@@ -1346,8 +1346,10 @@ impl Core {
         if omp_found {
             launchers.insert(0, json!({"kind": launchers::OMP_WITH_CHAT, "label": "omp"}));
         }
+        // The native omp (herdr-app's omp-native panel) where it can be made: the app
+        // offers it first, as Tern's one omp is native too.
         if host.native_mod && omp_found && host.bun.is_some() {
-            launchers.push(json!({"kind": "omp-native", "label": "OMP native panel"}));
+            launchers.push(json!({"kind": "omp-native", "label": "omp"}));
         }
         Ok(json!({"launchers": launchers}).to_string())
     }

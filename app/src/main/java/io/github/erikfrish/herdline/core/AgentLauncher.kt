@@ -32,15 +32,15 @@ data class AgentLauncher(val kind: String, val label: String) {
         }
 
         /**
-         * Picker order: omp (always with Chat), the OMP native panel, a bare omp, then the
-         * rest alphabetically by label. Shell is the dialog's own fixed row.
+         * Picker order: the native omp (herdr-app's omp-native panel), omp with Chat, a bare omp,
+         * then the rest alphabetically by label. Shell is the dialog's own fixed row.
          */
         fun ordered(launchers: List<AgentLauncher>): List<AgentLauncher> =
             launchers.sortedWith(compareBy<AgentLauncher>({ rank(it.kind) }, { it.label.lowercase() }))
 
         private fun rank(kind: String): Int = when (kind) {
-            "herdline-omp" -> 0
-            "omp-native" -> 1
+            "omp-native" -> 0
+            "herdline-omp" -> 1
             "omp" -> 2
             else -> 3
         }

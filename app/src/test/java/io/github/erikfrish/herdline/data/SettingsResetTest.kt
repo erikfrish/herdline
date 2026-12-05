@@ -26,6 +26,7 @@ class SettingsResetTest {
         drawerShow = DrawerShow.Working,
         hideShells = true,
         hideIdleDone = true,
+        hostViews = mapOf("n1" to DrawerView(layout = DrawerLayout.Rails)),
         composerMenu = listOf("larger_editor", "insert"),
         headerGestures = false,
         showTabStrip = true,
@@ -58,6 +59,7 @@ class SettingsResetTest {
         "drawerShow" to { it.drawerShow },
         "hideShells" to { it.hideShells },
         "hideIdleDone" to { it.hideIdleDone },
+        "hostViews" to { it.hostViews },
         "composerMenu" to { it.composerMenu },
         "headerGestures" to { it.headerGestures },
         "showTabStrip" to { it.showTabStrip },
@@ -75,7 +77,7 @@ class SettingsResetTest {
     private val scopes = mapOf(
         ResetScope.Appearance to setOf("themeMode", "appTheme", "uiScale", "density", "accent", "iconVariant"),
         ResetScope.Terminal to setOf("font", "fontSize", "darkScheme", "lightScheme", "terminalSuggestions", "vibrateOnBell", "keepScreenOn", "extraKeys", "showExtraKeys"),
-        ResetScope.Layout to setOf("drawerLayout", "drawerOrder", "drawerShow", "hideShells", "hideIdleDone", "composerMenu", "headerGestures", "showTabStrip"),
+        ResetScope.Layout to setOf("drawerLayout", "drawerOrder", "drawerShow", "hideShells", "hideIdleDone", "hostViews", "composerMenu", "headerGestures", "showTabStrip"),
         ResetScope.Notifications to setOf("notifyAttention", "notifyDone", "notifyConnection", "liveActivity", "notificationFields", "lockDetail"),
     )
 

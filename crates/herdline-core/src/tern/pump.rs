@@ -494,7 +494,27 @@ impl Pump {
         if let Some(message) = next {
             lost.extend(live.handle(message, &self.theme, now));
         }
+        let surfaced = live.surfaced();
         self.lost(lost);
+        // Where a pane's environment could not be read, surfaces in its own output are the
+        // proof its omp is native: held until its foreground changes. An environment read
+        // wins, as a classic omp may paint a transcript's escape bytes raw.
+        let mut changed = false;
+        for id in surfaced {
+            if let Some((_, Some(process))) = self.foreground.get_mut(&id)
+                && host::base(&process.name) == "omp"
+                && process.screen.is_none()
+            {
+                process.screen = Some(model::Screen {
+                    native: true,
+                    choice: None,
+                });
+                changed = true;
+            }
+        }
+        if changed {
+            self.publish();
+        }
         self.show_live();
     }
 

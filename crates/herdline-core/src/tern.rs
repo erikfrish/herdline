@@ -52,7 +52,7 @@ use crossbeam_channel::{Receiver, Sender, TrySendError, bounded};
 use herdr_client::shell_quote;
 use herdr_client::{ConnectOptions, protocol::ClientPaneInputEvent};
 use serde_json::{Map, Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::{
     io::Read,
     net::Shutdown,
@@ -87,12 +87,13 @@ const SHELL_QUIET: u32 = 2;
 const RESTART_EXIT_WAIT: Duration = Duration::from_secs(10);
 const RESTART_START_WAIT: Duration = Duration::from_secs(20);
 
-/// The line typed into a pane's shell to run `command`: on omp's classic screen
-/// when `classic`, with the staged runtime's `XDG_RUNTIME_DIR` when there is one.
-fn launch_line(classic: bool, runtime: Option<&str>, command: &str) -> String {
+/// The line typed into a pane's shell to run `command`: with the omp's own
+/// `PI_TUI_NATIVE` when it had one (`choice`), so it keeps its screen, and with
+/// the staged runtime's `XDG_RUNTIME_DIR` when there is one.
+fn launch_line(choice: Option<&str>, runtime: Option<&str>, command: &str) -> String {
     let mut line = String::new();
-    if classic {
-        line.push_str("PI_TUI_NATIVE=0 ");
+    if let Some(choice) = choice {
+        line.push_str(&format!("PI_TUI_NATIVE={} ", shell_quote(choice)));
     }
     if let Some(runtime) = runtime {
         line.push_str(&format!("XDG_RUNTIME_DIR={} ", shell_quote(runtime)));
@@ -281,9 +282,6 @@ struct Shared {
     stop: AtomicBool,
     /// Tern's own last line was `the session daemon stopped`.
     daemon_stopped: AtomicBool,
-    /// Panes this app started omp in with the classic screen (`PI_TUI_NATIVE=0`):
-    /// a restart there keeps it, and one anywhere else keeps the user's own.
-    classic: Mutex<HashSet<String>>,
 }
 
 impl Shared {
@@ -491,7 +489,6 @@ impl Core {
             closer: Mutex::default(),
             stop: AtomicBool::default(),
             daemon_stopped: AtomicBool::default(),
-            classic: Mutex::default(),
         });
         (shared, events, commands, commands_rx)
     }
@@ -928,15 +925,15 @@ impl Core {
             else {
                 return refused("provision_failed", "");
             };
-            // Inside a Tern pane omp draws its UI as surfaces over APC and leaves the
-            // pane's grid blank; the phone shows the grid, so it gets the classic screen.
+            // In a Tern pane omp draws its UI as Tern surfaces (native): the desktop shows
+            // it as Tern's own, the phone as Chat.
             let command = format!(
                 "{} -e {} -e {}",
                 shell_quote(exe),
                 shell_quote(entry),
                 shell_quote(ingress)
             );
-            (launch_line(true, path("runtime"), &command), "omp")
+            (launch_line(None, path("runtime"), &command), "omp")
         } else {
             let Some((name, exe)) = host.agents.iter().find(|(known, _)| *known == kind) else {
                 return refused("not_found", "");
@@ -974,9 +971,6 @@ impl Core {
             if host::foreground(&*runner, pane)?
                 .is_some_and(|process| host::base(&process.name) == name)
             {
-                if kind == launchers::OMP_WITH_CHAT {
-                    lock(&self.shared.classic).insert(pane.to_owned());
-                }
                 return Ok(json!({"started": true}).to_string());
             }
             thread::sleep(Duration::from_millis(300));
@@ -1128,10 +1122,14 @@ impl Core {
         let argv = rehook(&plan.argv, entry, ingress);
         let (argv, fresh) =
             restart::relaunch(plan.agent, &argv, &current, |file| self.missing_file(file));
-        // Only an omp this app launched was put on the classic screen; one the user
-        // started keeps the screen they chose.
-        let classic = lock(&self.shared.classic).contains(pane);
-        let line = launch_line(classic, path("runtime"), &restart::command_line(&argv));
+        // The omp comes back on the screen it had: its own `PI_TUI_NATIVE` is typed
+        // again, as the shell may not hold it (a line typed with it as a prefix).
+        let choice = report
+            .foreground
+            .as_ref()
+            .and_then(|process| process.screen.as_ref())
+            .and_then(|screen| screen.choice.as_deref());
+        let line = launch_line(choice, path("runtime"), &restart::command_line(&argv));
         let started =
             host::run_line(&*runner, pane, &line).is_ok() && back(false, RESTART_START_WAIT);
         // The new omp has another pid under the same title: Chat follows it at once.

@@ -16,6 +16,8 @@ class NewTabMemoryTest {
         // Never used: omp, with Chat where it can be staged, else bare.
         assertEquals("herdline-omp", newTabChoice(null, null, listed))
         assertEquals("omp", newTabChoice(null, null, listOf("claude", "omp")))
+        // Where the native omp can be made, it is the one a fresh sheet opens on.
+        assertEquals("omp-native", newTabChoice(null, null, listed + "omp-native"))
         // A last choice this host no longer lists falls back the same way.
         assertEquals("herdline-omp", newTabChoice(null, "codex", listed))
         assertNull(newTabChoice(null, null, listOf("claude")))

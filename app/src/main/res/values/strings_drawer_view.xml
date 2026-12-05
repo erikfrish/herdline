@@ -29,6 +29,10 @@
         <item quantity="other">%d tabs hidden</item>
     </plurals>
     <string name="view_none">No tab matches this view.</string>
+    <string name="view_host_title">%1$s view</string>
+    <string name="view_host_default">Follows the default view. Any choice here applies to this host only.</string>
+    <string name="view_host_own">This host has its own view.</string>
+    <string name="view_use_default">Use default view</string>
     <plurals name="order_update">
         <item quantity="one">%d changed · Update order</item>
         <item quantity="other">%d changed · Update order</item>

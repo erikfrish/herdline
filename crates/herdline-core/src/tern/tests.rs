@@ -210,7 +210,117 @@ fn process(name: &str, cwd: &str) -> model::Process {
         name: name.to_owned(),
         argv: vec![name.to_owned()],
         cwd: Some(cwd.to_owned()),
+        screen: None,
     }
+}
+
+#[test]
+fn omp_draws_tern_surfaces_by_the_rule_omp_itself_decides_by() {
+    let native = |env: &str| model::Screen::of(env).native;
+    assert!(native("TERM_PROGRAM=tern\nTERN_PANE=1"));
+    assert!(native("TERM_PROGRAM=Tern"));
+    assert!(!native("TERM_PROGRAM=tern\nPI_TUI_NATIVE=0"), "asked for the grid");
+    assert!(!native("TERM_PROGRAM=tern\nTMUX=/tmp/t,1,0"), "tmux swallows APC");
+    assert!(!native("TERM_PROGRAM=tern\nTMUX=/t\nPI_TUI_NATIVE=1"));
+    assert!(!native("TERM_PROGRAM=tern\nHERDR_PANE_ID=p1"), "herdr owns the grid");
+    assert!(!native("TERM_PROGRAM=tern\nZELLIJ=0"));
+    assert!(!native("TERM_PROGRAM=tern\nDEVENV_RELOAD_FILE=/x"));
+    assert!(native("TERM_PROGRAM=tern\nHERDR_ENV=0"), "only HERDR_ENV=1 is a session");
+    assert!(native("TERM_PROGRAM=xterm\nPI_TUI_NATIVE=1"), "forced");
+    assert!(!native("TERM_PROGRAM=xterm"));
+    assert!(!native(""), "nothing says Tern");
+    assert_eq!(
+        model::Screen::of("PI_TUI_NATIVE=0").choice.as_deref(),
+        Some("0"),
+        "a restart types the choice again"
+    );
+    assert_eq!(model::Screen::of("TERM_PROGRAM=tern").choice, None);
+}
+
+#[test]
+fn a_native_omp_pane_is_a_chat_only_panel_and_a_classic_one_a_terminal() {
+    let screen = |native| model::Screen {
+        native,
+        choice: None,
+    };
+    let with = |name: &str, screen: Option<model::Screen>| model::Process {
+        screen,
+        ..process(name, "/w")
+    };
+    let kind = |process: model::Process| {
+        let view = build(
+            &HashMap::from([(OMP.to_owned(), Some(process))]),
+            &HashSet::new(),
+        );
+        pane(&view, OMP)["kind"].clone()
+    };
+    assert_eq!(kind(with("omp", Some(screen(true)))), "mod");
+    assert_eq!(kind(with("omp", Some(screen(false)))), "terminal");
+    assert_eq!(kind(with("omp", None)), "terminal", "unknown stays a terminal");
+    assert_eq!(kind(with("zsh", Some(screen(true)))), "terminal", "only omp");
+}
+
+#[test]
+fn the_foreground_environment_is_read_beside_its_process_report() {
+    let host = Host::new();
+    let child = |env: &[(&str, &str)]| {
+        std::process::Command::new("sleep")
+            .arg("30")
+            .env_clear()
+            .envs(env.iter().copied())
+            .spawn()
+            .unwrap()
+    };
+    let mut native = child(&[("TERM_PROGRAM", "tern"), ("SECRET", "x")]);
+    let mut classic = child(&[("TERM_PROGRAM", "tern"), ("PI_TUI_NATIVE", "0")]);
+    let report = |shell: u32, fg: u32| {
+        json!({"pane": 1, "child": {"pid": shell, "name": "zsh", "argv": ["zsh"]},
+               "group": fg, "foreground": {"pid": fg, "name": "omp", "argv": ["omp"]}})
+    };
+    // Pretty, as Tern prints it, and compact: the foreground's pid is found in both.
+    let write = |id: &str, text: String| {
+        std::fs::write(host.path().join(format!("fg-{id}.json")), text).unwrap();
+    };
+    write(
+        "11",
+        serde_json::to_string_pretty(&report(1, native.id())).unwrap(),
+    );
+    write("12", report(1, classic.id()).to_string());
+    write(
+        "13",
+        serde_json::to_string_pretty(&report(1, 999_999_999)).unwrap(),
+    );
+    let ids = ["11", "12", "13"].map(str::to_owned);
+    let found = host::reports(&host.runner(), &ids).unwrap();
+    let screen = |id: &str| {
+        found[id]
+            .as_ref()
+            .unwrap()
+            .foreground
+            .as_ref()
+            .unwrap()
+            .screen
+            .clone()
+    };
+    assert_eq!(
+        screen("11"),
+        Some(model::Screen {
+            native: true,
+            choice: None
+        })
+    );
+    assert_eq!(
+        screen("12"),
+        Some(model::Screen {
+            native: false,
+            choice: Some("0".into())
+        })
+    );
+    assert_eq!(screen("13"), None, "no process to read: unknown");
+    let _ = native.kill();
+    let _ = classic.kill();
+    let _ = native.wait();
+    let _ = classic.wait();
 }
 
 #[test]
@@ -849,7 +959,7 @@ fn a_launch_that_does_not_happen_says_why() {
 }
 
 #[test]
-fn omp_is_one_launcher_that_starts_with_chat_and_the_classic_screen() {
+fn omp_is_one_launcher_that_starts_with_chat() {
     let host = Host::new();
     fake_agent(&host, "omp");
     fake_agent(&host, "claude");
@@ -904,12 +1014,14 @@ fn a_login_shell_or_a_less_common_one_is_a_shell_to_type_into() {
             name: name.to_owned(),
             argv: vec![],
             cwd: None,
+            screen: None,
         }),
         foreground: Some(model::Process {
             pid: 10,
             name: name.to_owned(),
             argv: vec![],
             cwd: None,
+            screen: None,
         }),
     };
     for shell in ["-zsh", "/bin/bash", "ksh", "nu", "xonsh"] {
@@ -930,12 +1042,12 @@ fn a_failed_launch_quotes_the_pane_only_when_it_said_something_new() {
 }
 
 #[test]
-fn only_an_omp_the_app_launched_comes_back_on_the_classic_screen() {
+fn a_restart_types_the_omps_own_screen_choice_again() {
     assert_eq!(
-        launch_line(true, Some("/run/x"), "omp -c"),
-        "PI_TUI_NATIVE=0 XDG_RUNTIME_DIR='/run/x' omp -c"
+        launch_line(Some("0"), Some("/run/x"), "omp -c"),
+        "PI_TUI_NATIVE='0' XDG_RUNTIME_DIR='/run/x' omp -c"
     );
-    assert_eq!(launch_line(false, None, "omp -c"), "omp -c");
+    assert_eq!(launch_line(None, None, "omp -c"), "omp -c");
 }
 
 #[test]

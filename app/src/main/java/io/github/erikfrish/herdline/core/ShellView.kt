@@ -108,7 +108,10 @@ data class Pane(
     val label: String?,
     val cwd: String?,
     val focused: Boolean,
-    /** A desktop mod panel on herdr-core is never a terminal: nothing is attached or drawn for it. */
+    /**
+     * A native omp, never a terminal the phone draws: herdr-core's mod panel (nothing attached
+     * or drawn for it), or Tern's omp drawing its UI as surfaces (its grid holds only the shell's lines).
+     */
     val kind: PaneKind = PaneKind.Terminal,
     /** Why Chat cannot read this pane (a [ReasonCode]); null where it can. Herdr panes never carry one. */
     val chat: String? = null,

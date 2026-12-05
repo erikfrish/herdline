@@ -80,6 +80,9 @@ impl Scroll {
 #[derive(Debug, Default)]
 pub(super) struct ApcFilter {
     state: ApcState,
+    /// A `tsp` string went by since [`Live::surfaced`] last asked: the program
+    /// draws Tern surfaces.
+    seen: bool,
 }
 
 /// What marks an APC string as omp's.
@@ -121,6 +124,7 @@ impl ApcFilter {
                 }
                 (ApcState::Prefix(held), _) if byte == TSP[held] => {
                     if held + 1 == TSP.len() {
+                        self.seen = true;
                         ApcState::Inside
                     } else {
                         ApcState::Prefix(held + 1)
@@ -300,6 +304,14 @@ impl Live {
         self.panes
             .get(pane)
             .map_or((false, false), |live| (live.mouse, live.alternate))
+    }
+
+    /// The panes whose program sent Tern surfaces since this was last asked.
+    pub(super) fn surfaced(&mut self) -> Vec<String> {
+        self.panes
+            .iter_mut()
+            .filter_map(|(id, live)| std::mem::take(&mut live.apc.seen).then(|| id.clone()))
+            .collect()
     }
 
     /// Connect the panes in `wanted` that are not, and let the others go,

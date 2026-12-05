@@ -207,6 +207,13 @@ fn file_name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
 
+/// Whether `process` is an omp drawing its UI as Tern surfaces: Chat is all
+/// the phone can show of it, as of herdr-core's omp-native panel (`mod`).
+pub fn native(process: &Process) -> bool {
+    file_name(&process.name) == Agent::Omp.name()
+        && process.screen.as_ref().is_some_and(|screen| screen.native)
+}
+
 /// The agent a pane runs: the foreground program when Herdline knows it as
 /// one, omp when Tern reports an omp session file, else a program that
 /// reports its work (`working`) under its own name.
@@ -323,7 +330,11 @@ pub fn build(input: &Input<'_>, revision: u64) -> View {
                     label,
                     cwd,
                     focused,
-                    kind: "terminal",
+                    kind: if exited.is_none() && process.is_some_and(native) {
+                        "mod"
+                    } else {
+                        "terminal"
+                    },
                     chat: (!chat.contains(id)).then_some(CHAT_OFF),
                     chat_pending: false,
                     unsupported: exited.map(|_| "terminal_finished"),

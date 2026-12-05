@@ -8,6 +8,7 @@ import io.github.erikfrish.herdline.data.EXTRA_KEYS_LAYOUT
 import io.github.erikfrish.herdline.data.migratedExtraKeys
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONObject
 
 enum class ThemeMode { System, Light, Dark }
 
@@ -36,6 +37,19 @@ enum class DrawerOrder { Workspace, LastActivity }
 
 /** Which tabs the drawer shows; Ready is every agent tab that is idle or done. */
 enum class DrawerShow { All, NeedsYou, Working, Ready }
+
+/** The five choices behind the drawer's View: how its tabs are laid out, in what order and which of them show. */
+data class DrawerView(
+    val layout: DrawerLayout = DrawerLayout.List,
+    val order: DrawerOrder = DrawerOrder.Workspace,
+    val show: DrawerShow = DrawerShow.All,
+    val hideShells: Boolean = false,
+    val hideIdleDone: Boolean = false,
+) {
+    /** Some tab may be left out: the list then drops empty workspaces and the New tab rows. */
+    val narrowing: Boolean get() = show != DrawerShow.All || hideShells || hideIdleDone
+    val isDefault: Boolean get() = this == DrawerView()
+}
 
 /** A settings page that can go back to its defaults on its own. */
 enum class ResetScope { Appearance, Terminal, Layout, Notifications }
@@ -67,6 +81,8 @@ data class Settings(
     val hideShells: Boolean = false,
     /** Hide tabs whose agents are all idle or done from the drawer; a tab that needs you never hides. */
     val hideIdleDone: Boolean = false,
+    /** A host's own drawer view by node id; a host not here wears the view above. */
+    val hostViews: Map<String, DrawerView> = emptyMap(),
     /** Shown + menu entries in their order; see [ComposerMenu] for what always stays. */
     val composerMenu: List<String> = ComposerMenu.DEFAULT,
     /** Swipes on the session's title row: left/right switch tabs, down opens Tabs, up hides the keyboard. */
@@ -118,6 +134,7 @@ data class Settings(
                 drawerShow = d.drawerShow,
                 hideShells = d.hideShells,
                 hideIdleDone = d.hideIdleDone,
+                hostViews = d.hostViews,
                 composerMenu = d.composerMenu,
                 headerGestures = d.headerGestures,
                 showTabStrip = d.showTabStrip,
@@ -179,6 +196,7 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences) {
             drawerShow = enumOf("drawer_show", d.drawerShow),
             hideShells = prefs.getBoolean("hide_shells", d.hideShells),
             hideIdleDone = prefs.getBoolean("hide_idle_done", d.hideIdleDone),
+            hostViews = decodeHostViews(prefs.getString("drawer_host_views", null)),
             composerMenu = ComposerMenu.repaired(savedControls(ids("composer_menu"), ids("composer_menu_known"), ComposerMenu.DEFAULT)),
             headerGestures = prefs.getBoolean("header_gestures", d.headerGestures),
             showTabStrip = prefs.getBoolean("show_tab_strip", d.showTabStrip),
@@ -219,6 +237,7 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences) {
             .putString("drawer_show", next.drawerShow.name)
             .putBoolean("hide_shells", next.hideShells)
             .putBoolean("hide_idle_done", next.hideIdleDone)
+            .putString("drawer_host_views", encodeHostViews(next.hostViews))
             .putString("composer_menu", next.composerMenu.joinToString(","))
             .putString("composer_menu_known", ComposerMenu.DEFAULT.joinToString(","))
             .putBoolean("terminal_suggestions", next.terminalSuggestions)
@@ -244,6 +263,11 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences) {
     /** Back to the defaults for one settings page only; see [Settings.restored]. */
     fun restore(scope: ResetScope) = update { it.restored(scope) }
 
+    /** A removed host's choices go with it. */
+    fun forgetHost(nodeId: String) {
+        if (nodeId in _settings.value.hostViews) update { it.copy(hostViews = it.hostViews - nodeId) }
+    }
+
     /** The terminal size last laid out, so a new connection starts close to it. */
     var lastGrid: IntArray
         get() = intArrayOf(prefs.getInt("cols", 80), prefs.getInt("rows", 24), prefs.getInt("cw", 0), prefs.getInt("ch", 0))
@@ -251,3 +275,31 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences) {
             prefs.edit().putInt("cols", value[0]).putInt("rows", value[1]).putInt("cw", value[2]).putInt("ch", value[3]).apply()
         }
 }
+
+/** The per-host views as one JSON object, node id to its view's choices by name. */
+internal fun encodeHostViews(views: Map<String, DrawerView>): String = JSONObject().apply {
+    for ((id, v) in views) {
+        put(id, JSONObject().put("layout", v.layout.name).put("order", v.order.name).put("show", v.show.name)
+            .put("hideShells", v.hideShells).put("hideIdleDone", v.hideIdleDone))
+    }
+}.toString()
+
+/** What [encodeHostViews] wrote; a choice this build does not know is its default, unreadable text no host views. */
+internal fun decodeHostViews(text: String?): Map<String, DrawerView> {
+    val json = text?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return emptyMap()
+    val d = DrawerView()
+    return buildMap {
+        for (id in json.keys()) {
+            val v = json.optJSONObject(id) ?: continue
+            put(id, DrawerView(
+                layout = named(v.optString("layout"), d.layout),
+                order = named(v.optString("order"), d.order),
+                show = named(v.optString("show"), d.show),
+                hideShells = v.optBoolean("hideShells", d.hideShells),
+                hideIdleDone = v.optBoolean("hideIdleDone", d.hideIdleDone),
+            ))
+        }
+    }
+}
+
+private inline fun <reified E : Enum<E>> named(name: String, default: E): E = enumValues<E>().firstOrNull { it.name == name } ?: default

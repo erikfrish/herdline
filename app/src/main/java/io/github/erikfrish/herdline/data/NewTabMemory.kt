@@ -41,11 +41,11 @@ class NewTabMemory internal constructor(private val prefs: SharedPreferences) {
 
 /**
  * The program the New tab sheet opens on: the one asked for when listed, else
- * the one last chosen on this host when listed ("" is Shell), else omp (with
- * Chat where it can be staged) when listed, else Shell (null).
+ * the one last chosen on this host when listed ("" is Shell), else the native
+ * omp, else omp (with Chat where it can be staged) when listed, else Shell (null).
  */
 internal fun newTabChoice(asked: String?, last: String?, listed: List<String>): String? = when {
     asked != null && asked in listed -> asked
     last != null && (last.isEmpty() || last in listed) -> last.ifEmpty { null }
-    else -> listOf("herdline-omp", "omp").firstOrNull { it in listed }
+    else -> listOf("omp-native", "herdline-omp", "omp").firstOrNull { it in listed }
 }

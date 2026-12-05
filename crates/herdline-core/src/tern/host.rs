@@ -68,6 +68,8 @@ pub(super) const NOT_INSTALLED: &str = "tern is not installed here";
 /// Prefix of the line the connect command prints before the event stream.
 pub(super) const HELLO: &str = "HERDLINE_TERN ";
 const MARK: &str = "@@HLTERN ";
+/// The line that ends a process report and starts its foreground's environment.
+const ENV: &str = "@@HLENV";
 const BOOT: &str = "HLBOOT ";
 /// What the CLI says when no session daemon runs.
 const NOT_RUNNING: &str = "no Tern is running";
@@ -179,7 +181,10 @@ pub fn processes(runner: &dyn Runner, ids: &[String]) -> Result<HashMap<String, 
         .collect())
 }
 
-/// Each pane's process report: the shell it runs and what is in its foreground.
+/// Each pane's process report: the shell it runs and what is in its foreground,
+/// with how the foreground draws ([`model::Screen`]) from its environment where
+/// the host lets it be read (`/proc/<pid>/environ`, the same user's), in the
+/// same command. Only the variables omp decides by are printed.
 pub fn reports(
     runner: &dyn Runner,
     ids: &[String],
@@ -193,9 +198,12 @@ pub fn reports(
         .map(|id| id.as_str())
         .collect::<Vec<_>>()
         .join(" ");
+    let names = model::SCREEN_ENV.join("|");
+    // The foreground's pid is the last `"pid"` from its key on: one line of
+    // pretty JSON, or the last on the one line of compact JSON (it comes last).
     let output = runner.run(
         script(&format!(
-            r#"for id in {list}; do printf '{MARK}%s\n' "$id"; "$t" process "$id" --json 2>/dev/null; echo; done"#
+            r#"for id in {list}; do printf '{MARK}%s\n' "$id"; j=$("$t" process "$id" --json 2>/dev/null); printf '%s\n' "$j"; p=$(printf '%s\n' "$j" | sed -n '/"foreground"/,/"pid"/s/.*"pid": *\([0-9][0-9]*\).*/\1/p' | tail -n 1); if [ -n "$p" ] && [ -r "/proc/$p/environ" ]; then printf '{ENV}\n'; tr '\0' '\n' < "/proc/$p/environ" | grep -E '^({names})=' ; fi; done"#
         )),
         WAIT,
         INSPECT_LIMIT,
@@ -204,9 +212,17 @@ pub fn reports(
     Ok(ids
         .into_iter()
         .map(|id| {
-            let report = found
-                .remove(id)
-                .and_then(|body| serde_json::from_str::<ProcessReport>(body.trim()).ok());
+            let report = found.remove(id).and_then(|body| {
+                let (json, env) = match body.split_once(&format!("\n{ENV}\n")) {
+                    Some((json, env)) => (json, Some(env)),
+                    None => (body.as_str(), None),
+                };
+                let mut report = serde_json::from_str::<ProcessReport>(json.trim()).ok()?;
+                if let (Some(process), Some(env)) = (report.foreground.as_mut(), env) {
+                    process.screen = Some(model::Screen::of(env));
+                }
+                Some(report)
+            });
             (id.clone(), report)
         })
         .collect())

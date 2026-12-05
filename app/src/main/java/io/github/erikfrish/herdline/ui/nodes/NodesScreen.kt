@@ -360,6 +360,7 @@ fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation, onBack: (() -> Un
                 app.nodes.delete(node)
                 app.keychain.forgetPassword(node.id)
                 app.targets.forget(node.id)
+                app.settings.forgetHost(node.id)
                 deleting = null
             },
             onDismiss = { deleting = null },

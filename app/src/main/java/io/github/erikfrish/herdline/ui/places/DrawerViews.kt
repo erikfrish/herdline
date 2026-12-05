@@ -79,6 +79,7 @@ import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.data.DrawerLayout
 import io.github.erikfrish.herdline.data.DrawerOrder
 import io.github.erikfrish.herdline.data.DrawerShow
+import io.github.erikfrish.herdline.data.DrawerView
 import io.github.erikfrish.herdline.ui.components.AppSheet
 import io.github.erikfrish.herdline.ui.components.PickerPill
 import io.github.erikfrish.herdline.ui.components.StatusGlyph
@@ -114,7 +115,7 @@ private fun DrawerShow.short() = stringResource(
 
 /** The pill's label: the layout, then the order and status choice when they are not the defaults ("Cards · Activity"). */
 @Composable
-private fun DrawerView.label(): String {
+internal fun DrawerView.label(): String {
     val parts = ArrayList<String>(3)
     for (part in labelParts()) {
         parts += when (part) {
@@ -184,12 +185,30 @@ private fun SwitchRow(label: String, on: Boolean, tag: String, onChange: (Boolea
 /**
  * The View choices as check rows (a sheet: there are more than a menu holds, P17): Layout, Order and Show pick one each,
  * the Hide toggles are switches, and Reset view is one tap. Every change is saved at once; the list behind updates.
+ * With a [host] label it is that host's own view: it starts as the default view, any choice gives the host its own, and
+ * Use default view (enabled while it has one, [own]) puts it back on the default through [onReset].
  */
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-fun ViewSheet(view: DrawerView, hidden: Int, onChange: (DrawerView) -> Unit, onClose: () -> Unit) {
-    AppSheet(stringResource(R.string.view_name), onClose, Modifier.testTag("drawer:view:sheet"), closeTag = "view:close") {
+fun ViewSheet(
+    view: DrawerView,
+    hidden: Int,
+    onChange: (DrawerView) -> Unit,
+    onClose: () -> Unit,
+    host: String? = null,
+    own: Boolean = false,
+    onReset: () -> Unit = { onChange(DrawerView()) },
+) {
+    val title = if (host == null) stringResource(R.string.view_name) else stringResource(R.string.view_host_title, host)
+    AppSheet(title, onClose, Modifier.testTag(if (host == null) "drawer:view:sheet" else "drawer:host-view:sheet"), closeTag = "view:close") {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+            if (host != null) {
+                Text(
+                    stringResource(if (own) R.string.view_host_own else R.string.view_host_default),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp).testTag("view:host-state"),
+                )
+            }
             SheetHeading(stringResource(R.string.view_layout))
             for (choice in DrawerLayout.entries) {
                 CheckRow(choice.label(), view.layout == choice, "view:layout:${choice.name.lowercase()}") { onChange(view.copy(layout = choice)) }
@@ -218,8 +237,14 @@ fun ViewSheet(view: DrawerView, hidden: Int, onChange: (DrawerView) -> Unit, onC
                     if (hidden > 0) pluralStringResource(R.plurals.view_hidden, hidden, hidden) else "",
                     Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                TextButton(onClick = { onChange(DrawerView()) }, enabled = !view.isDefault, modifier = Modifier.heightIn(min = 48.dp).testTag("view:reset")) {
-                    Text(stringResource(R.string.view_reset))
+                if (host == null) {
+                    TextButton(onClick = onReset, enabled = !view.isDefault, modifier = Modifier.heightIn(min = 48.dp).testTag("view:reset")) {
+                        Text(stringResource(R.string.view_reset))
+                    }
+                } else {
+                    TextButton(onClick = onReset, enabled = own, modifier = Modifier.heightIn(min = 48.dp).testTag("view:use-default")) {
+                        Text(stringResource(R.string.view_use_default))
+                    }
                 }
             }
         }

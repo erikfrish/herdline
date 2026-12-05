@@ -147,8 +147,8 @@
     <string name="new_tab_program">Start in the new tab</string>
     <string name="new_tab_shell">Shell</string>
     <string name="new_tab_omp">omp</string>
-    <string name="new_tab_omp_native">OMP native panel</string>
-    <string name="new_tab_omp_native_help">Starts OMP in a native panel, as the desktop herdr-app omp-native mod does. Nothing is sent to it.</string>
+    <string name="new_tab_omp_terminal">omp (terminal)</string>
+    <string name="new_tab_omp_native_help">Starts omp with its native UI, as the desktop herdr-app omp-native mod does. The phone opens it in Chat, which is its only view. Nothing is sent to it.</string>
     <string name="new_tab_omp_help">Starts omp with Chat. Create first installs the bundled Chat extensions on this SSH host. It does not send a prompt or touch running sessions.</string>
     <string name="new_tab_program_help">Only programs found on this host are listed. Create opens the new tab immediately. A chosen harness starts there with no prompt sent; Shell starts no agent.</string>
     <string name="new_tab_discovering">Checking installed harnesses…</string>
