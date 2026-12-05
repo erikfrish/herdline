@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10236,
-    "versionName": "0.6.182",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.182/herdline-0.6.182.apk",
-    "sha256": "36c4c69afcde96deca314aca626f0f237fcdd52bd3e53ce0665eb0686a46d00a",
-    "size": 30391826,
+    "versionCode": 10237,
+    "versionName": "0.6.183",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.183/herdline-0.6.183.apk",
+    "sha256": "204b5a77673d70015b81423fd0eaaba18ab417538f4567cafff611b77fa4229d",
+    "size": 30414754,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against a sandboxed herdr-core, a sandboxed Tern daemon and a mock agent; no live-host QA"
+      "reason": "Lab: cargo workspace tests+clippy, JVM unit tests, HeaderGestures/TerminalViewIme/ComposerBaseline on emulator, release launch without crash"
     },
     "accepted": false,
     "notes": {
-      "en": "- The side panel's edge no longer steals taps from the message bar's +, Esc, the first tab or the first terminal columns; drag from the edge and the panel follows your finger.\n- Approval and question cards say why they wait (offline, can't be read) instead of showing \"Sending…\" when you tapped nothing.\n- Restart won't type /exit over text in the agent's input box; it tells you to send or clear it first.\n- Tern: Restart keeps omp's own screen; scrolling back survives the keyboard hiding; images pass through.\n- New tab opens on the program you used last on that host, and the sheet no longer jumps while it loads.",
-      "zh": "- 侧边栏边缘不再抢走消息栏的 +、Esc、第一个标签页或终端前几列的点按；从边缘拖动时侧边栏会跟随手指。\n- 审批和问题卡片会说明等待原因（离线、无法读取），不会在你未点按时显示“正在发送…”。\n- 当代理的输入框中有文字时，“重启”不会在其上输入 /exit，而会提示先发送或清空。\n- Tern：“重启”保留 omp 自己的界面；键盘收起时回滚位置不丢失；图片可正常显示。\n- 新标签页默认选择该主机上次使用的程序，加载时面板不再跳动。"
+      "en": "- omp sessions that showed a file with raw terminal codes no longer get stuck without scrollback or cursor.\n- Reconnecting keeps the last screen until the new one is ready, instead of blinking.\n- Ctrl and Alt latched on the key bar now apply to its / - | ~ _ ` keys.\n- A committed swipe on the message bar shows the new tab at once instead of snapping back.\n- A new tab with a program says it is starting and holds your typing until the program runs.\n- Picked files that can't be added now say why.",
+      "zh": "- 显示过含原始终端控制码文件的 omp 会话不再卡住（无回滚、无光标）。\n- 重新连接时保留上一屏画面，直到新画面就绪，不再闪烁。\n- 按键栏上锁定的 Ctrl 和 Alt 现在也作用于 / - | ~ _ ` 键。\n- 在消息栏上完成滑动后会立即显示新标签页，不再弹回。\n- 带程序的新标签页会提示正在启动，并在程序运行前暂缓输入。\n- 无法添加所选文件时会说明原因。"
     }
   }
 }
