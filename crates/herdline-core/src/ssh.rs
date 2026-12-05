@@ -82,6 +82,8 @@ pub struct Exec {
 enum Forward {
     /// A `direct-tcpip` channel to `127.0.0.1:<port>`.
     Direct(u16),
+    /// A `direct-streamlocal` channel to this Unix socket path on the host.
+    Socket(String),
     /// This command on an exec channel, its stdin and stdout the stream.
     Relay(String),
 }
@@ -90,6 +92,13 @@ enum Forward {
 /// `DisableForwarding` does.
 fn forwarding_refused(error: &Error) -> bool {
     matches!(error, Error::Ssh(russh::Error::ChannelOpenFailure(_)))
+}
+
+/// How [`Exec::connect_socket`] reached the socket.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SocketRoute {
+    Streamlocal,
+    Relay,
 }
 
 #[derive(Debug)]
@@ -179,6 +188,28 @@ impl Exec {
         self.stream(Forward::Relay(command))
     }
 
+    /// A connection from the last host to the Unix socket at `path`, as a
+    /// blocking stream: a `direct-streamlocal` channel, or, where the host
+    /// refuses that (`AllowStreamLocalForwarding no`), a `python3` relay on
+    /// an exec channel. The answer says which one carried it. Blocks until the
+    /// host answered: call it from a background thread.
+    pub fn connect_socket(&self, path: &str) -> Result<(UnixStream, SocketRoute)> {
+        match self.stream(Forward::Socket(path.to_owned())) {
+            Ok(stream) => return Ok((stream, SocketRoute::Streamlocal)),
+            Err(error @ (Error::SshClosed | Error::Cancelled)) => return Err(error),
+            // Refused outright, or an SSH server that does not know the channel at all.
+            Err(error) => {
+                tracing::info!(%error, "host refuses stream-local forwarding; relaying over exec");
+            }
+        }
+        let command = format!(
+            "python3 -c {} {}",
+            herdr_client::shell_quote(crate::host_assets::SSH_RELAY_UNIX),
+            herdr_client::shell_quote(path)
+        );
+        Ok((self.stream(Forward::Relay(command))?, SocketRoute::Relay))
+    }
+
     fn stream(&self, how: Forward) -> Result<UnixStream> {
         let (ours, theirs) = UnixStream::pair()?;
         let (reply, outcome) = tokio::sync::oneshot::channel();
@@ -238,7 +269,7 @@ impl Exec {
             while let Some(mut job) = queue.blocking_recv() {
                 if let Some((how, socket)) = job.forward {
                     let _ = job.reply.send(match how {
-                        Forward::Direct(_) if !forwarding => {
+                        Forward::Direct(_) | Forward::Socket(_) if !forwarding => {
                             Err(Error::Ssh(russh::Error::ChannelOpenFailure(
                                 russh::ChannelOpenFailure::AdministrativelyProhibited,
                             )))
@@ -322,6 +353,11 @@ fn local_stream(how: Forward, socket: UnixStream, env: &[(String, String)]) -> R
             let tcp = std::net::TcpStream::connect(("127.0.0.1", port))?;
             from_remote = Box::new(tcp.try_clone()?) as Box<dyn std::io::Read + Send>;
             to_remote = Box::new(tcp) as Box<dyn std::io::Write + Send>;
+        }
+        Forward::Socket(path) => {
+            let unix = UnixStream::connect(path)?;
+            from_remote = Box::new(unix.try_clone()?) as Box<dyn std::io::Read + Send>;
+            to_remote = Box::new(unix) as Box<dyn std::io::Write + Send>;
         }
         Forward::Relay(command) => {
             let mut child = std::process::Command::new("/bin/sh")
@@ -602,6 +638,7 @@ async fn forward(
                     .channel_open_direct_tcpip("127.0.0.1", u32::from(port), "127.0.0.1", 0)
                     .await?
             }
+            Forward::Socket(path) => session.channel_open_direct_streamlocal(path).await?,
             Forward::Relay(command) => {
                 let channel = session.channel_open_session().await?;
                 channel.exec(true, command).await?;

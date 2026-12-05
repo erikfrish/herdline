@@ -1,0 +1,1055 @@
+//! The daemon's socket protocol: framing and encoding against the recorded
+//! captures, snapshots against what the same bytes do to a terminal, and the
+//! conversation's state machine.
+
+use super::{
+    snapshot,
+    stream::{self, Event, PaneStream, Size},
+    wire::{self, In},
+};
+use crate::{render::RenderFrame, screen::Reader, theme::Theme};
+use herdr_client::protocol::{
+    ClientKeyCode, ClientKeyKind, ClientMouseButton, ClientMouseKind, ClientMousePosition,
+    ClientPaneInputEvent,
+};
+use libghostty_vt::{Terminal, terminal::Options};
+use std::path::{Path, PathBuf};
+
+fn dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/tern/fixtures/wire")
+}
+
+fn hex(text: &str) -> Vec<u8> {
+    let text: String = text.split_whitespace().collect();
+    (0..text.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap())
+        .collect()
+}
+
+/// The body of a frame whose bytes (length prefix included) are `text`.
+fn recorded(text: &str) -> Vec<u8> {
+    let bytes = hex(text);
+    let len = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
+    assert_eq!(len, bytes.len() - 4);
+    bytes[4..].to_vec()
+}
+
+// ---- framing and encoding, from the recorded captures ----------------------
+
+#[test]
+fn hello_is_what_the_stock_viewer_sent() {
+    // 04-viewer: Hello {1: 67, 3: 1} as the first frame of a live viewer.
+    let mut out = Vec::new();
+    wire::hello(&mut out);
+    assert_eq!(out, hex("06000000 0a0408431801"));
+}
+
+#[test]
+fn subscribe_ack_input_and_resize_encode_as_recorded() {
+    let mut out = Vec::new();
+    wire::subscribe(&mut out, 3, 9937764672704360910);
+    assert_eq!(out, hex("10000000 da030d080310cee3e0cf938a82f58901"));
+    out.clear();
+    wire::ack(&mut out, 3, 3918);
+    assert_eq!(out, hex("08000000 da0405080310ce1e"));
+    out.clear();
+    wire::input(&mut out, 3, b"typed");
+    assert_eq!(out, hex("0b000000 1a09080312057479706564"));
+    // 02-cli-input-verbs: Enter, Ctrl+C as key `c` with 4, paste.
+    out.clear();
+    wire::send_key(&mut out, 3, "Enter", 0);
+    assert_eq!(out, hex("0c000000 92010908031205456e746572"));
+    out.clear();
+    wire::send_key(&mut out, 3, "c", 4);
+    assert_eq!(out, hex("0a000000 92010708031201631804"));
+    out.clear();
+    wire::paste(&mut out, 3, "pasted");
+    assert_eq!(out, hex("0d000000 a2010a08031206706173746564"));
+    // 05-resize: events mask 1023 is `{1: 1023}` in type 21.
+    out.clear();
+    wire::subscribe_events(&mut out, 1023);
+    assert_eq!(out, hex("06000000 aa010308ff07"));
+}
+
+#[test]
+fn mouse_messages_are_the_recorded_press_release_and_wheel() {
+    let mut out = Vec::new();
+    wire::send_mouse(&mut out, 3, wire::MouseAction::Press, 1, 4, 2, 0);
+    assert_eq!(out, hex("0d000000 9a010a08031001180120042802"));
+    let frame = &out[4..];
+    let envelope = wire::Fields::parse(frame).unwrap();
+    let mouse = envelope.message(19).unwrap().unwrap();
+    assert_eq!(
+        (mouse.num(2), mouse.num(3), mouse.num(4), mouse.num(5)),
+        (Some(1), Some(1), Some(4), Some(2))
+    );
+}
+
+#[test]
+fn no_builder_can_send_the_message_that_stops_a_daemon() {
+    let mut buf = Vec::new();
+    wire::hello(&mut buf);
+    wire::subscribe(&mut buf, 1, 2);
+    wire::ack(&mut buf, 1, 2);
+    wire::input(&mut buf, 1, b"x");
+    wire::paste(&mut buf, 1, "x");
+    wire::send_key(&mut buf, 1, "a", 0);
+    wire::send_mouse(&mut buf, 1, wire::MouseAction::Press, 1, 0, 0, 0);
+    wire::resize(&mut buf, 1, 80, 24, (9, 18));
+    wire::active(&mut buf);
+    wire::subscribe_events(&mut buf, wire::MASK_PANE_RESIZED);
+    let kinds = kinds(&buf);
+    assert!(!kinds.contains(&28), "{kinds:?}");
+    assert_eq!(kinds, [1, 59, 75, 3, 20, 18, 19, 4, 9, 21]);
+}
+
+#[test]
+fn frames_are_read_by_length_and_a_truncated_one_is_an_error() {
+    let mut bytes = hex("06000000 0a0408431801 05000000 fa01020803");
+    bytes.extend(hex("0a000000 0a04"));
+    let mut cursor = std::io::Cursor::new(bytes);
+    assert_eq!(
+        wire::read_frame(&mut cursor).unwrap().unwrap(),
+        hex("0a0408431801")
+    );
+    assert_eq!(
+        wire::read_frame(&mut cursor).unwrap().unwrap(),
+        hex("fa01020803")
+    );
+    assert!(wire::read_frame(&mut cursor).is_err());
+    assert!(
+        wire::read_frame(&mut std::io::Cursor::new(Vec::new()))
+            .unwrap()
+            .is_none()
+    );
+    assert!(wire::read_frame(&mut std::io::Cursor::new(hex("ffffffff"))).is_err());
+}
+
+#[test]
+fn recorded_daemon_messages_decode() {
+    // Welcome (level 67), token, snapshot end, status, credit marker, output.
+    let mut welcome = Vec::new();
+    // `{1: id seed, 5: 5, 7: 67}` inside type 1.
+    let body = [0x08, 0x81, 0x80, 0x80, 0x80, 0x10, 0x28, 0x05, 0x38, 0x43];
+    welcome.extend([0x0a, body.len() as u8]);
+    welcome.extend(body);
+    assert_eq!(wire::decode(&welcome).unwrap(), In::Welcome { level: 67 });
+    assert_eq!(
+        wire::decode(&recorded("11000000 fa020e08cee3e0cf938a82f58901120103")).unwrap(),
+        In::Token(9937764672704360910)
+    );
+    assert_eq!(
+        wire::decode(&recorded("05000000 fa01020803")).unwrap(),
+        In::SnapshotEnd(3)
+    );
+    assert_eq!(
+        wire::decode(&recorded("07000000 82030408031003")).unwrap(),
+        In::Status {
+            pane: 3,
+            refused: false,
+            floor: 3
+        }
+    );
+    // The snapshot's credit marker carries no sequence number.
+    assert_eq!(
+        wire::decode(&recorded("07000000 2205080320ce1e")).unwrap(),
+        In::Output {
+            pane: 3,
+            data: b"",
+            seq: 0,
+            credit: 3918
+        }
+    );
+    // Live output: sequence 4, cost 512.
+    assert_eq!(
+        wire::decode(&recorded("11000000 220f0803180430800412066c6976652d31")).unwrap(),
+        In::Output {
+            pane: 3,
+            data: b"live-1",
+            seq: 4,
+            credit: 512
+        }
+    );
+    // pane_resized event (05-resize): pane 3 is now 50x12.
+    assert_eq!(
+        wire::decode(&recorded("0b000000 820108220608031032180c")).unwrap(),
+        In::PaneResized {
+            pane: 3,
+            cols: 50,
+            rows: 12
+        }
+    );
+    // A refusal is `{1: pane, 5: 1}`; unknown types are left alone.
+    assert_eq!(
+        wire::decode(&recorded("07000000 8203040803 2801")).unwrap(),
+        In::Status {
+            pane: 3,
+            refused: true,
+            floor: 0
+        }
+    );
+    assert_eq!(
+        wire::decode(&recorded("05000000 ea03020800")).unwrap(),
+        In::Other(61)
+    );
+}
+
+#[test]
+fn malformed_messages_are_errors_not_panics() {
+    for bad in [
+        hex("0a"),
+        hex("0a05 0801"),
+        hex("0a 02 0880"),
+        hex("0f"),
+        hex("0a02 0b01"),
+        Vec::new(),
+    ] {
+        assert!(wire::decode(&bad).is_err(), "{bad:02x?}");
+    }
+}
+
+// ---- snapshots -------------------------------------------------------------
+
+fn terminal(cols: u16, rows: u16) -> Terminal<'static, 'static> {
+    let mut terminal = Terminal::new(Options {
+        cols,
+        rows,
+        max_scrollback: 0,
+    })
+    .unwrap();
+    Theme::DARK.apply(&mut terminal).unwrap();
+    terminal
+}
+
+fn frame_of(terminal: &Terminal<'static, 'static>) -> RenderFrame {
+    Reader::new().unwrap().read(terminal).unwrap()
+}
+
+/// What the daemon sent for `name`, as the terminal it rebuilds, beside the
+/// terminal the program's own bytes make: they must draw the same screen.
+fn rebuilt(name: &str) -> (RenderFrame, RenderFrame, Terminal<'static, 'static>) {
+    let body = hex(std::fs::read_to_string(dir().join(format!("{name}.snap")))
+        .unwrap()
+        .trim());
+    let painted = snapshot::vt(&body).unwrap();
+    let size = std::fs::read_to_string(dir().join(format!("{name}.size"))).unwrap();
+    let size: Vec<u16> = size
+        .split_whitespace()
+        .map(|n| n.parse().unwrap())
+        .collect();
+    assert_eq!((painted.cols, painted.rows), (size[0], size[1]), "{name}");
+    let mut from_snapshot = terminal(painted.cols, painted.rows);
+    from_snapshot.vt_write(&painted.vt);
+    let mut from_program = terminal(size[0], size[1]);
+    from_program.vt_write(&std::fs::read(dir().join(format!("{name}.in"))).unwrap());
+    (
+        frame_of(&from_snapshot),
+        frame_of(&from_program),
+        from_snapshot,
+    )
+}
+
+fn assert_same_screen(name: &str) -> Terminal<'static, 'static> {
+    let (got, want, terminal) = rebuilt(name);
+    assert_eq!(got.runs, want.runs, "{name}: cells");
+    assert_eq!(got.cursor, want.cursor, "{name}: cursor");
+    terminal
+}
+
+#[test]
+fn a_styled_snapshot_redraws_every_cell_as_the_program_drew_it() {
+    assert_same_screen("styled");
+}
+
+#[test]
+fn a_snapshot_keeps_the_cursor_where_the_program_left_it() {
+    let (got, want, _) = rebuilt("hidden");
+    assert!(!got.cursor.visible);
+    assert_eq!(got.cursor, want.cursor);
+    let (got, _, _) = rebuilt("styled");
+    assert!(got.cursor.visible);
+}
+
+#[test]
+fn autowrap_that_the_program_turned_off_stays_off() {
+    let (_, _, mut terminal) = rebuilt("hidden");
+    let mut want = terminal_with_input("hidden");
+    for t in [&mut terminal, &mut want] {
+        t.vt_write(&[b'w'; 100]);
+    }
+    assert_eq!(frame_of(&terminal).runs, frame_of(&want).runs);
+}
+
+#[test]
+fn a_pending_wrap_survives_so_the_next_character_wraps() {
+    let (_, _, mut terminal) = rebuilt("wrap");
+    terminal.vt_write(b"Z");
+    let mut want = terminal_with_input("wrap");
+    want.vt_write(b"Z");
+    assert_eq!(frame_of(&terminal).runs, frame_of(&want).runs);
+    assert_eq!(frame_of(&terminal).cursor, frame_of(&want).cursor);
+}
+
+fn terminal_with_input(name: &str) -> Terminal<'static, 'static> {
+    let mut want = terminal(80, 24);
+    want.vt_write(&std::fs::read(dir().join(format!("{name}.in"))).unwrap());
+    want
+}
+
+#[test]
+fn modes_title_region_and_charset_are_restored() {
+    let (_, _, t) = rebuilt("modes");
+    let want = terminal_with_input("modes");
+    for mode in [
+        libghostty_vt::terminal::Mode::DECCKM,
+        libghostty_vt::terminal::Mode::BRACKETED_PASTE,
+        libghostty_vt::terminal::Mode::ORIGIN,
+        libghostty_vt::terminal::Mode::FOCUS_EVENT,
+    ] {
+        assert_eq!(t.mode(mode).unwrap(), want.mode(mode).unwrap(), "{mode:?}");
+    }
+    assert!(t.is_mouse_tracking().unwrap());
+    assert_eq!(t.title().unwrap(), "a title");
+    // The scroll region and the DEC line drawing set survive: text continues alike.
+    let (mut a, mut b) = (t, want);
+    for terminal in [&mut a, &mut b] {
+        terminal.vt_write(b"\x1b[1;1H\x1b[2J\x1b[1;1Hq\x1b[4;1H1\r\n2\r\n3\r\n4");
+    }
+    assert_eq!(frame_of(&a).runs, frame_of(&b).runs);
+}
+
+#[test]
+fn an_alternate_screen_snapshot_keeps_the_primary_screen_behind_it() {
+    let mut t = assert_same_screen("alt");
+    assert_eq!(
+        t.active_screen().unwrap(),
+        libghostty_vt::screen::Screen::Alternate
+    );
+    // Leaving the alternate screen shows what was there before it.
+    let mut want = terminal_with_input("alt");
+    t.vt_write(b"\x1b[?1049l");
+    want.vt_write(b"\x1b[?1049l");
+    assert_eq!(frame_of(&t).runs, frame_of(&want).runs);
+}
+
+#[test]
+fn a_pane_of_another_size_is_read_at_its_own_size() {
+    assert_same_screen("small");
+    assert_same_screen("scrolled");
+}
+
+#[test]
+fn a_prompt_row_with_shell_integration_marks_is_read() {
+    // Recorded from a zsh pane with Tern's prompt hooks: the marks (an extra
+    // byte and a prompt document) precede the row's column count.
+    assert_same_screen("prompt");
+}
+
+#[test]
+fn a_snapshot_that_cannot_be_read_is_an_error() {
+    assert!(snapshot::vt(&[]).is_err());
+    let body = hex(std::fs::read_to_string(dir().join("styled.snap"))
+        .unwrap()
+        .trim());
+    for cut in [10, 40, body.len() / 2, body.len() - 5] {
+        // A cut message may fail or decode partly; it must never panic.
+        let _ = snapshot::vt(&body[..cut]);
+    }
+}
+
+// ---- the conversation ------------------------------------------------------
+
+const PANE: u64 = 3;
+const TOKEN: u64 = 77;
+
+fn size() -> Size {
+    Size {
+        cols: 50,
+        rows: 12,
+        cell: (9, 18),
+    }
+}
+
+fn snapshot_body() -> Vec<u8> {
+    hex(std::fs::read_to_string(dir().join("styled.snap"))
+        .unwrap()
+        .trim())
+}
+
+fn kinds(out: &[u8]) -> Vec<u32> {
+    let mut kinds = Vec::new();
+    let mut at = 0;
+    while at < out.len() {
+        let len = u32::from_le_bytes(out[at..at + 4].try_into().unwrap()) as usize;
+        kinds.push(
+            wire::Fields::parse(&out[at + 4..at + 4 + len])
+                .unwrap()
+                .first_field(),
+        );
+        at += 4 + len;
+    }
+    kinds
+}
+
+fn output(seq: u64, data: &[u8]) -> In<'_> {
+    In::Output {
+        pane: PANE,
+        data,
+        seq,
+        credit: 512,
+    }
+}
+
+/// A conversation brought to the point where the snapshot's status is in.
+fn live(imposed: Option<Size>) -> (PaneStream, Vec<u8>) {
+    let mut machine = PaneStream::new(PANE, imposed);
+    let mut out = Vec::new();
+    assert_eq!(
+        machine.on(In::Welcome { level: 67 }, &mut out).unwrap(),
+        Event::Nothing
+    );
+    assert!(out.is_empty());
+    machine.on(In::Token(TOKEN), &mut out).unwrap();
+    let body = snapshot_body();
+    let event = machine
+        .on(
+            In::Snapshot {
+                pane: PANE,
+                body: &body,
+            },
+            &mut out,
+        )
+        .unwrap();
+    assert!(matches!(event, Event::Reset(_)));
+    machine.on(In::SnapshotEnd(PANE), &mut out).unwrap();
+    assert!(!machine.live());
+    machine
+        .on(
+            In::Status {
+                pane: PANE,
+                refused: false,
+                floor: 0,
+            },
+            &mut out,
+        )
+        .unwrap();
+    assert!(machine.live());
+    (machine, out)
+}
+
+#[test]
+fn the_token_starts_the_subscription_after_sizing_the_pane() {
+    let (_, out) = live(Some(size()));
+    // events mask, resize, "I am the active client", subscribe.
+    assert_eq!(kinds(&out), [21, 4, 9, 59]);
+    let (_, out) = live(None);
+    assert_eq!(kinds(&out), [21, 59]);
+}
+
+#[test]
+fn nothing_is_sent_before_the_token_and_a_stale_daemon_is_refused() {
+    let mut machine = PaneStream::new(PANE, None);
+    let mut out = Vec::new();
+    assert_eq!(
+        machine
+            .on(
+                In::Snapshot {
+                    pane: PANE,
+                    body: &snapshot_body()
+                },
+                &mut out
+            )
+            .unwrap(),
+        Event::Nothing
+    );
+    assert!(machine.on(In::Welcome { level: 60 }, &mut out).is_err());
+    assert!(out.is_empty());
+}
+
+#[test]
+fn every_chunk_is_acknowledged_with_its_own_cost_and_fed_in_order() {
+    let (mut machine, _) = live(None);
+    let mut out = Vec::new();
+    // The snapshot's credit marker is acknowledged and feeds nothing.
+    let marker = In::Output {
+        pane: PANE,
+        data: b"",
+        seq: 0,
+        credit: 3918,
+    };
+    assert_eq!(machine.on(marker, &mut out).unwrap(), Event::Nothing);
+    assert_eq!(out, hex("08000000 da0405080310ce1e"));
+    out.clear();
+    assert_eq!(
+        machine.on(output(1, b"ab"), &mut out).unwrap(),
+        Event::Bytes(b"ab")
+    );
+    assert_eq!(
+        machine.on(output(2, b"cd"), &mut out).unwrap(),
+        Event::Bytes(b"cd")
+    );
+    assert_eq!(kinds(&out), [75, 75]);
+}
+
+#[test]
+fn output_the_snapshot_already_holds_is_acknowledged_and_dropped() {
+    let mut machine = PaneStream::new(PANE, None);
+    let mut out = Vec::new();
+    machine.on(In::Welcome { level: 67 }, &mut out).unwrap();
+    machine.on(In::Token(TOKEN), &mut out).unwrap();
+    let body = snapshot_body();
+    machine
+        .on(
+            In::Snapshot {
+                pane: PANE,
+                body: &body,
+            },
+            &mut out,
+        )
+        .unwrap();
+    machine
+        .on(
+            In::Status {
+                pane: PANE,
+                refused: false,
+                floor: 5,
+            },
+            &mut out,
+        )
+        .unwrap();
+    out.clear();
+    assert_eq!(
+        machine.on(output(5, b"old"), &mut out).unwrap(),
+        Event::Nothing
+    );
+    assert_eq!(kinds(&out), [75]);
+    assert_eq!(
+        machine.on(output(6, b"new"), &mut out).unwrap(),
+        Event::Bytes(b"new")
+    );
+}
+
+#[test]
+fn a_gap_in_the_output_asks_for_a_fresh_snapshot() {
+    let (mut machine, _) = live(None);
+    let mut out = Vec::new();
+    assert_eq!(
+        machine.on(output(1, b"a"), &mut out).unwrap(),
+        Event::Bytes(b"a")
+    );
+    out.clear();
+    assert_eq!(
+        machine.on(output(3, b"c"), &mut out).unwrap(),
+        Event::Resync
+    );
+    // The chunk is still acknowledged: an unacknowledged one blocks the new snapshot.
+    assert_eq!(kinds(&out), [75]);
+    machine.resync(&mut out);
+    assert_eq!(kinds(&out), [75, 59]);
+    assert!(machine.awaiting());
+}
+
+#[test]
+fn a_snapshot_on_a_live_pane_replaces_the_screen() {
+    let (mut machine, _) = live(None);
+    let mut out = Vec::new();
+    machine.on(output(1, b"a"), &mut out).unwrap();
+    let body = snapshot_body();
+    let event = machine
+        .on(
+            In::Snapshot {
+                pane: PANE,
+                body: &body,
+            },
+            &mut out,
+        )
+        .unwrap();
+    assert!(matches!(event, Event::Reset(_)));
+    // Until its status arrives the next output is not trusted either.
+    assert!(!machine.live());
+    machine
+        .on(
+            In::Status {
+                pane: PANE,
+                refused: false,
+                floor: 1,
+            },
+            &mut out,
+        )
+        .unwrap();
+    assert_eq!(
+        machine.on(output(2, b"b"), &mut out).unwrap(),
+        Event::Bytes(b"b")
+    );
+}
+
+#[test]
+fn a_refused_pane_is_reported_and_not_live() {
+    let mut machine = PaneStream::new(PANE, None);
+    let mut out = Vec::new();
+    machine.on(In::Welcome { level: 67 }, &mut out).unwrap();
+    machine.on(In::Token(TOKEN), &mut out).unwrap();
+    let event = machine
+        .on(
+            In::Status {
+                pane: PANE,
+                refused: true,
+                floor: 0,
+            },
+            &mut out,
+        )
+        .unwrap();
+    assert_eq!(event, Event::Refused);
+    assert!(!machine.live());
+}
+
+#[test]
+fn messages_for_other_panes_are_ignored() {
+    let (mut machine, _) = live(None);
+    let mut out = Vec::new();
+    let other = In::Output {
+        pane: 99,
+        data: b"x",
+        seq: 1,
+        credit: 512,
+    };
+    assert_eq!(machine.on(other, &mut out).unwrap(), Event::Nothing);
+    assert!(out.is_empty());
+}
+
+#[test]
+fn the_phone_sizes_the_pane_and_follows_a_size_someone_else_gives_it() {
+    let (mut machine, _) = live(Some(size()));
+    let mut out = Vec::new();
+    machine.resize(
+        Size {
+            cols: 60,
+            rows: 20,
+            cell: (9, 18),
+        },
+        &mut out,
+    );
+    // Resize, active, and a snapshot of the new size.
+    assert_eq!(kinds(&out), [4, 9, 59]);
+    assert!(machine.imposed());
+    out.clear();
+    // The pane takes the size the phone asked for: nothing is followed.
+    let ours = In::PaneResized {
+        pane: PANE,
+        cols: 60,
+        rows: 20,
+    };
+    machine.on(ours, &mut out).unwrap();
+    assert!(!machine.followed());
+    // A desktop window resizes it: the phone shows that, and typing takes it back.
+    out.clear();
+    let theirs = In::PaneResized {
+        pane: PANE,
+        cols: 120,
+        rows: 40,
+    };
+    machine.on(theirs, &mut out).unwrap();
+    assert!(machine.followed());
+    assert_eq!(kinds(&out), [59]);
+    out.clear();
+    machine.reclaim(&mut out);
+    assert_eq!(kinds(&out), [9]);
+    out.clear();
+    machine.reclaim(&mut out);
+    assert!(out.is_empty());
+}
+
+// ---- input -----------------------------------------------------------------
+
+fn key(code: ClientKeyCode, modifiers: u8) -> ClientPaneInputEvent {
+    ClientPaneInputEvent::Key {
+        code,
+        modifiers,
+        kind: ClientKeyKind::Press,
+        repeat_count: 1,
+        shifted_codepoint: None,
+        generated_text: None,
+        tracks_release: false,
+        physical_key_id: None,
+        windows_record: None,
+    }
+}
+
+/// `(type, fields)` of each message in `out`, the two that matter to input.
+fn sent(out: &[u8]) -> Vec<(u32, Vec<u8>, Option<String>, u64)> {
+    let mut messages = Vec::new();
+    let mut at = 0;
+    while at < out.len() {
+        let len = u32::from_le_bytes(out[at..at + 4].try_into().unwrap()) as usize;
+        let envelope = wire::Fields::parse(&out[at + 4..at + 4 + len]).unwrap();
+        let kind = envelope.first_field();
+        let body = envelope.message(kind).unwrap().unwrap();
+        messages.push((
+            kind,
+            body.bytes(2).unwrap_or_default().to_vec(),
+            body.bytes(2)
+                .and_then(|b| String::from_utf8(b.to_vec()).ok()),
+            body.num(3).unwrap_or(0),
+        ));
+        at += 4 + len;
+    }
+    messages
+}
+
+#[test]
+fn typed_text_keys_and_pastes_keep_their_order() {
+    let mut out = Vec::new();
+    stream::input(
+        PANE,
+        &[
+            ClientPaneInputEvent::TextCommit("ls ".into()),
+            ClientPaneInputEvent::TextCommit("-l".into()),
+            key(ClientKeyCode::Enter, 0),
+            key(ClientKeyCode::Char('c'), 2),
+            key(ClientKeyCode::BackTab, 0),
+            key(ClientKeyCode::Char('x'), 6),
+            key(ClientKeyCode::Esc, 0),
+            key(ClientKeyCode::Char(' '), 0),
+            key(ClientKeyCode::F(5), 0),
+            ClientPaneInputEvent::Paste("a\nb".into()),
+            ClientPaneInputEvent::TextCommit("z".into()),
+        ],
+        &mut out,
+    );
+    let got: Vec<_> = sent(&out)
+        .into_iter()
+        .map(|(kind, _, text, modifiers)| (kind, text.unwrap(), modifiers))
+        .collect();
+    let want = [
+        (3, "ls -l", 0),
+        (18, "Enter", 0),
+        (18, "c", 4),
+        (18, "Tab", 1),
+        // ctrl (phone 2) and alt (phone 4) become Tern's ctrl 4 and alt 2.
+        (18, "x", 6),
+        (18, "Escape", 0),
+        (18, "Space", 0),
+        (18, "F5", 0),
+        (20, "a\nb", 0),
+        (3, "z", 0),
+    ];
+    assert_eq!(
+        got,
+        want.map(|(kind, text, modifiers)| (kind, text.to_owned(), modifiers))
+    );
+}
+
+#[test]
+fn key_releases_and_keys_with_no_name_send_nothing() {
+    let mut out = Vec::new();
+    let mut release = key(ClientKeyCode::Enter, 0);
+    if let ClientPaneInputEvent::Key { kind, .. } = &mut release {
+        *kind = ClientKeyKind::Release;
+    }
+    stream::input(
+        PANE,
+        &[
+            release,
+            key(ClientKeyCode::Null, 0),
+            key(ClientKeyCode::F(40), 0),
+        ],
+        &mut out,
+    );
+    assert!(out.is_empty());
+}
+
+#[test]
+fn taps_and_wheels_become_mouse_messages_at_their_cell() {
+    let mut out = Vec::new();
+    let at = ClientMousePosition::Cell { column: 4, row: 2 };
+    let mouse = |kind, lines| ClientPaneInputEvent::Mouse {
+        kind,
+        position: at,
+        geometry: None,
+        modifiers: 0,
+        lines,
+    };
+    stream::input(
+        PANE,
+        &[
+            mouse(ClientMouseKind::Down(ClientMouseButton::Left), 1),
+            mouse(ClientMouseKind::Up(ClientMouseButton::Left), 1),
+            mouse(ClientMouseKind::ScrollUp, 3),
+        ],
+        &mut out,
+    );
+    let envelope = |at: usize| {
+        let len = u32::from_le_bytes(out[at..at + 4].try_into().unwrap()) as usize;
+        (
+            len,
+            wire::Fields::parse(&out[at + 4..at + 4 + len]).unwrap(),
+        )
+    };
+    let (mut at_byte, mut got) = (0, Vec::new());
+    while at_byte < out.len() {
+        let (len, fields) = envelope(at_byte);
+        let m = fields.message(19).unwrap().unwrap();
+        got.push((m.num(2), m.num(3), m.num(4), m.num(5)));
+        at_byte += 4 + len;
+    }
+    assert_eq!(
+        got,
+        [
+            (Some(1), Some(1), Some(4), Some(2)),
+            (Some(2), Some(1), Some(4), Some(2)),
+            (Some(1), Some(4), Some(4), Some(2)),
+            (Some(1), Some(4), Some(4), Some(2)),
+            (Some(1), Some(4), Some(4), Some(2)),
+        ]
+    );
+}
+
+// ---- the backend over a daemon socket, against a stand-in daemon -------------
+
+mod backend {
+    use super::*;
+    use crate::{
+        session::{self, UiEvent},
+        tern::Core,
+    };
+    use std::{
+        io::Write,
+        os::unix::net::UnixListener,
+        sync::{Arc, Mutex},
+        time::{Duration, Instant},
+    };
+
+    fn envelope(kind: u32, fill: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
+        let mut body = Vec::new();
+        fill(&mut body);
+        let mut message = Vec::new();
+        let mut key = kind << 3 | 2;
+        while key >= 0x80 {
+            message.push((key & 0x7f) as u8 | 0x80);
+            key >>= 7;
+        }
+        message.push(key as u8);
+        // Lengths here stay under 16 KiB.
+        let mut len = body.len();
+        while len >= 0x80 {
+            message.push((len & 0x7f) as u8 | 0x80);
+            len >>= 7;
+        }
+        message.push(len as u8);
+        message.extend(body);
+        let mut frame = (message.len() as u32).to_le_bytes().to_vec();
+        frame.extend(message);
+        frame
+    }
+
+    fn varint(out: &mut Vec<u8>, field: u32, mut value: u64) {
+        out.push((field << 3) as u8);
+        while value >= 0x80 {
+            out.push((value & 0x7f) as u8 | 0x80);
+            value >>= 7;
+        }
+        out.push(value as u8);
+    }
+
+    /// What the stand-in daemon was sent, as (type, pane, text, number).
+    type Seen = Arc<Mutex<Vec<(u32, u64, Vec<u8>, u64)>>>;
+
+    /// A daemon on `path` that welcomes, hands out a token, answers a subscribe with the
+    /// recorded snapshot of an 80x24 screen, and echoes every Input as numbered output.
+    fn daemon(path: &Path) -> Seen {
+        let listener = UnixListener::bind(path).unwrap();
+        let seen: Seen = Arc::default();
+        let log = seen.clone();
+        let snapshot = snapshot_body();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let (log, snapshot) = (log.clone(), snapshot.clone());
+                std::thread::spawn(move || {
+                    let mut seq = 0;
+                    let mut reader = stream.try_clone().unwrap();
+                    while let Ok(Some(frame)) = wire::read_frame(&mut reader) {
+                        let envelope_in = wire::Fields::parse(&frame).unwrap();
+                        let kind = envelope_in.first_field();
+                        let body = envelope_in.message(kind).unwrap().unwrap();
+                        let pane = body.num(1).unwrap_or(0);
+                        log.lock().unwrap().push((
+                            kind,
+                            pane,
+                            body.bytes(2).unwrap_or_default().to_vec(),
+                            body.num(3).unwrap_or(0),
+                        ));
+                        let mut out = Vec::new();
+                        match kind {
+                            1 => {
+                                out.extend(envelope(1, |m| {
+                                    varint(m, 5, 1);
+                                    varint(m, 7, 67);
+                                }));
+                                out.extend(envelope(47, |m| varint(m, 1, 77)));
+                            }
+                            59 => {
+                                // The recorded screen, in a snapshot of the pane asked for.
+                                let screen = wire::Fields::parse(&snapshot)
+                                    .unwrap()
+                                    .bytes(6)
+                                    .unwrap()
+                                    .to_vec();
+                                out.extend(envelope(2, |m| {
+                                    varint(m, 1, pane);
+                                    m.push(0x32);
+                                    let mut len = screen.len();
+                                    while len >= 0x80 {
+                                        m.push((len & 0x7f) as u8 | 0x80);
+                                        len >>= 7;
+                                    }
+                                    m.push(len as u8);
+                                    m.extend(&screen);
+                                }));
+                                out.extend(envelope(31, |m| varint(m, 1, pane)));
+                                out.extend(envelope(48, |m| varint(m, 1, pane)));
+                                out.extend(envelope(4, |m| {
+                                    varint(m, 1, pane);
+                                    varint(m, 4, 3918);
+                                }));
+                            }
+                            3 => {
+                                seq += 1;
+                                let text = body.bytes(2).unwrap_or_default().to_vec();
+                                out.extend(envelope(4, |m| {
+                                    varint(m, 1, pane);
+                                    m.push(0x12);
+                                    m.push(text.len() as u8);
+                                    m.extend(&text);
+                                    varint(m, 3, seq);
+                                    varint(m, 6, 512);
+                                }));
+                            }
+                            _ => {}
+                        }
+                        if stream.write_all(&out).is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        seen
+    }
+
+    fn text_of(core: &Core) -> (String, (u16, u16)) {
+        match core.take_frame() {
+            Some(frame) => (
+                (0..frame.rows)
+                    .map(|row| frame.text((0, row), (frame.cols - 1, row)))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                (frame.cols, frame.rows),
+            ),
+            None => (String::new(), (0, 0)),
+        }
+    }
+
+    fn wait_text(core: &Core, what: &str, mut ok: impl FnMut(&str, (u16, u16)) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let mut last = String::new();
+        while Instant::now() < deadline {
+            core.next_event(Duration::from_millis(10));
+            let (text, size) = text_of(core);
+            if !text.is_empty() {
+                if ok(&text, size) {
+                    return;
+                }
+                last = text;
+            }
+        }
+        panic!("no {what}; last screen:\n{last}");
+    }
+
+    #[test]
+    fn a_visible_pane_is_drawn_from_the_daemons_snapshot_and_typing_is_echoed_by_the_stream() {
+        let host = super::super::tests::host();
+        let path = host.path().join("daemon.sock");
+        let seen = daemon(&path);
+        let core = Core::connect_with(
+            Arc::new(host.runner()),
+            super::super::tests::lines(&host),
+            session::options(61, 17, 9, 18),
+            Theme::DARK,
+        )
+        .unwrap();
+        let UiEvent::Connected { capabilities, .. } =
+            super::super::tests::wait_for(&core, "connect", |e| {
+                matches!(e, UiEvent::Connected { .. })
+            })
+        else {
+            unreachable!()
+        };
+        // The pane can be sized only over the protocol.
+        assert_eq!(capabilities["terminal.resize"], serde_json::Value::Null);
+        super::super::tests::wait_for(&core, "snapshot", |e| matches!(e, UiEvent::Snapshot));
+        core.set_visible(true);
+        // The recorded snapshot (not the fake CLI's capture of this pane) is on screen.
+        wait_text(&core, "snapshot", |text, _| text.contains("bold red"));
+        core.text_input(Some(super::super::tests::OMP), "echoed")
+            .unwrap();
+        wait_text(&core, "echo", |text, _| text.contains("echoed"));
+        // The phone's grid was sent as the pane's size, and every output was acknowledged.
+        let log = seen.lock().unwrap().clone();
+        let resize = log.iter().find(|m| m.0 == 4).unwrap();
+        let fields = |kind: u32| {
+            log.iter()
+                .filter(|m| m.0 == kind)
+                .map(|m| m.1)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(resize.1.to_string(), super::super::tests::OMP);
+        assert!(!fields(9).is_empty(), "the phone is made the active client");
+        std::thread::sleep(Duration::from_millis(200));
+        let acks: Vec<_> = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|m| m.0 == 75)
+            .map(|m| m.1)
+            .collect();
+        assert!(
+            acks.len() >= 2,
+            "the snapshot's credit and the echo are acknowledged"
+        );
+        // No CLI send was needed for the typing.
+        assert!(
+            !super::super::tests::calls(&host)
+                .iter()
+                .any(|c| c.starts_with("send"))
+        );
+        // Rotating the phone sizes the pane again.
+        core.resize(session::options(70, 20, 9, 18)).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        let resizes = seen.lock().unwrap().iter().filter(|m| m.0 == 4).count();
+        assert_eq!(resizes, 2);
+        core.disconnect();
+    }
+
+    #[test]
+    fn a_host_with_no_daemon_socket_stays_on_the_cli_and_keeps_the_panes_size() {
+        let host = super::super::tests::host();
+        let core = Core::connect_with(
+            Arc::new(host.runner()),
+            super::super::tests::lines(&host),
+            session::options(61, 17, 9, 18),
+            Theme::DARK,
+        )
+        .unwrap();
+        let UiEvent::Connected { capabilities, .. } =
+            super::super::tests::wait_for(&core, "connect", |e| {
+                matches!(e, UiEvent::Connected { .. })
+            })
+        else {
+            unreachable!()
+        };
+        assert_eq!(capabilities["terminal.resize"], "unsupported_backend");
+        core.disconnect();
+    }
+}

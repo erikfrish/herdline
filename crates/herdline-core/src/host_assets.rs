@@ -58,6 +58,11 @@ pub(crate) const SSH_RELAY: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../host/py/ssh/relay.py"
 ));
+/// [`SSH_RELAY`] for a Unix socket: `python3 -c <script> <socket path>`.
+pub(crate) const SSH_RELAY_UNIX: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../host/py/ssh/relay_unix.py"
+));
 /// Reports a Tern pane as Herdr would, only while it still makes the confirmed claim.
 pub(crate) const TRANSCRIPT_TERN_REPORT: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),

@@ -97,3 +97,41 @@ fn only_a_refused_channel_is_a_refused_forward() {
         russh::Error::ChannelOpenFailure(russh::ChannelOpenFailure::ConnectFailed)
     )));
 }
+
+/// A Unix socket on this machine that upper-cases what it reads, until closed.
+fn shouting_socket() -> (tempfile::TempDir, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("daemon.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+    thread::spawn(move || {
+        while let Ok((mut socket, _)) = listener.accept() {
+            thread::spawn(move || {
+                let mut buffer = [0u8; 4096];
+                while let Ok(n) = socket.read(&mut buffer) {
+                    if n == 0 || socket.write_all(&buffer[..n].to_ascii_uppercase()).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+    let path = path.display().to_string();
+    (dir, path)
+}
+
+#[test]
+fn a_host_socket_is_reached_by_streamlocal_or_by_the_relay_when_that_is_refused() {
+    let (_dir, path) = shouting_socket();
+    let exec = Exec::local(env());
+    let (stream, route) = exec.connect_socket(&path).unwrap();
+    assert_eq!(route, SocketRoute::Streamlocal);
+    assert_eq!(round_trip(stream, b"abc"), b"ABC");
+
+    let exec = Exec::local_forwarding(env(), false);
+    let (stream, route) = exec.connect_socket(&path).unwrap();
+    assert_eq!(route, SocketRoute::Relay);
+    assert_eq!(
+        round_trip(stream, &vec![b'x'; 200_000]),
+        vec![b'X'; 200_000]
+    );
+}
