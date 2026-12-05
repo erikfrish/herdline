@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10232,
-    "versionName": "0.6.178",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.178/herdline-0.6.178.apk",
-    "sha256": "8bda7410db422ddcef5610ed74790d8f5591e79f37583e956f1723f72f393dfe",
-    "size": 30044850,
+    "versionCode": 10233,
+    "versionName": "0.6.179",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.179/herdline-0.6.179.apk",
+    "sha256": "d3bb23143f333ac2f84102efe31403c59aff86c8d843b1c6d66f97ca561547e8",
+    "size": 30276694,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against a sandboxed herdr-core, a second lab host and a mock agent; no live-host QA"
+      "reason": "Emulator-checked against a sandboxed Tern daemon over SSH, a sandboxed herdr-core and a mock agent; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- Picking a tab in the drawer (Jump or a tap) right after starting the app now opens that tab, not the one you had before.\n- Needs you rows with a question also name the host, so the same tab on two hosts can be told apart.\n- Under a reply, the expanded details and Quote line up with Copy.",
-      "zh": "- 启动应用后立即在抽屉中选择标签（跳转或点按）现在会打开所选标签，而不是之前的标签。\n- “需要你”中带问题的行也会显示主机名，两台主机上的同名标签不再混淆。\n- 回复下方展开的详情和“引用”与“复制”对齐。"
+      "en": "- Tern panes are live: Herdline talks to Tern's session daemon directly over your SSH connection, so typing shows up at once and full-screen programs like vim draw with their cursor.\n- A Tern pane takes your phone's size while you look at it, follows rotation and the keyboard, and gets its own size back shortly after you leave.\n- If the host does not allow the connection, Herdline falls back to the tern command as before.",
+      "zh": "- Tern 窗格现在是实时的：Herdline 通过你的 SSH 连接直接与 Tern 会话守护进程通信，输入即时显示，vim 等全屏程序会显示光标。\n- 查看 Tern 窗格时它会适配手机尺寸，并随屏幕旋转和键盘变化；离开后不久恢复原来的尺寸。\n- 如果主机不允许这种连接，Herdline 会像以前一样改用 tern 命令。"
     }
   }
 }
