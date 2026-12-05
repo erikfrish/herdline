@@ -597,7 +597,7 @@ impl Pump {
             Some(Kind::Data) => {
                 let omp = self.runs_omp(terminal);
                 if let Some(term) = self.terms.get_mut(terminal) {
-                    if frame.payload.first() == Some(&0x18) {
+                    if first_paint(&frame.payload) {
                         // A first paint: start over from a blank screen.
                         term.vt.reset();
                         term.tracker.reset();
@@ -1421,5 +1421,65 @@ mod event_tests {
         assert_eq!(record["status_ms"], 20);
         apply_metadata(&mut record, "status", &json!({"status_ms": null}));
         assert_eq!(record.get("status_ms"), Some(&Value::Null));
+    }
+}
+
+/// Whether a frame holds herdr-core's first paint: a `CAN` after nothing but
+/// whole escape sequences (the queries the core sends ahead of it).
+fn first_paint(payload: &[u8]) -> bool {
+    let Some(at) = payload.iter().position(|&b| b == 0x18) else {
+        return false;
+    };
+    let head = &payload[..at];
+    let mut i = 0;
+    while i < head.len() {
+        if head[i] != 0x1b || i + 1 >= head.len() {
+            return false;
+        }
+        i += 2;
+        match head[i - 1] {
+            // CSI: parameters, then one final byte.
+            b'[' => {
+                while i < head.len() && !(0x40..=0x7e).contains(&head[i]) {
+                    i += 1;
+                }
+                i += 1;
+            }
+            // OSC and friends: until BEL or ST.
+            b']' | b'P' | b'_' | b'^' => loop {
+                match head.get(i) {
+                    None => return false,
+                    Some(0x07) => {
+                        i += 1;
+                        break;
+                    }
+                    Some(0x1b) if head.get(i + 1) == Some(&b'\\') => {
+                        i += 2;
+                        break;
+                    }
+                    Some(_) => i += 1,
+                }
+            },
+            _ => {}
+        }
+    }
+    i == head.len()
+}
+
+#[cfg(test)]
+mod first_paint_tests {
+    use super::first_paint;
+
+    #[test]
+    fn a_can_after_the_cores_queries_is_a_first_paint() {
+        assert!(first_paint(b"\x18\x1b[H"));
+        assert!(first_paint(b"\x1b]10;?\x1b\\\x1b]11;?\x07\x1b[16t\x1b[c\x1b[?1004h\x18\x1b[!p"));
+    }
+
+    #[test]
+    fn a_can_after_text_or_none_is_not() {
+        assert!(!first_paint(b"hello\x18"));
+        assert!(!first_paint(b"\x1b[1mbold\x18"));
+        assert!(!first_paint(b"\x1b[H plain output"));
     }
 }

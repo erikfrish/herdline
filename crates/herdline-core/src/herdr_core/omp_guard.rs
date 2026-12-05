@@ -8,14 +8,36 @@
 //!
 //! omp draws every row it paints between `?7l` and `?7h` (autowrap off), and
 //! never changes a mode there; a mode change inside such a span is preview
-//! content and is dropped. A first paint (`CAN` first) that turns on origin
-//! mode (`?6h`), which omp never does, carries a leak recorded earlier: its
-//! alternate screen, origin mode, scroll region and hidden cursor are dropped.
-//! A full-screen omp paint has no `?6h` and passes unchanged.
+//! content and is dropped.
+//!
+//! herdr-core's first paint of an attach starts at its `CAN`, which can follow
+//! a few queries in the same frame, and replays the modes the core's screen
+//! holds as one cluster. A cluster that turns on origin mode (`?6h`), which
+//! omp never does, is a leak recorded earlier: its alternate screen, origin
+//! mode, scroll region, hidden cursor and mouse tracking are dropped. The
+//! cluster's `?1049h` comes before its `?6h`, so suspect modes are held until
+//! `?6h` decides, or until a row, text or the hold's size says no leak. A
+//! full-screen omp paint has no `?6h` and passes unchanged.
 
 /// Longest escape sequence held while its end has not arrived; a longer one
 /// is passed through as is.
 const MAX_SEQUENCE: usize = 4096;
+/// Most text a held cluster may span before it is let through unchanged.
+const MAX_HELD_TEXT: usize = 256;
+/// Most sequences a held cluster may hold.
+const MAX_HELD: usize = 64;
+
+/// Where a first paint is in deciding whether it carries a leak.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Paint {
+    /// No first paint, or one already decided.
+    #[default]
+    Settled,
+    /// After `CAN`, before any suspect mode.
+    Open,
+    /// Suspect modes seen; `pending` holds them and what followed.
+    Holding,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum State {
@@ -36,6 +58,10 @@ pub struct Guard {
     row: bool,
     /// The current paint is repaired.
     repair: bool,
+    paint: Paint,
+    /// Held while [`Paint::Holding`]: sequences and text runs, in order.
+    pending: Vec<Vec<u8>>,
+    pending_text: usize,
 }
 
 impl Guard {
@@ -45,14 +71,56 @@ impl Guard {
 
     /// `bytes` without the modes omp never sets, appended to `out`.
     pub fn filter(&mut self, bytes: &[u8], out: &mut Vec<u8>) {
-        if bytes.first() == Some(&0x18) {
-            self.reset();
-            self.repair = bytes.windows(5).any(|w| w == b"\x1b[?6h");
-        }
         out.reserve(bytes.len());
         for &byte in bytes {
             self.step(byte, out);
         }
+    }
+
+    /// herdr-core's `CAN`: a first paint starts, undecided.
+    fn start_paint(&mut self, out: &mut Vec<u8>) {
+        self.settle(false, out);
+        self.state = State::Ground;
+        self.held.clear();
+        self.row = false;
+        self.repair = false;
+        self.paint = Paint::Open;
+        out.push(0x18);
+    }
+
+    /// Text or a whole sequence, in order with what is held.
+    fn emit(&mut self, bytes: &[u8], out: &mut Vec<u8>) {
+        if self.paint != Paint::Holding {
+            out.extend_from_slice(bytes);
+            return;
+        }
+        if bytes.first() == Some(&0x1b) {
+            self.pending.push(bytes.to_vec());
+        } else {
+            self.pending_text += bytes.len();
+            match self.pending.last_mut() {
+                Some(last) if last.first() != Some(&0x1b) => last.extend_from_slice(bytes),
+                _ => self.pending.push(bytes.to_vec()),
+            }
+        }
+        if self.pending_text > MAX_HELD_TEXT || self.pending.len() > MAX_HELD {
+            self.settle(false, out);
+        }
+    }
+
+    /// The held cluster is decided: repaired (`?6h` seen) or let through.
+    fn settle(&mut self, repair: bool, out: &mut Vec<u8>) {
+        if self.paint == Paint::Settled {
+            return;
+        }
+        self.paint = Paint::Settled;
+        self.repair = repair;
+        for item in std::mem::take(&mut self.pending) {
+            if item.first() != Some(&0x1b) || self.keep(&item) {
+                out.extend_from_slice(&item);
+            }
+        }
+        self.pending_text = 0;
     }
 
     fn step(&mut self, byte: u8, out: &mut Vec<u8>) {
@@ -61,8 +129,10 @@ impl Guard {
                 if byte == 0x1b {
                     self.held.push(byte);
                     self.state = State::Escape;
+                } else if byte == 0x18 {
+                    self.start_paint(out);
                 } else {
-                    out.push(byte);
+                    self.emit(&[byte], out);
                 }
                 return;
             }
@@ -76,9 +146,14 @@ impl Guard {
             }
             State::String | State::StringEscape => {}
             // CAN and SUB cancel a sequence, ESC starts another.
-            _ if byte == 0x18 || byte == 0x1a => {
+            _ if byte == 0x18 => {
                 self.flush(out);
-                out.push(byte);
+                self.start_paint(out);
+                return;
+            }
+            _ if byte == 0x1a => {
+                self.flush(out);
+                self.emit(&[byte], out);
                 return;
             }
             _ if byte == 0x1b => {
@@ -108,7 +183,8 @@ impl Guard {
 
     /// Pass what is held through unchanged.
     fn flush(&mut self, out: &mut Vec<u8>) {
-        out.append(&mut self.held);
+        let held = std::mem::take(&mut self.held);
+        self.emit(&held, out);
         self.state = State::Ground;
     }
 
@@ -116,8 +192,27 @@ impl Guard {
     fn end(&mut self, out: &mut Vec<u8>) {
         self.state = State::Ground;
         let seq = std::mem::take(&mut self.held);
-        if self.keep(&seq) {
-            out.extend_from_slice(&seq);
+        match self.paint {
+            Paint::Open | Paint::Holding if seq.as_slice() == b"\x1b[?6h" => {
+                self.pending.push(seq.clone());
+                self.settle(true, out);
+            }
+            Paint::Open | Paint::Holding if seq.as_slice() == b"\x1b[?7l" => {
+                self.settle(false, out);
+                if self.keep(&seq) {
+                    out.extend_from_slice(&seq);
+                }
+            }
+            Paint::Open if alt_on(&seq) => {
+                self.paint = Paint::Holding;
+                self.pending.push(seq.clone());
+            }
+            Paint::Holding => self.emit(&seq, out),
+            _ => {
+                if self.keep(&seq) {
+                    out.extend_from_slice(&seq);
+                }
+            }
         }
         // The buffer is kept for the next sequence.
         self.held = seq;
@@ -141,16 +236,26 @@ impl Guard {
             return !(private_mode(seq).is_some() || scroll_region(seq) || title(seq));
         }
         if self.repair {
-            return !match private_mode(seq) {
-                Some((modes, on)) => modes.iter().any(|mode| match mode {
-                    47 | 1047 | 1049 | 6 | 9 | 1000 | 1002 | 1003 => on,
-                    25 => !on,
-                    _ => false,
-                }),
-                None => scroll_region(seq),
-            };
+            return !suspect(seq);
         }
         true
+    }
+}
+
+/// The alternate screen turned on: where a leak cluster starts.
+fn alt_on(seq: &[u8]) -> bool {
+    private_mode(seq).is_some_and(|(modes, on)| on && modes.iter().any(|m| matches!(m, 47 | 1047 | 1049)))
+}
+
+/// A mode a leak cluster sets: one that a repaired paint drops.
+fn suspect(seq: &[u8]) -> bool {
+    match private_mode(seq) {
+        Some((modes, on)) => modes.iter().any(|mode| match mode {
+            47 | 1047 | 1049 | 6 | 9 | 1000 | 1002 | 1003 => on,
+            25 => !on,
+            _ => false,
+        }),
+        None => scroll_region(seq),
     }
 }
 
