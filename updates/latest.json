@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10237,
-    "versionName": "0.6.183",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.183/herdline-0.6.183.apk",
-    "sha256": "204b5a77673d70015b81423fd0eaaba18ab417538f4567cafff611b77fa4229d",
+    "versionCode": 10238,
+    "versionName": "0.6.184",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.184/herdline-0.6.184.apk",
+    "sha256": "cb5f5c2689ecb9331d79157d433669445e12250ed02ea29d080fd5cd848217c1",
     "size": 30414754,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Lab: cargo workspace tests+clippy, JVM unit tests, HeaderGestures/TerminalViewIme/ComposerBaseline on emulator, release launch without crash"
+      "reason": "Lab: JVM unit tests; TerminalViewIme/HeaderGestures/ComposerBaseline on emulator; Chat->Terminal flicker not recorded on device"
     },
     "accepted": false,
     "notes": {
-      "en": "- omp sessions that showed a file with raw terminal codes no longer get stuck without scrollback or cursor.\n- Reconnecting keeps the last screen until the new one is ready, instead of blinking.\n- Ctrl and Alt latched on the key bar now apply to its / - | ~ _ ` keys.\n- A committed swipe on the message bar shows the new tab at once instead of snapping back.\n- A new tab with a program says it is starting and holds your typing until the program runs.\n- Picked files that can't be added now say why.",
-      "zh": "- 显示过含原始终端控制码文件的 omp 会话不再卡住（无回滚、无光标）。\n- 重新连接时保留上一屏画面，直到新画面就绪，不再闪烁。\n- 按键栏上锁定的 Ctrl 和 Alt 现在也作用于 / - | ~ _ ` 键。\n- 在消息栏上完成滑动后会立即显示新标签页，不再弹回。\n- 带程序的新标签页会提示正在启动，并在程序运行前暂缓输入。\n- 无法添加所选文件时会说明原因。"
+      "en": "- Switching from Chat to Terminal no longer flashes the screen at the old size.",
+      "zh": "- 从聊天切换到终端时，不再以旧尺寸闪现画面。"
     }
   }
 }
