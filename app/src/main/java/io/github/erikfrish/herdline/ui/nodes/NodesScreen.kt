@@ -55,8 +55,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
+import io.github.erikfrish.herdline.ui.components.InfoSheet
 import io.github.erikfrish.herdline.core.shortPlace
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -99,7 +98,7 @@ import io.github.erikfrish.herdline.data.AuthMethod
 import io.github.erikfrish.herdline.data.Keychain
 import io.github.erikfrish.herdline.data.Node
 import io.github.erikfrish.herdline.ui.components.ConfirmDialog
-import io.github.erikfrish.herdline.ui.components.HelpDialog
+import io.github.erikfrish.herdline.ui.components.HelpSheet
 import io.github.erikfrish.herdline.ui.components.ConnectionGlyph
 import io.github.erikfrish.herdline.ui.components.StatusGlyph
 import io.github.erikfrish.herdline.ui.components.CopyIcon
@@ -349,7 +348,7 @@ fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation, onBack: (() -> Un
         }
     }
 
-    if (help) HelpDialog(onDismiss = { help = false })
+    if (help) HelpSheet(onDismiss = { help = false })
 
     deleting?.let { node ->
         ConfirmDialog(
@@ -710,11 +709,8 @@ private fun ReturnCard(connection: Connection, saved: SessionPlace?, onOpen: () 
         }
     }
     if (details) {
-        AlertDialog(
-            onDismissRequest = { details = false },
-            confirmButton = { TextButton(onClick = { details = false }) { Text(stringResource(R.string.close)) } },
-            title = { Text(title) },
-            text = { Text(listOfNotNull(place?.workspace, host).distinct().joinToString("\n")) },
-        )
+        InfoSheet(title, onDismiss = { details = false }) {
+            Text(listOfNotNull(place?.workspace, host).distinct().joinToString("\n"), style = MaterialTheme.typography.bodyLarge)
+        }
     }
 }

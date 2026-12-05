@@ -23,7 +23,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -437,7 +436,7 @@ private fun SpaceHeader(row: DrawerRow.Space, showHost: Boolean, actions: Drawer
     val (host, space) = row.host to row.space
     var open by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().padding(start = if (showHost) 8.dp else 0.dp).heightIn(min = 44.dp).clip(MaterialTheme.shapes.large)
+        Modifier.fillMaxWidth().padding(start = if (showHost) 8.dp else 0.dp).heightIn(min = 48.dp).clip(MaterialTheme.shapes.large)
             .clickable(onClickLabel = stringResource(if (row.collapsed) R.string.drawer_expand else R.string.drawer_collapse), onClick = toggle)
             .padding(start = 12.dp).testTag("drawer:space:${space.id}"),
         verticalAlignment = Alignment.CenterVertically,
@@ -460,7 +459,7 @@ private fun SpaceHeader(row: DrawerRow.Space, showHost: Boolean, actions: Drawer
             GlassMenu(expanded = open, onDismissRequest = { open = false }, offset = DpOffset(0.dp, 0.dp)) {
                 GlassMenuItem(stringResource(R.string.new_tab), Icons.Default.Add, onClick = { open = false; actions.prompt(host.nodeId, Prompt.NewTab(space.id)) })
                 GlassMenuItem(stringResource(R.string.rename_workspace), Icons.Default.Edit, onClick = { open = false; actions.prompt(host.nodeId, Prompt.RenameWorkspace(space.id, space.label)) })
-                GlassMenuItem(stringResource(R.string.close_workspace), Icons.Default.Delete, onClick = { open = false; actions.prompt(host.nodeId, Prompt.CloseWorkspace(space.id, space.label)) }, destructive = true)
+                GlassMenuItem(stringResource(R.string.close_workspace), Icons.Default.Close, onClick = { open = false; actions.prompt(host.nodeId, Prompt.CloseWorkspace(space.id, space.label)) }, destructive = true)
             }
         }
     }

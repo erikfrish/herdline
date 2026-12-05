@@ -14,6 +14,8 @@ import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -595,12 +597,16 @@ fun SessionScreen(
 
     // Only presentation survives a handoff. No cached frame/view feeds native checks, navigation or Fit.
     var presented by remember { mutableStateOf<SessionPresentation?>(null) }
+    val wideWindow = LocalWindowClass.current == WindowClass.Expanded
     val ready = entered && live || entryReady
     val terminalReady = ready && frameFocus != null && frameFocus == view?.focusedPane
     val retained = presented?.takeIf { saved -> !ready && (view == null || modeRun(saved.view.boot) == modeRun(view?.boot) &&
         view?.panes?.any { pane -> pane.id == saved.pane } == true && (entry == null || entry.id == saved.pane)) }
     val chatMode = retained?.chat ?: if (closed) presented?.chat == true else ready && chatWanted
-    val headerMode = sessionHeaderMode(ready, chatMode, retained?.chat)
+    // How this session looked when it last settled (TargetStore.looked): the header, mode switch and key row are
+    // drawn from the first frame of a launch or a reconnect from it, so nothing is revealed once the link is up.
+    val look = checkpoint?.takeIf { it.title != null && (focusPane == null || focusPane == it.pane) }.takeIf { !ready && retained == null }
+    val headerMode = sessionHeaderMode(ready, chatMode, retained?.chat) ?: look?.chat
     val inputReady by rememberUpdatedState(terminalReady && (!chatMode || rawKeys))
     val displayView = retained?.view ?: view.takeIf { ready }
     val displayReading = retained?.takeIf { it.chat }?.pane ?: reading?.pane
@@ -650,6 +656,10 @@ fun SessionScreen(
             presented = SessionPresentation(shown, pane.id, chatMode, chatProbed, chatMemory)
             if (entered && pendingTab == null && terminalOpening == null) {
                 app.targets.settled(sessionKey, SessionPlace(shown.boot, pane.tab, pane.id))
+                app.targets.looked(
+                    sessionKey, pane.id, shown.tabTitle(pane.tab), chatMode, chatPane != null,
+                    paneBarShown(false, shown.panesOf(pane.tab).size, wideWindow, chatMode),
+                )
                 app.targets.viewed(node.id, pane.id)
             }
         }
@@ -1095,7 +1105,7 @@ fun SessionScreen(
 
     // Terminal wears its scheme's page to the screen edges; Chat wears the app's, so no strip of the
     // terminal page shows under the composer.
-    val chromeColor = if (chatMode) MaterialTheme.colorScheme.background else Color(0xff000000 or scheme.background)
+    val chromeColor = if (look?.chat ?: chatMode) MaterialTheme.colorScheme.background else Color(0xff000000 or scheme.background)
 
     BoxWithConstraints(Modifier.fillMaxSize().background(chromeColor)) {
         // Wide windows keep the drawer modal; only the pane toolbar and the centered Chat column change.
@@ -1159,7 +1169,7 @@ fun SessionScreen(
                                     // 4 dp gaps: at 308 dp ←, the place, the chip, the two 40 dp mode glyphs and ⋮ fit one row.
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         if (headerMode != null && displayReading?.let { chatOnly(displayView, it) } != true) {
-                                            ModeSwitch(chat = headerMode, chatAvailable = headerMode || chatPane != null, onMode = ::chooseMode)
+                                            ModeSwitch(chat = headerMode, chatAvailable = headerMode || chatPane != null || look?.chatOk == true, onMode = ::chooseMode)
                                         }
                                         Box {
                                             GlassIconButton(
@@ -1223,7 +1233,7 @@ fun SessionScreen(
                                 // marker in one button; a tap is the way to Tabs (and New tab), a long press
                                 // the tab's Rename / Close. On a phone it opens the Tabs sheet; wide, it
                                 // shows or folds the sidebar, which is the switcher there.
-                                val tabName = tab?.let(tabTitle) ?: title
+                                val tabName = tab?.let(tabTitle) ?: look?.title ?: title
                                 val at = tabs.indexOfFirst { it.id == tab?.id }
                                 val heldElsewhere = held.isNotEmpty() && view?.let { v -> tabs.any { it.id != tab?.id && v.heldPaneOf(it.id, held) != null } } == true
                                 val changedElsewhere = unseenTabs.any { it != tab?.id }
@@ -1324,6 +1334,7 @@ fun SessionScreen(
                                     if (settings.showTabStrip) tabRow()
                                 }
                                 val shown = view
+                                if (look?.bar == true && (shown == null || tab == null)) Spacer(Modifier.height(40.dp))
                                 if (paneBar && shown != null && tab != null) {
                                     val panes = shown.panesOf(tab.id)
                                     // Phone: a split tab's panes only. Wide: also the pane toolbar, so
@@ -1458,6 +1469,12 @@ fun SessionScreen(
                                     }
                             }
                             val top = hintTop
+                            // Fades in once placed; hidden at once, so output never runs under it.
+                            val hintAlpha by animateFloatAsState(
+                                if (top == null) 0f else 1f,
+                                if (top == null || !motionAllowed()) snap() else tween(150),
+                                label = "tapHint",
+                            )
                             // Across the focused pane's columns only, so it never sits over its border.
                             val span = frame?.let { shown -> drawnViewport?.let { tapHintSpanPx(shown, it) } }
                             // An overlay, so it never changes the terminal's height: the extra keys have no room to
@@ -1480,7 +1497,8 @@ fun SessionScreen(
                                         val x = (span?.first ?: 0) + (width - pill.width) / 2
                                         layout(pill.width, pill.height) { pill.place(x, top ?: 0) }
                                     }
-                                    .then(if (top == null) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier)
+                                    .alpha(hintAlpha)
+                                    .then(if (top == null) Modifier.clearAndSetSemantics {} else Modifier)
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                                     .padding(horizontal = 12.dp, vertical = 2.dp)
@@ -1734,7 +1752,11 @@ fun SessionScreen(
                         // Direct terminal input and autocomplete keys, never a Chat field.
                         Column(Modifier.navigationBarsPadding()) {
                             // Keys only where they go in: never under a watched or terminal-less herdr-core pane.
-                            if (terminalReady && settings.showExtraKeys && paneInteractive != false && paneUnsupported == null) {
+                            // Kept from the first frame of a launch or reconnect from how the last one looked (look): the
+                            // grid is laid out once under the same chrome, and the keys never arrive late. Held back until live.
+                            val keysComing = (retained?.chat ?: look?.chat) == false && state.let { it is Connection.State.Connecting || it is Connection.State.Connected || it is Connection.State.Disconnected }
+                            if ((terminalReady || keysComing) && settings.showExtraKeys && paneInteractive != false && paneUnsupported == null) {
+                              Box {
                                 ExtraKeysRow(
                                     keys = remember(settings.extraKeys) { extraKeysFrom(settings.extraKeys) },
                                     latched = latched,
@@ -1750,7 +1772,19 @@ fun SessionScreen(
                                         windowHeightDp = LocalConfiguration.current.screenHeightDp,
                                     ),
                                     onAttach = attachForTerminal,
+                                    modifier = if (terminalReady) Modifier else Modifier.alpha(0.5f),
                                 )
+                                if (!terminalReady) {
+                                    // Not live yet: dimmed, and a press goes nowhere rather than to a terminal that is not there.
+                                    Box(
+                                        Modifier.matchParentSize().clearAndSetSemantics {}.pointerInput(Unit) {
+                                            awaitPointerEventScope {
+                                                while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                                            }
+                                        },
+                                    )
+                                }
+                              }
                             }
                         }
                     } else if (chatReadOnly) {

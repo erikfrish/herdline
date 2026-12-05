@@ -19,8 +19,7 @@ class TargetStore(context: Context) {
     private val _places = MutableStateFlow(prefs.all.mapNotNull { (encoded, value) ->
         if (!encoded.startsWith(PLACE) || value !is String) return@mapNotNull null
         val key = SessionKey.decode(encoded.removePrefix(PLACE)) ?: return@mapNotNull null
-        val (boot, tab, pane) = value.split('\u0000').takeIf { it.size == 3 && it.none(String::isEmpty) } ?: return@mapNotNull null
-        key to SessionPlace(boot, tab, pane)
+        key to (decodePlace(value) ?: return@mapNotNull null)
     }.toMap())
     val places: StateFlow<Map<SessionKey, SessionPlace>> = _places
 
@@ -38,8 +37,27 @@ class TargetStore(context: Context) {
 
     /** Only a settled selection from an authoritative view becomes the next entry target. */
     fun settled(key: SessionKey, place: SessionPlace) {
-        if (_places.value[key] == place) return
-        prefs.edit().putString(PLACE + key.encode(), listOf(place.boot, place.tab, place.pane).joinToString("\u0000")).apply()
+        val now = _places.value[key]
+        // The chrome kept for this very pane stays; another pane's is not this one's.
+        val next = if (now != null && now.tab == place.tab && now.pane == place.pane) {
+            now.copy(boot = place.boot)
+        } else {
+            place.copy(title = null, chat = null, chatOk = null, bar = null)
+        }
+        if (now == next) return
+        put(key, next)
+    }
+
+    /** How the settled place [pane] of [key] looked, for the next launch's first frame; nothing for a place not settled yet. */
+    fun looked(key: SessionKey, pane: String, title: String, chat: Boolean, chatOk: Boolean, bar: Boolean) {
+        val now = _places.value[key]?.takeIf { it.pane == pane } ?: return
+        val next = now.copy(title = title, chat = chat, chatOk = chatOk, bar = bar)
+        if (now == next) return
+        put(key, next)
+    }
+
+    private fun put(key: SessionKey, place: SessionPlace) {
+        prefs.edit().putString(PLACE + key.encode(), encodePlace(place)).apply()
         _places.value = _places.value + (key to place)
     }
 
@@ -92,8 +110,36 @@ const val RECENT_LIMIT = 5
 fun recentAfter(recent: List<String>, key: String): List<String> =
     (listOf(key) + recent.filter { it != key }).take(RECENT_LIMIT)
 
-/** Presentation/navigation only: never a draft binding or native delivery epoch. */
-data class SessionPlace(val boot: String, val tab: String, val pane: String)
+/**
+ * Presentation/navigation only: never a draft binding or native delivery epoch. The rest is how the session
+ * screen looked when it settled, so the next launch draws that chrome from its first frame instead of revealing
+ * it once the link is up: [title] (the tab's name), [chat] (Chat, else Terminal), [chatOk] (Chat could read the
+ * pane) and [bar] (a pane bar was shown under the header).
+ */
+data class SessionPlace(
+    val boot: String, val tab: String, val pane: String,
+    val title: String? = null, val chat: Boolean? = null, val chatOk: Boolean? = null, val bar: Boolean? = null,
+)
+
+private const val FIELD = "\u0000"
+
+internal fun encodePlace(place: SessionPlace): String = listOf(
+    place.boot, place.tab, place.pane, place.title.orEmpty(), flag(place.chat), flag(place.chatOk), flag(place.bar),
+).joinToString(FIELD)
+
+private fun flag(value: Boolean?) = when (value) { true -> "1"; false -> "0"; null -> "" }
+
+private fun unflag(value: String?) = when (value) { "1" -> true; "0" -> false; else -> null }
+
+/** The saved form of [encodePlace]; earlier versions saved the first three fields only. */
+internal fun decodePlace(saved: String): SessionPlace? {
+    val parts = saved.split(FIELD)
+    if ((parts.size != 3 && parts.size != 7) || parts.take(3).any(String::isEmpty)) return null
+    return SessionPlace(
+        parts[0], parts[1], parts[2], parts.getOrNull(3)?.ifEmpty { null },
+        unflag(parts.getOrNull(4)), unflag(parts.getOrNull(5)), unflag(parts.getOrNull(6)),
+    )
+}
 
 /** The host and pane the app was last looking at; [pane] is null while only the host was opened. */
 data class LastViewed(val nodeId: String, val pane: String?)

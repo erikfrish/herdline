@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import io.github.erikfrish.herdline.ui.glass.menuColor
+import io.github.erikfrish.herdline.ui.glass.MenuShape
 import io.github.erikfrish.herdline.ui.components.AgentChoiceRow
 import io.github.erikfrish.herdline.ui.components.ChoiceColors
 import androidx.compose.foundation.selection.selectable
@@ -817,7 +819,7 @@ private fun Select(field: FormField.Choice, draft: ChoiceDraft, colors: ChatColo
             colors = fieldColors(colors),
             modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, editable),
         )
-        ExposedDropdownMenu(expanded = expanded && editable, onDismissRequest = { expanded = false }) {
+        ExposedDropdownMenu(expanded = expanded && editable, onDismissRequest = { expanded = false }, shape = MenuShape, containerColor = menuColor()) {
             if (!field.required) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.form_no_answer), color = colors.muted) },

@@ -24,7 +24,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -71,6 +77,7 @@ import io.github.erikfrish.herdline.ui.glass.GlassAlertDialog
 import io.github.erikfrish.herdline.ui.glass.GlassButton
 import io.github.erikfrish.herdline.ui.glass.GlassField
 import io.github.erikfrish.herdline.ui.glass.GlassMenu
+import io.github.erikfrish.herdline.ui.glass.GlassMenuItem
 import io.github.erikfrish.herdline.ui.glass.GlassScreen
 import io.github.erikfrish.herdline.ui.glass.IconBadge
 import java.text.DateFormat
@@ -125,9 +132,9 @@ fun KeysScreen(app: HerdlineApp, onBack: () -> Unit) {
                     modifier = Modifier.testTag("add_key"),
                 )
                 GlassMenu(expanded = add, onDismissRequest = { add = false }) {
-                    DropdownMenuItem(text = { Text(stringResource(R.string.generate_key)) }, onClick = { add = false; dialog = KeyDialog.Generate })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.paste_key)) }, onClick = { add = false; dialog = KeyDialog.Import() })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.key_from_file)) }, onClick = { add = false; picker.launch(arrayOf("*/*")) })
+                    GlassMenuItem(stringResource(R.string.generate_key), Icons.Default.Add, onClick = { add = false; dialog = KeyDialog.Generate })
+                    GlassMenuItem(stringResource(R.string.paste_key), Icons.Default.Edit, onClick = { add = false; dialog = KeyDialog.Import() })
+                    GlassMenuItem(stringResource(R.string.key_from_file), Icons.AutoMirrored.Filled.List, onClick = { add = false; picker.launch(arrayOf("*/*")) })
                 }
             }
         },
@@ -236,16 +243,19 @@ private fun KeyCard(
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
                     GlassMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text(stringResource(R.string.share)) }, onClick = { menu = false; onShare() })
-                        DropdownMenuItem(
-                            text = { Text(stringResource(if (identity.certificate == null) R.string.attach_certificate else R.string.manage_certificate)) },
+                        GlassMenuItem(stringResource(R.string.share), Icons.Default.Share, onClick = { menu = false; onShare() })
+                        GlassMenuItem(
+                            stringResource(if (identity.certificate == null) R.string.attach_certificate else R.string.manage_certificate),
+                            Icons.Default.Lock,
                             onClick = { menu = false; onCertificate() },
                         )
-                        DropdownMenuItem(text = { Text(stringResource(R.string.rename)) }, onClick = { menu = false; onRename() })
+                        GlassMenuItem(stringResource(R.string.rename), Icons.Default.Edit, onClick = { menu = false; onRename() })
                         HorizontalDivider()
-                        DropdownMenuItem(
-                            text = { Text(stringResource(if (identity.isDevice) R.string.regenerate_key else R.string.delete), color = MaterialTheme.colorScheme.error) },
+                        GlassMenuItem(
+                            stringResource(if (identity.isDevice) R.string.regenerate_key else R.string.delete),
+                            if (identity.isDevice) Icons.Default.Refresh else Icons.Default.Delete,
                             onClick = { menu = false; onDelete() },
+                            destructive = true,
                         )
                     }
                 }

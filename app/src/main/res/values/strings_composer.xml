@@ -67,7 +67,6 @@
     <string name="composer_has_draft_body">Keep this pane\'s draft, replace it, or add your text after it.</string>
     <string name="composer_replace">Replace</string>
     <string name="composer_append">Append</string>
-    <string name="composer_cancel">Cancel</string>
     <string name="reason_not_connected">Not connected</string>
     <string name="reason_boot_changed">Herdr restarted: confirm the pane again</string>
     <string name="reason_pane_missing">That pane no longer exists</string>

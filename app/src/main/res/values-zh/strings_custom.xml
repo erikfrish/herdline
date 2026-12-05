@@ -21,6 +21,7 @@
     <string name="section_gestures">手势</string>
     <string name="header_gestures">导航滑动</string>
     <string name="tab_strip">标签页栏</string>
+    <string name="tab_strip_toggle">显示标签页栏</string>
     <string name="tab_strip_show">显示</string>
     <string name="tab_strip_hide">隐藏</string>
     <string name="tab_strip_help">会话标题栏下方的一行标签页。隐藏时，可通过标题或在标题栏上滑动来切换标签页。</string>

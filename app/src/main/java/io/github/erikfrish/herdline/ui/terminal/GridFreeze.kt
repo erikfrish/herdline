@@ -159,3 +159,46 @@ internal fun keepsRows(keepRows: Boolean, cols: Int, cellWidth: Int, cellHeight:
     keepRows && last.size == 4 && last[0] == cols && last[2] == cellWidth && last[3] == cellHeight
 
 private const val CAP_SLACK = 1e-3f
+
+/**
+ * Holds the one grid Terminal reports when it comes on screen until its
+ * layout has stopped moving: the header's tab row, the pane bar and the
+ * extra keys all arrive with the first frame and each changes the view's
+ * height, so a grid reported from the first measure goes to Herdr twice (a
+ * resize the host redraws, then another). Armed by [arm]; [moved] notes each
+ * size change; [due] says when the view has been still for [QUIET_MS] and
+ * the terminal's font is in, or [MAX_MS] have passed, so a font that never
+ * arrives cannot hold the grid for ever.
+ */
+internal class LayoutSettle {
+    private var armedAt = 0L
+    private var movedAt = 0L
+
+    var armed = false
+        private set
+
+    fun arm(nowMs: Long) {
+        armed = true
+        armedAt = nowMs
+        movedAt = nowMs
+    }
+
+    fun moved(nowMs: Long) {
+        if (armed) movedAt = nowMs
+    }
+
+    /** Milliseconds until [due] could hold, assuming nothing moves and the font is in. */
+    fun wait(nowMs: Long): Long = (movedAt + QUIET_MS - nowMs).coerceIn(1L, QUIET_MS)
+
+    fun due(nowMs: Long, fontsIn: Boolean): Boolean =
+        armed && (nowMs - armedAt >= MAX_MS || (fontsIn && nowMs - movedAt >= QUIET_MS))
+
+    fun fire() {
+        armed = false
+    }
+
+    companion object {
+        const val QUIET_MS = 100L
+        const val MAX_MS = 1_000L
+    }
+}

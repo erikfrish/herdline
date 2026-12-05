@@ -11,9 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.filled.Send
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -76,6 +74,8 @@ import io.github.erikfrish.herdline.ui.chat.tsp.TspBarParts
 import io.github.erikfrish.herdline.ui.chat.tsp.field
 import io.github.erikfrish.herdline.ui.chat.tsp.rememberTspColors
 import io.github.erikfrish.herdline.ui.components.ConfirmDialog
+import io.github.erikfrish.herdline.ui.components.InfoSheet
+import io.github.erikfrish.herdline.ui.components.ItemRow
 import io.github.erikfrish.herdline.ui.components.NoticeAction
 import io.github.erikfrish.herdline.ui.places.hostLabels
 import kotlinx.coroutines.delay
@@ -887,6 +887,7 @@ internal fun Editor(
                 withConsent(action)
             },
             onDismiss = { consentAsk = null },
+            destructive = false,
         )
     }
 
@@ -900,6 +901,7 @@ internal fun Editor(
                 controller.restartSession()
             },
             onDismiss = { restartAsk = false },
+            destructive = false,
         )
     }
 
@@ -913,6 +915,7 @@ internal fun Editor(
                 controller.unlock()
             },
             onDismiss = { unlockAsk = false },
+            destructive = false,
         )
     }
 
@@ -927,6 +930,7 @@ internal fun Editor(
                 controller.moveHere(to)
             },
             onDismiss = { moveAsk = null },
+            destructive = false,
         )
     }
 
@@ -962,27 +966,25 @@ internal fun Editor(
     // Append are never offered onto text that may already be in its pane.
     controller.moveConflict?.takeIf { !moveRefused(busy, store.get(key.copy(pane = it))) }?.let { to ->
         val toTitle = view?.composerTitle(to) ?: to
-        AlertDialog(
-            onDismissRequest = { controller.moveConflict = null },
-            title = { Text(stringResource(R.string.composer_has_draft, toTitle)) },
-            text = { Text(stringResource(R.string.composer_has_draft_body)) },
-            confirmButton = {
-                TextButton(onClick = {
+        InfoSheet(
+            title = stringResource(R.string.composer_has_draft, toTitle),
+            onDismiss = { controller.moveConflict = null },
+        ) {
+            Text(stringResource(R.string.composer_has_draft_body))
+            ItemRow(
+                title = stringResource(R.string.composer_replace),
+                onClick = {
                     controller.moveConflict = null
                     controller.moveHere(to, MoveResolution.Replace)
-                }) { Text(stringResource(R.string.composer_replace)) }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = {
-                        controller.moveConflict = null
-                        controller.moveHere(to, MoveResolution.Append)
-                    }) { Text(stringResource(R.string.composer_append)) }
-                    TextButton(onClick = { controller.moveConflict = null }) {
-                        Text(stringResource(R.string.composer_cancel))
-                    }
-                }
-            },
-        )
+                },
+            )
+            ItemRow(
+                title = stringResource(R.string.composer_append),
+                onClick = {
+                    controller.moveConflict = null
+                    controller.moveHere(to, MoveResolution.Append)
+                },
+            )
+        }
     }
 }

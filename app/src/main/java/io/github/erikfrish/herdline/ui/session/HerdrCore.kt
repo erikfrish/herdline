@@ -26,7 +26,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -135,6 +140,9 @@ private fun unsupportedTitle(reason: String): Int = when (reason) {
     else -> R.string.hc_terminal_lost_title
 }
 
+/** How long a terminal may take to draw before it says it waits. */
+internal const val WAITING_NOTICE_MS = 1_500L
+
 /**
  * Over a live terminal this phone cannot type into yet: no frame drawn, or
  * its control not yet held. Small and at the top, so what is drawn stays
@@ -142,6 +150,10 @@ private fun unsupportedTitle(reason: String): Int = when (reason) {
  */
 @Composable
 internal fun BoxScope.TerminalWaitingPill() {
+    // A connect lands its first frame within a second: the notice is for a wait that lasts, never a blink on the way in.
+    var late by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(WAITING_NOTICE_MS); late = true }
+    if (!late) return
     Text(
         stringResource(R.string.terminal_waiting),
         style = MaterialTheme.typography.bodySmall,

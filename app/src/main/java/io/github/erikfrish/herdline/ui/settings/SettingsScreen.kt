@@ -87,6 +87,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.erikfrish.herdline.ui.components.InfoSheet
 import io.github.erikfrish.herdline.HerdlineApp
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.AgentStatus
@@ -325,7 +326,8 @@ fun SettingsScreen(app: HerdlineApp, onBack: (() -> Unit)?, backLabel: String? =
             }
             item {
                 Group(Modifier.padding(top = 12.dp)) {
-                    Column(Modifier.padding(18.dp)) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        // Sliders (P15): the value is in the title; applied live, since a font change does not resize the slider.
                         Text(stringResource(R.string.font_size, settings.fontSize.toInt()), style = MaterialTheme.typography.titleMedium)
                         Slider(
                             value = settings.fontSize,
@@ -333,7 +335,7 @@ fun SettingsScreen(app: HerdlineApp, onBack: (() -> Unit)?, backLabel: String? =
                             valueRange = 8f..24f,
                             steps = 15,
                         )
-                        Text(stringResource(R.string.font_size_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Help(stringResource(R.string.font_size_help), stringResource(R.string.font_size, settings.fontSize.toInt()))
                     }
                 }
         }
@@ -580,14 +582,9 @@ fun SettingsScreen(app: HerdlineApp, onBack: (() -> Unit)?, backLabel: String? =
                 context.assets.open(path).bufferedReader().use { it.readText() }
             }
         }
-        GlassAlertDialog(
-            onDismissRequest = { licenses = false },
-            title = { Text(stringResource(R.string.licenses)) },
-            text = {
-                LazyColumn { item { Text(text, style = MaterialTheme.typography.bodySmall) } }
-            },
-            confirmButton = { TextButton(onClick = { licenses = false }) { Text(stringResource(android.R.string.ok)) } },
-        )
+        InfoSheet(stringResource(R.string.licenses), onDismiss = { licenses = false }) {
+            Text(text, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 

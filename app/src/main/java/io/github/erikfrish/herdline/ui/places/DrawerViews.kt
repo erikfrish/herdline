@@ -43,13 +43,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -81,7 +79,8 @@ import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.data.DrawerLayout
 import io.github.erikfrish.herdline.data.DrawerOrder
 import io.github.erikfrish.herdline.data.DrawerShow
-import io.github.erikfrish.herdline.ui.components.SheetCloseButton
+import io.github.erikfrish.herdline.ui.components.AppSheet
+import io.github.erikfrish.herdline.ui.components.PickerPill
 import io.github.erikfrish.herdline.ui.components.StatusGlyph
 import io.github.erikfrish.herdline.ui.components.TerminalIcon
 import io.github.erikfrish.herdline.ui.components.pressScale
@@ -133,33 +132,17 @@ private fun DrawerView.label(): String {
  */
 @Composable
 fun ViewPill(view: DrawerView, hidden: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val press = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(20.dp)
-    val scheme = MaterialTheme.colorScheme
     val label = view.label()
     val name = stringResource(R.string.view_name)
     val state = if (hidden > 0) label + ", " + pluralStringResource(R.plurals.view_hidden, hidden, hidden) else label
-    Row(
-        modifier
-            .minimumInteractiveComponentSize()
-            .heightIn(min = 40.dp)
-            .pressScale(press, 0.94f)
-            .clip(shape)
-            .border(1.dp, scheme.outlineVariant, shape)
-            .clickable(interactionSource = press, indication = LocalIndication.current, role = Role.Button, onClickLabel = stringResource(R.string.view_open), onClick = onClick)
-            .semantics { contentDescription = name; stateDescription = state }
-            .padding(start = 12.dp, end = 6.dp)
-            .testTag("drawer:view"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        if (hidden > 0) Box(Modifier.size(8.dp).background(scheme.primary, CircleShape).testTag("drawer:view:dot"))
-        Text(
-            label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 132.dp).clearAndSetSemantics { },
-        )
-        Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
-    }
+    PickerPill(
+        label,
+        modifier.semantics { contentDescription = name; stateDescription = state }.testTag("drawer:view"),
+        dot = hidden > 0,
+        dotTag = "drawer:view:dot",
+        onClickLabel = stringResource(R.string.view_open),
+        onClick = onClick,
+    )
 }
 
 @Composable
@@ -205,18 +188,8 @@ private fun SwitchRow(label: String, on: Boolean, tag: String, onChange: (Boolea
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun ViewSheet(view: DrawerView, hidden: Int, onChange: (DrawerView) -> Unit, onClose: () -> Unit) {
-    ModalBottomSheet(
-        onDismissRequest = onClose,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = menuColor(),
-        modifier = Modifier.testTag("drawer:view:sheet"),
-    ) {
-        // A sheet is its own window, outside the root that exposes test tags.
-        Column(Modifier.semantics { testTagsAsResourceId = true }.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
-            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.view_name), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-                SheetCloseButton(onClose, tag = "view:close")
-            }
+    AppSheet(stringResource(R.string.view_name), onClose, Modifier.testTag("drawer:view:sheet"), closeTag = "view:close") {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             SheetHeading(stringResource(R.string.view_layout))
             for (choice in DrawerLayout.entries) {
                 CheckRow(choice.label(), view.layout == choice, "view:layout:${choice.name.lowercase()}") { onChange(view.copy(layout = choice)) }

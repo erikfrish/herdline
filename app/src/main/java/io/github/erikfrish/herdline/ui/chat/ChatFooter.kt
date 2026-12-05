@@ -61,7 +61,7 @@ import io.github.erikfrish.herdline.ui.chat.tsp.TspCompletionOver
 import io.github.erikfrish.herdline.ui.chat.tsp.TspMeterOver
 import io.github.erikfrish.herdline.ui.chat.tsp.rememberTspColors
 import io.github.erikfrish.herdline.ui.components.motionAllowed
-import io.github.erikfrish.herdline.ui.glass.GlassAlertDialog
+import io.github.erikfrish.herdline.ui.components.InfoSheet
 import io.github.erikfrish.herdline.ui.session.AgentControls
 import io.github.erikfrish.herdline.ui.session.rememberPaneAgentSession
 import java.text.NumberFormat
@@ -146,27 +146,20 @@ internal fun sessionCostText(entries: List<TranscriptEntry>?): String? =
 
 /** A tap on the meter or the cost opens this: tokens, window and cost, no host round trip. */
 @Composable
-internal fun UsageDialog(facts: UsageFacts, onDismiss: () -> Unit) {
-    GlassAlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.chat_usage_title)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()).testTag("chat:usage"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                facts.provider?.let { Text(stringResource(R.string.chat_footer_provider, it)) }
-                facts.model?.let { Text(stringResource(R.string.chat_footer_model, it)) }
-                if (facts.tokens != null && facts.window != null) {
-                    Text(stringResource(R.string.chat_usage_context, shortCount(facts.tokens), shortCount(facts.window), facts.percent?.let { "${Math.round(it)}%" }.orEmpty()))
-                } else if (facts.tokens != null) {
-                    Text(stringResource(R.string.chat_usage_context_tokens, shortCount(facts.tokens)))
-                } else if (facts.window != null) {
-                    Text(stringResource(R.string.chat_usage_window, shortCount(facts.window)))
-                }
-                facts.sessionCost?.let { Text(stringResource(R.string.chat_usage_session_cost, it)) }
-                facts.last?.let { Text(stringResource(R.string.chat_footer_tokens, it.input, it.output, it.totalTokens), style = ChatType.meta.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)) }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } },
-    )
+internal fun UsageSheet(facts: UsageFacts, onDismiss: () -> Unit) {
+    InfoSheet(stringResource(R.string.chat_usage_title), onDismiss, Modifier.testTag("chat:usage")) {
+        facts.provider?.let { Text(stringResource(R.string.chat_footer_provider, it)) }
+        facts.model?.let { Text(stringResource(R.string.chat_footer_model, it)) }
+        if (facts.tokens != null && facts.window != null) {
+            Text(stringResource(R.string.chat_usage_context, shortCount(facts.tokens), shortCount(facts.window), facts.percent?.let { "${Math.round(it)}%" }.orEmpty()))
+        } else if (facts.tokens != null) {
+            Text(stringResource(R.string.chat_usage_context_tokens, shortCount(facts.tokens)))
+        } else if (facts.window != null) {
+            Text(stringResource(R.string.chat_usage_window, shortCount(facts.window)))
+        }
+        facts.sessionCost?.let { Text(stringResource(R.string.chat_usage_session_cost, it)) }
+        facts.last?.let { Text(stringResource(R.string.chat_footer_tokens, it.input, it.output, it.totalTokens), style = ChatType.meta.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)) }
+    }
 }
 
 /**

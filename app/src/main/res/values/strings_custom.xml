@@ -22,6 +22,7 @@
     <string name="section_gestures">Gestures</string>
     <string name="header_gestures">Navigation swipes</string>
     <string name="tab_strip">Tab strip</string>
+    <string name="tab_strip_toggle">Show tab strip</string>
     <string name="tab_strip_show">Show</string>
     <string name="tab_strip_hide">Hide</string>
     <string name="tab_strip_help">A row of tabs under the session header. Hidden, switch tabs from the title or by swiping the header.</string>
