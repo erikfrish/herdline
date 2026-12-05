@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10236,
-    "versionName": "0.6.182",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.182/herdline-0.6.182.apk",
-    "sha256": "36c4c69afcde96deca314aca626f0f237fcdd52bd3e53ce0665eb0686a46d00a",
-    "size": 30391826,
+    "versionCode": 10239,
+    "versionName": "0.6.185",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.185/herdline-0.6.185.apk",
+    "sha256": "d64f31385b076ddba02930cc1a8bd1ca56e33d86cb6abe2015d6aabc5e29b313",
+    "size": 30417634,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against a sandboxed herdr-core, a sandboxed Tern daemon and a mock agent; no live-host QA"
+      "reason": "Emulator-checked against a sandboxed herdr-core with a copy of the affected session and a mock agent; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- The side panel's edge no longer steals taps from the message bar's +, Esc, the first tab or the first terminal columns; drag from the edge and the panel follows your finger.\n- Approval and question cards say why they wait (offline, can't be read) instead of showing \"Sending…\" when you tapped nothing.\n- Restart won't type /exit over text in the agent's input box; it tells you to send or clear it first.\n- Tern: Restart keeps omp's own screen; scrolling back survives the keyboard hiding; images pass through.\n- New tab opens on the program you used last on that host, and the sheet no longer jumps while it loads.",
-      "zh": "- 侧边栏边缘不再抢走消息栏的 +、Esc、第一个标签页或终端前几列的点按；从边缘拖动时侧边栏会跟随手指。\n- 审批和问题卡片会说明等待原因（离线、无法读取），不会在你未点按时显示“正在发送…”。\n- 当代理的输入框中有文字时，“重启”不会在其上输入 /exit，而会提示先发送或清空。\n- Tern：“重启”保留 omp 自己的界面；键盘收起时回滚位置不丢失；图片可正常显示。\n- 新标签页默认选择该主机上次使用的程序，加载时面板不再跳动。"
+      "en": "- A session whose history once printed raw terminal codes no longer opens stuck: the terminal keeps scrolling and shows its cursor, even right after connecting.",
+      "zh": "- 历史中曾输出原始终端控制码的会话，打开后不再卡住：终端可以滚动并显示光标，连接后立即生效。"
     }
   }
 }
