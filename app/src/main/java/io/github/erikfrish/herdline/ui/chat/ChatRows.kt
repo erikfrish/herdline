@@ -252,9 +252,10 @@ internal fun CopyReply(reply: String, colors: ChatColors, meta: ChatFooterData? 
         }
         if (metrics != null) {
             AnimatedVisibility(open) {
-                Column(Modifier.padding(start = 48.dp)) {
+                // Same inset as the line above: the details sit under the metrics text, Quote under Copy.
+                Column(Modifier.offset(x = (-QUIET_INSET).dp)) {
                     details?.let {
-                        Text(it, style = metricStyle, maxLines = 3, modifier = Modifier.padding(horizontal = 4.dp).testTag("chat:reply_details"))
+                        Text(it, style = metricStyle, maxLines = 3, modifier = Modifier.padding(start = 52.dp, end = 4.dp).testTag("chat:reply_details"))
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) { extras() }
                 }

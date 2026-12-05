@@ -781,7 +781,8 @@ fun SessionScreen(
         closed = closed,
         connected = ready && (chatMode || terminalReady),
         desktopPane = desktopPane,
-        // Tern is never held for its size: a pane keeps the size Tern gave it.
+        // Tern has no terminal.interact hold to take: over its protocol the phone's grid resize sizes the pane
+        // and leaving it restores the host's size, so nothing is held here (the CLI fallback keeps the host's size).
         desktopInteractive = paneInteractive.takeIf { !ternPane },
         core = core,
         readPane = focusedPane,

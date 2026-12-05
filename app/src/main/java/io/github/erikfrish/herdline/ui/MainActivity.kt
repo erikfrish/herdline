@@ -61,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
@@ -404,7 +405,7 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
         override fun settings() { push("settings") }
     }
 
-    val actions = remember(app) {
+    val latestActions = rememberUpdatedState(
         DrawerActions(
             openPane = { node, pane, key -> key?.let { app.targets.visited(node, it) }; openPane(node, pane, key) },
             prompt = { node, p -> promptFor = node to p },
@@ -420,7 +421,9 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
             addHost = { closeDrawer(); push("edit:") },
             settings = { closeDrawer(); push("settings") },
         )
-    }
+    )
+    // One stable set for the drawer that runs this composition's lambdas: they read `here`, which a set made once would keep stale.
+    val actions: DrawerActions = remember(app) { DrawerActions.following { latestActions.value } }
 
     val route = stack.last()
     if (stack.size > 1) BackHandler { pop() }
