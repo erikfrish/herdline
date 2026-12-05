@@ -83,10 +83,13 @@ class TerminalView(context: Context) : View(context) {
                 focusedPane = pane
                 resetLine()
             }
-                        field = value
-            if (entering && !settle.armed && drawsGrid(value)) {
-                entering = false
-                removeCallbacks(releaseEntering)
+            val fresh = value !== field
+            field = value
+            // The first frame at the grid may still be the program's replay at the old size: it is drawn
+            // once frames at the grid have been quiet for a moment (an omp repaint after the resize).
+            if (entering && !settle.armed && fresh && drawsGrid(value)) {
+                removeCallbacks(enterQuiet)
+                postDelayed(enterQuiet, ENTER_QUIET_MS)
             }
             invalidate()
         }
@@ -241,7 +244,8 @@ class TerminalView(context: Context) : View(context) {
             settle.fire()
             if (owed) reportGrid(fit = true)
             windowMoved = false
-            if (drawsGrid(frame)) entering = false else postDelayed(releaseEntering, ENTER_HOLD_MS)
+            if (drawsGrid(frame)) postDelayed(enterQuiet, ENTER_QUIET_MS)
+            postDelayed(releaseEntering, ENTER_HOLD_MS)
             invalidate()
         }
     }
@@ -252,8 +256,14 @@ class TerminalView(context: Context) : View(context) {
      * of the host's old size is never drawn and then redrawn at the final one.
      */
     private var entering = false
-    private val releaseEntering = Runnable {
+    private val releaseEntering: Runnable = Runnable {
         entering = false
+        removeCallbacks(enterQuiet)
+        invalidate()
+    }
+    private val enterQuiet: Runnable = Runnable {
+        entering = false
+        removeCallbacks(releaseEntering)
         invalidate()
     }
 
@@ -1037,6 +1047,8 @@ class TerminalView(context: Context) : View(context) {
 
     companion object {
         const val ENTER_HOLD_MS = 800L
+        /** Frames at the reported grid this long apart: the program has repainted at it. */
+        const val ENTER_QUIET_MS = 120L
         const val MIN_FONT_SP = 7f
         const val MAX_FONT_SP = 32f
         private const val KEY_CTRL = KeyEvent.META_CTRL_ON
