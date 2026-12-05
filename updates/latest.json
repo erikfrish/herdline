@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10238,
-    "versionName": "0.6.184",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.184/herdline-0.6.184.apk",
-    "sha256": "cb5f5c2689ecb9331d79157d433669445e12250ed02ea29d080fd5cd848217c1",
-    "size": 30414754,
+    "versionCode": 10239,
+    "versionName": "0.6.185",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.185/herdline-0.6.185.apk",
+    "sha256": "d64f31385b076ddba02930cc1a8bd1ca56e33d86cb6abe2015d6aabc5e29b313",
+    "size": 30417634,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Lab: JVM unit tests; TerminalViewIme/HeaderGestures/ComposerBaseline on emulator; Chat->Terminal flicker not recorded on device"
+      "reason": "Emulator-checked against a sandboxed herdr-core with a copy of the affected session and a mock agent; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- Switching from Chat to Terminal no longer flashes the screen at the old size.",
-      "zh": "- 从聊天切换到终端时，不再以旧尺寸闪现画面。"
+      "en": "- A session whose history once printed raw terminal codes no longer opens stuck: the terminal keeps scrolling and shows its cursor, even right after connecting.",
+      "zh": "- 历史中曾输出原始终端控制码的会话，打开后不再卡住：终端可以滚动并显示光标，连接后立即生效。"
     }
   }
 }
