@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10240,
-    "versionName": "0.6.186",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.186/herdline-0.6.186.apk",
-    "sha256": "a1b211cfce11341b0c9c919139c79f610a94b6ef28bd3fa49d7c1f1721ef9b50",
-    "size": 30446206,
+    "versionCode": 10241,
+    "versionName": "0.6.187",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.187/herdline-0.6.187.apk",
+    "sha256": "90516d4df8ff37222c4fe16a535f88e8a8a88feac6ba7e82a331aae2f6733b22",
+    "size": 30452094,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against a sandboxed Tern daemon over SSH, a sandboxed herdr-core and a mock agent; no live-host QA"
+      "reason": "Emulator-checked against a sandboxed and the owner's idle Tern daemon, a sandboxed herdr-core and a mock agent; no live-host QA of the owner's sessions"
     },
     "accepted": false,
     "notes": {
-      "en": "- Tern: omp tabs open in Chat, including a new omp tab and one where nothing was typed yet; Send and Steer reach the session.\n- If your host is reachable but Tern isn't running there, tap \"Start Tern on the host\": Herdline starts it and connects.\n- A host with nothing open shows \"Nothing is open on this host\" with a New workspace button instead of waiting forever.\n- Opening a node no longer flashes the terminal before Chat.",
-      "zh": "- Tern：omp 标签页会以聊天方式打开，包括新建的 omp 标签页和尚未输入内容的标签页；发送和 Steer 都能到达会话。\n- 如果主机可连接但没有运行 Tern，点按“在主机上启动 Tern”，Herdline 会启动它并连接。\n- 没有打开任何内容的主机会显示“此主机上没有打开任何内容”和“新建工作区”按钮，不再一直等待。\n- 打开节点时，聊天出现前不再闪现终端。"
+      "en": "- Native omp (an omp drawing its own UI in Tern, or herdr-core's omp-native tab) opens as Chat only: no more empty Terminal view showing just \"omp\".\n- New tab → omp on a Tern host starts native omp; on herdr-core \"omp\" is the native one and \"omp (terminal)\" the classic one.\n- Each host in the side panel can have its own view: open the host's ⋮ menu → View. Hosts without their own view follow the default.",
+      "zh": "- 原生 omp（在 Tern 中自行绘制界面的 omp，或 herdr-core 的 omp-native 标签页）只以聊天方式打开，不再出现只显示“omp”的空终端视图。\n- 在 Tern 主机上新建标签页 → omp 会启动原生 omp；在 herdr-core 上“omp”为原生版本，“omp (terminal)”为经典版本。\n- 侧边栏中的每台主机都可以有自己的视图：打开主机的 ⋮ 菜单 → 视图。没有单独视图的主机沿用默认视图。"
     }
   }
 }
