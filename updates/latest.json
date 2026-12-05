@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10229,
-    "versionName": "0.6.175",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.175/herdline-0.6.175.apk",
-    "sha256": "c35d5f23a4d25e8ea1fbf5d1edea40b3949253f42525c0bfd39fbc2a12e6fa05",
-    "size": 29985106,
+    "versionCode": 10230,
+    "versionName": "0.6.176",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.176/herdline-0.6.176.apk",
+    "sha256": "a1cee1f2d6b67c544eff98149a48c30545ba51e0de334f9907ef96da2a82f34e",
+    "size": 30028450,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against a sandboxed herdr-core, the local Tern daemon and a mock agent; no live-host QA"
+      "reason": "Emulator-checked against a sandboxed herdr-core and a mock agent; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- Full Tern support: type into Tern panes, use the extra keys and paste; create, split, rename and close tabs and sessions from the phone.\n- An OMP running in a Tern pane opens in native Chat with Send, Steer, Stop and approvals.\n- Fixed Tern panes that stayed blank until you typed.",
-      "zh": "- 完整支持 Tern：可在 Tern 窗格中输入、使用附加按键和粘贴；可在手机上创建、拆分、重命名和关闭标签及会话。\n- 在 Tern 窗格中运行的 OMP 会以原生聊天打开，支持发送、引导、停止和审批。\n- 修复了 Tern 窗格在输入前一直空白的问题。"
+      "en": "- A View button in the drawer, next to Jump: List, Compact, Cards (a small map of each tab's panes) or Rails (one row of tabs per workspace).\n- Order tabs by workspace or by last activity; with activity, the list holds still and offers \"N changed · Update order\".\n- Show all, only what needs you, what's working or what's ready; hide shells or idle and finished tabs.",
+      "zh": "- 抽屉中“跳转”旁新增“视图”按钮：列表、紧凑、卡片（显示每个标签的窗格小地图）或横条（每个工作区一行标签）。\n- 标签可按工作区或最近活动排序；按活动排序时列表保持不动，并提示“N 项已变化 · 更新顺序”。\n- 可显示全部、仅需要你的、工作中或已就绪的标签；可隐藏终端标签或空闲和已完成的标签。"
     }
   }
 }
