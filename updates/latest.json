@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10239,
-    "versionName": "0.6.185",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.185/herdline-0.6.185.apk",
-    "sha256": "d64f31385b076ddba02930cc1a8bd1ca56e33d86cb6abe2015d6aabc5e29b313",
-    "size": 30417634,
+    "versionCode": 10240,
+    "versionName": "0.6.186",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.186/herdline-0.6.186.apk",
+    "sha256": "a1b211cfce11341b0c9c919139c79f610a94b6ef28bd3fa49d7c1f1721ef9b50",
+    "size": 30446206,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against a sandboxed herdr-core with a copy of the affected session and a mock agent; no live-host QA"
+      "reason": "Emulator-checked against a sandboxed Tern daemon over SSH, a sandboxed herdr-core and a mock agent; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- A session whose history once printed raw terminal codes no longer opens stuck: the terminal keeps scrolling and shows its cursor, even right after connecting.",
-      "zh": "- 历史中曾输出原始终端控制码的会话，打开后不再卡住：终端可以滚动并显示光标，连接后立即生效。"
+      "en": "- Tern: omp tabs open in Chat, including a new omp tab and one where nothing was typed yet; Send and Steer reach the session.\n- If your host is reachable but Tern isn't running there, tap \"Start Tern on the host\": Herdline starts it and connects.\n- A host with nothing open shows \"Nothing is open on this host\" with a New workspace button instead of waiting forever.\n- Opening a node no longer flashes the terminal before Chat.",
+      "zh": "- Tern：omp 标签页会以聊天方式打开，包括新建的 omp 标签页和尚未输入内容的标签页；发送和 Steer 都能到达会话。\n- 如果主机可连接但没有运行 Tern，点按“在主机上启动 Tern”，Herdline 会启动它并连接。\n- 没有打开任何内容的主机会显示“此主机上没有打开任何内容”和“新建工作区”按钮，不再一直等待。\n- 打开节点时，聊天出现前不再闪现终端。"
     }
   }
 }
