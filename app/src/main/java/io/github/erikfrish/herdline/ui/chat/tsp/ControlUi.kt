@@ -40,7 +40,7 @@ import io.github.erikfrish.herdline.core.OmpControl
 import io.github.erikfrish.herdline.core.OmpModels
 import io.github.erikfrish.herdline.core.TranscriptEntry
 import io.github.erikfrish.herdline.core.tsp.TspSpan
-import io.github.erikfrish.herdline.ui.chat.UsageDialog
+import io.github.erikfrish.herdline.ui.chat.UsageSheet
 import io.github.erikfrish.herdline.ui.chat.chatFooterData
 import io.github.erikfrish.herdline.ui.chat.sessionCostText
 import io.github.erikfrish.herdline.ui.chat.usageFacts
@@ -91,7 +91,7 @@ fun RowScope.OmpControlBar(control: AgentControl, models: OmpModels?, entries: L
         onCost = null,
     )
     ContextMeterChip(context, c, cost) { usage = true }
-    if (usage) UsageDialog(usageFacts(models, context, entries)) { usage = false }
+    if (usage) UsageSheet(usageFacts(models, context, entries)) { usage = false }
 }
 
 /**
@@ -111,7 +111,7 @@ fun RowScope.ChatReadOnlyBar(entries: List<TranscriptEntry>?, context: OmpContex
         onCost = null,
     )
     ContextMeterChip(context, c, cost) { usage = true }
-    if (usage) UsageDialog(usageFacts(null, context, entries)) { usage = false }
+    if (usage) UsageSheet(usageFacts(null, context, entries)) { usage = false }
 }
 
 /** The slash list over the field while a `/word` is typed. */

@@ -911,7 +911,7 @@ private fun ChatContent(
                 onMore = { moreCause = cause },
             )
         }
-        moreCause?.let { words -> StaleCauseDialog(words, onDismiss = { moreCause = null }) }
+        moreCause?.let { words -> StaleCauseSheet(words, onDismiss = { moreCause = null }) }
         // The read-only binding ended: the page below is the last confirmed one, and a tap identifies anew.
         kept.read.detached?.takeIf { linkLive }?.let { detachment ->
             DetachedStrip(detachment, kept.read.identifying, dense) { identifyTap.trySend(Unit) }

@@ -1,5 +1,13 @@
 package io.github.erikfrish.herdline.ui.chat.tsp
 
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import io.github.erikfrish.herdline.core.tsp.TspCompletion
 import io.github.erikfrish.herdline.core.tsp.TspComposer
 import io.github.erikfrish.herdline.core.tsp.TspLive
@@ -119,16 +127,26 @@ fun RowScope.BarParts(
                 .testTag("tsp:model"),
             contentAlignment = Alignment.CenterStart,
         ) {
+            // The row is the 48 dp target; the 32 dp outline is drawn inside it, so the effort glyph gets the full height too.
+            val edge = c.outline
             Row(
-                Modifier.heightIn(min = 32.dp).border(1.dp, c.outline, CircleShape).padding(start = 10.dp, end = 6.dp),
+                Modifier.heightIn(min = 48.dp)
+                    .drawBehind {
+                        val inset = 8.dp.toPx()
+                        drawRoundRect(
+                            edge, Offset(0f, inset), Size(size.width, size.height - 2 * inset),
+                            CornerRadius(size.height), style = Stroke(1.dp.toPx()),
+                        )
+                    }
+                    .padding(start = 10.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (effort != null) {
                     val described = stringResource(R.string.tsp_effort_description, effort)
                     Text(
                         effortGlyph(effort),
-                        Modifier.clip(CircleShape).let { if (onEffort != null) it.clickable(onClick = onEffort) else it }
-                            .padding(horizontal = 4.dp, vertical = 4.dp).semantics { contentDescription = described }.testTag("tsp:effort"),
+                        Modifier.fillMaxHeight().widthIn(min = 48.dp).clip(CircleShape).let { if (onEffort != null) it.clickable(onClick = onEffort) else it }
+                            .wrapContentSize(Alignment.Center).semantics { contentDescription = described }.testTag("tsp:effort"),
                         color = c.accent, fontSize = 14.sp,
                     )
                 }
@@ -157,7 +175,7 @@ private fun TrailingFacts(rate: String?, cost: String?, c: TspColors, onCost: ((
             Text(rate.orEmpty(), color = c.muted, style = monoStyle(11.5.sp), maxLines = 1, softWrap = false)
             Text(
                 cost.orEmpty(),
-                Modifier.let { m -> if (onCost != null) m.clip(RoundedCornerShape(6.dp)).clickable(onClick = onCost) else m }
+                Modifier.let { m -> if (onCost != null) m.minimumInteractiveComponentSize().clip(RoundedCornerShape(6.dp)).clickable(onClick = onCost) else m }
                     .padding(horizontal = 6.dp, vertical = 6.dp).testTag("tsp:cost"),
                 color = c.muted, style = monoStyle(12.sp), maxLines = 1, softWrap = false,
             )
@@ -199,7 +217,7 @@ fun CompletionCard(completion: TspCompletion, c: TspColors, modifier: Modifier =
             val selected = item.id == completion.selected
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 4.dp).clip(RoundedCornerShape(12.dp)).background(if (selected) c.hover else Color.Transparent)
-                    .clickable { onPick(item.id) }.heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+                    .clickable { onPick(item.id) }.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
                 TspIconView(item.icon, c.muted, 20.dp)

@@ -43,6 +43,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Badge
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
@@ -60,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -99,6 +101,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.ui.draw.alpha
+import android.content.res.Configuration
+import io.github.erikfrish.herdline.data.Settings
+import io.github.erikfrish.herdline.ui.terminal.ExtraKeysRow
+import io.github.erikfrish.herdline.ui.terminal.extraKeysFrom
+import io.github.erikfrish.herdline.ui.session.extraKeyRowCount
+import io.github.erikfrish.herdline.ui.theme.LocalCompact
+import io.github.erikfrish.herdline.ui.theme.terminalScheme
+import io.github.erikfrish.herdline.data.SessionKey
+import io.github.erikfrish.herdline.data.SessionPlace
+import io.github.erikfrish.herdline.ui.session.ModeSwitch
+import io.github.erikfrish.herdline.ui.session.PlaceButton
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -113,6 +128,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.erikfrish.herdline.ui.glass.GlassButton
+import io.github.erikfrish.herdline.ui.glass.GlassSnackbarHost
 import io.github.erikfrish.herdline.ui.glass.menuColor
 import io.github.erikfrish.herdline.ui.places.DrawerActions
 import io.github.erikfrish.herdline.ui.places.DrawerContent
@@ -285,6 +301,7 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
     var drawerSeq by rememberSaveable { mutableIntStateOf(0) }
     var drawerHost by rememberSaveable { mutableStateOf<String?>(null) }
     var promptFor by remember { mutableStateOf<Pair<String, Prompt>?>(null) }
+    val snackbar = remember { SnackbarHostState() }
     var request by remember { mutableStateOf<PaneRequest?>(null) }
     var requests by remember { mutableIntStateOf(0) }
     // Chat takes a swipe anywhere; Terminal needs its horizontal gestures, so only its left edge opens the drawer.
@@ -425,6 +442,10 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
                 if (connection == null) {
                     IdleSession(
                         node = app.nodes.get(nodeId), needsYou = { places.value.needsYou },
+                        // Not left by the user: the launch effect above connects it at once, so no Connect screen flashes by.
+                        connecting = nodeId !in left,
+                        look = app.targets.places.collectAsState().value[SessionKey(nodeId, app.nodes.get(nodeId)?.session ?: "default")],
+                        settings = app.settings.settings.collectAsState().value, dark = dark,
                         onMenu = { openDrawer(nodeId) }, onConnect = { app.nodes.get(nodeId)?.let(::connect) },
                     )
                 } else {
@@ -492,10 +513,11 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
             if (showSession && !swipeAnywhere && drawer.currentValue == DrawerValue.Closed) {
                 EdgeSwipe(Modifier.align(Alignment.CenterStart)) { openDrawer(null) }
             }
+            GlassSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
         }
     }
 
-    PromptHost(app, promptFor, onDone = { promptFor = null }, onOpen = { node, pane -> openPane(node, pane) })
+    PromptHost(app, promptFor, snackbar, onDone = { promptFor = null }, onOpen = { node, pane -> openPane(node, pane) })
     askPasswords?.let { nodeId ->
         val node = app.nodes.get(nodeId)
         val hops = node?.let(app::passwordsToAsk)
@@ -548,11 +570,52 @@ internal const val EDGE_SWIPE_DP = 24
 
 /** The session screen of a saved host that has no connection: ☰ for the drawer, and Connect. */
 @Composable
-private fun IdleSession(node: Node?, needsYou: () -> Int, onMenu: () -> Unit, onConnect: () -> Unit) {
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun IdleSession(node: Node?, needsYou: () -> Int, connecting: Boolean, look: SessionPlace?, settings: Settings, dark: Boolean, onMenu: () -> Unit, onConnect: () -> Unit) {
+    // A terminal last shown: its page colour and key row stand from the first frame, as the live screen will have them.
+    val terminalLook = connecting && node != null && look?.title != null && look.chat == false
+    val page = if (terminalLook) androidx.compose.ui.graphics.Color(0xff000000 or settings.terminalScheme(dark).background) else MaterialTheme.colorScheme.background
+    Column(Modifier.fillMaxSize().background(page)) {
+        Row(
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).statusBarsPadding().height(56.dp).padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             MenuButton(needsYou(), onMenu)
-            Text(node?.title.orEmpty(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp))
+            val saved = look?.takeIf { connecting && node != null && it.title != null && it.chat != null }
+            if (saved != null && node != null) {
+                // The header the session will wear, from how it last looked: nothing is revealed when the link comes up.
+                PlaceButton(
+                    tabName = saved.title.orEmpty(), workspace = node.title, marked = false, desktopElsewhere = false, desktop = null,
+                    state = Connection.State.Connecting, halo = MaterialTheme.colorScheme.surfaceContainer, spoken = saved.title.orEmpty(),
+                    marks = null, onClick = {}, onRename = null, onClose = null, modifier = Modifier.weight(1f),
+                )
+                ModeSwitch(chat = saved.chat == true, chatAvailable = saved.chatOk == true || saved.chat == true, onMode = {})
+                Spacer(Modifier.width(4.dp))
+                Icon(Icons.Default.MoreVert, null, Modifier.width(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Text(
+                    if (connecting && node != null) stringResource(R.string.connecting) else node?.title.orEmpty(),
+                    style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp),
+                )
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
+        if (connecting && node != null) {
+            Spacer(Modifier.weight(1f))
+            if (terminalLook && settings.showExtraKeys) {
+                Box(Modifier.navigationBarsPadding()) {
+                    ExtraKeysRow(
+                        keys = remember(settings.extraKeys) { extraKeysFrom(settings.extraKeys) },
+                        latched = 0, onLatch = {}, onKey = { _, _ -> }, onText = {},
+                        compact = LocalCompact.current,
+                        rowsOf = extraKeyRowCount(
+                            landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE,
+                            imeVisible = false, windowHeightDp = LocalConfiguration.current.screenHeightDp,
+                        ),
+                        modifier = Modifier.alpha(0.5f),
+                    )
+                }
+            }
+            return@Column
         }
         Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Text(stringResource(R.string.session_none), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)

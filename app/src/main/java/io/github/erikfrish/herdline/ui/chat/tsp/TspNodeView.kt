@@ -321,8 +321,8 @@ private fun TspTable(n: TspNode, c: TspColors, live: TspLive, modifier: Modifier
             for (col in cols) TspText(col.optString("head").ifEmpty { col.optString("id") }, c, Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 5.dp), TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold), c.muted)
         }
         for (r in rows) {
-            val row = if (n.bool("selectable")) Modifier.clickable { live.send(TspEvents.select(n.id, r.optString("id"))) } else Modifier
-            Row(Modifier.fillMaxWidth().then(row)) {
+            val row = if (n.bool("selectable")) Modifier.heightIn(min = 48.dp).clickable { live.send(TspEvents.select(n.id, r.optString("id"))) } else Modifier
+            Row(Modifier.fillMaxWidth().then(row), verticalAlignment = Alignment.CenterVertically) {
                 val cells = r.optJSONObject("cells")
                 for (col in cols) TspText(parseTspText(cells?.opt(col.optString("id"))), c, Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 5.dp), TextStyle(fontSize = 13.sp), maxLines = 2)
             }
@@ -357,7 +357,7 @@ private fun TspListItem(n: TspNode, list: TspNode, c: TspColors, live: TspLive) 
     val selected = n.id == list.str("selected")
     val off = n.bool("disabled")
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (selected) c.hover else Color.Transparent)
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(if (selected) c.hover else Color.Transparent)
             .clickable(enabled = !off) { live.select(list.id, n.id) }.padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
     ) {

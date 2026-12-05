@@ -11,7 +11,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -22,12 +21,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.erikfrish.herdline.ui.components.InfoSheet
+import io.github.erikfrish.herdline.ui.components.StatusStrip
+import io.github.erikfrish.herdline.ui.components.StripSeverity
 import io.github.erikfrish.herdline.R
-import io.github.erikfrish.herdline.ui.glass.GlassAlertDialog
 
 /**
  * What the stale-history strip over Chat holds (R-F1b): its text lines and
@@ -56,7 +56,7 @@ internal fun staleStripShape(lasting: Boolean, dense: Boolean) =
  * with [shortCause], Retry for a transient loss or Open Terminal for a
  * lasting one ([onTerminal]), and More. TalkBack reads the whole title and
  * [cause]. More calls [onMore]; the caller holds the
- * dialog ([StaleCauseDialog]), so a good read never closes it. No motion.
+ * sheet ([StaleCauseSheet]), so a good read never closes it. It is a [StatusStrip].
  */
 @Composable
 internal fun StaleStrip(
@@ -73,13 +73,7 @@ internal fun StaleStrip(
 ) {
     val shape = staleStripShape(lasting, dense)
     val title = stringResource(R.string.outage_saved_at, savedAt)
-    Surface(
-        color = MaterialTheme.colorScheme.errorContainer,
-        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-        // Raised over the transcript, which scrolls clipped under its lower edge: the shadow is the separation.
-        shadowElevation = 3.dp,
-        modifier = modifier.fillMaxWidth().zIndex(1f).testTag(tag),
-    ) {
+    StatusStrip(StripSeverity.Error, modifier, tag) {
         Row(
             Modifier.heightIn(min = 48.dp).padding(start = if (dense) 12.dp else 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -125,18 +119,12 @@ internal fun StaleStrip(
 }
 
 /**
- * [cause] whole, with one OK. Back or OK calls [onDismiss]; the dialog's own
- * dismiss returns focus, so nothing is moved to another field (R-F1c).
+ * [cause] whole, in a sheet. Back, ✕ or a swipe calls [onDismiss]; the sheet's
+ * own dismiss returns focus, so nothing is moved to another field (R-F1c).
  */
 @Composable
-internal fun StaleCauseDialog(cause: String, onDismiss: () -> Unit, tag: String = "chat:offline") {
-    GlassAlertDialog(
-        onDismissRequest = onDismiss,
-        text = { Text(cause, style = MaterialTheme.typography.bodyLarge) },
-        confirmButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.testTag("$tag:ok")) {
-                Text(stringResource(android.R.string.ok))
-            }
-        },
-    )
+internal fun StaleCauseSheet(cause: String, onDismiss: () -> Unit, tag: String = "chat:offline") {
+    InfoSheet(null, onDismiss, closeTag = "$tag:ok") {
+        Text(cause, style = MaterialTheme.typography.bodyLarge)
+    }
 }

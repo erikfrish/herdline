@@ -61,7 +61,6 @@
     <string name="composer_has_draft_body">保留此窗格的草稿、替换它，或把你的文字追加在后面。</string>
     <string name="composer_replace">替换</string>
     <string name="composer_append">追加</string>
-    <string name="composer_cancel">取消</string>
     <string name="reason_not_connected">未连接</string>
     <string name="reason_boot_changed">Herdr 已重启：请重新确认窗格</string>
     <string name="reason_pane_missing">该窗格已不存在</string>

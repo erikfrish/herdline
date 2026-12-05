@@ -37,8 +37,6 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Icon
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -86,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.viewinterop.AndroidView
+import io.github.erikfrish.herdline.ui.components.InfoSheet
 import io.github.erikfrish.herdline.HerdlineApp
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.AgentStatus
@@ -136,8 +135,8 @@ internal fun LazyListScope.interfaceSettings(store: SettingsStore, settings: Set
     item { SectionHeader(stringResource(R.string.section_interface)) }
     item {
         Group {
-            Column(Modifier.padding(18.dp)) {
-                // Applied when the finger lifts: the slider itself would resize under it.
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // Sliders (P15): the value is in the title; this one applies when the finger lifts, because the slider itself would resize under it. Font size applies live.
                 var scale by remember(settings.uiScale) { mutableFloatStateOf(settings.uiScale) }
                 Text(stringResource(R.string.ui_scale, Math.round(scale * 100)), style = MaterialTheme.typography.titleMedium)
                 Slider(
@@ -176,12 +175,9 @@ internal fun LazyListScope.interfaceSettings(store: SettingsStore, settings: Set
 internal fun LazyListScope.layoutSettings(store: SettingsStore, settings: Settings, onControls: () -> Unit) {
     item {
         Group {
-            Choice(
-                stringResource(R.string.tab_strip),
-                listOf(stringResource(R.string.tab_strip_show), stringResource(R.string.tab_strip_hide)),
-                if (settings.showTabStrip) 0 else 1,
-                help = stringResource(R.string.tab_strip_help),
-            ) { index -> store.update { it.copy(showTabStrip = index == 0) } }
+            Toggle(stringResource(R.string.tab_strip_toggle), stringResource(R.string.tab_strip_help), settings.showTabStrip) { on ->
+                store.update { it.copy(showTabStrip = on) }
+            }
         }
     }
     item { SectionHeader(stringResource(R.string.section_gestures)) }
@@ -748,7 +744,7 @@ private val SentenceEnd = Regex("""[.!?](?=\s)|[。！？]|(?=\n)""")
 
 /** One muted line of help, with an info button that opens the whole text when there is more. */
 @Composable
-private fun Help(text: String, title: String?) {
+internal fun Help(text: String, title: String?) {
     val line = helpLine(text)
     var overflow by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -765,8 +761,7 @@ private fun Help(text: String, title: String?) {
     }
 }
 
-/** ⓘ: opens [text] in a bottom sheet. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** ⓘ: opens [text] in an [InfoSheet]. */
 @Composable
 internal fun InfoButton(text: String, title: String?) {
     var open by rememberSaveable { mutableStateOf(false) }
@@ -781,12 +776,7 @@ internal fun InfoButton(text: String, title: String?) {
         tint = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     if (open) {
-        ModalBottomSheet(onDismissRequest = { open = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-            Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                title?.let { Text(it, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() }) }
-                Text(text, style = MaterialTheme.typography.bodyLarge)
-            }
-        }
+        InfoSheet(title, onDismiss = { open = false }) { Text(text, style = MaterialTheme.typography.bodyLarge) }
     }
 }
 
@@ -842,34 +832,6 @@ private fun Choice(title: String?, options: List<String>, selected: Int, help: S
     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         title?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
         GlassSegmented(options = options, selected = selected, onSelect = onSelect)
-        help?.let { Help(it, title) }
-    }
-}
-
-/**
- * [Choice] as pills that wrap, for options whose labels a segmented row would
- * break across lines: the Tabs filter, drawn as the Agents filter chips are,
- * and the Tabs view beside it.
- */
-@Composable
-private fun ChipChoice(title: String, options: List<String>, selected: Int, help: String? = null, onSelect: (Int) -> Unit) {
-    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            options.forEachIndexed { index, label ->
-                FilterChip(
-                    selected = index == selected,
-                    onClick = { onSelect(index) },
-                    shape = CircleShape,
-                    label = { Text(label, maxLines = 1) },
-                    leadingIcon = if (index == selected) {
-                        { Icon(Icons.Filled.Check, null, Modifier.size(FilterChipDefaults.IconSize)) }
-                    } else {
-                        null
-                    },
-                )
-            }
-        }
         help?.let { Help(it, title) }
     }
 }

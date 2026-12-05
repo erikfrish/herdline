@@ -1,5 +1,6 @@
 package io.github.erikfrish.herdline.ui.chat
 
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -100,7 +101,7 @@ fun ChatActions(modifier: Modifier = Modifier, content: @Composable FlowRowScope
 fun ChatPill(label: String, on: Boolean, colors: ChatColors, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Text(
         label,
-        modifier.clip(CircleShape).background(if (on) colors.hover else Color.Transparent)
+        modifier.minimumInteractiveComponentSize().clip(CircleShape).background(if (on) colors.hover else Color.Transparent)
             .border(1.dp, if (on) colors.accentText else colors.outline, CircleShape)
             .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 5.dp),
         color = if (on) colors.text else colors.muted, style = ChatType.label.copy(fontWeight = null), maxLines = 1,

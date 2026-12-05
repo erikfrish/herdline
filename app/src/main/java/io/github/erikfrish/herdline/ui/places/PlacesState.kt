@@ -1,6 +1,6 @@
 package io.github.erikfrish.herdline.ui.places
 
-import android.widget.Toast
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
@@ -93,15 +93,16 @@ internal fun questionText(dialog: ChatDialog): String? {
 
 /** Runs the Rename, New and Close dialogs of any attached host, wherever the list that offered them is drawn. */
 @Composable
-internal fun PromptHost(app: HerdlineApp, prompt: Pair<String, Prompt>?, onDone: () -> Unit, onOpen: (nodeId: String, pane: String) -> Unit) {
+internal fun PromptHost(app: HerdlineApp, prompt: Pair<String, Prompt>?, snackbar: SnackbarHostState, onDone: () -> Unit, onOpen: (nodeId: String, pane: String) -> Unit) {
+    // Above the early return: the scope outlives the prompt, so the start's failure still reaches the snackbar.
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val (nodeId, shown) = prompt ?: return
     val connection = app.connection(nodeId)
     if (connection == null) {
         LaunchedEffect(prompt) { onDone() }
         return
     }
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
     PromptDialog(
         shown, connection,
         onDisconnect = onDone,
@@ -110,7 +111,7 @@ internal fun PromptHost(app: HerdlineApp, prompt: Pair<String, Prompt>?, onDone:
             onOpen(nodeId, created.pane)
             if (kind != null) scope.launch {
                 connection.startAgent(created, kind).onFailure { error ->
-                    Toast.makeText(context, context.getString(R.string.new_tab_start_failed, context.getString(hostErrorRes(error.hostError))), Toast.LENGTH_LONG).show()
+                    snackbar.showSnackbar(context.getString(R.string.new_tab_start_failed, context.getString(hostErrorRes(error.hostError))))
                 }
             }
         },

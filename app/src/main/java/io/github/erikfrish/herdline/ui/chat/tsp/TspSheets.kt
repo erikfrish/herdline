@@ -1,5 +1,9 @@
 package io.github.erikfrish.herdline.ui.chat.tsp
 
+import io.github.erikfrish.herdline.ui.components.AppSheet
+import io.github.erikfrish.herdline.ui.components.PickerPill
+import io.github.erikfrish.herdline.ui.glass.GlassSnackbarHost
+import io.github.erikfrish.herdline.ui.glass.GlassMenu
 import io.github.erikfrish.herdline.ui.chat.ChatPill
 import io.github.erikfrish.herdline.core.tsp.TspColumn
 import io.github.erikfrish.herdline.core.tsp.TspEvents
@@ -43,19 +47,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -96,7 +96,7 @@ fun TspNotices(view: TspView, modifier: Modifier = Modifier) {
     LaunchedEffect(notices) {
         for ((id, text) in notices) if (seen.add(id + "\u0000" + text)) host.showSnackbar(text)
     }
-    SnackbarHost(host, modifier)
+    GlassSnackbarHost(host, modifier)
 }
 
 private val MarkColors = listOf(Color(0xFF5B9CFF), Color(0xFFB083FF), Color(0xFF3CCBDC), Color(0xFF4CD694), Color(0xFFE4B84A), Color(0xFFF07A7A))
@@ -137,13 +137,12 @@ fun PickerSheet(
     onPick: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    AppSheet(
+        onDismiss = onDismiss,
         modifier = Modifier.testTag("tsp:picker"),
+        header = { PickerHeader(picker, c, onQuery, onScope, Modifier.weight(1f)) },
     ) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.82f).imePadding().navigationBarsPadding()) {
-            PickerHeader(picker, c, onQuery, onScope)
             if (picker.tabs.isNotEmpty()) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (t in picker.tabs) ChatPill(t.label + (t.count?.let { " $it" } ?: ""), t.id == picker.tab, c.chat) { onTab(t.id) }
@@ -178,8 +177,8 @@ fun PickerSheet(
 }
 
 @Composable
-private fun PickerHeader(picker: TspPicker, c: TspColors, onQuery: (String, String) -> Unit, onScope: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+private fun PickerHeader(picker: TspPicker, c: TspColors, onQuery: (String, String) -> Unit, onScope: (String) -> Unit, modifier: Modifier) {
+    Row(modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (picker.icon != null) Text(tspGlyph(picker.icon), color = c.muted, fontSize = 18.sp)
         if (picker.title != null) {
             Column {
@@ -198,14 +197,13 @@ private fun ScopeSelector(picker: TspPicker, c: TspColors, onScope: (String) -> 
     var open by remember { mutableStateOf(false) }
     val current = picker.scopes.firstOrNull { it.id == picker.scope }
     Box {
-        Row(
-            Modifier.clip(CircleShape).border(1.dp, c.outline, CircleShape).clickable { open = true }.padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp).testTag("tsp:scope"),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(current?.label ?: androidx.compose.ui.res.stringResource(io.github.erikfrish.herdline.R.string.tsp_scope), color = c.text, fontSize = 14.sp, maxLines = 1, modifier = Modifier.widthIn(max = 160.dp))
-            Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp), tint = c.muted)
-        }
-        DropdownMenu(open, { open = false }) {
+        PickerPill(
+            current?.label ?: androidx.compose.ui.res.stringResource(io.github.erikfrish.herdline.R.string.tsp_scope),
+            Modifier.testTag("tsp:scope"),
+            border = c.outline, ink = c.text, chevron = c.muted,
+            onClick = { open = true },
+        )
+        GlassMenu(open, { open = false }) {
             val pick = { id: String -> open = false; onScope(id) }
             DropdownMenuItem(text = { Text(androidx.compose.ui.res.stringResource(io.github.erikfrish.herdline.R.string.tsp_scope_all)) }, onClick = { pick("all") }, trailingIcon = { if (current == null) Icon(Icons.Default.Check, null, Modifier.size(18.dp)) })
             for (s in picker.scopes) DropdownMenuItem(
@@ -261,7 +259,7 @@ private fun PickerRow(item: TspPickerItem, columns: List<TspColumn>, c: TspColor
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedCornerShape(12.dp)).background(if (item.selected) c.hover else Color.Transparent)
             .alpha(if (item.disabled) 0.45f else 1f).clickable(enabled = !item.disabled, onClick = onPick)
-            .heightIn(min = 46.dp).padding(horizontal = 8.dp, vertical = 4.dp),
+            .heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         when {

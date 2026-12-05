@@ -1,6 +1,15 @@
 /* Part of Bellterm, Copyright (c) 2026 Terry Wang, Apache-2.0. Modified for Herdline, 2026: Herdline identity and app changes. */
 package io.github.erikfrish.herdline.ui.session
 
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import io.github.erikfrish.herdline.ui.components.AppSheet
+import io.github.erikfrish.herdline.ui.glass.GlassButton
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +24,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,7 +73,8 @@ import io.github.erikfrish.herdline.core.agentLaunchers
 import io.github.erikfrish.herdline.ui.components.ConfirmDialog
 import io.github.erikfrish.herdline.ui.glass.GlassAlertDialog
 import io.github.erikfrish.herdline.ui.glass.GlassField
-import io.github.erikfrish.herdline.ui.glass.GlassMenu
+import io.github.erikfrish.herdline.ui.glass.MenuShape
+import io.github.erikfrish.herdline.ui.glass.menuColor
 
 /** Renames ask for a label; closing anything Herdr runs, or leaving the host, asks first. */
 @Composable
@@ -70,7 +83,7 @@ internal fun PromptDialog(
     onCreated: (Connection.CreatedTab, String?) -> Unit, onDone: () -> Unit,
 ) {
     when (prompt) {
-        is Prompt.NewTab -> key(connection, prompt.workspaceId) { NewTabDialog(connection, prompt.workspaceId, prompt.kind, onDone, onCreated) }
+        is Prompt.NewTab -> key(connection, prompt.workspaceId) { NewTabSheet(connection, prompt.workspaceId, prompt.kind, onDone, onCreated) }
         is Prompt.NewWorkspace -> key(connection) { NewWorkspaceDialog(connection, prompt.current, onDone, onCreated) }
         is Prompt.RenameTab -> RenameDialog(stringResource(R.string.rename_tab), prompt.label, onDone) {
             connection.renameTab(prompt.id, it)
@@ -116,8 +129,9 @@ internal const val HERDLINE_OMP = "herdline-omp"
 internal const val OMP_NATIVE = "omp-native"
 
 /** Creates exactly once, then opens the reply's pane before any explicitly selected agent starts; starts on [kind] if offered. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun NewTabDialog(
+private fun NewTabSheet(
     connection: Connection, workspace: String, kind: String?, onDone: () -> Unit,
     onCreated: (Connection.CreatedTab, String?) -> Unit,
 ) {
@@ -158,11 +172,12 @@ private fun NewTabDialog(
             }
         }
     }
-    GlassAlertDialog(
-        onDismissRequest = { if (!creating) onDone() },
-        title = { Text(stringResource(R.string.new_tab)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    AppSheet(stringResource(R.string.new_tab), onDone, dismissible = !creating) {
+        Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding()) {
+            Column(
+                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 GlassField(
                     label, { label = it },
                     enabled = !attempted,
@@ -195,19 +210,19 @@ private fun NewTabDialog(
                 if (creating) Text(stringResource(R.string.new_tab_creating), modifier = Modifier.testTag("new_tab:creating"))
                 error?.let { Text(stringResource(R.string.new_tab_create_failed, stringResource(hostErrorRes(it))), color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("new_tab:error")) }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { create() }, enabled = !attempted, modifier = Modifier.testTag("new_tab:create")) {
-                Text(stringResource(R.string.create))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDone, enabled = !creating) { Text(stringResource(android.R.string.cancel)) }
-        },
-    )
+            // Sticky: the primary action stays reachable above the keyboard however long the list is.
+            GlassButton(
+                stringResource(R.string.create),
+                onClick = { create() },
+                primary = true,
+                enabled = !attempted,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp).testTag("new_tab:create"),
+            )
+        }
+    }
 }
 
-/** One start choice of the New tab dialog: a whole-row radio, so Shell and every launcher read as options. */
+/** One start choice of the New tab sheet: a whole-row radio, so Shell and every launcher read as options. */
 @Composable
 private fun StartOption(label: String, selected: Boolean, enabled: Boolean, tag: String, onSelect: () -> Unit) {
     Row(
@@ -283,6 +298,7 @@ internal fun opensAtOnce(phase: CreatePhase, focus: Boolean) = focus && phase is
  * creates it at most once per tap; an uncertain outcome is never resent.
  * With focus it opens the reply's root tab; without, it offers Open.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NewWorkspaceDialog(
     connection: Connection, current: String?, onDone: () -> Unit,
@@ -347,12 +363,15 @@ private fun NewWorkspaceDialog(
                     modifier = Modifier.fillMaxWidth().testTag("new_workspace:folder"),
                 )
                 Text(stringResource(R.string.new_workspace_source), style = MaterialTheme.typography.labelLarge)
-                Box {
-                    TextButton(
-                        onClick = { choosing = true }, enabled = editable,
-                        modifier = Modifier.heightIn(min = 48.dp).testTag("new_workspace:source"),
-                    ) { Text(sourceName) }
-                    GlassMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+                ExposedDropdownMenuBox(expanded = choosing && editable, onExpandedChange = { if (editable) choosing = it }) {
+                    GlassField(
+                        sourceName, {},
+                        readOnly = true,
+                        enabled = editable,
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(choosing) },
+                        modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, editable).testTag("new_workspace:source"),
+                    )
+                    ExposedDropdownMenu(expanded = choosing && editable, onDismissRequest = { choosing = false }, shape = MenuShape, containerColor = menuColor()) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.new_workspace_source_default)) },
                             onClick = { source = null; choosing = false },

@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.erikfrish.herdline.ui.glass.GlassMenu
 import io.github.erikfrish.herdline.core.AskDialog
 import io.github.erikfrish.herdline.core.AskDraft
 import io.github.erikfrish.herdline.core.AskQuestion
@@ -70,7 +71,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.TextButton
@@ -146,7 +146,7 @@ fun OmpAskCard(asked: AskDialog, control: OmpControl, c: TspColors, modifier: Mo
                     IconButton({ menu = true }, Modifier.testTag("ask:menu")) {
                         Icon(Icons.Default.MoreVert, stringResource(R.string.ask_more), tint = c.muted)
                     }
-                    DropdownMenu(menu, { menu = false }) {
+                    GlassMenu(menu, { menu = false }) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.ask_dismiss)) },
                             enabled = !sending && !uncertain,

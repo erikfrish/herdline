@@ -1,5 +1,8 @@
 package io.github.erikfrish.herdline.ui.chat
 
+import io.github.erikfrish.herdline.ui.components.StatusStrip
+import io.github.erikfrish.herdline.ui.components.StripSeverity
+import androidx.compose.material3.minimumInteractiveComponentSize
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.annotation.StringRes
@@ -371,7 +374,7 @@ internal fun LatestPill(count: Int, colors: ChatColors, modifier: Modifier, comp
     val shape = if (compact) MaterialTheme.shapes.medium else CircleShape
     val frame = modifier
         // A floor, not a size: at large font scales the count needs more than 48 dp and must not clip.
-        .then(if (compact) Modifier.sizeIn(minWidth = CompactPillSize, minHeight = CompactPillSize) else Modifier.height(PillHeight))
+        .then(if (compact) Modifier.sizeIn(minWidth = CompactPillSize, minHeight = CompactPillSize) else Modifier.minimumInteractiveComponentSize().height(PillHeight))
         .clip(shape)
         .background(colors.surf)
         .border(1.dp, colors.border, shape)
@@ -1244,12 +1247,7 @@ internal fun detachedCauseRes(detachment: TranscriptDetachment): Int? = when (de
  */
 @Composable
 internal fun DetachedStrip(detachment: TranscriptDetachment, checking: Boolean, dense: Boolean, onCheck: () -> Unit) {
-    Surface(
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        shadowElevation = 3.dp,
-        modifier = Modifier.fillMaxWidth().zIndex(1f).testTag("chat:detached"),
-    ) {
+    StatusStrip(StripSeverity.Info, tag = "chat:detached") {
         Row(
             Modifier.heightIn(min = 48.dp).padding(start = if (dense) 12.dp else 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,

@@ -1,8 +1,6 @@
 package io.github.erikfrish.herdline.ui.session
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,6 +22,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.erikfrish.herdline.ui.components.InfoSheet
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.ComposerCheck
 import io.github.erikfrish.herdline.core.IngressProbe
@@ -36,7 +35,6 @@ import io.github.erikfrish.herdline.core.TranscriptIdentity
 import io.github.erikfrish.herdline.data.Draft
 import io.github.erikfrish.herdline.data.SentRecord
 import io.github.erikfrish.herdline.data.SentState
-import io.github.erikfrish.herdline.ui.glass.GlassAlertDialog
 
 /*
  * Chat's Send through the OMP endpoint (core/Ingress.kt): the pure rules the
@@ -363,21 +361,16 @@ private fun UnsupportedEndpoint(missing: String, modifier: Modifier) {
         ) { Text(stringResource(R.string.ingress_details)) }
     }
     if (details) {
-        GlassAlertDialog(
-            onDismissRequest = { details = false },
-            title = { Text(stringResource(R.string.ingress_details_title)) },
-            text = {
-                Text(
-                    stringResource(R.string.ingress_unsupported, missing),
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.verticalScroll(rememberScrollState()).testTag("ingress:diagnostic"),
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { details = false }, modifier = Modifier.testTag("ingress:details_close")) {
-                    Text(stringResource(R.string.close))
-                }
-            },
-        )
+        InfoSheet(
+            stringResource(R.string.ingress_details_title),
+            onDismiss = { details = false },
+            closeTag = "ingress:details_close",
+        ) {
+            Text(
+                stringResource(R.string.ingress_unsupported, missing),
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.testTag("ingress:diagnostic"),
+            )
+        }
     }
 }

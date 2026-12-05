@@ -83,7 +83,11 @@ class TerminalView(context: Context) : View(context) {
                 focusedPane = pane
                 resetLine()
             }
-            field = value
+                        field = value
+            if (entering && !settle.armed && drawsGrid(value)) {
+                entering = false
+                removeCallbacks(releaseEntering)
+            }
             invalidate()
         }
     private var focusedPane: String? = null
@@ -219,11 +223,42 @@ class TerminalView(context: Context) : View(context) {
             }
             windowMoved = true
             owed = true
-            post {
-                if (owed) reportGrid(fit = true)
-                windowMoved = false
-            }
+            settle.arm(SystemClock.uptimeMillis())
+            entering = true
+            invalidate()
+            postDelayed(settleCheck, LayoutSettle.QUIET_MS)
         }
+
+    private val settle = LayoutSettle()
+    private val settleCheck = object : Runnable {
+        override fun run() {
+            val now = SystemClock.uptimeMillis()
+            if (!settle.armed) return
+            if (!settle.due(now, turn.fonts)) {
+                postDelayed(this, settle.wait(now))
+                return
+            }
+            settle.fire()
+            if (owed) reportGrid(fit = true)
+            windowMoved = false
+            if (drawsGrid(frame)) entering = false else postDelayed(releaseEntering, ENTER_HOLD_MS)
+            invalidate()
+        }
+    }
+
+    /**
+     * Set while Terminal comes on screen until Herdr's first frame at the grid
+     * this view reported: only the background is drawn meanwhile, so the frame
+     * of the host's old size is never drawn and then redrawn at the final one.
+     */
+    private var entering = false
+    private val releaseEntering = Runnable {
+        entering = false
+        invalidate()
+    }
+
+    private fun drawsGrid(frame: RenderFrame?): Boolean =
+        frame != null && frame.cols == lastGrid[0] && frame.rows == lastGrid[1]
 
     /**
      * Under Chat: its mode and pane resolved and the keyboard down, so the
@@ -422,6 +457,8 @@ class TerminalView(context: Context) : View(context) {
     }
 
     override fun onDetachedFromWindow() {
+        removeCallbacks(settleCheck)
+        removeCallbacks(releaseEntering)
         viewTreeObserver.removeOnPreDrawListener(coverCheck)
         super.onDetachedFromWindow()
     }
@@ -437,6 +474,7 @@ class TerminalView(context: Context) : View(context) {
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        settle.moved(SystemClock.uptimeMillis())
         reportGrid()
         windowMoved = false
     }
@@ -445,6 +483,8 @@ class TerminalView(context: Context) : View(context) {
     private fun reportGrid(fit: Boolean = false) {
         if (width == 0 || height == 0 || cellWidth <= 0f) return
         if (!turn.reports()) return
+        // Terminal's first grid waits for its layout to stop moving (see LayoutSettle).
+        if (settle.armed) return
         val chat = !turn.terminal
         val cols = max(1, floor(turn.widthPx(width) / cellWidth).toInt())
         // Chat's one grid is its layout's own: no rows kept from the grid Terminal left.
@@ -469,6 +509,11 @@ class TerminalView(context: Context) : View(context) {
         val frame = frame
         if (frame == null) {
             canvas.drawColor((0xff000000 or scheme.background).toInt())
+            record(null)
+            return
+        }
+        if (entering) {
+            canvas.drawColor(frame.background)
             record(null)
             return
         }
@@ -951,6 +996,7 @@ class TerminalView(context: Context) : View(context) {
     }
 
     companion object {
+        const val ENTER_HOLD_MS = 800L
         const val MIN_FONT_SP = 7f
         const val MAX_FONT_SP = 32f
         private const val KEY_CTRL = KeyEvent.META_CTRL_ON
