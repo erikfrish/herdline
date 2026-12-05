@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10231,
-    "versionName": "0.6.177",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.177/herdline-0.6.177.apk",
-    "sha256": "e83753c1139781054165b5a3804ff9bc3deb830f014b54a45ac2fffc3d7c1416",
+    "versionCode": 10232,
+    "versionName": "0.6.178",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.178/herdline-0.6.178.apk",
+    "sha256": "8bda7410db422ddcef5610ed74790d8f5591e79f37583e956f1723f72f393dfe",
     "size": 30044850,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against a sandboxed herdr-core, the local Tern daemon and a mock agent; no live-host QA"
+      "reason": "Emulator-checked against a sandboxed herdr-core, a second lab host and a mock agent; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- Connecting no longer flickers: the terminal waits for its final size before drawing, and the header and key bar are in place from the first frame.\n- A more consistent look: details and pickers open as the same kind of sheet, New tab is a sheet, messages are snackbars, only destructive confirmations are red, on/off settings are switches, and small controls are easier to hit.",
-      "zh": "- 连接时不再闪烁：终端会在确定最终尺寸后才绘制，标题栏和按键栏从第一帧起就已就位。\n- 外观更统一：详情和选择器以同一种面板打开，新建标签改为面板，提示改为底部消息条，只有破坏性确认为红色，开关类设置使用开关，小控件更易点按。"
+      "en": "- Picking a tab in the drawer (Jump or a tap) right after starting the app now opens that tab, not the one you had before.\n- Needs you rows with a question also name the host, so the same tab on two hosts can be told apart.\n- Under a reply, the expanded details and Quote line up with Copy.",
+      "zh": "- 启动应用后立即在抽屉中选择标签（跳转或点按）现在会打开所选标签，而不是之前的标签。\n- “需要你”中带问题的行也会显示主机名，两台主机上的同名标签不再混淆。\n- 回复下方展开的详情和“引用”与“复制”对齐。"
     }
   }
 }
