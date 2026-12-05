@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10233,
-    "versionName": "0.6.179",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.179/herdline-0.6.179.apk",
-    "sha256": "d3bb23143f333ac2f84102efe31403c59aff86c8d843b1c6d66f97ca561547e8",
-    "size": 30276694,
+    "versionCode": 10234,
+    "versionName": "0.6.180",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.180/herdline-0.6.180.apk",
+    "sha256": "8abbf230cb249cb56cd1e8a0d83c51783e810eb00157d428ede89e2491e9192e",
+    "size": 30321790,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Tern panes are live: Herdline talks to Tern's session daemon directly over your SSH connection, so typing shows up at once and full-screen programs like vim draw with their cursor.\n- A Tern pane takes your phone's size while you look at it, follows rotation and the keyboard, and gets its own size back shortly after you leave.\n- If the host does not allow the connection, Herdline falls back to the tern command as before.",
-      "zh": "- Tern 窗格现在是实时的：Herdline 通过你的 SSH 连接直接与 Tern 会话守护进程通信，输入即时显示，vim 等全屏程序会显示光标。\n- 查看 Tern 窗格时它会适配手机尺寸，并随屏幕旋转和键盘变化；离开后不久恢复原来的尺寸。\n- 如果主机不允许这种连接，Herdline 会像以前一样改用 tern 命令。"
+      "en": "- Scroll up in a live Tern pane to read its history; typing or a key brings you back to the live screen.\n- The terminal no longer starts on a half-cut row at the top.\n- \"Offline · draft kept\" shows only when the connection is really down, not while a session is opening.",
+      "zh": "- 在实时 Tern 窗格中向上滚动即可查看历史；输入或按键会回到实时画面。\n- 终端顶部不再出现被截掉一半的行。\n- “离线 · 草稿已保留”只在连接真正断开时显示，会话打开过程中不再出现。"
     }
   }
 }
