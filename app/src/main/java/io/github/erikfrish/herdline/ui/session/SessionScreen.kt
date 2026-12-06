@@ -283,6 +283,11 @@ fun SessionScreen(
     var zoomLast by remember { mutableStateOf<io.github.erikfrish.herdline.ui.terminal.ZoomShown?>(null) }
     val dialogs = remember { SessionDialogs() }
     var terminal by remember { mutableStateOf<TerminalView?>(null) }
+    // Before the terminal view leaves (another place reuses this screen, or a reconnect rebuilds the view under
+    // key(connection)), it lets go of focus. Compose removes that view while measuring the screen's
+    // BoxWithConstraints, and a focused view's removal refocuses the window from there, which throws. This
+    // runs first: forgotten with the screen's own composition, before the next measure.
+    DisposableEffect(connection) { onDispose { terminal?.release() } }
     // What the terminal view last drew, for the composer's checks (HG-VIS);
     // a new connection starts with none, which the native core refuses.
     var drawnViewport by remember(connection) { mutableStateOf<Viewport?>(null) }
@@ -715,9 +720,10 @@ fun SessionScreen(
     }
     // An integration the user installed earlier is kept current on its own, once per connection: an OMP started
     // after that loads the new hook, where an old one keeps the fixes out until the user finds the Install tap.
-    // Only `outdated`, Herdline's own files: an absent one is never installed without the user's tap.
+    // Only `outdated`, Herdline's own files: an absent one is never installed without the user's tap. Classic Herdr
+    // reads the same discovery over its exec; Tern's panes load the staged hook instead.
     LaunchedEffect(connection, live) {
-        if (!live || node.backend != Backend.HerdrCore) return@LaunchedEffect
+        if (!live || node.backend == Backend.Tern) return@LaunchedEffect
         val status = connection.ompChatIntegration(OmpChatIntegration.Action.Status).getOrNull()
         if (status?.state == OmpChatIntegration.State.Outdated) connection.ompChatIntegration(OmpChatIntegration.Action.Install)
         // The same for Pi's, which is only ever there because the user installed it.
@@ -1027,9 +1033,10 @@ fun SessionScreen(
 
     /** ☰ opens the drawer at its top; the title's ▾ opens it at this host. */
     fun openDrawer(atHost: Boolean) {
-        // Held before the keyboard starts to go, not on the next effect pass.
+        // Held before the keyboard starts to go, not on the next effect pass. The drawer takes the typing (its
+        // Jump field), so the terminal lets go of focus too and nothing refocuses it behind the drawer.
         terminal?.holdGrid = true
-        terminal?.hideKeyboard()
+        terminal?.release()
         onMenu(atHost)
     }
 

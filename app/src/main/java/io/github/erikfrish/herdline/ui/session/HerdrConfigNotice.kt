@@ -10,10 +10,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.Connection
 import io.github.erikfrish.herdline.core.HerdrConfigNotice
+import io.github.erikfrish.herdline.core.HerdrConfigPending
 import io.github.erikfrish.herdline.core.HerdrConfigUndo
 import io.github.erikfrish.herdline.data.HerdrConfigSeen
 
@@ -26,45 +28,58 @@ import io.github.erikfrish.herdline.data.HerdrConfigSeen
 internal fun HerdrConfigNoticeEffect(connection: Connection, nodeId: String, snackbar: SnackbarHostState) {
     val context = LocalContext.current
     val seen = remember { HerdrConfigSeen(context.applicationContext) }
-    val notice by connection.herdrConfig.collectAsState()
-    LaunchedEffect(notice) {
+    val pending by HerdrConfigPending.byNode.collectAsState()
+    val notice = pending[nodeId]
+    val live by rememberUpdatedState(connection)
+    // Keyed on the notice, not the Connection: a reconnect to the same host at start-up keeps a showing one.
+    // The notice leaves the pending store last, so clearing it never cancels this effect's own follow-up.
+    LaunchedEffect(nodeId, notice) {
         val shown = notice ?: return@LaunchedEffect
-        if (!seen.firstTime(nodeId, shown.id)) return@LaunchedEffect
         when (shown) {
             is HerdrConfigNotice.Changed -> {
-                val answer = snackbar.showSnackbar(
-                    context.getString(R.string.herdr_config_changed),
-                    actionLabel = context.getString(R.string.herdr_config_undo),
-                    withDismissAction = true,
-                    duration = SnackbarDuration.Long,
-                )
+                val answer = seen.tell(nodeId, shown.id) {
+                    snackbar.showSnackbar(
+                        context.getString(R.string.herdr_config_changed),
+                        actionLabel = context.getString(R.string.herdr_config_undo),
+                        withDismissAction = true,
+                        duration = SnackbarDuration.Long,
+                    )
+                }
                 if (answer == SnackbarResult.ActionPerformed) {
-                    snackbar.showSnackbar(context.getString(undoText(connection.undoHerdrConfig(shown))), duration = SnackbarDuration.Long)
+                    snackbar.showSnackbar(undoText(context, live.undoHerdrConfig(shown)), duration = SnackbarDuration.Long)
                 }
             }
+            // Shown until the user answers, or the host's config has the lines: a Settled then takes it out of
+            // the pending store, which cancels this effect and with it the snackbar.
             is HerdrConfigNotice.Needed -> {
                 val text = shown.section?.let { context.getString(R.string.herdr_config_needed_section, it, shown.lines) }
                     ?: context.getString(R.string.herdr_config_needed, shown.lines)
-                val answer = snackbar.showSnackbar(
-                    text,
-                    actionLabel = context.getString(R.string.copy),
-                    withDismissAction = true,
-                    duration = SnackbarDuration.Indefinite,
-                )
+                val answer = seen.tell(nodeId, shown.id) {
+                    snackbar.showSnackbar(
+                        text,
+                        actionLabel = context.getString(R.string.copy),
+                        withDismissAction = true,
+                        duration = SnackbarDuration.Indefinite,
+                    )
+                }
                 if (answer == SnackbarResult.ActionPerformed) {
                     context.getSystemService(ClipboardManager::class.java)
                         .setPrimaryClip(ClipData.newPlainText("config.toml", shown.lines))
                     snackbar.showSnackbar(context.getString(R.string.herdr_config_lines_copied))
                 }
             }
+            // Never held as pending (see HerdrConfigPending.put).
+            HerdrConfigNotice.Settled -> {}
         }
+        HerdrConfigPending.told(nodeId, shown)
     }
 }
 
-private fun undoText(outcome: HerdrConfigUndo): Int = when (outcome) {
-    HerdrConfigUndo.Restored -> R.string.herdr_config_restored
-    HerdrConfigUndo.RestoredNotReloaded -> R.string.herdr_config_restored_not_reloaded
-    HerdrConfigUndo.ChangedSince -> R.string.herdr_config_changed_since
-    HerdrConfigUndo.NoBackup -> R.string.herdr_config_no_backup
-    HerdrConfigUndo.Failed -> R.string.herdr_config_undo_failed
+private fun undoText(context: android.content.Context, outcome: HerdrConfigUndo): String = when (outcome) {
+    HerdrConfigUndo.Restored -> context.getString(R.string.herdr_config_restored)
+    HerdrConfigUndo.RestoredNotReloaded -> context.getString(R.string.herdr_config_restored_not_reloaded)
+    is HerdrConfigUndo.ChangedSince -> outcome.backup?.let { context.getString(R.string.herdr_config_changed_since_backup, it) }
+        ?: context.getString(R.string.herdr_config_changed_since)
+    HerdrConfigUndo.NoBackup -> context.getString(R.string.herdr_config_no_backup)
+    HerdrConfigUndo.Failed -> context.getString(R.string.herdr_config_undo_failed)
 }

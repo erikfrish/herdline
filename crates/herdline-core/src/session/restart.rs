@@ -4,7 +4,9 @@
 //! status, session file) and its foreground processes with their argv and the
 //! terminal's shell pid; one bounded `ps` names their parents. The agent counts
 //! as started from a shell only when it is a direct child of the pane's shell
-//! and that shell's program is a shell.
+//! and that shell's program is a shell. As on herdr-core and Tern, the current
+//! hook is staged over this SSH exec first and the command line typed again
+//! loads it; Herdr's own agent launch never does.
 
 use crate::Result;
 use crate::agent::Agent;
@@ -245,7 +247,7 @@ fn await_record(
 /// Restart the OMP or Pi in `pane`: see [`crate::herdr_core::restart::plan`]
 /// for the preconditions and [`restart::drive`] for the steps. `rows` are the
 /// pane as the phone draws it now: a draft in the agent's box refuses.
-/// Blocks up to about 30 s on the host.
+/// Blocks up to about 60 s on the host.
 pub(super) fn run(
     exec: &Exec,
     session: &str,
@@ -278,6 +280,10 @@ struct Steps<'a> {
 }
 
 impl restart::Steps for Steps<'_> {
+    fn exec(&self) -> Option<Exec> {
+        Some(self.exec.clone())
+    }
+
     /// Herdr names the session of an agent it tracks; without one the command
     /// line must, or the restart could come back on another session.
     fn prepare(&self, plan: &restart::Plan) -> std::result::Result<String, Reason> {

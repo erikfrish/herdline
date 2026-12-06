@@ -42,6 +42,9 @@ pub struct Tab<'a> {
     pub workspace: &'a str,
     pub number: usize,
     pub label: &'a str,
+    /// Whether the user named the tab in Herdr: such a label is kept even
+    /// when it reads like the agent's name.
+    pub custom: bool,
     pub zoomed: bool,
     pub focused: bool,
     pub status: &'static str,
@@ -124,6 +127,7 @@ impl<'a> From<&'a ClientShellSnapshot> for ShellView<'a> {
                     workspace: &t.workspace_id,
                     number: t.number,
                     label: &t.label,
+                    custom: t.custom_label,
                     zoomed: t.zoomed,
                     focused: t.focused,
                     status: status(t.agent_status),

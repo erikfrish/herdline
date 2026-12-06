@@ -1340,13 +1340,14 @@ impl Core {
         matches!(sent, Ok(Some(reply)) if reply["error"].is_null())
     }
 
-    /// Restart the OMP or Pi in `pane` so it loads the current hook: its quit
-    /// command (`/exit`, `/quit`), then its original command line typed into
-    /// the shell it was started from, resuming the session file open now.
+    /// Restart the OMP or Pi in `pane` so it loads the current hook: staged
+    /// on the host first, then its quit command (`/exit`, `/quit`), then its
+    /// original command line typed into the shell it was started from,
+    /// loading that hook and resuming the session file open now.
     /// That file is the hook's claim, else the one the command line names,
     /// else Herdr's own `omp.session` label, else (alone in its folder) the
     /// newest session file whose header names that folder.
-    /// Preconditions: see [`restart::plan`]. Blocks up to about 45 s.
+    /// Preconditions: see [`restart::plan`]. Blocks up to about 60 s.
     fn restart(&self, pane: &str) -> Result<String> {
         use restart::{Reason, Reply};
         let refused = |reason| Ok(Reply::Refused { reason }.json());
@@ -1415,6 +1416,10 @@ struct Restart<'a> {
 }
 
 impl restart::Steps for Restart<'_> {
+    fn exec(&self) -> Option<ssh::Exec> {
+        self.core.exec().ok()
+    }
+
     /// The session file open now: the hook's claim, else the one the command
     /// line names, else Herdr's own `omp.session` label, else (alone in its
     /// folder) the newest session file whose header names that folder.
@@ -1633,18 +1638,16 @@ mod tests {
         contract::a_watch_follows_the_source_its_read_does(&Fake::new());
     }
 
+    /// Once the box is empty the draft no longer refuses: a host that cannot
+    /// stage the hook stops the restart there, before anything is typed.
     #[test]
-    fn a_restart_with_an_empty_box_quits_then_types_the_command_line_again() {
+    fn an_emptied_box_restarts_up_to_staging_the_hook() {
         let fake = Fake::new();
-        // A host that cannot be asked says nothing of the session file: it is resumed.
         *lock(&fake.core.shared.exec) = None;
         fake.release();
         fake.show(EMPTY);
         let said: Value = serde_json::from_str(&fake.core.restart_agent(PANE).unwrap()).unwrap();
-        assert!(said["reason"].is_null(), "{said}");
-        let typed = fake.restart_lines();
-        assert_eq!(typed.len(), 2, "{typed:?}");
-        assert_eq!(typed[0], "/exit");
-        assert!(typed[1].contains("--resume=/s/a.jsonl"), "{typed:?}");
+        assert_eq!(said["reason"], "hook_not_staged", "{said}");
+        assert!(fake.restart_lines().is_empty(), "{:?}", fake.restart_lines());
     }
 }

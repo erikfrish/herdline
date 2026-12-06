@@ -104,6 +104,9 @@
     <string name="restart_reason_did_not_start">智能体已退出但没有重新启动，请查看终端。</string>
     <string name="restart_reason_session_unknown">未重启：无法确定此处打开的是哪个会话，重启后可能回到别的会话。</string>
     <string name="restart_reason_editor_not_empty">未重启：智能体的输入框里还有文字。请先发送或清空，再重启。</string>
+    <string name="restart_reason_hook_not_staged">未重启：无法把新的钩子放到主机上。</string>
+    <string name="restart_reason_hook_not_loaded">智能体已重启，但 Herdline 钩子没有启动，请查看终端。</string>
+    <string name="restart_reason_hook_unsupported">智能体已重启，但此 OMP 版本过旧，不支持该钩子。请更新 OMP 后再重启。</string>
     <string name="restart_reason_failed">无法重启会话。</string>
     <string name="composer_hint_steer">引导当前运行…</string>
 </resources>

@@ -97,6 +97,12 @@ data class Draft(
      * shows the message or the user takes it back or discards it.
      */
     val pending: List<PendingSend> = emptyList(),
+    /**
+     * Written from empty while the pane, read at that moment, named no agent session yet (Herdr
+     * had not learned it): the first session the pane then names is the one the user typed to,
+     * so [followed] binds this draft to it. Never set for a draft whose read failed.
+     */
+    val awaitsSession: Boolean = false,
 ) {
     /** This draft with [send] among its sends not yet confirmed delivered, replacing one with its id. */
     fun withPending(send: PendingSend): Draft = copy(pending = pending.filterNot { it.id == send.id } + send)
@@ -148,17 +154,24 @@ data class Draft(
 
     /** Bound to what the pane is now. */
     fun rebound(current: String?, currentAgent: String?, currentInstance: TranscriptIdentity?) =
-        copy(boot = current, agent = currentAgent, instance = currentInstance)
+        copy(boot = current, agent = currentAgent, instance = currentInstance, awaitsSession = false)
 
     /**
      * This draft brought up to date with the pane as read now, or null when
      * nothing changes. An empty draft follows the pane, so the text written
      * next is bound to the agent the user saw. A written one can renew its
-     * link only for the same proved instance; it never gains one it lacked.
+     * link only for the same proved instance; it never gains one it lacked,
+     * except one written while the pane named no session ([awaitsSession]),
+     * which takes the first session the same run and program name.
      */
     fun followed(current: String?, currentAgent: String?, now: InstanceRead): Draft? {
         if (current == null) return null
         if (!blank) {
+            if (awaitsSession) {
+                if (instance != null || unsettled || boot != current || !agent.equals(currentAgent, ignoreCase = true)) return copy(awaitsSession = false)
+                val first = (now as? InstanceRead.Read)?.identity ?: return null
+                return copy(instance = first, awaitsSession = false)
+            }
             return if (canCheckReconnect(current) && agent.equals(currentAgent, ignoreCase = true) &&
                 now is InstanceRead.Read && now.identity == instance
             ) copy(boot = current) else null
@@ -176,14 +189,16 @@ data class Draft(
     /**
      * This draft, just written from empty, bound to the instance [now] read in the pane at that
      * moment: the read the first keystroke triggered, not a later one, so it vouches for the agent
-     * the user typed to. Null when it is not such a draft (older text, a delivery on record, another
-     * run or program) or [now] names no instance. A draft written earlier never gains an instance.
+     * the user typed to. A pane that read as naming no session yet marks it [awaitsSession]: the
+     * first session it names later is that agent's. Null when it is not such a draft (older text,
+     * a delivery on record, another run or program) or the read failed. A draft written earlier
+     * never gains an instance.
      */
     fun boundAtFirstWrite(current: String?, currentAgent: String?, now: InstanceRead): Draft? {
         if (current == null || blank || instance != null || sent != null || unsettled) return null
         if (boot != current || !agent.equals(currentAgent, ignoreCase = true)) return null
-        val identity = (now as? InstanceRead.Read)?.identity ?: return null
-        return copy(instance = identity)
+        val read = now as? InstanceRead.Read ?: return null
+        return read.identity?.let { copy(instance = it) } ?: copy(awaitsSession = true)
     }
 
     /** Never mask the link on a delivery. Renew it only after matching the host-proved run and instance. */
@@ -334,6 +349,7 @@ data class Draft(
                 },
             ),
         )
+        .put("awaitsSession", awaitsSession)
 
     companion object {
         fun fromJson(o: JSONObject): Draft {
@@ -401,6 +417,7 @@ data class Draft(
                         )
                     }
                 }.orEmpty(),
+                awaitsSession = o.optBoolean("awaitsSession"),
             )
         }
     }

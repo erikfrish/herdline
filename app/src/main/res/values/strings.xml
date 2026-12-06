@@ -275,6 +275,7 @@
     <string name="herdr_config_restored">Herdr\'s config.toml is back as it was</string>
     <string name="herdr_config_restored_not_reloaded">Herdr\'s config.toml is back as it was; restart Herdr to apply it</string>
     <string name="herdr_config_changed_since">config.toml was edited since, so it was left as is</string>
+    <string name="herdr_config_changed_since_backup">config.toml was edited since, so it was left as is. The copy from before Herdline\'s change is kept at %1$s</string>
     <string name="herdr_config_no_backup">No copy from before the change is left, so config.toml was left as is</string>
     <string name="herdr_config_undo_failed">Could not reach the host to undo the change</string>
     <string name="herdr_config_needed">To stop omp flickering, add to Herdr\'s config.toml:\n%1$s</string>

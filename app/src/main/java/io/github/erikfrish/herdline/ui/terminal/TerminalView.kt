@@ -953,12 +953,32 @@ class TerminalView(context: Context) : View(context) {
     // Keyboard
 
     fun showKeyboard() {
+        // Focusable again after a [release].
+        isFocusable = true
+        isFocusableInTouchMode = true
         requestFocus()
         context.getSystemService(InputMethodManager::class.java)?.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
     }
 
     fun hideKeyboard() {
         context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(windowToken, 0)
+    }
+
+    /**
+     * Gives up the keyboard and focus until the next [showKeyboard]: the
+     * terminal is no longer where typing goes (the drawer took over, or the
+     * view is about to leave). Unfocusable meanwhile, so the window's refocus
+     * after another field lets go (the drawer's Jump field cleared) never lands
+     * back here. A view removed while focused refocuses the window at once,
+     * and Compose removes this one while measuring (the session screen's
+     * BoxWithConstraints, reused for the next place or rebuilt for a new
+     * connection), where that refocus's focus search throws.
+     */
+    fun release() {
+        hideKeyboard()
+        isFocusableInTouchMode = false
+        // Dropping FOCUSABLE clears the focus this view holds.
+        isFocusable = false
     }
 
     override fun onCheckIsTextEditor() = true
@@ -1084,6 +1104,8 @@ class TerminalView(context: Context) : View(context) {
 
     /** A key event, from a hardware keyboard or a soft key the keyboard sends as one (Enter, Backspace on an empty line). */
     private fun handleKey(keyCode: Int, event: KeyEvent) {
+        // Shift and the like arrive as keys of their own (a hardware keyboard, `input text`); see [isModifierOnly].
+        if (isModifierOnly(keyCode)) return
         val meta = event.metaState or latchedMeta
         val unicode = event.getUnicodeChar(meta and (KEY_CTRL or KEY_ALT).inv())
         val sent = listener?.onKey(keyCode, meta, unicode, event.repeatCount > 0) == true

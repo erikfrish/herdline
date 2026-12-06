@@ -115,13 +115,40 @@ class DraftsTest {
         assertEquals(Binding.Bound, bound.binding("boot-1", "omp", InstanceRead.Read(alice)))
         // Nothing to vouch with, another run or program, a delivery on record, an empty draft: no binding.
         assertNull(typed.boundAtFirstWrite("boot-1", "omp", unread))
-        assertNull(typed.boundAtFirstWrite("boot-1", "omp", InstanceRead.Read(null)))
+        assertNull(typed.boundAtFirstWrite("boot-1", "omp", InstanceRead.Read(null))?.instance)
         assertNull(typed.boundAtFirstWrite("boot-2", "omp", InstanceRead.Read(alice)))
         assertNull(typed.boundAtFirstWrite("boot-1", "claude", InstanceRead.Read(alice)))
         assertNull(typed.copy(sent = SentRecord("hi", "r1", true, SentState.Confirmed, at = 5)).boundAtFirstWrite("boot-1", "omp", InstanceRead.Read(alice)))
         assertNull(Draft(boot = "boot-1", agent = "omp").boundAtFirstWrite("boot-1", "omp", InstanceRead.Read(alice)))
         // A bound draft never changes instance.
         assertNull(forAlice.boundAtFirstWrite("boot-1", "omp", InstanceRead.Read(alice.copy(pid = 1))))
+    }
+
+    @Test
+    fun aDraftWrittenBeforeHerdrKnewTheSessionBindsToThePanesFirstSession() {
+        val typed = Draft(text = "hi", boot = "boot-1", agent = "omp")
+        // Herdr names no session yet at the first keystroke: held, waiting for one.
+        val waiting = requireNotNull(typed.boundAtFirstWrite("boot-1", "omp", InstanceRead.Read(null)))
+        assertEquals(Binding.InstanceUnknown, waiting.binding("boot-1", "omp", InstanceRead.Read(null)))
+        assertNull(waiting.followed("boot-1", "omp", InstanceRead.Read(null)))
+        assertNull(waiting.followed("boot-1", "omp", unread))
+        // Kept across an app restart.
+        val back = Draft.fromJson(JSONObject(waiting.toJson().toString()))
+        assertEquals(waiting, back)
+        // The first session Herdr then names is the one typed to.
+        val bound = requireNotNull(back.followed("boot-1", "omp", InstanceRead.Read(alice)))
+        assertTrue(bound.mayDeliver(bound.binding("boot-1", "omp", InstanceRead.Read(alice))))
+        // Only the first: a later session is a real mismatch and holds it.
+        val later = alice.copy(pid = 4200, path = "/h/.omp/agent/sessions/w/b.jsonl")
+        assertNull(bound.followed("boot-1", "omp", InstanceRead.Read(later)))
+        assertEquals(Binding.AgentRestarted, bound.binding("boot-1", "omp", InstanceRead.Read(later)))
+        // Another run or program meanwhile: it never binds on its own.
+        for ((run, agent) in listOf("boot-2" to "omp", "boot-1" to "claude")) {
+            val dropped = requireNotNull(waiting.followed(run, agent, InstanceRead.Read(alice)))
+            assertNull(dropped.instance)
+            assertFalse(dropped.mayDeliver(dropped.binding(run, agent, InstanceRead.Read(alice))))
+            assertNull(dropped.followed(run, agent, InstanceRead.Read(alice)))
+        }
     }
 
     @Test

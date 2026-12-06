@@ -1,7 +1,7 @@
 use super::{
     Core, Incoming, LocalRunner, Prompt, Runner, host, launch_line,
     model::{self, Inspect, Node},
-    rehook, said_after, shell_in_front,
+    said_after, shell_in_front,
     view::{self, Focus, Input},
 };
 use crate::{
@@ -1164,55 +1164,6 @@ fn a_restart_types_the_omps_own_screen_choice_again() {
 }
 
 #[test]
-fn a_restart_keeps_the_command_line_and_loads_the_staged_hook() {
-    let argv = |words: &[&str]| {
-        words
-            .iter()
-            .map(|word| word.to_string())
-            .collect::<Vec<_>>()
-    };
-    let old = argv(&[
-        "/h/.bun/bin/omp",
-        "-e",
-        "/h/.herdline-chat/aa/herdline-core.ts",
-        "-e",
-        "/h/.herdline-chat/aa/herdline-ingress.ts",
-        "--resume=/s/x.jsonl",
-    ]);
-    assert_eq!(
-        rehook(
-            &old,
-            "/h/.herdline-chat/bb/herdline-core.ts",
-            "/h/.herdline-chat/bb/herdline-ingress.ts"
-        ),
-        argv(&[
-            "/h/.bun/bin/omp",
-            "-e",
-            "/h/.herdline-chat/bb/herdline-core.ts",
-            "-e",
-            "/h/.herdline-chat/bb/herdline-ingress.ts",
-            "--resume=/s/x.jsonl"
-        ]),
-    );
-    // A bare omp comes back with Chat; the user's own extensions stay.
-    let bare = argv(&["omp", "-e", "/mine/ext.ts", "--model", "m"]);
-    assert_eq!(
-        rehook(&bare, "/c/core.ts", "/c/ingress.ts"),
-        argv(&[
-            "omp",
-            "-e",
-            "/c/core.ts",
-            "-e",
-            "/c/ingress.ts",
-            "-e",
-            "/mine/ext.ts",
-            "--model",
-            "m"
-        ]),
-    );
-}
-
-#[test]
 fn a_restart_is_refused_with_its_reason_where_it_cannot_be_done() {
     let host = Host::new();
     let core = connected(&host);
@@ -1460,6 +1411,6 @@ fn an_emptied_box_restarts_up_to_staging_the_runtime() {
     let fake = Fake::new();
     fake.show(EMPTY);
     let said: Value = serde_json::from_str(&fake.core.restart_agent(OMP).unwrap()).unwrap();
-    assert_eq!(said["reason"], "did_not_start");
+    assert_eq!(said["reason"], "hook_not_staged");
     assert!(fake.restart_lines().is_empty(), "{:?}", fake.restart_lines());
 }

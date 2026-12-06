@@ -222,6 +222,9 @@
     <string name="restart_reason_did_not_start">The agent quit but did not start again. Check the terminal.</string>
     <string name="restart_reason_session_unknown">Not restarted: it is unclear which session is open here, so it could come back on another.</string>
     <string name="restart_reason_editor_not_empty">Not restarted: the agent\'s input box holds text. Send or clear it, then restart.</string>
+    <string name="restart_reason_hook_not_staged">Not restarted: the new hook could not be put on the host.</string>
+    <string name="restart_reason_hook_not_loaded">The agent restarted, but its Herdline hook did not come up. Check the terminal.</string>
+    <string name="restart_reason_hook_unsupported">The agent restarted, but this OMP is too old for the hook. Update OMP, then restart it.</string>
     <string name="restart_reason_failed">Couldn\'t restart the session.</string>
     <string name="composer_hint_steer">Steer the current run…</string>
 </resources>

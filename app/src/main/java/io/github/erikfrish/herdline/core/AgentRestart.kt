@@ -4,11 +4,13 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /**
- * Quits the OMP or Pi in [pane] and starts it again with its own command line, so it loads the
- * current Herdline hook. The core refuses unless the agent is OMP or Pi, idle or done, started from
- * a shell; a refusal fails as [HostError.Refused] with its reason code (`not_omp`, `busy`,
- * `unknown_command`, `launcher_started`, `did_not_exit`, `did_not_start`, `session_unknown`, `editor_not_empty`).
- * Waits on the host for up to about 30 seconds, off the caller's thread.
+ * Quits the OMP or Pi in [pane] and starts it again with its own command line, loading the current
+ * Herdline hook the core stages on the host first, so Chat reaches it. The core refuses unless the
+ * agent is OMP or Pi, idle or done, started from a shell, and only answers ok once the agent's ingress
+ * endpoint is up; a refusal fails as [HostError.Refused] with its reason code (`not_omp`, `busy`,
+ * `unknown_command`, `launcher_started`, `did_not_exit`, `did_not_start`, `session_unknown`, `editor_not_empty`,
+ * `hook_not_staged`, `hook_not_loaded`, `hook_unsupported`).
+ * Waits on the host for up to about 60 seconds, off the caller's thread.
  */
 suspend fun Connection.restartAgent(pane: String): Result<Boolean> = withContext(io) {
     val session = link()

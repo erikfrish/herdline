@@ -271,6 +271,7 @@
     <string name="herdr_config_restored">Herdr 的 config.toml 已恢复原样</string>
     <string name="herdr_config_restored_not_reloaded">Herdr 的 config.toml 已恢复原样；重启 Herdr 后生效</string>
     <string name="herdr_config_changed_since">config.toml 之后已被编辑，因此保持不变</string>
+    <string name="herdr_config_changed_since_backup">config.toml 之后已被编辑，因此保持不变。Herdline 更改前的副本保留在 %1$s</string>
     <string name="herdr_config_no_backup">没有更改前的副本，因此 config.toml 保持不变</string>
     <string name="herdr_config_undo_failed">无法连接主机以撤销更改</string>
     <string name="herdr_config_needed">为避免 omp 闪烁，请在 Herdr 的 config.toml 中添加：\n%1$s</string>

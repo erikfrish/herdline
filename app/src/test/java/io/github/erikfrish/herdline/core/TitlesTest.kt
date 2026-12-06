@@ -53,6 +53,23 @@ class TitlesTest {
     }
 
     @Test
+    fun aTabTheUserNamedInClassicHerdrKeepsThatNameEvenWhenItIsTheAgentsName() {
+        // QA classic 0.6.195 #7: the tab the user named "omp" in Herdr read "tmp", its terminal title.
+        fun classic(custom: Boolean) = ShellView.parse(
+            """
+            {"revision":1,"focused_workspace":"w1","focused_tab":"w1:t2","focused_pane":"w1:p2","update_available":null,
+             "workspaces":[{"id":"w1","number":1,"label":"~","active_tab":"w1:t2","focused":true,"status":"idle"}],
+             "tabs":[{"id":"w1:t2","workspace":"w1","number":2,"label":"omp","custom":$custom,"zoomed":false,"focused":true,"status":"idle"}],
+             "panes":[{"id":"w1:p2","workspace":"w1","tab":"w1:t2","label":"tmp","cwd":"/tmp","focused":true}],
+             "agents":[{"pane":"w1:p2","workspace":"w1","tab":"w1:t2","name":null,"agent":"omp","title":null,"status":"idle","focused":true}]}
+            """.trimIndent(),
+        )
+        assertEquals("omp", classic(custom = true).tabTitle("w1:t2"))
+        // A label Herdr chose itself still gives way to the pane's own name.
+        assertEquals("tmp", classic(custom = false).tabTitle("w1:t2"))
+    }
+
+    @Test
     fun aPaneCueNamesTheTabTheHeaderShowsNotThePaneTask() {
         // QA 10076: Opening Terminal said the pane's "work" under the tab named l6-unread.
         assertEquals("alice", view.paneTabTitle("p1"))

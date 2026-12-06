@@ -55,7 +55,6 @@ use herdr_client::{ConnectOptions, protocol::ClientPaneInputEvent};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::{
-    cell::OnceCell,
     io::Read,
     net::Shutdown,
     os::unix::net::UnixStream,
@@ -128,29 +127,6 @@ fn said_after(before: &str, after: &str) -> Option<String> {
         .map(str::trim)
         .find(|line| !line.is_empty() && (prompt.is_empty() || !line.starts_with(prompt)))
         .map(str::to_owned)
-}
-
-/// `argv` with Herdline's staged hook files replaced by `entry` and `ingress`:
-/// the same command line, loading the current hook.
-fn rehook(argv: &[String], entry: &str, ingress: &str) -> Vec<String> {
-    let mut rest = Vec::with_capacity(argv.len());
-    let mut at = 1;
-    while at < argv.len() {
-        let staged = argv[at] == "-e"
-            && argv
-                .get(at + 1)
-                .is_some_and(|file| file.contains("/.herdline-chat/"));
-        if staged {
-            at += 2;
-        } else {
-            rest.push(argv[at].clone());
-            at += 1;
-        }
-    }
-    let mut out = vec![argv[0].clone()];
-    out.extend(["-e", entry, "-e", ingress].map(str::to_owned));
-    out.extend(rest);
-    out
 }
 
 /// Whether `report` shows the pane's shell alone in the foreground (`shell`),
@@ -884,11 +860,11 @@ impl backend::Backend for Core {
         refused("start_unconfirmed", &said)
     }
 
-    /// Restart the omp in `pane` so it loads the current Chat hook: `/exit`
-    /// back to the shell it was started from, then its own command line typed
-    /// again with the freshly staged hook, resuming the session file open now.
-    /// Refused, with the reason, unless omp is idle or done and was started
-    /// from a shell (see [`restarts::plan`]). Blocks up to about 45 s.
+    /// Restart the omp in `pane` so it loads the current Chat hook: the hook
+    /// staged first, `/exit` back to the shell it was started from, then its
+    /// own command line typed again loading it, resuming the session file open
+    /// now. Refused, with the reason, unless omp is idle or done and was started
+    /// from a shell (see [`restarts::plan`]). Blocks up to about 60 s.
     fn restart_agent(&self, pane: &str) -> Result<String> {
         let refused = |reason| Ok(restarts::Reply::Refused { reason }.json());
         if !host::safe(pane) {
@@ -922,7 +898,6 @@ impl backend::Backend for Core {
             pane,
             id: &id,
             report: &report,
-            staged: OnceCell::new(),
         };
         // Read from the pane as the phone draws it, without omp's ghost text; a pane not
         // shown is not read.
@@ -961,39 +936,16 @@ struct Restart<'a> {
     pane: &'a str,
     id: &'a [String; 1],
     report: &'a model::ProcessReport,
-    /// The freshly staged omp runtime, whose hook the command line loads.
-    staged: OnceCell<Value>,
-}
-
-impl Restart<'_> {
-    /// A path the staged runtime names.
-    fn staged(&self, key: &str) -> Option<&str> {
-        self.staged.get()?[key]
-            .as_str()
-            .filter(|path| path.starts_with('/'))
-    }
 }
 
 impl restarts::Steps for Restart<'_> {
-    /// Stage the runtime first, then the session file open now: the confirmed
-    /// one, else the one Tern says omp reported (which a session nothing was
-    /// said in has not written yet).
+    fn exec(&self) -> Option<Exec> {
+        self.core.exec().ok()
+    }
+
+    /// The session file open now: the confirmed one, else the one Tern says
+    /// omp reported (which a session nothing was said in has not written yet).
     fn prepare(&self, plan: &Plan) -> std::result::Result<String, Reason> {
-        let spec = match self
-            .core
-            .exec()
-            .and_then(|exec| backend::provision_omp(&exec, READ_WAIT))
-        {
-            Ok(spec) => spec,
-            Err(error) => {
-                tracing::warn!(%error, "omp runtime not staged for a restart");
-                return Err(Reason::DidNotStart);
-            }
-        };
-        let _ = self.staged.set(spec);
-        if self.staged("entry").is_none() || self.staged("ingress").is_none() {
-            return Err(Reason::DidNotStart);
-        }
         let current = match self.core.instance(self.pane) {
             Some(core) => Some(core.identity.path),
             None => host::inspect(self.runner).ok().and_then(|(_, inspect)| {
@@ -1047,24 +999,17 @@ impl restarts::Steps for Restart<'_> {
         restarts::missing_file(self.core.exec().ok().as_ref(), file, READ_WAIT)
     }
 
-    fn argv(&self, argv: &[String]) -> Vec<String> {
-        match (self.staged("entry"), self.staged("ingress")) {
-            (Some(entry), Some(ingress)) => rehook(argv, entry, ingress),
-            _ => argv.to_vec(),
-        }
-    }
-
     /// The omp comes back on the screen it had: its own `PI_TUI_NATIVE` is
     /// typed again, as the shell may not hold it (a line typed with it as a
     /// prefix).
-    fn line(&self, argv: &[String]) -> String {
+    fn line(&self, hook: &restarts::Hook, argv: &[String]) -> String {
         let choice = self
             .report
             .foreground
             .as_ref()
             .and_then(|process| process.screen.as_ref())
             .and_then(|screen| screen.choice.as_deref());
-        launch_line(choice, self.staged("runtime"), &restarts::command_line(argv))
+        launch_line(choice, hook.runtime(), &restarts::command_line(argv))
     }
 
     /// The shell is back; its prompt is drawn before the command is typed.

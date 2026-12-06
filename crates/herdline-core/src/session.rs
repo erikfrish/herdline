@@ -914,7 +914,7 @@ impl backend::Backend for Herdr {
     }
 
     /// Restart the OMP or Pi in `pane` so it loads the current hook; see
-    /// [`restart`]. Blocks on the host for up to about 30 s: call it from a
+    /// [`restart`]. Blocks on the host for up to about 60 s: call it from a
     /// background thread.
     fn restart_agent(&self, pane: &str) -> Result<String> {
         let exec = lock(&self.shared.exec).clone().ok_or(Error::NotReady)?;
@@ -946,9 +946,9 @@ impl backend::Backend for Herdr {
         self.handle.disconnect();
     }
 
-    fn undo_herdr_config(&self, before: &str, after: &str) -> Result<&'static str> {
+    fn undo_herdr_config(&self, before: &str, after: &str) -> Result<String> {
         let exec = lock(&self.shared.exec).clone().ok_or(Error::SshClosed)?;
-        Ok(crate::herdr_config::undo(&exec, &self.shared.session, before, after)?.as_str())
+        Ok(crate::herdr_config::undo(&exec, &self.shared.session, before, after)?.to_json())
     }
 }
 
@@ -1244,8 +1244,8 @@ impl Session {
     }
 
     /// Put back the Herdr config Herdline wrote, as the user asked from its
-    /// notice: the result word of [`crate::herdr_config::Undo`]. Blocks.
-    pub fn undo_herdr_config(&self, before: &str, after: &str) -> Result<&'static str> {
+    /// notice: [`crate::herdr_config::Undo::to_json`]. Blocks.
+    pub fn undo_herdr_config(&self, before: &str, after: &str) -> Result<String> {
         self.conn()?.undo_herdr_config(before, after)
     }
 }

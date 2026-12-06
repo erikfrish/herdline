@@ -12,12 +12,14 @@ import io.github.erikfrish.herdline.ui.session.elidePlace
 
 /**
  * A label the user gave the tab, as opposed to Herdr's default number or the
- * program name Herdr gives a tab it starts from a template ("OMP"): such a
- * tab is named by its agent's task, as Agents names it.
+ * program name herdr-core gives a tab it starts from a template ("OMP"): such a
+ * tab is named by its agent's task, as Agents names it. Classic Herdr has no
+ * templates and says which labels the user set ([Tab.custom]): one of those is
+ * kept as it is, even when it reads like the agent's name ("omp").
  */
 internal fun ShellView.userLabel(tab: Tab): String? =
     readableTitle(tab.label)?.takeIf { label ->
-        label != tab.number.toString() &&
+        tab.custom == true || label != tab.number.toString() &&
             panesOf(tab.id).none { pane -> agentIn(pane.id)?.agent?.equals(label, ignoreCase = true) == true }
     }
 

@@ -53,6 +53,11 @@ data class Tab(
     val status: AgentStatus,
     /** Tern only: the tab's split tree; null where Tern's tree was not understood. */
     val layout: Layout? = null,
+    /**
+     * Classic Herdr only: whether the user named the tab in Herdr ([label] is theirs), or Herdr chose it;
+     * null where the server does not say (herdr-core, Tern).
+     */
+    val custom: Boolean? = null,
 )
 
 /** A tab's split tree as Tern reports it: panes at the leaves, [Split.ratio] the share of [Split.a]. */
@@ -222,6 +227,7 @@ data class ShellView(
                         focused = optBoolean("focused"),
                         status = AgentStatus.parse(optString("status")),
                         layout = Layout.parse(optJSONObject("layout")),
+                        custom = if (has("custom") && !isNull("custom")) getBoolean("custom") else null,
                     )
                 },
                 panes = o.list("panes") {

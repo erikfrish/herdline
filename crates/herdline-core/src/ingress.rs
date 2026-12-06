@@ -81,7 +81,7 @@ const LINE_MAX: usize = 256 * 1024;
 const SIDECAR_MAX: usize = 4096;
 /// The per-user runtime root when the exec shell has no `$XDG_RUNTIME_DIR`.
 const RUN_USER: &str = "/run/user";
-const DIR_NAME: &str = "herdline-ingress";
+pub(crate) const DIR_NAME: &str = "herdline-ingress";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -545,15 +545,42 @@ fn with_basic(reply: String, endpoint: &Endpoint) -> String {
 /// of one, the state, or a stop where it lists one; nothing else needs a
 /// missing hook less.
 fn basic_route(request: &Request, endpoint: &Endpoint) -> bool {
-    let has = |cap: &str| endpoint.caps.iter().any(|c| c == cap);
     match request.op {
-        Op::Send => {
-            has("send_basic")
-                && (request.deliver_as != Some(DeliverAs::Steer) || has("steer_basic"))
-        }
-        Op::Status | Op::State => has("send_basic"),
+        Op::Send => basic_send(endpoint, request.deliver_as == Some(DeliverAs::Steer)),
+        Op::Status | Op::State => basic_send(endpoint, false),
         // Pi has no queue to list but stops a turn through its own abort.
         Op::Abort => endpoint.ops.iter().any(|op| op == "abort"),
+        _ => false,
+    }
+}
+
+/// Whether an endpoint lacking hooks still takes a send (a steer only where it
+/// says it steers).
+fn basic_send(endpoint: &Endpoint, steer: bool) -> bool {
+    let has = |cap: &str| endpoint.caps.iter().any(|c| c == cap);
+    has("send_basic") && (!steer || has("steer_basic"))
+}
+
+/// Whether the sidecar at `path` holding `content` is an endpoint a Send goes
+/// through, by the very rules a Send's discovery applies ([`sidecar`],
+/// [`basic_route`]): every hook there, or the basic send where some optional
+/// ones are missing. Its own session file is taken as the one expected: the
+/// caller (a restart) checks the endpoint came up, not which session it is on.
+pub(crate) fn sends(path: &str, content: &str) -> bool {
+    let pid = path
+        .rsplit_once('-')
+        .and_then(|(_, name)| name.strip_suffix(".json"))
+        .and_then(|pid| pid.parse::<u32>().ok());
+    let Some(pid) = pid else {
+        return false;
+    };
+    let file = serde_json::from_str::<Value>(content)
+        .ok()
+        .and_then(|value| value["sessionFile"].as_str().map(str::to_owned))
+        .unwrap_or_default();
+    match sidecar(path, content, pid, &file) {
+        Discovery::Found(_) => true,
+        Discovery::Partial(endpoint, _) => basic_send(&endpoint, false),
         _ => false,
     }
 }

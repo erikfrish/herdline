@@ -66,4 +66,15 @@ class OlderHookRestartTest {
         )
         assertEquals(ComposerNotice.Blocked("pane_sized_elsewhere"), composerNotice(base.copy(blocked = "pane_sized_elsewhere")))
     }
+
+    @Test
+    fun aRestartThatCannotLoadTheHookIsNotOfferedAgain() {
+        // The hook could not be staged, or the agent came back without its endpoint: another try fails the same way.
+        for (code in listOf("hook_not_staged", "hook_not_loaded", "hook_unsupported")) {
+            assertTrue(code, restartGivesUp(code))
+            assertTrue(code, restartReasonRes(code) != restartReasonRes("failed"))
+        }
+        // A busy agent or a draft in its box clears up: the offer comes back.
+        for (code in listOf("busy", "editor_not_empty", "did_not_exit", "failed")) assertFalse(code, restartGivesUp(code))
+    }
 }

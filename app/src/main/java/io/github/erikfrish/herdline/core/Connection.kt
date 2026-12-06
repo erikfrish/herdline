@@ -202,10 +202,6 @@ class Connection internal constructor(
     val events: SharedFlow<Event> = _events
     private val _deliveries = MutableSharedFlow<DeliveryUpdate>(extraBufferCapacity = 16)
     val deliveries: SharedFlow<DeliveryUpdate> = _deliveries
-    // The latest config notice; state, not an event, so a screen that subscribes after the connect still sees it.
-    private val _herdrConfig = MutableStateFlow<HerdrConfigNotice?>(null)
-    val herdrConfig: StateFlow<HerdrConfigNotice?> = _herdrConfig
-
     /** Put back the config [notice] reported changed, then have Herdr reload it. */
     suspend fun undoHerdrConfig(notice: HerdrConfigNotice.Changed): HerdrConfigUndo = withContext(io) {
         val session = live().takeIf { it != 0L } ?: return@withContext HerdrConfigUndo.Failed
@@ -341,7 +337,7 @@ class Connection internal constructor(
             )
             "clipboard" -> _events.tryEmit(Event.Clipboard(event.optString("text")))
             "bell" -> _events.tryEmit(Event.Bell)
-            "herdr_config" -> HerdrConfigNotice.parse(event)?.let { _herdrConfig.value = it }
+            "herdr_config" -> HerdrConfigNotice.parse(event)?.let { HerdrConfigPending.put(node.id, it) }
             "response" -> {
                 val requestId = event.optString("request_id")
                 val envelope = event.optJSONObject("response")

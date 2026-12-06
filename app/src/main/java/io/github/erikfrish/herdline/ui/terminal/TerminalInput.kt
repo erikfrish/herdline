@@ -28,6 +28,28 @@ fun lineEdit(sent: String, target: String): LineEdit {
     return LineEdit(sent.codePointCount(common, sent.length), target.substring(common))
 }
 
+/**
+ * Whether [keyCode] only changes what the next key means (Shift, Ctrl, Alt,
+ * Meta, Fn, Sym, the locks) and types nothing itself. Such a key is not
+ * input: it sends nothing, buzzes no refusal, leaves the latched modifiers
+ * for the key it modifies, and keeps the keyboard's line. Taken as a key,
+ * Shift started a new line and restarted the keyboard just as it was about
+ * to commit the shifted character, which then went to the dropped
+ * connection: every capital or shifted symbol typed after other text was
+ * lost ("ABCD" from a hardware keyboard or `adb shell input text` arrived
+ * as "AC").
+ */
+internal fun isModifierOnly(keyCode: Int): Boolean = when (keyCode) {
+    KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT,
+    KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_RIGHT,
+    KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_ALT_RIGHT,
+    KeyEvent.KEYCODE_META_LEFT, KeyEvent.KEYCODE_META_RIGHT,
+    KeyEvent.KEYCODE_FUNCTION, KeyEvent.KEYCODE_SYM, KeyEvent.KEYCODE_NUM,
+    KeyEvent.KEYCODE_CAPS_LOCK, KeyEvent.KEYCODE_NUM_LOCK, KeyEvent.KEYCODE_SCROLL_LOCK,
+    -> true
+    else -> false
+}
+
 /** What text typed or sent from the key bar becomes under the latched modifiers. */
 internal sealed interface Latched {
     data class Chord(val codepoint: Int, val meta: Int) : Latched

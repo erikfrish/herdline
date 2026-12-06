@@ -1,10 +1,15 @@
-//! Restarting an OMP or Pi that runs an older Herdline hook in place: they
-//! load their extensions once, so the session quits (`/exit`, `/quit`) back
-//! to the shell it was started from and is typed again with its original
-//! command line, resuming the session file open now. This file holds the
+//! Restarting an OMP or Pi that runs an older Herdline hook, or none, in
+//! place: they load their extensions once, so the session quits (`/exit`,
+//! `/quit`) back to the shell it was started from and is typed again with its
+//! original command line, resuming the session file open now and loading the
+//! current hook, staged on the host first ([`Hook`]). This file holds the
 //! decisions, all pure, and the one order every backend takes them in
 //! ([`drive`]); each backend only says how its host types a line and shows
 //! the pane ([`Steps`]).
+//!
+//! Only the argv is typed again: environment the agent was started with (a
+//! `FOO=1 omp` prefix, an exported variable since unset) is not in its argv
+//! and is not replayed; the new process gets the shell's environment now.
 
 use super::identity::{after_flock, base};
 use crate::agent::Agent;
@@ -13,14 +18,26 @@ use crate::util::sh;
 use herdr_client::shell_quote;
 use serde::Serialize;
 use serde_json::Value;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How long a restart waits for the agent to quit, and then to be back.
 pub(crate) const EXIT_WAIT: Duration = Duration::from_secs(10);
 pub(crate) const START_WAIT: Duration = Duration::from_secs(20);
+/// How long the hook may take to stage on the host.
+pub(crate) const STAGE_WAIT: Duration = Duration::from_secs(15);
+/// How long the agent that came back is given to publish its ingress endpoint.
+pub(crate) const HOOK_WAIT: Duration = Duration::from_secs(15);
+const HOOK_POLL: Duration = Duration::from_millis(500);
 
 /// What a backend does for [`drive`], over its own host.
 pub(crate) trait Steps {
+    /// The link host commands go over; `None` when the host cannot be asked.
+    fn exec(&self) -> Option<Exec>;
+    /// Stage the current hook on the host; a refusal ends the restart with
+    /// nothing typed.
+    fn stage(&self) -> Result<Hook, Reason> {
+        Hook::stage(self.exec().as_ref())
+    }
     /// The session file to resume (empty when the command line names it),
     /// after whatever must be staged first; a refusal ends the restart with
     /// nothing typed.
@@ -33,13 +50,14 @@ pub(crate) trait Steps {
     fn reached(&self, plan: &Plan, shell: bool, wait: Duration) -> bool;
     /// Whether the host says `file` is not there.
     fn missing_file(&self, file: &str) -> bool;
-    /// The argv to type again, from the one the agent was started with.
-    fn argv(&self, argv: &[String]) -> Vec<String> {
-        argv.to_vec()
+    /// The line that types `argv`, loading `hook`.
+    fn line(&self, hook: &Hook, argv: &[String]) -> String {
+        hook.line(argv)
     }
-    /// The line that types `argv`.
-    fn line(&self, argv: &[String]) -> String {
-        command_line(argv)
+    /// The agent that came back published its ingress endpoint with every
+    /// hook it needs: see [`hooked`].
+    fn hooked(&self, plan: &Plan, hook: &Hook) -> Result<(), Reason> {
+        hooked(self.exec().as_ref(), plan, hook)
     }
     /// The shell is back; called before its line is typed.
     fn at_shell(&self) {}
@@ -49,13 +67,21 @@ pub(crate) trait Steps {
 
 /// Restart by `plan`: refused while the agent's box holds a draft (`rows`,
 /// the pane as the phone draws it; the quit command typed after a draft
-/// would be part of it), else quit, wait for the shell, type the command
-/// line again, wait for the agent. The JSON [`Reply`].
+/// would be part of it), else stage the current hook, quit, wait for the
+/// shell, type the command line again loading that hook, wait for the agent
+/// and then for its ingress endpoint. Only an endpoint that came up is a
+/// success: an agent back without it is refused (`hook_not_loaded`,
+/// `hook_unsupported`), so the app never offers the same restart in a loop.
+/// The JSON [`Reply`].
 pub(crate) fn drive(steps: &impl Steps, plan: &Plan, rows: Option<&[String]>) -> String {
     let refused = |reason| Reply::Refused { reason }.json();
     if rows.is_some_and(|rows| draft_in(plan.agent, rows)) {
         return refused(Reason::EditorNotEmpty);
     }
+    let hook = match steps.stage() {
+        Ok(hook) => hook,
+        Err(reason) => return refused(reason),
+    };
     let current = match steps.prepare(plan) {
         Ok(current) => current,
         Err(reason) => return refused(reason),
@@ -64,15 +90,164 @@ pub(crate) fn drive(steps: &impl Steps, plan: &Plan, rows: Option<&[String]>) ->
         return refused(Reason::DidNotExit);
     }
     steps.at_shell();
-    let (argv, fresh) = relaunch(plan.agent, &steps.argv(&plan.argv), &current, |file| {
+    let (argv, fresh) = relaunch(plan.agent, &hook.argv(plan.agent, &plan.argv), &current, |file| {
         steps.missing_file(file)
     });
-    let started = steps.type_line(&steps.line(&argv), true) && steps.reached(plan, false, START_WAIT);
+    let started = steps.type_line(&steps.line(&hook, &argv), true) && steps.reached(plan, false, START_WAIT);
     steps.relaunched();
     if !started {
         return refused(Reason::DidNotStart);
     }
-    Reply::Ok { fresh }.json()
+    match steps.hooked(plan, &hook) {
+        Ok(()) => Reply::Ok { fresh }.json(),
+        Err(reason) => refused(reason),
+    }
+}
+
+/// The current Chat hook staged on the host ([`crate::backend::provision_omp`],
+/// the private `~/.herdline-chat/<hash>/` the managed launch loads): what a
+/// restart loads with `-e`, and the runtime directory its ingress publishes in.
+/// A copy also in the agent's extension discovery is not loaded twice: the
+/// hook's own role guard (`ownsRole`) lets one copy act.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Hook {
+    entry: String,
+    ingress: String,
+    runtime: Option<String>,
+}
+
+impl Hook {
+    /// Stage the hook through `exec`; a host that cannot be asked or does
+    /// not confirm it refuses (`hook_not_staged`).
+    pub(crate) fn stage(exec: Option<&Exec>) -> Result<Self, Reason> {
+        let exec = exec.ok_or(Reason::HookNotStaged)?;
+        let spec = crate::backend::provision_omp(exec, STAGE_WAIT).map_err(|error| {
+            tracing::warn!(%error, "hook not staged for a restart");
+            Reason::HookNotStaged
+        })?;
+        Self::from_spec(&spec).ok_or(Reason::HookNotStaged)
+    }
+
+    /// The installer's `{entry, ingress, runtime?}`, absolute paths only.
+    pub(crate) fn from_spec(spec: &Value) -> Option<Self> {
+        let path = |key: &str| {
+            spec[key]
+                .as_str()
+                .filter(|path| path.starts_with('/'))
+                .map(str::to_owned)
+        };
+        Some(Self {
+            entry: path("entry")?,
+            ingress: path("ingress")?,
+            runtime: path("runtime"),
+        })
+    }
+
+    /// The runtime directory the ingress publishes in, forwarded into the launch.
+    pub(crate) fn runtime(&self) -> Option<&str> {
+        self.runtime.as_deref()
+    }
+
+    /// `argv` loading this hook: right after the agent (inside a `flock`
+    /// too), `-e` the entry and `-e` the ingress, and any staged hook files
+    /// it loaded before dropped; the user's own arguments stay.
+    pub(crate) fn argv(&self, agent: Agent, argv: &[String]) -> Vec<String> {
+        let Some(at) = start(argv, agent) else {
+            return argv.to_vec();
+        };
+        let mut out = Vec::with_capacity(argv.len() + 4);
+        out.extend_from_slice(&argv[..=at]);
+        out.extend(["-e", &self.entry, "-e", &self.ingress].map(str::to_owned));
+        let mut next = at + 1;
+        while next < argv.len() {
+            let staged = argv[next] == "-e"
+                && argv
+                    .get(next + 1)
+                    .is_some_and(|file| file.contains("/.herdline-chat/"));
+            if staged {
+                next += 2;
+            } else {
+                out.push(argv[next].clone());
+                next += 1;
+            }
+        }
+        out
+    }
+
+    /// The line typing `argv`, with the runtime directory the ingress must
+    /// publish in where the installer named one.
+    pub(crate) fn line(&self, argv: &[String]) -> String {
+        let command = command_line(argv);
+        match self.runtime() {
+            Some(runtime) => format!("XDG_RUNTIME_DIR={} {command}", shell_quote(runtime)),
+            None => command,
+        }
+    }
+}
+
+/// The host command printing the path of the ingress sidecar an agent under
+/// the pane's shell `shell` published in `hook`'s runtime directory (the exec
+/// shell's when it names none), then the sidecar, and exiting 1 while there
+/// is none. A sidecar's file
+/// names its pid (`<session>-<pid>.json`); it counts when that pid descends
+/// from `shell` within a few parents (a `flock`, a wrapper), so the new
+/// agent's is found however its foreground is reported.
+pub(crate) fn sidecar_script(shell: u64, hook: &Hook) -> String {
+    let runtime = match hook.runtime() {
+        Some(runtime) => shell_quote(runtime),
+        None => r#"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"#.to_owned(),
+    };
+    format!(
+        r#"exec 2>/dev/null
+for c in {runtime}/{dir}/*.json; do
+    [ -f "$c" ] && [ ! -L "$c" ] && [ -O "$c" ] || continue
+    p=${{c##*-}}; p=${{p%.json}}
+    n=0
+    while [ "$n" -lt 4 ]; do
+        case $p in ''|*[!0-9]*) break ;; esac
+        p=$(ps -o ppid= -p "$p" </dev/null | tr -d ' ')
+        if [ "$p" = {shell} ]; then printf '%s\n' "$c"; cat "$c"; exit 0; fi
+        n=$((n + 1))
+    done
+done
+exit 1
+"#,
+        dir = crate::ingress::DIR_NAME,
+    )
+}
+
+/// What a found sidecar ([`sidecar_script`]'s output) says: an endpoint Send
+/// goes through, by the composer's own rule ([`crate::ingress::sends`]), even
+/// where optional hooks are missing (the app does without what they serve);
+/// else `hook_unsupported`, an agent too old for Send through the hook.
+pub(crate) fn sidecar_state(output: &[u8]) -> Result<(), Reason> {
+    let text = std::str::from_utf8(output).map_err(|_| Reason::HookNotLoaded)?;
+    let (path, content) = text.split_once('\n').ok_or(Reason::HookNotLoaded)?;
+    if crate::ingress::sends(path, content) {
+        Ok(())
+    } else {
+        Err(Reason::HookUnsupported)
+    }
+}
+
+/// Wait up to [`HOOK_WAIT`] for the agent back under `plan`'s shell to
+/// publish its ingress endpoint ([`sidecar_script`]): none in time, or a
+/// host that cannot be asked, is `hook_not_loaded`.
+pub(crate) fn hooked(exec: Option<&Exec>, plan: &Plan, hook: &Hook) -> Result<(), Reason> {
+    let exec = exec.ok_or(Reason::HookNotLoaded)?;
+    let script = sh(&sidecar_script(plan.shell, hook));
+    let deadline = Instant::now() + HOOK_WAIT;
+    loop {
+        if let Ok(output) = exec.run(script.clone(), Duration::from_secs(10), 16 * 1024)
+            && output.exit_status == Some(0)
+        {
+            return sidecar_state(&output.tail);
+        }
+        if Instant::now() >= deadline {
+            return Err(Reason::HookNotLoaded);
+        }
+        std::thread::sleep(HOOK_POLL);
+    }
 }
 
 /// Whether the host says `file` is not there; a host that cannot be asked says nothing.
@@ -99,6 +274,13 @@ pub enum Reason {
     /// The agent's own input box holds text: the quit command typed after it
     /// would go to the agent as part of that draft, so nothing is typed.
     EditorNotEmpty,
+    /// The current hook could not be staged on the host: nothing was typed.
+    HookNotStaged,
+    /// The agent came back, but its ingress endpoint never did.
+    HookNotLoaded,
+    /// The agent came back with the hook, but lacks hooks it needs: an agent
+    /// too old for it.
+    HookUnsupported,
 }
 
 /// The typed reply: `{"outcome":"ok"}` (with `"fresh":true` when the agent
@@ -728,5 +910,185 @@ mod tests {
             .json(),
             r#"{"outcome":"refused","reason":"did_not_exit"}"#
         );
+    }
+
+    fn hook() -> Hook {
+        Hook::from_spec(&json!({"exe": "/b/omp", "entry": "/c/core.ts",
+            "ingress": "/c/ingress.ts", "runtime": "/run/x"}))
+        .unwrap()
+    }
+
+    /// A host that stages (or not), quits and comes back at once, and whose
+    /// agent publishes its endpoint (or not): what [`drive`] typed, in order.
+    struct Fake {
+        staged: bool,
+        hooked: Result<(), Reason>,
+        typed: std::cell::RefCell<Vec<String>>,
+    }
+
+    impl Fake {
+        fn new(staged: bool, hooked: Result<(), Reason>) -> Self {
+            Self {
+                staged,
+                hooked,
+                typed: Default::default(),
+            }
+        }
+    }
+
+    impl Steps for Fake {
+        fn exec(&self) -> Option<Exec> {
+            None
+        }
+        fn stage(&self) -> Result<Hook, Reason> {
+            if self.staged { Ok(hook()) } else { Err(Reason::HookNotStaged) }
+        }
+        fn prepare(&self, _plan: &Plan) -> Result<String, Reason> {
+            Ok("/s/b.jsonl".to_owned())
+        }
+        fn type_line(&self, line: &str, _again: bool) -> bool {
+            self.typed.borrow_mut().push(line.to_owned());
+            true
+        }
+        fn reached(&self, _plan: &Plan, _shell: bool, _wait: Duration) -> bool {
+            true
+        }
+        fn missing_file(&self, _file: &str) -> bool {
+            false
+        }
+        fn hooked(&self, _plan: &Plan, _hook: &Hook) -> Result<(), Reason> {
+            self.hooked
+        }
+    }
+
+    #[test]
+    fn a_restart_stages_the_hook_first_and_comes_back_loading_it() {
+        let plan = plan(&record("idle", 10, 20, &["omp", "--model", "m"]), Agent::Omp).unwrap();
+        let fake = Fake::new(true, Ok(()));
+        assert_eq!(drive(&fake, &plan, None), r#"{"outcome":"ok"}"#);
+        assert_eq!(
+            *fake.typed.borrow(),
+            [
+                "/exit",
+                "XDG_RUNTIME_DIR='/run/x' omp --resume=/s/b.jsonl -e /c/core.ts -e /c/ingress.ts --model m"
+            ]
+        );
+        // Not staged: nothing is typed, the agent keeps running.
+        let fake = Fake::new(false, Ok(()));
+        assert_eq!(
+            drive(&fake, &plan, None),
+            r#"{"outcome":"refused","reason":"hook_not_staged"}"#
+        );
+        assert!(fake.typed.borrow().is_empty());
+    }
+
+    #[test]
+    fn an_agent_back_without_its_endpoint_is_no_success() {
+        let plan = plan(&record("idle", 10, 20, &["omp"]), Agent::Omp).unwrap();
+        for (hooked, reason) in [
+            (Reason::HookNotLoaded, "hook_not_loaded"),
+            (Reason::HookUnsupported, "hook_unsupported"),
+        ] {
+            let fake = Fake::new(true, Err(hooked));
+            let said: Value = serde_json::from_str(&drive(&fake, &plan, None)).unwrap();
+            assert_eq!(said["reason"], reason);
+            assert_eq!(fake.typed.borrow().len(), 2);
+        }
+    }
+
+    #[test]
+    fn a_restart_keeps_the_command_line_and_loads_the_staged_hook() {
+        let v = |argv: &[&str]| argv.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>();
+        let old = v(&[
+            "/h/.bun/bin/omp",
+            "-e",
+            "/h/.herdline-chat/aa/herdline-core.ts",
+            "-e",
+            "/h/.herdline-chat/aa/herdline-ingress.ts",
+            "--resume=/s/x.jsonl",
+        ]);
+        assert_eq!(
+            hook().argv(Agent::Omp, &old),
+            v(&["/h/.bun/bin/omp", "-e", "/c/core.ts", "-e", "/c/ingress.ts", "--resume=/s/x.jsonl"])
+        );
+        // A bare omp comes back with Chat; the user's own extensions stay.
+        assert_eq!(
+            hook().argv(Agent::Omp, &v(&["omp", "-e", "/mine/ext.ts", "--model", "m"])),
+            v(&["omp", "-e", "/c/core.ts", "-e", "/c/ingress.ts", "-e", "/mine/ext.ts", "--model", "m"])
+        );
+        // Under a flock the hook goes to the agent, not to flock.
+        assert_eq!(
+            hook().argv(Agent::Pi, &v(&["flock", "-n", "/l", "pi", "-c"])),
+            v(&["flock", "-n", "/l", "pi", "-e", "/c/core.ts", "-e", "/c/ingress.ts", "-c"])
+        );
+        assert_eq!(
+            hook().line(&v(&["omp", "-c"])),
+            "XDG_RUNTIME_DIR='/run/x' omp -c"
+        );
+    }
+
+    #[test]
+    fn the_endpoint_found_is_the_one_an_agent_under_the_shell_published() {
+        use std::os::unix::fs::PermissionsExt;
+        let runtime = tempfile::tempdir().unwrap();
+        let dir = runtime.path().join(crate::ingress::DIR_NAME);
+        std::fs::create_dir(&dir).unwrap();
+        // The agent: a child of this test process, standing in for the pane's shell.
+        let mut agent = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        let sidecar = dir.join(format!("sid-{}.json", agent.id()));
+        let content = json!({"v": 1, "sessionId": "sid", "sessionFile": "/s/a.jsonl",
+            "pid": agent.id(), "nonce": NONCE});
+        std::fs::write(&sidecar, content.to_string()).unwrap();
+        std::fs::set_permissions(&sidecar, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let hook = Hook::from_spec(&json!({"entry": "/c/core.ts", "ingress": "/c/ingress.ts",
+            "runtime": runtime.path().to_str().unwrap()}))
+        .unwrap();
+        let run = |shell: u64| {
+            std::process::Command::new("/bin/sh")
+                .arg("-c")
+                .arg(sidecar_script(shell, &hook))
+                .output()
+                .unwrap()
+        };
+        let found = run(u64::from(std::process::id()));
+        // Another pane's agent is not this one's.
+        let elsewhere = run(4_000_000_000);
+        agent.kill().unwrap();
+        let _ = agent.wait();
+        assert_eq!(found.status.code(), Some(0));
+        assert_eq!(sidecar_state(&found.stdout), Ok(()));
+        assert_eq!(elsewhere.status.code(), Some(1));
+    }
+
+    const NONCE: &str = "0123456789abcdef0123";
+
+    /// `sidecar_script`'s output for a sidecar `extra` adds to.
+    fn found(extra: Value) -> Vec<u8> {
+        let mut content = json!({"v": 1, "sessionId": "sid", "sessionFile": "/s/a.jsonl",
+            "pid": 42, "nonce": NONCE});
+        content.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        format!("/run/x/herdline-ingress/sid-42.json\n{content}").into_bytes()
+    }
+
+    #[test]
+    fn an_endpoint_send_goes_through_is_a_success_whatever_optional_hooks_it_lacks() {
+        assert_eq!(sidecar_state(&found(json!({}))), Ok(()));
+        // A stock OMP without the queue and dialog hooks still takes a basic send.
+        let optional = json!(["getQueuedMessages", "withdrawQueuedMessage", "hasOpenDialog",
+            "getOpenDialogs", "submitDialog"]);
+        assert_eq!(
+            sidecar_state(&found(json!({"unsupported": optional, "caps": ["send_basic"]}))),
+            Ok(())
+        );
+        // Missing hooks and no basic send: nothing goes through it.
+        assert_eq!(
+            sidecar_state(&found(json!({"unsupported": optional}))),
+            Err(Reason::HookUnsupported)
+        );
+        assert_eq!(
+            sidecar_state(&found(json!({"unsupported": optional, "caps": ["other"]}))),
+            Err(Reason::HookUnsupported)
+        );
+        assert_eq!(sidecar_state(b"no sidecar"), Err(Reason::HookNotLoaded));
     }
 }

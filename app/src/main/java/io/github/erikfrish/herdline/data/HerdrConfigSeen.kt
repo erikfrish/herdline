@@ -10,10 +10,14 @@ import android.content.SharedPreferences
 class HerdrConfigSeen internal constructor(private val prefs: SharedPreferences) {
     constructor(context: Context) : this(context.getSharedPreferences("herdr_config_seen", Context.MODE_PRIVATE))
 
-    /** Whether [id] is new for [nodeId]; it counts as told from now on. */
-    fun firstTime(nodeId: String, id: String): Boolean {
-        if (prefs.getString(nodeId, null) == id) return false
-        prefs.edit().putString(nodeId, id).apply()
-        return true
+    /**
+     * Runs [show] unless notice [id] was already told for [nodeId], and
+     * returns its answer, or null when it was told before. It counts as told
+     * only once [show] returns: one cancelled before the user saw it out (the
+     * screen left or was rebuilt) is shown again next time.
+     */
+    suspend fun <T : Any> tell(nodeId: String, id: String, show: suspend () -> T): T? {
+        if (prefs.getString(nodeId, null) == id) return null
+        return show().also { prefs.edit().putString(nodeId, id).apply() }
     }
 }

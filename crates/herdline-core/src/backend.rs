@@ -146,7 +146,7 @@ pub(crate) trait Backend: ChatHost + std::fmt::Debug + Send + Sync {
     fn tsp_close(&self, _pane: &str) {}
     /// Put back the Herdr config Herdline wrote; see [`crate::herdr_config::undo`].
     /// Only classic Herdr's config is ever written.
-    fn undo_herdr_config(&self, _before: &str, _after: &str) -> Result<&'static str> {
+    fn undo_herdr_config(&self, _before: &str, _after: &str) -> Result<String> {
         Err(Error::UnknownMethod("undo_herdr_config".to_owned()))
     }
     /// A transcript read through `pane`'s source failed with `error`.

@@ -382,17 +382,62 @@ fn undo_removes_a_config_herdline_created() {
 }
 
 #[test]
-fn undo_is_refused_once_the_user_edited_the_config() {
+fn undo_is_refused_once_the_user_edited_the_config_and_names_the_backup_it_keeps() {
     let host = Host::new(Some("a = 1\n"));
     let (before, after) = host.connect();
     let edited = format!("{}b = 2\n", fs::read_to_string(host.config()).unwrap());
     fs::write(host.config(), &edited).unwrap();
 
-    let (status, _) = host.run(&undo_script(&before, &after, "work"), b"");
+    let (status, printed) = host.run(&undo_script(&before, &after, "work"), b"");
 
     assert_eq!(status, Some(CHANGED_MEANWHILE as i32));
     assert_eq!(fs::read_to_string(host.config()).unwrap(), edited);
     assert_eq!(host.reloads().lines().count(), 1, "only the write reloaded");
+    // The user's file from before the write is theirs: kept, and said where.
+    let backup = host
+        .dir
+        .path()
+        .join(".config/herdr/config.toml.herdline-backup");
+    assert_eq!(fs::read_to_string(&backup).unwrap(), "a = 1\n");
+    assert_eq!(printed, format!("{}\n", backup.display()));
+}
+
+#[test]
+fn an_undo_result_carries_the_backup_a_refusal_kept() {
+    let json = |undo: Undo| serde_json::from_str::<serde_json::Value>(&undo.to_json()).unwrap();
+    let refused = json(Undo::ChangedSince {
+        backup: Some("/h/config.toml.herdline-backup".into()),
+    });
+    assert_eq!(refused["result"], "changed_since");
+    assert_eq!(refused["backup"], "/h/config.toml.herdline-backup");
+    let restored = json(Undo::Restored);
+    assert_eq!(restored["result"], "restored");
+    assert!(restored["backup"].is_null());
+}
+
+#[test]
+fn the_lines_asked_for_are_settled_once_the_user_added_them() {
+    let host = Host::new(Some("[ui]\ntab_bar_position = \"top\"\n"));
+    let exec = Exec::local(vec![
+        ("HOME".into(), host.dir.path().display().to_string()),
+        ("PATH".into(), "/usr/bin:/bin".into()),
+    ]);
+    // Still lacking the setting: the watch gives up quietly, nothing reported.
+    let mut told = Vec::new();
+    watch(&exec, Duration::ZERO, 2, |notice| told.push(notice));
+    assert!(told.is_empty());
+    let Some(Notice::Needed { lines, .. }) = ensure(&exec, "work", true).unwrap() else {
+        panic!("lines to add");
+    };
+    fs::write(
+        host.config(),
+        format!("[ui]\n{lines}\ntab_bar_position = \"top\"\n"),
+    )
+    .unwrap();
+    watch(&exec, Duration::ZERO, 2, |notice| told.push(notice));
+    assert_eq!(told, [Notice::Settled]);
+    // The next connect tells the same, so a request still showing goes too.
+    assert_eq!(ensure(&exec, "work", true).unwrap(), Some(Notice::Settled));
 }
 
 #[test]

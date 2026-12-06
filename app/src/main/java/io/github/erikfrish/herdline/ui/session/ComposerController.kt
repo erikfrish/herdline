@@ -193,6 +193,9 @@ internal class ComposerController(
     // A session restart under way, or the reason the last one was refused.
     var restart by mutableStateOf<RestartPhase>(RestartPhase.Idle)
         private set
+    // The last restart showed another would fail the same way (see restartGivesUp): no more offers.
+    var restartGaveUp by mutableStateOf(false)
+        private set
     var checkUnknown by mutableStateOf(false)
         private set
     var withdrawing by mutableStateOf<String?>(null)
@@ -1136,7 +1139,14 @@ internal class ComposerController(
                 // Herdr's status is not read here: a later poll of the editor's answers for it.
                 pollProbe(target, instance, paneWorking = false)
             } else {
-                restart = RestartPhase.Refused(restartReason(done.exceptionOrNull()))
+                val code = restartReason(done.exceptionOrNull())
+                if (restartGivesUp(code)) restartGaveUp = true
+                if (code == "hook_not_loaded" || code == "hook_unsupported") {
+                    // The agent came back on its session all the same: the draft follows it, so the reason shows.
+                    val resumed = via.composerInstance(target.pane).getOrNull()
+                    draft.afterRestart(inputs.boot, inputs.agent, instance, resumed, fresh = false)?.let(::save)
+                }
+                restart = RestartPhase.Refused(code)
             }
         }
     }

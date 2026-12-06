@@ -8,6 +8,11 @@
 //! the user asked Herdline to leave the config alone, or undid its change on
 //! that host. Each write and each missing setting is reported as a
 //! [`Notice`]; [`undo`] puts the config back. Ported from Bellterm #39.
+//!
+//! The first write keeps the user's file as `config.toml.herdline-backup`.
+//! Only an undo that puts it back removes it: one refused because the user
+//! edited the config since leaves it in place and names it, since it is
+//! the user's own data and the only copy from before Herdline's change.
 
 use crate::util::{find_herdr_or_exit, sh};
 use crate::{Result, ssh::Exec};
@@ -26,6 +31,10 @@ const COMMENT: &str = "# Set by Herdline: a scrollbar column that comes and goes
 /// A config past this is left alone: it is read back whole into memory.
 const LIMIT: usize = 64 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(30);
+/// While the user is asked to add lines, the config is read again this often
+/// so the request goes away once they did, for at most [`WATCH_ROUNDS`] reads.
+const WATCH_EVERY: Duration = Duration::from_secs(10);
+const WATCH_ROUNDS: u32 = 90;
 
 /// What the UI should tell the user about Herdr's config.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,6 +54,9 @@ pub enum Notice {
         lines: String,
         config: String,
     },
+    /// The config needs nothing from the user: a [`Notice::Needed`] told
+    /// before, on this or an earlier connect, is settled.
+    Settled,
 }
 
 impl Notice {
@@ -67,25 +79,31 @@ impl Notice {
                 "type": "herdr_config", "change": "needed", "id": format!("needed:{config}"),
                 "section": section, "lines": lines,
             }),
+            Self::Settled => json!({"type": "herdr_config", "change": "settled", "id": "settled"}),
         }
         .to_string()
     }
 }
 
 /// Check and fix the config in the background, over `exec`'s connection;
-/// `leave_alone` forbids writing it. A notice goes to `report`.
+/// `leave_alone` forbids writing it. Each notice goes to `report`: after a
+/// [`Notice::Needed`], a [`Notice::Settled`] once the user added the lines.
 pub fn spawn(
     exec: Exec,
     session: String,
     leave_alone: bool,
-    report: impl FnOnce(Notice) + Send + 'static,
+    mut report: impl FnMut(Notice) + Send + 'static,
 ) {
     let spawned = thread::Builder::new()
         .name("herdline-herdr-config".into())
         .spawn(move || match ensure(&exec, &session, leave_alone) {
             Ok(Some(notice)) => {
                 tracing::info!(?notice, "Herdr's config");
+                let asked = matches!(notice, Notice::Needed { .. });
                 report(notice);
+                if asked {
+                    watch(&exec, WATCH_EVERY, WATCH_ROUNDS, report);
+                }
             }
             Ok(None) => {}
             Err(error) => tracing::warn!(%error, "could not check Herdr's config"),
@@ -95,21 +113,46 @@ pub fn spawn(
     }
 }
 
-fn ensure(exec: &Exec, session: &str, leave_alone: bool) -> Result<Option<Notice>> {
+/// Read the config every `every`, at most `rounds` times, until it needs
+/// nothing from the user, then report [`Notice::Settled`]. Stops quietly once
+/// the host can no longer be read (the connection closed).
+fn watch(exec: &Exec, every: Duration, rounds: u32, report: impl FnOnce(Notice)) {
+    for _ in 0..rounds {
+        thread::sleep(every);
+        match read(exec) {
+            Ok(Some((config, _))) if needed(&config, String::new()).is_none() => {
+                tracing::info!("Herdr's config now has the lines asked for");
+                return report(Notice::Settled);
+            }
+            Ok(Some(_)) => {}
+            Ok(None) | Err(_) => return,
+        }
+    }
+}
+
+/// The config as read, and whether the user declined Herdline's change on
+/// this host; `None` when it could not be read or is not text this handles.
+fn read(exec: &Exec) -> Result<Option<(String, bool)>> {
     let read = exec.run(sh(&read_script()), TIMEOUT, LIMIT + 1)?;
     let declined = read.exit_status == Some(DECLINED);
     if !(declined || read.exit_status == Some(0)) || read.tail.len() > LIMIT {
         return Ok(None);
     }
-    let Ok(config) = String::from_utf8(read.tail) else {
+    Ok(String::from_utf8(read.tail)
+        .ok()
+        .map(|config| (config, declined)))
+}
+
+fn ensure(exec: &Exec, session: &str, leave_alone: bool) -> Result<Option<Notice>> {
+    let Some((config, declined)) = read(exec)? else {
         return Ok(None);
     };
     let before = cksum(config.as_bytes());
     if leave_alone || declined {
-        return Ok(needed(&config, before));
+        return Ok(Some(needed(&config, before).unwrap_or(Notice::Settled)));
     }
     let Some(patched) = patched(&config) else {
-        return Ok(None);
+        return Ok(Some(Notice::Settled));
     };
     let after = cksum(patched.as_bytes());
     let script = sh(&write_script(&before, session));
@@ -156,26 +199,29 @@ pub(crate) fn needed(config: &str, config_sum: String) -> Option<Notice> {
 }
 
 /// How [`undo`] ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Undo {
     /// The config is back as it was, and Herdr reloaded it.
     Restored,
     /// The config is back as it was, but no Herdr could reload it.
     RestoredNotReloaded,
-    /// The config changed since Herdline wrote it: nothing was touched.
-    ChangedSince,
+    /// The config changed since Herdline wrote it: nothing was touched. The
+    /// copy from before Herdline's change stays at `backup`, when there is one.
+    ChangedSince { backup: Option<String> },
     /// No copy of the config from before the write is left.
     NoBackup,
 }
 
 impl Undo {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Restored => "restored",
-            Self::RestoredNotReloaded => "restored_not_reloaded",
-            Self::ChangedSince => "changed_since",
-            Self::NoBackup => "no_backup",
-        }
+    /// `{"result": "restored" | "restored_not_reloaded" | "changed_since" | "no_backup", "backup": path | null}`.
+    pub fn to_json(&self) -> String {
+        let (result, backup) = match self {
+            Self::Restored => ("restored", None),
+            Self::RestoredNotReloaded => ("restored_not_reloaded", None),
+            Self::ChangedSince { backup } => ("changed_since", backup.as_deref()),
+            Self::NoBackup => ("no_backup", None),
+        };
+        json!({"result": result, "backup": backup}).to_string()
     }
 }
 
@@ -185,7 +231,12 @@ pub fn undo(exec: &Exec, session: &str, before: &str, after: &str) -> Result<Und
     let done = exec.run(sh(&undo_script(before, after, session)), TIMEOUT, LIMIT)?;
     Ok(match done.exit_status {
         Some(0) => Undo::Restored,
-        Some(CHANGED_MEANWHILE) => Undo::ChangedSince,
+        Some(CHANGED_MEANWHILE) => Undo::ChangedSince {
+            backup: String::from_utf8(done.tail)
+                .ok()
+                .map(|path| path.trim_end_matches('\n').to_owned())
+                .filter(|path| !path.is_empty()),
+        },
         Some(NO_BACKUP) => Undo::NoBackup,
         Some(NOT_RELOADED) => Undo::RestoredNotReloaded,
         _ => return Err(std::io::Error::other("could not restore Herdr's config").into()),
@@ -199,15 +250,19 @@ pub(crate) const NOT_RELOADED: u32 = 6;
 /// Herdline created it), only while it is still the one Herdline wrote
 /// (`after`) and the backup is the one it replaced (`before`). Same atomic
 /// rename as [`write_script`]; afterwards the host is marked declined so the
-/// next connect does not write it again.
+/// next connect does not write it again. Refused because the config changed,
+/// it prints the backup's path, which it leaves alone.
 pub(crate) fn undo_script(before: &str, after: &str, session: &str) -> String {
     format!(
         r#"{PATH}
 r=$f
 if [ -L "$f" ]; then r=$(readlink -f "$f") || exit 1; fi
-if [ -e "$r" ]; then now=$(cksum < "$r") || exit 1; else now='{empty}'; fi
-[ "$now" = {after} ] || exit {CHANGED_MEANWHILE}
 b="$r.herdline-backup"
+if [ -e "$r" ]; then now=$(cksum < "$r") || exit 1; else now='{empty}'; fi
+if [ "$now" != {after} ]; then
+    [ -f "$b" ] && printf '%s\n' "$b"
+    exit {CHANGED_MEANWHILE}
+fi
 if [ -f "$b" ]; then
     [ "$(cksum < "$b")" = {before} ] || exit {NO_BACKUP}
     t="$r.herdline.$$"
