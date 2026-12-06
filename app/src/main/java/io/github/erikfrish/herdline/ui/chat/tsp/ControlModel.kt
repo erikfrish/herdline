@@ -226,9 +226,6 @@ fun rankModels(items: List<OmpModel>, query: String): List<OmpModel> {
     return (solid.ifEmpty { tiers }).sortedBy { it.second }.map { it.first }
 }
 
-/** Whether [m] matches [query] at all. */
-fun modelMatches(m: OmpModel, query: String): Boolean = rankModels(listOf(m), query).isNotEmpty()
-
 /**
  * The picker's rows. Searching: one list under a header counting what matched. Not searching: the current
  * model first, then the rest grouped by provider in the order they came.

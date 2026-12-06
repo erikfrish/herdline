@@ -31,6 +31,11 @@ pub(crate) const AGENT_CHAT_OPENCODE_CTL: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../host/py/agent_chat/opencode_ctl.py"
 ));
+/// Agent Chat's gate: passes only a pane report that is exactly the expected instance.
+pub(crate) const AGENT_CHAT_GATE_VERIFY: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../host/py/agent_chat/gate_verify.py"
+));
 /// The media helper plus a newline, to precede a control script in one heredoc.
 pub(crate) const AGENT_CHAT_OPENCODE_MEDIA_LINE: &str = concat!(
     include_str!(concat!(
@@ -42,6 +47,11 @@ pub(crate) const AGENT_CHAT_OPENCODE_MEDIA_LINE: &str = concat!(
 pub(crate) const HERDR_INSTALL_OMP_RUNTIME: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../host/py/herdr/install_omp_runtime.py"
+));
+/// Starts an agent in a fresh Herdr pane, only while it is still that pane.
+pub(crate) const HERDR_START_AGENT: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../host/py/herdr/start_agent.py"
 ));
 pub(crate) const HERDR_OMP_DISCOVERY: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),

@@ -208,7 +208,10 @@ pub(super) fn run(
     commands: Receiver<Command>,
 ) {
     let (stream, exec) = match ssh::open_command(route, host::connect_command(), &shared.stop) {
-        Ok(opened) => opened,
+        Ok(opened) => {
+            crate::attach::sweep(opened.1.clone());
+            opened
+        }
         Err(error) => {
             shared.emit(failure(&error, ""));
             return;

@@ -58,7 +58,7 @@ use base64::{
         general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD},
     },
 };
-use herdr_client::{HERDR_CANDIDATES, shell_quote};
+use herdr_client::shell_quote;
 use russh::keys::HashAlg;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -835,10 +835,7 @@ fn image(
     };
     let bytes = len + if blob.is_some() { MAX_IMAGE } else { 0 };
     let output = exec.run(
-        format!(
-            "/bin/sh -c {}",
-            shell_quote(&script(source, pane, Some(fetch)))
-        ),
+        sh(&script(source, pane, Some(fetch))),
         read_timeout(bytes),
         usize::try_from(bytes).unwrap_or(usize::MAX) + 1 + 2 * HEADER_ROOM,
     )?;
@@ -1093,10 +1090,7 @@ fn image_mime(bytes: &[u8]) -> Option<&'static str> {
 /// host for one short command.
 pub fn instance(exec: &Exec, session: &str, pane: &str) -> Result<Option<Identity>> {
     let output = exec.run(
-        format!(
-            "/bin/sh -c {}",
-            shell_quote(&instance_script(session, pane))
-        ),
+        sh(&instance_script(session, pane)),
         TIMEOUT,
         HEADER_ROOM,
     )?;
@@ -1111,7 +1105,7 @@ fn current_instance(
     pane: &str,
 ) -> Result<Option<Identity>> {
     let output = exec.run(
-        format!("/bin/sh -c {}", shell_quote(&report_script(source, pane))),
+        sh(&report_script(source, pane)),
         TIMEOUT,
         HEADER_ROOM,
     )?;
@@ -1212,13 +1206,9 @@ printf '%s\n\n@@proc\n%s\n' "$hl_pane" "$hl_proc"
             );
             let script = format!(
                 r#"exec 2>/dev/null
-herdr=
-{HERDR_CANDIDATES}
-    if [ -n "$path" ] && [ -x "$path" ]; then herdr=$path; break; fi
-done
-[ -n "$herdr" ] || exit {EXIT_NO_HERDR}
-printf '@@pane\n'
-{report}"#
+{find}printf '@@pane\n'
+{report}"#,
+                find = crate::util::find_herdr_or_exit(EXIT_NO_HERDR),
             );
             (report, script)
         }
@@ -1478,13 +1468,10 @@ pub(crate) fn core_run(exec: &Exec, session: &str, id: &str, pid: u64) -> Option
 /// Read the current core agent through the live record, checking its claim.
 pub(crate) fn core_instance(exec: &Exec, core: &Core) -> Result<Option<Identity>> {
     let output = exec.run(
-        format!(
-            "/bin/sh -c {}",
-            shell_quote(&report_script(
-                BackendSource::Core(core),
-                &core.identity.pane_id
-            )),
-        ),
+        sh(&report_script(
+            BackendSource::Core(core),
+            &core.identity.pane_id,
+        )),
         TIMEOUT,
         HEADER_ROOM,
     )?;
@@ -1494,13 +1481,10 @@ pub(crate) fn core_instance(exec: &Exec, core: &Core) -> Result<Option<Identity>
 /// Read the current Tern agent through the CLI, checking its claim.
 pub(crate) fn tern_instance(exec: &Exec, core: &Core) -> Result<Option<Identity>> {
     let output = exec.run(
-        format!(
-            "/bin/sh -c {}",
-            shell_quote(&report_script(
-                BackendSource::Tern(core),
-                &core.identity.pane_id
-            )),
-        ),
+        sh(&report_script(
+            BackendSource::Tern(core),
+            &core.identity.pane_id,
+        )),
         TIMEOUT,
         HEADER_ROOM,
     )?;

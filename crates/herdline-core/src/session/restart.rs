@@ -10,8 +10,8 @@ use crate::Result;
 use crate::agent::Agent;
 use crate::herdr_core::restart::{self, Reason, Reply};
 use crate::ssh::Exec;
-use crate::util::sh;
-use herdr_client::{HERDR_CANDIDATES, shell_quote};
+use crate::util::{find_herdr_or_exit, sh};
+use herdr_client::shell_quote;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -26,21 +26,10 @@ const PS_ROOM: usize = 16 * 1024;
 const EXIT_WAIT: Duration = Duration::from_secs(10);
 const START_WAIT: Duration = Duration::from_secs(20);
 const POLL: Duration = Duration::from_millis(400);
-/// Programs a pane's shell may be; anything else started the pane's command
-/// itself, and quitting it would close the pane.
-const SHELLS: [&str; 8] = ["bash", "zsh", "fish", "sh", "dash", "ksh", "tcsh", "nu"];
 
 /// Where a script finds the CLI: `$herdr`, or exit 4.
 fn prelude() -> String {
-    format!(
-        r#"exec 2>/dev/null
-herdr=
-{HERDR_CANDIDATES}
-    if [ -n "$path" ] && [ -x "$path" ]; then herdr=$path; break; fi
-done
-[ -n "$herdr" ] || exit 4
-"#
-    )
+    format!("exec 2>/dev/null\n{}", find_herdr_or_exit(4))
 }
 
 fn report_script(session: &str, pane: &str) -> String {
@@ -100,7 +89,11 @@ pub(super) struct Ps {
 
 pub(super) fn parse_report(bytes: &[u8]) -> Option<Report> {
     let text = std::str::from_utf8(bytes).ok()?;
-    let (pane, proc) = text.strip_prefix("@@pane\n")?.split_once("\n@@proc\n")?;
+    // Text before the marker is the login shell's own (a `.bashrc` banner).
+    let body = text
+        .strip_prefix("@@pane\n")
+        .or_else(|| text.split_once("\n@@pane\n").map(|(_, body)| body))?;
+    let (pane, proc) = body.split_once("\n@@proc\n")?;
     let pane: Value = serde_json::from_str(pane).ok()?;
     let proc: Value = serde_json::from_str(proc).unwrap_or(Value::Null);
     let pane = &pane["result"]["pane"];
@@ -166,7 +159,7 @@ impl Report {
         let shell = self.shell;
         let shell_program = shell
             .and_then(|pid| ps.get(&pid))
-            .is_some_and(|ps| SHELLS.contains(&ps.comm.trim_start_matches('-')));
+            .is_some_and(|ps| crate::launchers::is_shell(&ps.comm));
         let direct = self
             .foreground
             .iter()
@@ -201,7 +194,7 @@ impl Report {
 fn observe(exec: &Exec, session: &str, pane: &str) -> Option<(Report, Value)> {
     let output = exec
         .run(
-            format!("/bin/sh -c {}", shell_quote(&report_script(session, pane))),
+            sh(&report_script(session, pane)),
             CALL_WAIT,
             REPORT_ROOM,
         )
@@ -358,6 +351,11 @@ mod tests {
         // A login shell's `-zsh` is still a shell.
         let ps_login = ps("10 1 -zsh\n20 10 omp\n");
         assert!(restart::plan(&report.record(&ps_login), Agent::Omp).is_ok());
+        // Every shell a new tab may type into, not only the common ones.
+        for shell in ["-xonsh", "mksh", "csh", "elvish"] {
+            let ps = ps(&format!("10 1 {shell}\n20 10 omp\n"));
+            assert!(restart::plan(&report.record(&ps), Agent::Omp).is_ok(), "{shell}");
+        }
     }
 
     #[test]
@@ -377,6 +375,14 @@ mod tests {
         let record = back.record(&ps("10 1 bash\n31 10 omp\n"));
         assert!(restart::agent_running(&record, &plan));
         assert!(!restart::at_shell(&record, &plan));
+    }
+
+    #[test]
+    fn a_login_shell_banner_before_the_report_is_not_part_of_it() {
+        let plain = parse_report(&report(&[(20, &["omp"])])).unwrap();
+        let mut banner = b"Welcome!\nlast login: today\n".to_vec();
+        banner.extend(report(&[(20, &["omp"])]));
+        assert_eq!(parse_report(&banner), Some(plain));
     }
 
     #[test]

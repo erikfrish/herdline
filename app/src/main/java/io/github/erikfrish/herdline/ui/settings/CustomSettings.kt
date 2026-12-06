@@ -502,9 +502,7 @@ internal fun LazyListScope.restoreSection(section: Int, onRestore: () -> Unit) {
     }
 }
 
-/** The terminal line in the preview; output, so never translated. */
-private const val PREVIEW_COMMAND = "\$ cargo test"
-private const val PREVIEW_OUTPUT = "  · 364 passed"
+/** The code in the preview; output, so never translated. */
 private const val PREVIEW_CODE = "expires_at"
 private const val PREVIEW_BLOCK = "return token.Refresh(ctx)"
 

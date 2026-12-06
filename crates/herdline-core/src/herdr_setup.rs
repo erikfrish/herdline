@@ -4,16 +4,17 @@
 //! none gets Herdr's own installer, which puts it in `~/.local/bin`, where the
 //! bridge looks.
 
-use crate::util::sh;
+use crate::util::{find_herdr, sh};
 use crate::{
     Result,
     ssh::{self, Route},
 };
-use herdr_client::{HERDR_CANDIDATES, shell_quote};
+use herdr_client::shell_quote;
 use serde_json::json;
 use std::time::Duration;
 
-/// Herdr's installer, as herdr.dev publishes it.
+/// Herdr's installer, as herdr.dev publishes it. Not pinned: Herdr's own
+/// docs install from this URL as it is now, and the confirm text says so.
 pub const INSTALLER_URL: &str = "https://herdr.dev/install.sh";
 /// A download and a handoff over a slow mobile link.
 const TIMEOUT: Duration = Duration::from_secs(600);
@@ -23,13 +24,12 @@ const OUTPUT_LIMIT: usize = 16 * 1024;
 /// Update the first Herdr the bridge would find, or install one.
 pub fn script() -> String {
     format!(
-        r#"{HERDR_CANDIDATES}
-    if [ -n "$path" ] && [ -x "$path" ]; then
-        printf 'Updating %s\n' "$path"
-        exec "$path" update --handoff </dev/null
-    fi
-done
+        r#"{}if [ -n "$herdr" ]; then
+    printf 'Updating %s\n' "$herdr"
+    exec "$herdr" update --handoff </dev/null
+fi
 {}"#,
+        find_herdr(),
         install_script(INSTALLER_URL)
     )
 }

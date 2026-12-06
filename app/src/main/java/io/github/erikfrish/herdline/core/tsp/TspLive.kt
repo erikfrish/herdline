@@ -20,9 +20,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The view of a pane that has no omp-native host: nothing to show. */
-val NoTspView: StateFlow<TspView> = MutableStateFlow(TspView.Unavailable)
-
 /** omp's editor text and caret as omp changed them (an accepted completion). */
 data class TspPulled(val text: String, val cursor: Int)
 

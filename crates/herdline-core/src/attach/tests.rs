@@ -339,3 +339,76 @@ fn a_reply_that_names_an_unsafe_directory_is_not_believed() {
     );
     assert_eq!(parse_part(&output("@@part five x\n")).written, None);
 }
+
+/// The directories in `home`'s staging root.
+fn staged(home: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(root(home))
+        .map(|dirs| dirs.map(|dir| dir.unwrap().path()).collect())
+        .unwrap_or_default()
+}
+
+fn age(path: &Path, minutes: u64) {
+    let when = std::time::SystemTime::now() - Duration::from_secs(minutes * 60);
+    std::fs::File::open(path).unwrap().set_modified(when).unwrap();
+}
+
+#[test]
+fn a_connect_sweeps_old_attachments_and_lost_uploads_only() {
+    let home = home("sweep");
+    // Nothing staged yet: nothing is made.
+    assert_eq!(host(&home, &sweep_script(), b"").exit_status, Some(0));
+    assert!(!root(&home).exists());
+    let root = root(&home);
+    let (old, lost, fresh) = (root.join("old"), root.join("lost"), root.join("fresh"));
+    for dir in [&old, &lost, &fresh] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::write(old.join("shot.png"), b"x").unwrap();
+    std::fs::write(lost.join("notes.txt.part"), b"x").unwrap();
+    std::fs::write(fresh.join("notes.txt"), b"x").unwrap();
+    age(&old, 8 * 24 * 60);
+    age(&lost.join("notes.txt.part"), 61);
+    assert_eq!(host(&home, &sweep_script(), b"").exit_status, Some(0));
+    assert_eq!(staged(&home), [fresh]);
+}
+
+#[test]
+fn a_links_uploads_end_with_it_and_no_other_links_do() {
+    let home = home("link");
+    let env = vec![
+        ("HOME".to_owned(), home.display().to_string()),
+        ("PATH".to_owned(), "/usr/bin:/bin".to_owned()),
+    ];
+    let (gone, stays) = (Exec::local(env.clone()), Exec::local(env));
+    let begin = || Begin {
+        node: "n".into(),
+        session: "s".into(),
+        boot: "b".into(),
+        pane: "w1:p1".into(),
+        instance: None,
+        name: "notes.txt".into(),
+        kind: Kind::File,
+        size: None,
+    };
+    let open = |exec: &Exec| -> i64 {
+        let reply: serde_json::Value = serde_json::from_str(&start(exec.clone(), begin()).unwrap()).unwrap();
+        reply["upload"].as_i64().unwrap()
+    };
+    let (on_gone, on_stays) = (open(&gone), open(&stays));
+    write(on_gone, b"hel".to_vec()).unwrap();
+    cancel_link(&gone);
+    assert!(!uploads().contains_key(&on_gone));
+    assert!(uploads().contains_key(&on_stays));
+    let settled = |count: usize| {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while staged(&home).len() != count && std::time::Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+        staged(&home).len()
+    };
+    // The gone link's directory is removed; the other upload's stays open.
+    assert_eq!(settled(1), 1);
+    cancel(on_stays);
+    assert_eq!(settled(0), 0);
+}

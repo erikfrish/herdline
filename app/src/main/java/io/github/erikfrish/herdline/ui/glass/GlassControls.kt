@@ -212,14 +212,6 @@ fun GlassIconButton(
     }
 }
 
-/** A surfaceContainer capsule grouping several [CapsuleAction]s. */
-@Composable
-fun GlassCapsule(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
-    Surface(modifier, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainer) {
-        Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically, content = content)
-    }
-}
-
 @Composable
 fun CapsuleAction(icon: ImageVector, contentDescription: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     IconButton(onClick, modifier) {
@@ -445,10 +437,6 @@ fun GlassMenuItem(label: String, icon: ImageVector, onClick: () -> Unit, destruc
         onClick = onClick,
     )
 }
-
-/** Space that keeps the last item of a list clear of a bottom bar. */
-@Composable
-fun BottomSpace(padding: PaddingValues) = Spacer(Modifier.height(padding.calculateBottomPadding()))
 
 /** A Material [AlertDialog] with the M3 default shape and container. */
 @Composable

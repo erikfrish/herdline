@@ -46,8 +46,9 @@ exec "$p" server start </dev/null"#
             .to_owned(),
         Server::Tern => format!(
             r#"{find}
-s=${{TERN_DAEMON_SOCKET:-$XDG_RUNTIME_DIR/tern/daemon.sock}}
+{socket}
 "$t" ls --json >/dev/null 2>&1 && {{ echo "Tern is already running"; exit 0; }}
+[ -n "$s" ] || {{ echo "No runtime directory for Tern's socket here: set XDG_RUNTIME_DIR or TERN_DAEMON_SOCKET" >&2; exit 1; }}
 mkdir -p "$(dirname "$s")"
 # Under the user's systemd, outside the SSH login, so ending the link keeps it;
 # without one, detached from the SSH command.
@@ -66,6 +67,7 @@ done
 echo "Tern's session daemon did not answer on $s" >&2
 exit 1"#,
             find = crate::tern::host::FIND,
+            socket = crate::tern::host::SOCKET,
         ),
     }
 }
@@ -204,6 +206,46 @@ mod tests {
         let (code, out, err) = host.start(Server::Tern);
         assert_eq!(code, Some(1), "{out}");
         assert_eq!(err, format!("Tern's session daemon did not answer on {}", host.socket()));
+    }
+
+    #[test]
+    fn a_host_without_a_runtime_directory_refuses_instead_of_a_socket_at_the_root() {
+        let host = Host::new();
+        host.tern(false);
+        host.no_systemd();
+        // No XDG_RUNTIME_DIR, and no /run/user/<uid> for this uid.
+        host.fake("id", "echo 4000000000");
+        let output = std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg(script(Server::Tern))
+            .env_clear()
+            .env("HOME", host.dir.path())
+            .env("PATH", format!("{}:/usr/bin:/bin", host.bin().display()))
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("No runtime directory"));
+        assert!(!host.calls().contains("daemon"), "{}", host.calls());
+    }
+
+    #[test]
+    fn the_socket_a_start_uses_is_the_one_the_connect_looks_for() {
+        let host = Host::new();
+        host.tern(false);
+        host.no_systemd();
+        let (code, _, err) = host.start(Server::Tern);
+        assert_eq!(code, Some(0), "{err}");
+        assert!(host.calls().contains(&format!("--socket {}", host.socket())));
+        let _listener = std::os::unix::net::UnixListener::bind(host.socket()).unwrap();
+        let runner = crate::tern::host::LocalRunner {
+            env: Some(vec![
+                ("HOME".into(), host.dir.path().display().to_string()),
+                ("PATH".into(), format!("{}:/usr/bin:/bin", host.bin().display())),
+                ("XDG_RUNTIME_DIR".into(), host.dir.path().display().to_string()),
+            ]),
+            ..Default::default()
+        };
+        assert_eq!(crate::tern::host::socket(&runner).unwrap(), Some(host.socket()));
     }
 
     #[test]

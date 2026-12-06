@@ -124,6 +124,11 @@ struct Job {
 const UPLOAD_QUEUE: usize = 4;
 
 impl Exec {
+    /// Whether `other` runs its commands over this same link.
+    pub fn same_link(&self, other: &Exec) -> bool {
+        self.jobs.same_channel(&other.jobs)
+    }
+
     /// Blocks for at most `timeout` after the channel opens, plus the wait
     /// for a free command slot: call it from a background thread, never from
     /// async code. A command still running at `timeout` is stopped on the host.
@@ -446,6 +451,7 @@ pub fn open(route: Route, stop: &AtomicBool) -> Result<(Stream, Exec)> {
     answer_remote_bridge(&mut ours, stop)?;
     // Herdr is up: off the connector, keep its pane scrollbar from making omp flicker.
     herdr_config::spawn(exec.clone(), session);
+    crate::attach::sweep(exec.clone());
     Ok((ours, exec))
 }
 

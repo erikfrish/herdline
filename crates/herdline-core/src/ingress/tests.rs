@@ -1815,3 +1815,31 @@ fn a_basic_endpoint_without_steer_basic_takes_no_steer() {
     assert_eq!(reply["endpoint"], "unsupported");
     assert!(sent.is_none());
 }
+
+#[test]
+fn a_host_whose_stat_is_bsds_still_finds_and_reaches_its_endpoint() {
+    let host = Host::new();
+    // BSD `stat`: no `-c`; `-f %Lp` prints the permission bits.
+    let stat = host.home.path().join(".local/bin/stat");
+    fs::write(
+        &stat,
+        "#!/bin/sh\ncase \"$1\" in -f) [ \"$2\" = %Lp ] && exec /usr/bin/stat -c %a \"$3\";; esac\necho \"stat: illegal option -- ${1#-}\" >&2\nexit 1\n",
+    )
+    .unwrap_or_else(|error| panic!("write the stat shim: {error}"));
+    fs::set_permissions(&stat, fs::Permissions::from_mode(0o755))
+        .unwrap_or_else(|error| panic!("make the stat shim runnable: {error}"));
+    let (endpoint, server) = served(&host, |_, stream| {
+        writeln!(stream, r#"{{"id":"{ID}","outcome":"accepted"}}"#)
+            .unwrap_or_else(|error| panic!("answer: {error}"));
+    });
+    let Discovery::Found(found) = host.discover(&expected()) else {
+        panic!("endpoint not found with BSD stat");
+    };
+    assert_eq!(found.socket, endpoint.socket);
+    let line = json!({"v": 1, "id": ID, "op": "status"}).to_string();
+    let answer = exchange(&host, &endpoint, &line);
+    server
+        .join()
+        .unwrap_or_else(|_| panic!("the test server ended"));
+    assert!(matches!(answer, Exchange::Answer(_)), "{answer:?}");
+}

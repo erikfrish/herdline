@@ -285,30 +285,12 @@ pub fn start(
         Vec::new()
     };
     let script = format!(
-        r#"herdr=
-{candidates}
-    if [ -n "$path" ] && [ -x "$path" ]; then herdr=$path; break; fi
-done
-[ -n "$herdr" ] || exit 127
-python3 - "$herdr" {session} {pane} {tab} {terminal} {kind} {name} {args} <<'HERDLINE_START'
-import json, subprocess, sys
-herdr, session, pane, tab, terminal, kind, name, args = sys.argv[1:]
-before = subprocess.run([herdr, '--session', session, 'pane', 'get', pane], stdin=subprocess.DEVNULL, capture_output=True, timeout=15)
-if before.returncode:
-    sys.exit(20)
-reported = json.loads(before.stdout)['result']['pane']
-if reported.get('terminal_id') != terminal or reported.get('tab_id') != tab or reported.get('agent'):
-    sys.exit(21)
-command = [herdr, '--session', session, 'agent', 'start', name, '--kind', kind, '--pane', pane, '--timeout', '45000']
-if json.loads(args):
-    command += ['--'] + json.loads(args)
-result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=50)
-data = result.stdout if result.stdout else result.stderr
-sys.stdout.buffer.write(data)
-sys.exit(result.returncode)
+        r#"{find}python3 - "$herdr" {session} {pane} {tab} {terminal} {kind} {name} {args} <<'HERDLINE_START'
+{starter}
 HERDLINE_START
 "#,
-        candidates = herdr_client::HERDR_CANDIDATES,
+        find = crate::util::find_herdr_or_exit(127),
+        starter = crate::host_assets::HERDR_START_AGENT.trim_end(),
         session = herdr_client::shell_quote(session),
         pane = herdr_client::shell_quote(pane),
         tab = herdr_client::shell_quote(tab),
@@ -318,6 +300,12 @@ HERDLINE_START
         args = herdr_client::shell_quote(&json!(args).to_string()),
     );
     let output = exec.run(sh(&script), Duration::from_secs(65), 32 * 1024)?;
+    // The starter's own refusals print nothing: nothing was started.
+    match output.exit_status {
+        Some(20) => return Ok(json!({"started": false, "reason": "pane_gone"}).to_string()),
+        Some(21) => return Ok(json!({"started": false, "reason": "pane_busy"}).to_string()),
+        _ => {}
+    }
     let envelope: Value = serde_json::from_slice(&output.tail)?;
     if output.exit_status == Some(0) && envelope["result"]["type"] == "agent_started" {
         Ok(json!({"started": true}).to_string())

@@ -14,3 +14,21 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub(crate) fn sh(script: &str) -> String {
     format!("/bin/sh -c {}", shell_quote(script))
 }
+
+/// Sets `$herdr` to the first Herdr the bridge would find (PATH without mise
+/// shims, then upstream's install roots), or leaves it empty.
+pub(crate) fn find_herdr() -> String {
+    format!(
+        r#"herdr=
+{}
+    if [ -n "$path" ] && [ -x "$path" ]; then herdr=$path; break; fi
+done
+"#,
+        herdr_client::HERDR_CANDIDATES
+    )
+}
+
+/// [`find_herdr`], exiting with `missing` when there is none.
+pub(crate) fn find_herdr_or_exit(missing: u32) -> String {
+    format!("{}[ -n \"$herdr\" ] || exit {missing}\n", find_herdr())
+}

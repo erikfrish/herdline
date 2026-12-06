@@ -239,7 +239,6 @@ internal class ComposerController(
     private var persistJob: Job? = null
     private var collector: Job? = null
     private var collecting: Connection? = null
-    private var tickJob: Job? = null
     private var watch: Job? = null
     private var holders = 0
     private var closed = false

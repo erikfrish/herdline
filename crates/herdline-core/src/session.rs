@@ -1134,6 +1134,9 @@ impl Herdr {
     }
 
     pub fn disconnect(&self) {
+        if let Some(exec) = lock(&self.shared.exec).as_ref() {
+            attach::cancel_link(exec);
+        }
         self.handle.disconnect();
     }
 }

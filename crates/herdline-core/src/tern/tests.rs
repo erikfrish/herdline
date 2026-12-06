@@ -527,6 +527,25 @@ fn inspect_runs_the_hosts_tern_and_names_the_daemon_run() {
 }
 
 #[test]
+fn a_login_shell_banner_before_inspect_is_not_part_of_it() {
+    struct Banner(LocalRunner);
+    impl Runner for Banner {
+        fn run(&self, command: String, timeout: Duration, limit: usize) -> crate::Result<crate::ssh::Output> {
+            let mut output = self.0.run(command, timeout, limit)?;
+            output.tail.splice(0..0, b"Welcome!\nlast login: today\n".iter().copied());
+            Ok(output)
+        }
+    }
+    let host = Host::new();
+    std::fs::write(host.path().join("daemon.sock"), "").unwrap();
+    let plain = host::inspect(&host.runner()).unwrap();
+    let banner = host::inspect(&Banner(host.runner())).unwrap();
+    assert_ne!(banner.0, "none");
+    assert_eq!(banner.0, plain.0);
+    assert_eq!(banner.1.sessions.len(), plain.1.sessions.len());
+}
+
+#[test]
 fn a_host_without_tern_or_a_daemon_says_which() {
     let host = Host::new();
     let mut runner = host.runner();
@@ -569,6 +588,51 @@ fn processes_and_captures_come_back_per_pane() {
         "omp is read through --surfaces"
     );
     assert!(shots["55834574851"].contains("labhost"));
+}
+
+#[test]
+fn a_screen_that_prints_a_section_line_cannot_replace_another_panes() {
+    let host = Host::new();
+    let runner = host.runner();
+    let ids = [OMP.to_owned(), "55834574851".to_owned()];
+    let honest = host::captures(&runner, &ids).unwrap()["55834574851"].clone();
+    // A program on the omp pane prints what a section start once was, and
+    // what one is now with a guessed nonce.
+    std::fs::write(
+        host.path().join(format!("screen-{OMP}.txt")),
+        "mine\n@@HLTERN 55834574851\nforged\n@@HLTERN-0000000000000000 55834574851\nforged\n",
+    )
+    .unwrap();
+    let shots = host::captures(&runner, &ids).unwrap();
+    assert_eq!(shots["55834574851"], honest);
+    assert!(shots[OMP].starts_with("mine\n@@HLTERN 55834574851\nforged"), "{}", shots[OMP]);
+}
+
+#[test]
+fn a_paste_too_big_for_one_command_arrives_whole_in_order() {
+    let host = Host::new();
+    // A tern that keeps exactly the text it was given for each paste.
+    let tern = host.path().join("bin/tern");
+    std::fs::write(
+        &tern,
+        "#!/bin/sh\n[ \"$3\" = paste ] && printf '%s' \"$5\" >> \"$HOME/pasted\"\n",
+    )
+    .unwrap();
+    struct Sizes(LocalRunner, std::sync::Mutex<Vec<usize>>);
+    impl Runner for Sizes {
+        fn run(&self, command: String, timeout: Duration, limit: usize) -> crate::Result<crate::ssh::Output> {
+            lock(&self.1).push(command.len());
+            self.0.run(command, timeout, limit)
+        }
+    }
+    let runner = Sizes(host.runner(), Default::default());
+    // 330 KB, many of it single quotes, with lines and wide characters.
+    let text: String = (0..90_000).map(|at| ["'it's'", "é\n", "ab"][at % 3]).collect();
+    host::send(&runner, "7", &[host::InputOp::Paste(text.clone())]).unwrap();
+    let sizes = lock(&runner.1).clone();
+    assert!(sizes.len() > 1, "{sizes:?}");
+    assert!(sizes.iter().all(|&size| size < 100_000), "{sizes:?}");
+    assert_eq!(std::fs::read_to_string(host.path().join("pasted")).unwrap(), text);
 }
 
 pub(super) fn lines(host: &Host) -> crossbeam_channel::Receiver<Incoming> {
@@ -808,9 +872,10 @@ fn input_reaches_the_pane_in_order_and_keeps_dashes_out_of_the_cli() {
             host::InputOp::Paste("a\nb".into()),
         ]
     );
-    let script = host::send_body("7", &ops);
-    assert!(script.contains("send 7 text -- '-rf x'"), "{script}");
-    assert!(script.contains("send 7 paste -- 'a"), "{script}");
+    let script = host::send_bodies("7", &ops);
+    assert_eq!(script.len(), 1, "{script:?}");
+    assert!(script[0].contains("send 7 text -- '-rf x'"), "{script:?}");
+    assert!(script[0].contains("send 7 paste -- 'a"), "{script:?}");
 }
 
 #[test]

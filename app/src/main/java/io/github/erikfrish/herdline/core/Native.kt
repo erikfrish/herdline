@@ -237,9 +237,4 @@ object Native {
     const val TOUCH_TAP = 0
     const val TOUCH_SCROLL_UP = 1
     const val TOUCH_SCROLL_DOWN = 2
-
-    // KeyEvent meta-state bits the extra-keys row synthesises.
-    const val META_SHIFT = 0x1
-    const val META_ALT = 0x2
-    const val META_CTRL = 0x1000
 }

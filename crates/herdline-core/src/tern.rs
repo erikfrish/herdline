@@ -544,6 +544,9 @@ impl Core {
 
     pub fn disconnect(&self) {
         self.shared.stop.store(true, Ordering::Release);
+        if let Ok(exec) = self.exec() {
+            attach::cancel_link(&exec);
+        }
         if let Some(stream) = lock(&self.shared.closer).as_ref() {
             let _ = stream.shutdown(Shutdown::Both);
         }

@@ -70,7 +70,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -170,7 +169,6 @@ import io.github.erikfrish.herdline.data.composerDestination
 import io.github.erikfrish.herdline.data.modeRun
 import io.github.erikfrish.herdline.data.showsChat
 import io.github.erikfrish.herdline.service.AlertKey
-import io.github.erikfrish.herdline.service.HerdrEcho
 import io.github.erikfrish.herdline.service.LockGate
 import io.github.erikfrish.herdline.service.NoteSurface
 import io.github.erikfrish.herdline.service.routeNote
@@ -182,7 +180,6 @@ import io.github.erikfrish.herdline.ui.chat.ChatView
 import io.github.erikfrish.herdline.ui.chat.chatColors
 import io.github.erikfrish.herdline.ui.chat.rememberHarnessRuntime
 import io.github.erikfrish.herdline.ui.components.ConfirmDialog
-import io.github.erikfrish.herdline.ui.components.PasswordsDialog
 import io.github.erikfrish.herdline.ui.components.ArrivalCue
 import io.github.erikfrish.herdline.ui.components.Haptic
 import io.github.erikfrish.herdline.ui.components.haptic
@@ -276,20 +273,6 @@ fun SessionScreen(
     // The last frame drawn while ready, across reconnects: a new terminal view shows it until its own frame settles.
     val heldFrame = remember { arrayOfNulls<RenderFrame>(1) }
     val snackbar = remember { SnackbarHostState() }
-    // Herdr's notifications and the host's problems, as the top banner (BN-1), one shown at a time.
-    var banners by remember { mutableStateOf(BannerQueue()) }
-    // Why Chat is off for the pane's program (N1): shown on a Chat tap, dropped on ✕, Open Terminal, or a pane, tab or program change.
-    var harnessCard by remember { mutableStateOf<HarnessCardKey?>(null) }
-    // A herdr-core agent pane Chat cannot read yet: a compact hint, the reason and the way to a Chat session.
-    // Shown only on a Chat tap; per connection, so a reconnect never brings it back.
-    var chatHint by remember(connection) { mutableStateOf<String?>(null) }
-    // For a hookless OMP pane, the hint's own line: checking, or why no session is proved (ProbeOutcome).
-    var probeHint by remember(connection) { mutableStateOf<Pair<String, Int>?>(null) }
-    // The pane a Chat tap is identifying now: one read at a time.
-    var probing by remember(connection) { mutableStateOf<String?>(null) }
-    var noteCount by remember { mutableLongStateOf(0L) }
-    // When each pane-less banner arrived, by its id: a pane notification just after it shows it was Herdr's echo.
-    val bareBanners = remember { HashMap<Long, Long>() }
     var latched by remember { mutableIntStateOf(0) }
     // Modifiers a double tap locked on: a key that uses the latch leaves these latched (H4).
     var lockedKeys by remember { mutableIntStateOf(0) }
@@ -298,49 +281,14 @@ fun SessionScreen(
     // The mode a tap asked for, the header pill's or the keys' Chat cap (H6): either glides the pill.
     val modeTap = remember { mutableStateOf<Boolean?>(null) }
     var zoomLast by remember { mutableStateOf<io.github.erikfrish.herdline.ui.terminal.ZoomShown?>(null) }
-    var menu by remember { mutableStateOf(false) }
-    var prompt by remember { mutableStateOf<Prompt?>(null) }
-    var askPasswords by remember { mutableStateOf<List<Node>?>(null) }
-    // The host whose device key was rejected when the password dialog opened for it, so the dialog says why.
-    var askKeyRejectedBy by remember { mutableStateOf<String?>(null) }
+    val dialogs = remember { SessionDialogs() }
     var terminal by remember { mutableStateOf<TerminalView?>(null) }
     // What the terminal view last drew, for the composer's checks (HG-VIS);
     // a new connection starts with none, which the native core refuses.
     var drawnViewport by remember(connection) { mutableStateOf<Viewport?>(null) }
     // The pane the composer's draft is for; see composerDestination below.
     var composerPane by rememberSaveable { mutableStateOf<String?>(null) }
-    // Reading is local to the live link; the settled tab/pane checkpoint belongs to the host session.
-    var chosenReading by remember(connection) { mutableStateOf<ReadingTarget?>(null) }
-    var entered by remember(connection) { mutableStateOf(false) }
-    var restoreRefused by remember(connection) { mutableStateOf(false) }
-    // The pane last read in each tab on this phone, for a choice of the tab (paneForTab).
-    val lastRead = remember { mutableStateMapOf<String, String>() }
-    // A Terminal tab or workspace choice: the tab whose pane Herdr focuses next becomes the one read here.
-    // Per connection: one asked of a lost link never lands, and must not hold navigation after Retry.
-    var pendingTab by remember(connection) { mutableStateOf<String?>(null) }
-    var createdTab by remember(connection) { mutableStateOf<Connection.CreatedTab?>(null) }
-    var createdAtChoice by remember(connection) { mutableIntStateOf(0) }
-    // An explicit Terminal from Chat on a pane the desktop isn't on (TerminalOpen.kt): Chat stays on that pane until
-    // Herdr's focus lands there. [terminalLate]: the one whose wait ran out; [terminalTitle]: its tab's name as the header says it,
-    // while it opens and if it couldn't; [terminalFailed]: the pane it couldn't open, said once with Try again.
-    var terminalOpening by remember(connection) { mutableStateOf<TerminalOpening?>(null) }
-    var terminalLate by remember { mutableStateOf<TerminalOpening?>(null) }
-    // The pane of a new tab whose program the phone is still starting.
-    var agentStarting by remember(connection) { mutableStateOf<String?>(null) }
-    var terminalTitle by remember { mutableStateOf("") }
-    var terminalFailed by remember { mutableStateOf<String?>(null) }
-    // The user's choices on this screen (Chat, a pane, tab or workspace): a newer one cancels a pending Terminal.
-    var choices by remember { mutableIntStateOf(0) }
-    /** Reads [pane] here. Nothing is asked of Herdr. */
-    fun readHere(pane: String) {
-        val shown = connection.view.value?.takeIf { entered && connection.state.value is Connection.State.Connected } ?: return
-        val target = shown.panes.firstOrNull { it.id == pane } ?: return
-        choices++
-        terminalFailed = null
-        chosenReading = ReadingTarget(pane, shown.boot)
-        pendingTab = null
-        lastRead[target.tab] = pane
-    }
+    val navigator = rememberSessionNavigator(connection)
     // Raw input: the terminal's keyboard and extra keys take the composer's place.
     var rawKeys by rememberSaveable { mutableStateOf(false) }
     // A K12 notice reads the bottom rows: the full terminal while it shows.
@@ -355,6 +303,7 @@ fun SessionScreen(
     // Per orientation, the space last seen with the keyboard down.
     val openSpace = remember { mutableStateMapOf<Int, SessionSpace>() }
     val orientation = LocalConfiguration.current.orientation
+    val banners = rememberSessionBanners(connection, orientation)
     // Chat or Terminal per pane, and the last one tapped per host session, persisted; Chat is the default where Chat can read the agent.
     val modes = remember { PaneModes.get(context) }
     val modeChoices by modes.choices.collectAsState()
@@ -384,24 +333,15 @@ fun SessionScreen(
     /** Reconnect along the node's route, asking for any unsaved passwords it needs first. */
     fun retry() {
         if (connection.state.value is Connection.State.Connecting) return
-        val needed = app.passwordsToAsk(app.nodes.get(node.id) ?: node)
-        if (needed.isEmpty()) reconnect(emptyMap()) else askPasswords = needed
+        if (dialogs.askIfNeeded(app.passwordsToAsk(app.nodes.get(node.id) ?: node))) reconnect(emptyMap())
     }
 
-    // Set while the passwords dialog collects sign-ins for a job on the host: Herdr's setup or a server start.
-    var jobAfterPasswords by remember { mutableStateOf<HostJob?>(null) }
     fun runHostJob(job: HostJob, passwords: Map<String, String> = emptyMap(), remember: Boolean = false) = when (job) {
         HostJob.SetupHerdr -> app.setupHerdr(node, passwords, dark, remember)
         HostJob.StartServer -> app.startServer(node, passwords, dark, remember)
     }
     fun askHostJob(job: HostJob) {
-        val needed = app.passwordsToAsk(app.nodes.get(node.id) ?: node)
-        if (needed.isEmpty()) {
-            runHostJob(job)
-        } else {
-            jobAfterPasswords = job
-            askPasswords = needed
-        }
+        if (dialogs.askIfNeeded(app.passwordsToAsk(app.nodes.get(node.id) ?: node), job)) runHostJob(job)
     }
 
     // Automatic password fallback: a typed rejection of an implicit device
@@ -418,8 +358,7 @@ fun SessionScreen(
         // password surfaces sign-in again but never loops on its own.
         if (!app.claimPasswordFallback(node.id, hop.id)) return@LaunchedEffect
         if (!app.fallbackWithSavedPassword(node, hop, dark)) {
-            askKeyRejectedBy = rejection.host
-            askPasswords = listOf(hop)
+            dialogs.askAfterRejection(listOf(hop), rejection.host)
         }
     }
 
@@ -444,18 +383,11 @@ fun SessionScreen(
                         feedbackView.isAttachedToWindow && feedbackView.hasWindowFocus() && !LockGate.isDeviceLocked(context)
                     if (wanted && arrivals.allow(android.os.SystemClock.uptimeMillis())) feedbackView.haptic(Haptic.Armed, always = true)
                 }
-                is Connection.Event.Problem -> banners = banners.add(AgentNote(coreReasonText(context, event.message), null, NoteKind.Problem, null, ++noteCount))
+                is Connection.Event.Problem -> banners.problem(coreReasonText(context, event.message))
                 // Terminal ids may name other terminals now: what this phone chose by id goes.
                 is Connection.Event.CoreRestarted -> {
-                    chosenReading = null
-                    entered = false
-                    lastRead.clear()
-                    pendingTab = null
-                    terminalOpening = null
-                    terminalLate = null
-                    terminalFailed = null
-                    harnessCard = null
-                    chatHint = null
+                    navigator.coreRestarted()
+                    banners.coreRestarted()
                 }
                 // The service makes the same decision and posts the system notification instead (BN-1 §2).
                 is Connection.Event.Notification -> {
@@ -465,8 +397,7 @@ fun SessionScreen(
                     app.notifications.echoes.received(key, now)
                     if (event.pane != null) {
                         // Every pane-less banner before now is either this one's echo or past its window.
-                        bareBanners.forEach { (id, at) -> if (HerdrEcho.follows(at, now)) banners = banners.dismiss(id) }
-                        bareBanners.clear()
+                        banners.paneNoted(now)
                     }
                     val route = routeNote(
                         viewing = app.viewingSession == node.id,
@@ -475,18 +406,14 @@ fun SessionScreen(
                     )
                     if (route == NoteSurface.Banner && !app.notifications.echoes.isEcho(key, now)) {
                         val shown = connection.view.value
-                        val id = ++noteCount
-                        banners = banners.add(
-                            AgentNote(
-                                // The system notification's words: Herdr's title, and where the pane is.
-                                title = readableTitle(event.title) ?: node.title,
-                                location = event.pane?.let { pane -> shown?.let { notificationBody(it, pane) } } ?: event.body,
-                                kind = if (event.attention) NoteKind.Attention else NoteKind.Finished,
-                                pane = event.pane,
-                                id = id,
-                            ),
+                        banners.note(
+                            // The system notification's words: Herdr's title, and where the pane is.
+                            title = readableTitle(event.title) ?: node.title,
+                            location = event.pane?.let { pane -> shown?.let { notificationBody(it, pane) } } ?: event.body,
+                            kind = if (event.attention) NoteKind.Attention else NoteKind.Finished,
+                            pane = event.pane,
+                            now = now,
                         )
-                        if (event.pane == null) bareBanners[id] = now
                     }
                 }
             }
@@ -500,7 +427,7 @@ fun SessionScreen(
     // Chat says the loss in its own run line, gone the moment the link is back (B4): no "Reconnected" over its reply.
     val chatOnScreen = remember { mutableStateOf(false) }
     var outage by rememberOutage(
-        live = entered && state is Connection.State.Connected,
+        live = navigator.entered && state is Connection.State.Connected,
         onDrop = { reconnected?.cancel() },
         onReconnected = {
             if (!chatOnScreen.value) reconnected = scope.launch { snackbar.showSnackbar(context.getString(R.string.session_reconnected)) }
@@ -523,8 +450,8 @@ fun SessionScreen(
     val desktopPane = frameFocus ?: view?.focusedPane
     // Use the same entry resolver as Hosts; never let an empty new link choose the desktop.
     val checkpoint = app.targets.places.value[sessionKey]
-    val entry = if (live && !entered) sessionEntry(view, checkpoint.takeUnless { restoreRefused }, focusPane.takeUnless { restoreRefused }) else null
-    val reading = if (entered) readingFor(chosenReading, view?.boot, opened = null, desktop = desktopPane)
+    val entry = if (live && !navigator.entered) sessionEntry(view, checkpoint.takeUnless { navigator.restoreRefused }, focusPane.takeUnless { navigator.restoreRefused }) else null
+    val reading = if (navigator.entered) readingFor(navigator.chosenReading, view?.boot, opened = null, desktop = desktopPane)
         else entry?.let { ReadingTarget(it.id, requireNotNull(view).boot) }
     // The read pane's title while it is there, so S5 can still name it once it has closed.
     var readingTitle by remember { mutableStateOf("") }
@@ -546,7 +473,7 @@ fun SessionScreen(
     // Hookless OMP panes a Chat tap bound to a proved session, with the boot they were bound in (chatOpens).
     val probeBound = remember(connection) { mutableStateMapOf<String, String>() }
     // A remembered hookless Chat needs a fresh read-only proof; never carry a probe binding to another link.
-    val restoreProbe = entry?.id?.takeIf { p -> !restoreRefused && hooklessOmp(view, p) &&
+    val restoreProbe = entry?.id?.takeIf { p -> !navigator.restoreRefused && hooklessOmp(view, p) &&
         showsChat(modeChoices, ModeKey(node.id, node.session, p), view?.boot, "omp",
             chatAvailable = true, remembered = sessionModes[sessionKey]) }
     var probeChecked by remember(connection, view?.boot) { mutableStateOf<String?>(null) }
@@ -604,9 +531,9 @@ fun SessionScreen(
     var chatHeldPane by remember { mutableStateOf<String?>(null) }
     val heldChat = chatHeld(chatHeldPane, reading?.pane, view, chatWanted)
     val entryChatPending = entry?.chatPending == true || restoreProbe != null && probeChecked != restoreProbe
-    val entryReady = live && (restoreRefused || sessionEntryReady(view, entry, chatWanted, entryChatPending, frameFocus))
+    val entryReady = live && (navigator.restoreRefused || sessionEntryReady(view, entry, chatWanted, entryChatPending, frameFocus))
     LaunchedEffect(connection, entry?.id, entryChatPending, chatWanted, live) {
-        if (entered || !live || entry == null || entryChatPending || chatWanted || entryReady || restoreRefused) return@LaunchedEffect
+        if (navigator.entered || !live || entry == null || entryChatPending || chatWanted || entryReady || navigator.restoreRefused) return@LaunchedEffect
         val title = view?.paneTabTitle(entry.id).orEmpty()
         val boot = view?.boot ?: return@LaunchedEffect
         val landed = restoreTerminal(TERMINAL_LANDING_MS, focus = {
@@ -619,21 +546,18 @@ fun SessionScreen(
                 chatPending = false, frameFocus = frame?.panes?.firstOrNull { it.focused }?.id)
         })
         if (!landed) {
-            restoreRefused = true
+            navigator.restoreRefused = true
             scope.launch { snackbar.showSnackbar(context.getString(R.string.terminal_open_failed, title)) }
         }
     }
     LaunchedEffect(connection, entryReady, reading, focusPane) {
-        if (entered || !entryReady) return@LaunchedEffect
-        chosenReading = reading
-        entered = true
-        if (focusPane != null) onFocusPaneRead()
+        if (navigator.enter(reading, entryReady) && focusPane != null) onFocusPaneRead()
     }
 
     // Only presentation survives a handoff. No cached frame/view feeds native checks, navigation or Fit.
     var presented by remember { mutableStateOf<SessionPresentation?>(null) }
     val wideWindow = LocalWindowClass.current == WindowClass.Expanded
-    val ready = entered && live || entryReady
+    val ready = navigator.entered && live || entryReady
     val terminalReady = ready && frameFocus != null && frameFocus == view?.focusedPane
     val retained = presented?.takeIf { saved -> !ready && (view == null || modeRun(saved.view.boot) == modeRun(view?.boot) &&
         view?.panes?.any { pane -> pane.id == saved.pane } == true && (entry == null || entry.id == saved.pane)) }
@@ -646,7 +570,7 @@ fun SessionScreen(
     // drawn from the first frame of a launch or a reconnect from it, so nothing is revealed once the link is up.
     val look = checkpoint?.takeIf { it.title != null && (focusPane == null || focusPane == it.pane) }.takeIf { !ready && retained == null }
     val headerMode = sessionHeaderMode(ready, chatMode, retained?.chat) ?: look?.chat
-    val inputReady by rememberUpdatedState(terminalReady && (!chatMode || rawKeys) && agentStarting.let { it == null || it != desktopPane })
+    val inputReady by rememberUpdatedState(terminalReady && (!chatMode || rawKeys) && navigator.takesKeys(desktopPane))
     val displayView = retained?.view ?: view.takeIf { ready }
     val displayReading = retained?.takeIf { it.chat }?.pane ?: reading?.pane
     val chatProbed = retained?.probed ?: (chatMode && displayReading?.let { hooklessOmp(view, it) } == true)
@@ -687,13 +611,13 @@ fun SessionScreen(
             onDismiss = { uploadConsentAsk = null },
         )
     }
-    LaunchedEffect(ready, entered, viewedPane, view, chatMode, chatProbed, chatMemory, frameFocus, pendingTab, terminalOpening) {
+    LaunchedEffect(ready, navigator.entered, viewedPane, view, chatMode, chatProbed, chatMemory, frameFocus, navigator.pendingTab, navigator.terminalOpening) {
         val shown = view
         val pane = shown?.panes?.firstOrNull { it.id == viewedPane }
         if (ready && shown != null && pane != null && (chatMode || frameFocus == shown.focusedPane)) {
-            lastRead[pane.tab] = pane.id
+            navigator.seen(pane.tab, pane.id)
             presented = SessionPresentation(shown, pane.id, chatMode, chatProbed, chatMemory)
-            if (entered && pendingTab == null && terminalOpening == null) {
+            if (navigator.entered && navigator.pendingTab == null && navigator.terminalOpening == null) {
                 app.targets.settled(sessionKey, SessionPlace(shown.boot, pane.tab, pane.id))
                 app.targets.looked(
                     sessionKey, pane.id, shown.tabTitle(pane.tab), chatMode, chatPane != null,
@@ -737,15 +661,9 @@ fun SessionScreen(
     // A completion of the pane on screen says nothing new, and a question goes once answered (BN-1 §3).
     val blockedPanes = view?.agents?.filter { it.status == AgentStatus.Blocked }?.mapTo(HashSet()) { it.pane }
     val askingInChat = chatPane?.takeIf { chatMode }
-    LaunchedEffect(banners, viewedPane, blockedPanes, askingInChat) { banners = banners.settle(viewedPane, blockedPanes, askingInChat) }
+    LaunchedEffect(banners.queue, viewedPane, blockedPanes, askingInChat) { banners.settle(viewedPane, blockedPanes, askingInChat) }
     // Rotating closes the banner shown; it doesn't come back (BN-1 §4).
-    var bannerOrientation by remember { mutableIntStateOf(orientation) }
-    LaunchedEffect(orientation) {
-        if (orientation != bannerOrientation) {
-            bannerOrientation = orientation
-            banners.shown?.let { banners = banners.dismiss(it.id) }
-        }
-    }
+    LaunchedEffect(orientation) { banners.rotated(orientation) }
 
     // The header names what is on screen: in Chat the tab and workspace read here, never the desktop's.
     val tab = focusedPane?.let { p -> displayView?.panes?.firstOrNull { it.id == p }?.tab }
@@ -754,19 +672,19 @@ fun SessionScreen(
     val workspace = tab?.workspace?.let { id -> displayView?.workspaces?.firstOrNull { it.id == id } } ?: displayView?.workspace
     val currentProgram = focusedPane?.let { view?.agentIn(it) }?.agent
     LaunchedEffect(focusedPane, tab?.id, currentProgram) {
-        if (harnessCard != null && harnessCard != HarnessCardKey(focusedPane, currentProgram)) harnessCard = null
+        banners.keepHarnessCard(focusedPane, currentProgram)
     }
     // herdr-core: an agent pane Chat cannot read shows Terminal; a Chat tap (chooseMode) says why in a compact
     // hint, never by itself. The hint goes on ✕, its action, a pane change, or once the view says Chat reads it.
     val focusedRecord = focusedPane?.let { p -> view?.panes?.firstOrNull { it.id == p } }
     val chatReason = focusedRecord?.chat?.takeIf { isChatAgent(currentProgram) }
     LaunchedEffect(focusedPane, chatReason) {
-        if (chatHint != focusedPane || chatReason == null) chatHint = null
+        banners.keepChatHint(focusedPane, chatReason)
     }
     // What the host's Chat integration is, for the OMP pane the hint is on: asked when the hint shows, installed only
     // on its Install tap. Both live with the hint: a pane change, ✕ or a new connection drops the request and its
     // Installing line, and the next hint asks the host afresh, so it never shows a stale or stuck state.
-    val setupPane = chatHint?.takeIf {
+    val setupPane = banners.chatHint?.takeIf {
         it == focusedPane && chatReason == ReasonCode.IDENTITY_UNKNOWN &&
             (currentProgram.equals("omp", ignoreCase = true) || currentProgram.equals("pi", ignoreCase = true))
     }
@@ -791,7 +709,7 @@ fun SessionScreen(
         hintRestart = HintRestart.Running
         scope.launch {
             val done = connection.restartAgent(pane)
-            if (done.isSuccess) chatHint = null else hintRestart = HintRestart.Refused(restartReason(done.exceptionOrNull()))
+            if (done.isSuccess) banners.chatHint = null else hintRestart = HintRestart.Refused(restartReason(done.exceptionOrNull()))
         }
     }
     // An integration the user installed earlier is kept current on its own, once per connection: an OMP started
@@ -873,11 +791,7 @@ fun SessionScreen(
         terminal?.keepRows = composerText && !composerHidden && !(rawKeys && !chatMode)
     }
 
-    fun choosePane(pane: String) {
-        if (!ready) return
-        readHere(pane)
-        connection.focusPane(pane)
-    }
+    fun choosePane(pane: String) = navigator.choosePane(pane, ready)
 
     // The tab swipe, from anywhere below the header but Back's edges and the drawer's band: one peek for Chat,
     // the cards, the bottom bar and the terminal (which hears its own touches and reports here). Its landing
@@ -903,44 +817,12 @@ fun SessionScreen(
     }
 
     /** A tab choice opens and focuses the exact pane remembered on this phone. */
-    fun chooseTab(tab: String) {
-        if (!ready) return
-        choices++
-        val shown = view ?: return
-        // Strip tap, drawer pick, TalkBack step, swipe: the tab comes in from the side it sits on (I2).
-        swipe.land(landingStep(shown.workspaces.flatMap { shown.tabsOf(it.id) }.map { it.id }, shownTab, tab))
-        val pane = paneForTab(shown, tab, lastRead)
-        if (pane != null) {
-            choosePane(pane)
-        } else {
-            pendingTab = tab
-            connection.focusTab(tab)
-        }
-    }
-
-    /** A choice of [workspace]: as [chooseTab] for its active tab. */
-    fun chooseWorkspace(workspace: String) {
-        if (!ready) return
-        choices++
-        val shown = view ?: return
-        val pane = paneForWorkspace(shown, workspace, lastRead)
-        if (pane != null) {
-            choosePane(pane)
-        } else {
-            pendingTab = shown.workspaces.firstOrNull { it.id == workspace }?.activeTab
-            connection.focusWorkspace(workspace)
-        }
-    }
-    fun stepTab(step: Int) {
-        val shown = connection.view.value ?: return
-        if (shown.boot != view?.boot) return
-        val available = workspace?.id?.let(shown::tabsOf).orEmpty()
-        val index = available.indexOfFirst { it.id == tab?.id }
-        if (index >= 0) available.getOrNull(index + step)?.let { chooseTab(it.id) }
-    }
+    fun chooseTab(tab: String) = navigator.chooseTab(tab, ready, view, shownTab, swipe::land)
 
     /** A header or terminal swipe: the next tab. */
-    fun step(by: Int) = stepTab(by)
+    fun step(by: Int) {
+        navigator.stepTarget(view?.boot, workspace?.id, tab?.id, by)?.let(::chooseTab)
+    }
 
     // The drawer picked a pane or tab of this host: read it here, as a tap on its row in the old Tabs sheet did.
     LaunchedEffect(request, ready) {
@@ -951,7 +833,7 @@ fun SessionScreen(
     }
     val navigationTarget = remember(node.id, node.session, view?.boot, workspace?.id, tab?.id, focusedPane, chatMode) { Any() }
     val navigationEnabled = settings.headerGestures && ready && !closed &&
-        pendingTab == null && terminalOpening == null
+        navigator.pendingTab == null && navigator.terminalOpening == null
     val tabIndex = tabs.indexOfFirst { it.id == tab?.id }
     swipe.has = { by -> by != 0 && tabIndex >= 0 && tabs.getOrNull(tabIndex + by) != null }
     swipe.onStep = ::step
@@ -991,24 +873,13 @@ fun SessionScreen(
     }
 
     // A Terminal tab or workspace choice lands where Herdr puts the focus: that pane is then the one read here.
-    LaunchedEffect(pendingTab, desktopPane) {
-        val wanted = pendingTab ?: return@LaunchedEffect
-        val landed = desktopPane?.takeIf { p -> view?.panes?.firstOrNull { it.id == p }?.tab == wanted } ?: return@LaunchedEffect
-        pendingTab = null
-        readHere(landed)
-    }
+    LaunchedEffect(navigator.pendingTab, desktopPane) { navigator.onDesktopPane(desktopPane, view) }
     // Creation is an explicit navigation choice, including from Chat and every Rails tile.
     // The reply names the destination; a later snapshot makes it available without guessing.
-    LaunchedEffect(createdTab, view, choices) {
-        val created = createdTab ?: return@LaunchedEffect
-        val shown = view ?: return@LaunchedEffect
-        if (shown.boot != created.boot || choices != createdAtChoice) {
-            createdTab = null
-        } else if (shown.panes.any { it.id == created.pane && it.tab == created.tab }) {
-            choosePane(created.pane)
-            app.targets.visited(node.id, "t:${created.tab}")
-            createdTab = null
-        }
+    LaunchedEffect(navigator.createdTab, view, navigator.choices) {
+        val created = navigator.landCreated(view) ?: return@LaunchedEffect
+        choosePane(created.pane)
+        app.targets.visited(node.id, "t:${created.tab}")
     }
     /** An explicit Chat or Terminal for [pane]: kept for the pane, and as the mode last tapped in this session. */
     fun showChat(on: Boolean, pane: String? = chatPane) {
@@ -1021,9 +892,9 @@ fun SessionScreen(
 
     // A later notification/deep link is also a one-shot local reading choice. A notification
     // opens Chat on its pane when the pane has Chat; a pane that is gone is simply not focused.
-    LaunchedEffect(connection, entered, focusPane, view?.boot) {
-        if (entered && live && focusPane != null) {
-            readHere(focusPane)
+    LaunchedEffect(connection, navigator.entered, focusPane, view?.boot) {
+        if (navigator.entered && live && focusPane != null) {
+            navigator.readHere(focusPane)
             val shown = view
             if (focusChat && shown != null && shown.panes.any { it.id == focusPane } && chatOpens(shown, focusPane, probeBound[focusPane])) {
                 showChat(true, focusPane)
@@ -1052,83 +923,44 @@ fun SessionScreen(
         frameFocus = frameFocus,
         reading = reading?.pane,
         chatShown = chatMode,
-        choice = choices,
+        choice = navigator.choices,
         timedOut = timedOut,
     )
 
     /**
      * Every explicit Terminal: the mode switch, Chat's Open Terminal and answer and error rows, the
-     * composer's Open Terminal and terminal keyboard, the harness card. Terminal shows the desktop's pane,
-     * so from Chat it shows at once only when the live view and the frame are both on the pane read here;
-     * otherwise Chat stays on it until they are ([TerminalOpening], [terminalStart]), asking Herdr to focus
-     * it only when the view is elsewhere. From Terminal, as before.
+     * composer's Open Terminal and terminal keyboard, the harness card ([SessionNavigator.openTerminal]).
      */
     fun openTerminal(keyboard: Boolean = false) {
         if (!ready) return
-        terminalFailed = null
         // A Chat held on its pane while the agent does not answer opens that pane's terminal, not the desktop's.
         val pane = chatPane ?: reading?.pane?.takeIf { heldChat }
-        if (!chatMode || pane == null) {
-            terminalOpening = null
-            showTerminal(pane, keyboard)
-            return
-        }
-        // A repeat tap while it opens asks nothing more.
-        if (terminalOpening?.let { it.pane == pane && it.choice == choices } == true) return
-        terminalTitle = view?.paneTabTitle(pane).orEmpty()
-        val opening = view?.boot?.let { TerminalOpening(node.id, node.session, it, pane, choices, keyboard) }
-        when (opening?.let { terminalStart(it, terminalSeen(timedOut = false)) } ?: TerminalStart.Failed) {
-            TerminalStart.Immediate -> {
-                terminalOpening = null
-                showTerminal(pane, keyboard)
-            }
-            TerminalStart.AwaitOnly -> terminalOpening = opening
-            TerminalStart.FocusAndAwait -> {
-                terminalOpening = opening
-                connection.focusPane(pane)
-            }
-            TerminalStart.Failed -> {
-                terminalOpening = null
-                terminalFailed = pane
-            }
-        }
+        navigator.openTerminal(pane, chatMode, keyboard, view, ::terminalSeen, ::showTerminal)
     }
 
     // While it opens Chat says so, for at most TERMINAL_LANDING_MS; the cue goes with the request.
-    LaunchedEffect(terminalOpening) {
-        val opening = terminalOpening ?: return@LaunchedEffect
+    LaunchedEffect(navigator.terminalOpening) {
+        val opening = navigator.terminalOpening ?: return@LaunchedEffect
         launch {
             delay(TERMINAL_LANDING_MS)
-            terminalLate = opening
+            navigator.terminalLate = opening
         }
-        snackbar.showSnackbar(context.getString(R.string.terminal_opening, terminalTitle), duration = SnackbarDuration.Indefinite)
+        snackbar.showSnackbar(context.getString(R.string.terminal_opening, navigator.terminalTitle), duration = SnackbarDuration.Indefinite)
     }
     // It lands only when the view and the terminal's frame both put the desktop on its pane, on its run.
-    LaunchedEffect(terminalOpening, terminalLate, state, view, frameFocus, reading, chatMode, choices) {
-        val opening = terminalOpening ?: return@LaunchedEffect
-        when (terminalLanding(opening, terminalSeen(timedOut = terminalLate === opening))) {
-            TerminalLanding.Waiting -> Unit
-            TerminalLanding.Cancelled -> terminalOpening = null
-            TerminalLanding.Failed -> {
-                terminalOpening = null
-                terminalFailed = opening.pane
-            }
-            TerminalLanding.Landed -> {
-                terminalOpening = null
-                showTerminal(opening.pane, opening.keyboard)
-            }
-        }
+    LaunchedEffect(navigator.terminalOpening, navigator.terminalLate, state, view, frameFocus, reading, chatMode, navigator.choices) {
+        navigator.landTerminal(::terminalSeen, ::showTerminal)
     }
     // Couldn't: Chat stays on the pane with its draft; Try again asks once more, for that pane only.
-    LaunchedEffect(terminalFailed) {
-        val pane = terminalFailed ?: return@LaunchedEffect
+    LaunchedEffect(navigator.terminalFailed) {
+        val pane = navigator.terminalFailed ?: return@LaunchedEffect
         val result = snackbar.showSnackbar(
-            context.getString(R.string.terminal_open_failed, terminalTitle),
+            context.getString(R.string.terminal_open_failed, navigator.terminalTitle),
             actionLabel = context.getString(R.string.try_again),
             withDismissAction = true,
             duration = SnackbarDuration.Long,
         )
-        terminalFailed = null
+        navigator.terminalFailed = null
         if (result == SnackbarResult.ActionPerformed && chatPane == pane) openTerminal()
     }
 
@@ -1139,11 +971,8 @@ fun SessionScreen(
      */
     fun identifyHookless(pane: String) {
         val boot = view?.boot ?: return
-        chatHint = pane
-        probeHint = pane to R.string.chat_probe_checking
-        if (probing != null) return
-        probing = pane
-        val tap = choices
+        if (!banners.probeStarts(pane)) return
+        val tap = navigator.choices
         val memory = chatMemory
         scope.launch {
             try {
@@ -1151,18 +980,17 @@ fun SessionScreen(
                 val still = connection.view.value?.takeIf { it.boot == boot }
                 if (outcome == ProbeOutcome.Bound && still != null && hooklessOmp(still, pane)) {
                     probeBound[pane] = boot
-                    if (chatHint == pane) chatHint = null
-                    probeHint = null
+                    banners.probeBound(pane)
                     // Only where nothing else was chosen meanwhile.
-                    if (choices == tap) {
-                        readHere(pane)
+                    if (navigator.choices == tap) {
+                        navigator.readHere(pane)
                         showChat(true, pane)
                     }
-                } else if (chatHint == pane) {
-                    probeHint = pane to (probeHintRes(outcome) ?: R.string.chat_probe_failed)
+                } else {
+                    banners.probeRefused(pane, probeHintRes(outcome) ?: R.string.chat_probe_failed)
                 }
             } finally {
-                probing = null
+                banners.probeDone()
             }
         }
     }
@@ -1170,7 +998,7 @@ fun SessionScreen(
     /** Chat reads a supported agent; Terminal always types directly in its own editor. Only these taps write a mode. */
     fun chooseMode(chat: Boolean) {
         if (!ready) return
-        if (chat) choices++
+        if (chat) navigator.chose()
         // A hookless OMP no session is proved for yet: Chat only once the host proves one; never a remembered Chat before.
         val hookless = focusedPane?.takeIf { chat && !chatMode && hooklessOmp(view, it) && !chatOpens(view, it, probeBound[it]) }
         if (hookless != null) {
@@ -1181,15 +1009,15 @@ fun SessionScreen(
         val desktopAgent = desktopPane?.takeIf { chat && !chatMode && chatPane == null && chatOpens(view, it, probeBound[it]) }
         when {
             desktopAgent != null -> {
-                readHere(desktopAgent)
+                navigator.readHere(desktopAgent)
                 showChat(true, desktopAgent)
             }
             chat == chatWanted -> Unit
             // herdr-core names why Chat cannot read this agent, in a compact hint with the way to a Chat session.
-            chat && chatPane == null && chatReason != null -> chatHint = focusedPane
+            chat && chatPane == null && chatReason != null -> banners.chatHint = focusedPane
             chat && chatPane == null -> {
                 // Herdr's program name only, never the pane's own label; a repeat tap sets the same card.
-                harnessCard = HarnessCardKey(focusedPane, focusedPane?.let { view?.agentIn(it) }?.agent)
+                banners.showHarnessCard(focusedPane, focusedPane?.let { view?.agentIn(it) }?.agent)
             }
             chat -> showChat(true)
             else -> openTerminal()
@@ -1277,12 +1105,12 @@ fun SessionScreen(
                                             GlassIconButton(
                                                 Icons.Default.MoreVert,
                                                 stringResource(R.string.more),
-                                                onClick = { menu = true },
+                                                onClick = { dialogs.menu = true },
                                                 modifier = Modifier.testTag("session:more"),
                                             )
                                             SessionMenu(
-                                                expanded = menu,
-                                                onDismiss = { menu = false },
+                                                expanded = dialogs.menu,
+                                                onDismiss = { dialogs.menu = false },
                                                 connection = connection,
                                                 workspaceId = workspace?.id,
                                                 tabId = tab?.id,
@@ -1292,11 +1120,11 @@ fun SessionScreen(
                                                 wide = wide,
                                                 zoomed = tab?.zoomed == true,
                                                 settingsFirst = short,
-                                                onPrompt = { prompt = it },
-                                                onDisconnect = { prompt = Prompt.Disconnect(node.title) },
+                                                onPrompt = { dialogs.prompt = it },
+                                                onDisconnect = { dialogs.prompt = Prompt.Disconnect(node.title) },
                                                 // The strip can be hidden; the menu keeps a way to retry.
                                                 onReconnect = if (lostLive) ::retry else null,
-                                                onWorksHere = focusedPane?.let { p -> view?.agentIn(p) }?.let { agent -> { harnessCard = HarnessCardKey(agent.pane, agent.agent) } },
+                                                onWorksHere = focusedPane?.let { p -> view?.agentIn(p) }?.let { agent -> { banners.showHarnessCard(agent.pane, agent.agent) } },
                                             )
                                         }
                                     }
@@ -1327,8 +1155,8 @@ fun SessionScreen(
                                             hostOffline = state is Connection.State.Disconnected,
                                             lean = { swipe.lean },
                                             onTab = ::chooseTab,
-                                            onRename = { prompt = Prompt.RenameTab(it.id, it.label) },
-                                            onClose = { prompt = Prompt.CloseTab(it.id, it.label) },
+                                            onRename = { dialogs.prompt = Prompt.RenameTab(it.id, it.label) },
+                                            onClose = { dialogs.prompt = Prompt.CloseTab(it.id, it.label) },
                                         )
                                     }
                                 }
@@ -1418,8 +1246,8 @@ fun SessionScreen(
                                             marks = placeMarks,
                                             chevron = true,
                                             onClick = { openDrawer(true) },
-                                            onRename = tab?.let { t -> { prompt = Prompt.RenameTab(t.id, t.label) } },
-                                            onClose = tab?.let { t -> { prompt = Prompt.CloseTab(t.id, t.label) } },
+                                            onRename = tab?.let { t -> { dialogs.prompt = Prompt.RenameTab(t.id, t.label) } },
+                                            onClose = tab?.let { t -> { dialogs.prompt = Prompt.CloseTab(t.id, t.label) } },
                                             modifier = modifier.then(headerGestures).semantics { customActions = tabActions },
                                         )
                                     }
@@ -1457,7 +1285,7 @@ fun SessionScreen(
                                         onPane = ::choosePane,
                                         onZoom = { focusedPane?.let(connection::toggleZoom) },
                                         onSplit = { direction -> focusedPane?.let { connection.split(it, direction) } },
-                                        onClosePane = { focusedPane?.let { prompt = Prompt.ClosePane(it) } },
+                                        onClosePane = { focusedPane?.let { dialogs.prompt = Prompt.ClosePane(it) } },
                                     )
                                 }
                             }
@@ -1544,7 +1372,7 @@ fun SessionScreen(
                                             drew = { drawnViewport = it },
                                             onLatchCleared = { latched = lockedKeys; view.latchedMeta = lockedKeys },
                                             // A tap on a pane in the mirror is a choice on this phone: read there, as Terminal focuses it.
-                                            onPaneTapped = { readHere(it) },
+                                            onPaneTapped = { navigator.readHere(it) },
                                             onUsed = { typedOnce = true },
                                             zoomed = { zoomNow = it; if (it != null) zoomLast = it },
                                         )
@@ -1622,36 +1450,7 @@ fun SessionScreen(
                                     .testTag("session:tap_to_type"),
                             )
                         }
-                        // H2: a pinch shows the size it lands on and the grid that gives, opaque, in the upper third;
-                        // it fades in over 100 ms and goes 400 ms after the pinch ends.
-                        val zoomPinching = zoomNow != null
-                        var zoomVisible by remember { mutableStateOf(false) }
-                        LaunchedEffect(zoomPinching) {
-                            if (zoomPinching) zoomVisible = true else { delay(400); zoomVisible = false }
-                        }
-                        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().fillMaxHeight(1f / 3f), contentAlignment = Alignment.Center) {
-                            val zoomMotion = motionAllowed()
-                            androidx.compose.animation.AnimatedVisibility(
-                                zoomVisible,
-                                enter = if (zoomMotion) androidx.compose.animation.fadeIn(tween(100)) else EnterTransition.None,
-                                exit = if (zoomMotion) fadeOut(tween(150)) else ExitTransition.None,
-                            ) {
-                                zoomLast?.let { z ->
-                                    val spoken = stringResource(R.string.terminal_zoom_spoken, z.sizeSp, z.cols, z.rows)
-                                    Text(
-                                        stringResource(R.string.terminal_zoom_size, z.sizeSp, z.cols, z.rows),
-                                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                            .padding(horizontal = 16.dp, vertical = 6.dp)
-                                            .clearAndSetSemantics { contentDescription = spoken; liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }
-                                            .testTag("session:zoom"),
-                                    )
-                                }
-                            }
-                        }
+                        ZoomPill(zoomNow, zoomLast)
                         if (chatMode && closed) {
                             // S5: the pane read here closed; Chat says so and never falls back to the desktop.
                             Text(
@@ -1767,8 +1566,8 @@ fun SessionScreen(
                                                 connection.closeTab(pane.tab)
                                                 closedAtOnce = pane.tab
                                             }
-                                            split -> prompt = Prompt.ClosePane(pane.id)
-                                            else -> prompt = Prompt.CloseTab(pane.tab, view?.tabs?.firstOrNull { it.id == pane.tab }?.label.orEmpty())
+                                            split -> dialogs.prompt = Prompt.ClosePane(pane.id)
+                                            else -> dialogs.prompt = Prompt.CloseTab(pane.tab, view?.tabs?.firstOrNull { it.id == pane.tab }?.label.orEmpty())
                                         }
                                     }
                                 },
@@ -1778,66 +1577,13 @@ fun SessionScreen(
                         val rejected = (state as? Connection.State.AuthRejected)?.let { rejection ->
                             app.nodes.route(app.nodes.get(node.id) ?: node).getOrNull()?.getOrNull(rejection.hop)
                         }
-                        // The strip fades out on reconnect (M2b); its words stay the last ones shown while it goes.
-                        val stripSince = outage.since
-                        val stripLost = state as? Connection.State.Disconnected
-                        val restoring = !ready && (state is Connection.State.Connecting || state is Connection.State.Connected)
-                        // B4: a restore shows the strip only once it has itself outlasted a blip, or when the strip
-                        // already showed in this outage: a link back within it never flashes the strip on its way in.
-                        var restoringLong by remember { mutableStateOf(false) }
-                        LaunchedEffect(restoring) {
-                            restoringLong = false
-                            if (restoring) {
-                                delay(OUTAGE_SHOW_AFTER_MS)
-                                restoringLong = true
-                            }
-                        }
-                        var stripUp by remember(stripSince) { mutableStateOf(false) }
-                        // In Chat its own "Reconnecting" line is the one sign of the outage (B4): no banner beside it.
-                        val stripShown = !chatMode && stripSince != null && outage.strip && (stripLost != null || restoring && (restoringLong || stripUp))
-                        SideEffect { if (stripShown) stripUp = true }
-                        val stripNow = if (stripShown && stripSince != null) {
-                            OutageWords(
-                                title = if (stripLost != null) {
-                                    stringResource(R.string.outage_cant_reach, node.title)
-                                } else {
-                                    stringResource(R.string.outage_reconnecting)
-                                },
-                                detail = if (stripLost != null) {
-                                    stringResource(R.string.outage_saved_at, outageTime(stripSince))
-                                } else {
-                                    stringResource(R.string.outage_last_live, outageTime(stripSince))
-                                },
-                                retrying = stripLost == null,
-                                reason = stripLost?.let { stringResource(R.string.outage_not_connected, coreReasonText(it.reason)) },
-                            )
-                        } else {
-                            null
-                        }
-                        var stripLast by remember { mutableStateOf<OutageWords?>(null) }
-                        SideEffect { if (stripNow != null) stripLast = stripNow }
-                        // The strip's drawn height, through its fade-out, and 0 once it has left: an agent
-                        // banner starts under it (M2b-1). The Box stays composed so it reports that 0.
                         var outagePx by remember { mutableIntStateOf(0) }
-                        Box(Modifier.align(Alignment.TopCenter).onSizeChanged { outagePx = it.height }) {
-                            androidx.compose.animation.AnimatedVisibility(
-                                visible = stripShown,
-                                enter = if (motionAllowed()) androidx.compose.animation.fadeIn(tween(150)) else EnterTransition.None,
-                                exit = if (motionAllowed()) fadeOut(tween(150)) else ExitTransition.None,
-                            ) {
-                                (stripNow ?: stripLast)?.let { words ->
-                                    OutageStrip(
-                                        title = words.title,
-                                        detail = words.detail,
-                                        reason = words.reason,
-                                        retrying = words.retrying,
-                                        onRetry = ::retry,
-                                        onDismiss = { outage = outage.dismiss() },
-                                        tag = "session:outage",
-                                    )
-                                }
-                            }
-                        }
+                        OutageStripSlot(
+                            outage, state, ready, chatMode, node.title,
+                            onRetry = ::retry,
+                            onDismiss = { outage = outage.dismiss() },
+                            onHeight = { outagePx = it },
+                        )
                         val hostEmpty = state is Connection.State.Connected && view?.let { it.panes.isEmpty() && it.workspaces.isEmpty() } == true
                         // A live terminal not yet drawn or held by this phone says it waits, and offers no typing.
                         if (!chatMode && !noRoom && paneUnsupported == null && view != null && !hostEmpty &&
@@ -1847,7 +1593,7 @@ fun SessionScreen(
                         }
                         // Nothing runs on the host yet (a server just started): say so and offer the first session.
                         if (hostEmpty) {
-                            EmptyHost(accent) { prompt = Prompt.NewWorkspace(null) }
+                            EmptyHost(accent) { dialogs.prompt = Prompt.NewWorkspace(null) }
                         }
                         if (!lostLive) {
                             // J1: a tap on the card waits on the attempt it started, then dissolves (`sent`) or shakes (`failed`).
@@ -1898,8 +1644,7 @@ fun SessionScreen(
                                         rejected?.let {
                                             // The attempt starts with the dialog's Connect, not this tap: a cancel leaves the card as it was.
                                             cardSignIn = true
-                                            askKeyRejectedBy = (state as? Connection.State.AuthRejected)?.host?.takeUnless { passwordUsed }
-                                            askPasswords = listOf(it)
+                                            dialogs.askAfterRejection(listOf(it), (state as? Connection.State.AuthRejected)?.host?.takeUnless { passwordUsed })
                                         }
                                     },
                                     onTrust = { trusted ->
@@ -1916,13 +1661,13 @@ fun SessionScreen(
                             }
                         }
                         // Over the terminal's top edge, under the tab row: an overlay that never resizes the grid (BN-1).
-                        val note = banners.settle(viewedPane, blockedPanes, askingInChat).shown
+                        val note = banners.queue.settle(viewedPane, blockedPanes, askingInChat).shown
                         val notePane = note?.pane?.takeIf { pane -> view?.panes?.any { it.id == pane } == true }
                         // First in source order, so a banner draws over the card.
                         val cardTab = tab?.let { view?.tabTitle(it.id) }.orEmpty()
                         // A lost or ended terminal's own card says what is wrong; "Terminal works fully" over it would not.
                         val terminalDead = paneUnsupported == ReasonCode.TERMINAL_LOST || paneUnsupported == ReasonCode.TERMINAL_FINISHED
-                        harnessCard?.takeIf { !terminalDead }?.let { card ->
+                        banners.harnessCard?.takeIf { !terminalDead }?.let { card ->
                             // Keyed, so a new card is announced afresh and the one kept under the keyboard is not.
                             key(card) {
                                 HarnessCardSlot(
@@ -1931,16 +1676,16 @@ fun SessionScreen(
                                     keyboardUp = imeVisible,
                                     live = state is Connection.State.Connected,
                                     agentHere = card.pane?.let { view?.agentIn(it) } != null,
-                                    onTerminal = { harnessCard = null; openTerminal() },
-                                    onClose = { harnessCard = null },
+                                    onTerminal = { banners.closeHarnessCard(); openTerminal() },
+                                    onClose = { banners.closeHarnessCard() },
                                     runtime = rememberHarnessRuntime(connection, chatMemory, card.pane),
                                 )
                             }
                         }
-                        chatHint?.takeIf { it == focusedPane }?.let {
+                        banners.chatHint?.takeIf { it == focusedPane }?.let {
                             chatReason?.let { reason ->
                                 // A hookless OMP's line, while its pane is the one shown: checking, or why it stays here.
-                                val probed = probeHint?.takeIf { it.first == focusedPane && hooklessOmp(view, it.first) }
+                                val probed = banners.probeHint?.takeIf { it.first == focusedPane && hooklessOmp(view, it.first) }
                                 val content = probed?.let { ChatHintContent(it.second, null, null) }
                                     ?: chatHintContent(reason, currentProgram.equals("omp", ignoreCase = true), chatSetup, pi = setupPi, restart = hintRestart)
                                 val target = workspace?.id
@@ -1948,12 +1693,12 @@ fun SessionScreen(
                                     content = content.takeIf { it.action != ChatHintAction.NewTab || target != null } ?: content.copy(action = null),
                                     onAction = { action ->
                                         when (action) {
-                                            ChatHintAction.NewTab -> target?.let { id -> chatHint = null; prompt = Prompt.NewTab(id, kind = HERDLINE_OMP) }
+                                            ChatHintAction.NewTab -> target?.let { id -> banners.chatHint = null; dialogs.prompt = Prompt.NewTab(id, kind = HERDLINE_OMP) }
                                             ChatHintAction.Install -> installChat()
                                             ChatHintAction.Restart -> restartForChat()
                                         }
                                     },
-                                    onClose = { chatHint = null },
+                                    onClose = { banners.chatHint = null },
                                 )
                             }
                         }
@@ -1967,7 +1712,7 @@ fun SessionScreen(
                                 if (there) choosePane(pane)
                                 there
                             },
-                            onDismiss = { id -> banners = banners.dismiss(id) },
+                            onDismiss = { id -> banners.dismiss(id) },
                             below = with(LocalDensity.current) { outagePx.toDp() },
                         )
                         TabPeekLayer(swipe, previousPeek, nextPeek, othersWorking)
@@ -2113,55 +1858,37 @@ fun SessionScreen(
         }
     }
 
-    prompt?.let { current ->
-        PromptDialog(
-            current, connection,
-            onDisconnect = { app.disconnect(node.id); onLeave() },
-            outlives = scope,
-            onCreated = { created, kind ->
-                choices++
-                terminalOpening = null
-                createdTab = created
-                createdAtChoice = choices
-                if (kind != null) scope.launch {
-                    // Until the program runs, the new tab says so and takes no keys: typing would mix with its command.
-                    agentStarting = created.pane
+    SessionDialogsHost(
+        dialogs, connection,
+        outlives = scope,
+        onDisconnect = { app.disconnect(node.id); onLeave() },
+        onCreated = { created, kind ->
+            navigator.created(created)
+            if (kind != null) scope.launch {
+                // Until the program runs, the new tab says so and takes no keys: typing would mix with its command.
+                val result = navigator.whileAgentStarts(created.pane) {
                     val notice = launch {
                         snackbar.showSnackbar(context.getString(R.string.agent_starting), duration = SnackbarDuration.Indefinite)
                     }
-                    val result = connection.startAgent(created, kind)
-                    notice.cancel()
-                    if (agentStarting == created.pane) agentStarting = null
-                    result.onFailure { error ->
-                        haptics.failed()
-                        snackbar.showSnackbar(startFailureText(context, error), duration = SnackbarDuration.Long)
+                    try {
+                        connection.startAgent(created, kind)
+                    } finally {
+                        notice.cancel()
                     }
                 }
-            },
-            onDone = { prompt = null },
-        )
-    }
-    askPasswords?.let { hops ->
-        PasswordsDialog(
-            hops = hops,
-            reason = askKeyRejectedBy?.let { stringResource(R.string.key_rejected_fallback_text, it) },
-            onConnect = { secrets, remember ->
-                if (cardSignIn) tapped()
-                cardSignIn = false
-                askPasswords = null
-                askKeyRejectedBy = null
-                val job = jobAfterPasswords
-                if (job != null) runHostJob(job, secrets, remember) else reconnect(secrets, remember)
-                jobAfterPasswords = null
-            },
-            onDismiss = {
-                cardSignIn = false
-                askPasswords = null
-                askKeyRejectedBy = null
-                jobAfterPasswords = null
-            },
-        )
-    }
+                result.onFailure { error ->
+                    haptics.failed()
+                    snackbar.showSnackbar(startFailureText(context, error), duration = SnackbarDuration.Long)
+                }
+            }
+        },
+        onPasswords = { job, secrets, remember ->
+            if (cardSignIn) tapped()
+            cardSignIn = false
+            if (job != null) runHostJob(job, secrets, remember) else reconnect(secrets, remember)
+        },
+        onPasswordsClosed = { cardSignIn = false },
+    )
 }
 
 /**

@@ -288,6 +288,7 @@ pub(super) fn run(
         return;
     }
     *lock(&shared.exec) = Some(exec.clone());
+    crate::attach::sweep(exec.clone());
     let mut pump = Pump {
         boot: String::new(),
         shared,

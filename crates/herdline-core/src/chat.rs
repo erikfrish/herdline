@@ -6,7 +6,7 @@
 
 use crate::{
     Error, Result, agent::Agent, composer::Refusal, delivery, hold, ingress, reply::NoEndpoint,
-    ssh::Exec, transcript::BackendSource,
+    ssh::Exec, transcript::BackendSource, util::sh,
 };
 
 pub(crate) trait ChatHost {
@@ -136,7 +136,7 @@ fn files_command(cwd: &str) -> String {
         herdr_client::shell_quote(cwd),
         FILES_MAX + 1,
     );
-    format!("sh -c {}", herdr_client::shell_quote(&script))
+    sh(&script)
 }
 
 /// The JSON of a listing from the command's output: `{"ok":true,"files":[…],

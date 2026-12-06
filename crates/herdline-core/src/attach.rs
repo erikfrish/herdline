@@ -6,7 +6,7 @@
 //! `.part` file, then reports its size and SHA-256. Only when both equal
 //! what the phone sent does a second command give the file its name.
 //! Every other end, a cancel or a failed check, removes the directory, and
-//! the next upload sweeps what a lost link left behind. The host is
+//! the next upload or connect sweeps what a lost link left behind. The host is
 //! untrusted input like any terminal: every path it reports is checked
 //! again here before the composer pastes it.
 
@@ -261,6 +261,37 @@ const SHA: &str = r#"sha() {
     else return 1; fi | cut -c1-64
 }"#;
 
+/// Removes what is past its keeping in `$root`: a staged file after seven
+/// days, an upload a lost link left (its `.part` an hour old) after one.
+const SWEEP: &str = r#"find "$root" -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -rf {} +
+find "$root" -mindepth 2 -maxdepth 2 -name '*.part' -mmin +60 -exec sh -c 'rm -rf "${1%/*}"' _ {} \;"#;
+
+/// [`SWEEP`] alone, for a link that just connected: a host the phone stops
+/// uploading to still loses its old attachments the next time it connects.
+fn sweep_script() -> String {
+    format!(
+        r#"exec 2>/dev/null
+{ROOT}
+[ -d "$root" ] && [ ! -L "$root" ] && [ -O "$root" ] || exit 0
+{SWEEP}
+"#
+    )
+}
+
+/// Run [`sweep_script`] on `exec`'s host off the caller's thread.
+pub fn sweep(exec: Exec) {
+    let spawned = thread::Builder::new()
+        .name("herdline-attach-sweep".into())
+        .spawn(move || match exec.run(sh(&sweep_script()), SHORT, OUTPUT) {
+            Ok(output) if output.exit_status == Some(0) => {}
+            Ok(output) => tracing::info!(exit = ?output.exit_status, "attachment sweep failed"),
+            Err(error) => tracing::info!(%error, "attachment sweep not run"),
+        });
+    if let Err(error) = spawned {
+        tracing::warn!(%error, "attachment sweep not started");
+    }
+}
+
 fn begin_script(name: &str, limit: u64) -> String {
     let name = shell_quote(name);
     let over = limit.saturating_add(1);
@@ -273,8 +304,7 @@ for tool in mktemp head wc cut find; do command -v "$tool" >/dev/null || exit {E
 mkdir -p "$root" || exit {EXIT_UNSAFE}
 [ -d "$root" ] && [ ! -L "$root" ] && [ -O "$root" ] || exit {EXIT_UNSAFE}
 chmod 700 "$root" || exit {EXIT_UNSAFE}
-find "$root" -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -rf {{}} +
-find "$root" -mindepth 2 -maxdepth 2 -name '*.part' -mmin +60 -exec sh -c 'rm -rf "${{1%/*}}"' _ {{}} \;
+{SWEEP}
 dir=$(mktemp -d "$root/XXXXXXXXXX") || exit {EXIT_UNSAFE}
 printf '@@dir %s\n' "$dir"
 set -C
@@ -524,6 +554,19 @@ pub fn cancel(id: i64) {
         });
     if let Err(error) = spawned {
         tracing::warn!(%error, "cancelled upload left for the next sweep");
+    }
+}
+
+/// [`cancel`] every upload over `exec`'s link: for a link that is going
+/// away, whose uploads' owners may never get to cancel them.
+pub fn cancel_link(exec: &Exec) {
+    let ids: Vec<i64> = uploads()
+        .iter()
+        .filter(|(_, staging)| staging.exec.same_link(exec))
+        .map(|(id, _)| *id)
+        .collect();
+    for id in ids {
+        cancel(id);
     }
 }
 

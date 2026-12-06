@@ -12,7 +12,7 @@ import androidx.compose.ui.unit.dp
  * The path data is copied from material-icons-extended (Icons.Filled.ChatBubble,
  * Icons.Filled.Terminal, Icons.Filled.Palette, Icons.Filled.VpnKey,
  * Icons.Filled.ContentCopy, Copyright The Android Open Source Project,
- * Apache-2.0), as AgentsIcon.kt does, so the app keeps only the core icons
+ * Apache-2.0), so the app keeps only the core icons
  * dependency.
  */
 

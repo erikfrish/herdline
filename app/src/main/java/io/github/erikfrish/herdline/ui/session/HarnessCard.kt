@@ -355,7 +355,7 @@ private val HeadBottom = HorizontalAlignmentLine(::max)
 /*
  * Material Symbols `schedule` (outlined), path data copied from
  * material-icons-extended (Icons.Outlined.Schedule, Copyright The Android
- * Open Source Project, Apache-2.0), as AgentsIcon.kt does, so the app keeps
+ * Open Source Project, Apache-2.0), as SymbolIcons.kt does, so the app keeps
  * only the core icons dependency.
  */
 private val ClockIcon: ImageVector by lazy {

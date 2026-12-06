@@ -1656,6 +1656,9 @@ impl Core {
 
     pub fn disconnect(&self) {
         self.shared.stop.store(true, Ordering::Release);
+        if let Ok(exec) = self.exec() {
+            attach::cancel_link(&exec);
+        }
         for (_, link) in lock(&self.shared.tsp).drain() {
             link.close();
         }

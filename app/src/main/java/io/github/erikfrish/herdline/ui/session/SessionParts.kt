@@ -380,26 +380,6 @@ internal fun SessionMenu(
     }
 }
 
-/** The header's one-tap way to what needs the user: the next agent asking, or the working ones. */
-@Composable
-internal fun AttentionChip(label: String, color: Color, tag: String, spokenLabel: String = label, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Row(
-        modifier
-            .height(36.dp)
-            .clip(CircleShape)
-            .background(color.copy(alpha = 0.2f))
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = spokenLabel }
-            .padding(horizontal = 12.dp)
-            .testTag(tag),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
-        Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
 /**
  * The session header's place (HEADER-COMPACT): the [tabName] on screen with a
  * ▾, then the link glyph and [PlaceLine] (host, marks, the desktop marker);

@@ -761,6 +761,7 @@ fn discovery_script(
     script.push_str(&format!(
         r#"printf '\n@@ingress\n'
 fail() {{ printf 'error %s\n' "$1"; exit 0; }}
+{MODE}
 x=${{XDG_RUNTIME_DIR:-}}
 [ -n "$x" ] || x={run_user}/$(id -u)
 case "$x" in
@@ -770,12 +771,12 @@ case "$x" in
 esac
 d=$x/{DIR_NAME}
 if [ ! -e "$d" ] && [ ! -L "$d" ]; then printf 'absent\n'; exit 0; fi
-[ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] && [ "$(stat -c %a "$d")" = 700 ] || fail dir
+[ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] && [ "$(mode "$d")" = 700 ] || fail dir
 set -- "$d"/*-{pid}.json
 if [ "$#" -eq 1 ] && [ ! -e "$1" ] && [ ! -L "$1" ]; then printf 'absent\n'; exit 0; fi
 [ "$#" -eq 1 ] || fail many
 c=$1
-[ -f "$c" ] && [ ! -L "$c" ] && [ -O "$c" ] && [ "$(stat -c %a "$c")" = 600 ] || fail sidecar
+[ -f "$c" ] && [ ! -L "$c" ] && [ -O "$c" ] && [ "$(mode "$c")" = 600 ] || fail sidecar
 n=$(wc -c < "$c") && [ "$n" -le {SIDECAR_MAX} ] || fail sidecar
 command -v socat >/dev/null || fail socat
 printf 'found %s\n' "$c"
@@ -1054,12 +1055,13 @@ fn exchange_script(endpoint: &Endpoint, id: &str, wait: Wait) -> String {
         r#"exec 2>/dev/null
 trap '' PIPE
 stale() {{ rm -rf "$t"; cat > /dev/null; printf '@@stale\n'; exit 0; }}
+{MODE}
 t=$(mktemp -d) || stale
 cat > "$t/line" || stale
 c={sidecar}; k={socket}
-[ -f "$c" ] && [ ! -L "$c" ] && [ -O "$c" ] && [ "$(stat -c %a "$c")" = 600 ] || stale
+[ -f "$c" ] && [ ! -L "$c" ] && [ -O "$c" ] && [ "$(mode "$c")" = 600 ] || stale
 [ "$(cat "$c"; printf x)" = {content} ] || stale
-[ -S "$k" ] && [ ! -L "$k" ] && [ -O "$k" ] && [ "$(stat -c %a "$k")" = 600 ] || stale
+[ -S "$k" ] && [ ! -L "$k" ] && [ -O "$k" ] && [ "$(mode "$k")" = 600 ] || stale
 mkfifo "$t/in" "$t/out" || stale
 printf '@@open\n'
 socat -T {idle} - UNIX-CONNECT:"$k" < "$t/in" > "$t/out" 2> "$t/err" &
@@ -1080,6 +1082,9 @@ printf '\n@@end %s\n' "$s"
         idle = wait.idle(),
     )
 }
+
+/// `mode FILE`: its permission bits in octal, by GNU `stat` or else BSD's.
+const MODE: &str = r#"mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }"#;
 
 fn parse_exchange(exit_status: Option<u32>, bytes: &[u8], id: &str) -> Exchange {
     let clean = exit_status == Some(0);

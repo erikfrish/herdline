@@ -3,7 +3,6 @@ package io.github.erikfrish.herdline.ui.chat.tsp
 import io.github.erikfrish.herdline.core.tsp.TspSpan
 import io.github.erikfrish.herdline.core.tsp.TspTone
 import io.github.erikfrish.herdline.core.tsp.spanStyle
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -104,8 +103,6 @@ fun TspText(text: String, colors: TspColors, modifier: Modifier = Modifier, styl
     Text(text, modifier, color = color, style = style.copy(fontFamily = if (mono) Mono else style.fontFamily), maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 
 internal fun monoStyle(size: TextUnit, line: TextUnit = TextUnit.Unspecified) = TextStyle(fontFamily = Mono, fontSize = size, lineHeight = line)
-
-internal val FullWidth = Modifier.fillMaxWidth()
 
 private val GLYPHS = mapOf(
     "copy" to "⧉", "edit" to "✎", "refresh" to "↻", "rewind" to "↺", "branch" to "⑂", "chev" to "⌄", "chev-down" to "⌄", "chev-right" to "›",

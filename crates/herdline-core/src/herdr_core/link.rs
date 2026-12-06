@@ -4,7 +4,7 @@
 //! forwards frames to the pump.
 
 use super::wire::{self, Frame, Kind};
-use crate::util::lock;
+use crate::util::{lock, sh};
 use crate::{Error, Result};
 use crossbeam_channel::Sender;
 use herdr_client::shell_quote;
@@ -75,7 +75,7 @@ pub fn command(session: &str) -> String {
     let script = format!(
         "p=$(command -v herdr-core) || p=$HOME/.local/bin/herdr-core; [ -x \"$p\" ] || {{ echo {NOT_INSTALLED:?}; exit 127; }}; {env}exec \"$p\" connect"
     );
-    format!("sh -c {}", shell_quote(&script))
+    sh(&script)
 }
 
 /// The writer half of the link, shared by the pump and the UI thread.

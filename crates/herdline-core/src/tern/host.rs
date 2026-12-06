@@ -67,7 +67,9 @@ const CAPTURE_LIMIT: usize = 2 << 20;
 pub(super) const NOT_INSTALLED: &str = "tern is not installed here";
 /// Prefix of the line the connect command prints before the event stream.
 pub(super) const HELLO: &str = "HERDLINE_TERN ";
-const MARK: &str = "@@HLTERN ";
+/// Starts each section of a multi-pane read, with a per-call nonce after it
+/// ([`marker`]) so a screen that prints this text cannot start one.
+const MARK: &str = "@@HLTERN-";
 /// The line that ends a process report and starts its foreground's environment.
 const ENV: &str = "@@HLENV";
 const BOOT: &str = "HLBOOT ";
@@ -78,6 +80,11 @@ const NOT_RUNNING: &str = "no Tern is running";
 /// `~/.local/bin`; and gives an SSH shell the runtime directory the daemon's
 /// default socket lives in.
 pub(crate) const FIND: &str = r#"t=${TERN_EXE:-}; [ -n "$t" ] && [ -x "$t" ] || t=$(command -v tern) || t=$HOME/.local/bin/tern; [ -x "$t" ] || { echo "tern is not installed here"; exit 127; }; [ -n "${XDG_RUNTIME_DIR:-}" ] || { [ -d "/run/user/$(id -u)" ] && export XDG_RUNTIME_DIR="/run/user/$(id -u)"; }"#;
+
+/// Sets `$s` to the daemon's socket as the CLI finds it: `$TERN_DAEMON_SOCKET`,
+/// else `tern/daemon.sock` in the runtime directory [`FIND`] gave the shell;
+/// empty when the host has neither. Every script that names the socket uses it.
+pub(crate) const SOCKET: &str = r#"s=${TERN_DAEMON_SOCKET:-}; [ -n "$s" ] || { [ -n "${XDG_RUNTIME_DIR:-}" ] && s=$XDG_RUNTIME_DIR/tern/daemon.sock; }"#;
 
 /// The events a change hint is taken from. A CLI call by this app makes
 /// `client_connected` and `client_left` only, which are left out.
@@ -104,7 +111,7 @@ fn text(output: &Output) -> String {
 /// restart changes) and the structure of every session with each pane's state.
 pub fn inspect(runner: &dyn Runner) -> Result<(String, Inspect)> {
     let command = script(&format!(
-        r#"s=${{TERN_DAEMON_SOCKET:-${{XDG_RUNTIME_DIR:-/run/user/$(id -u)}}/tern/daemon.sock}}; b=$(stat -c '%i.%Y' "$s" 2>/dev/null || stat -f '%i.%m' "$s" 2>/dev/null || echo none); printf '{BOOT}%s\n' "$b"; o=$("$t" inspect --json 2>/dev/null) && printf '%s\n' "$o" || {{ "$t" inspect --json 2>&1 >/dev/null; exit 1; }}"#
+        r#"{SOCKET}; b=$(stat -c '%i.%Y' "$s" 2>/dev/null || stat -f '%i.%m' "$s" 2>/dev/null || echo none); printf '{BOOT}%s\n' "$b"; o=$("$t" inspect --json 2>/dev/null) && printf '%s\n' "$o" || {{ "$t" inspect --json 2>&1 >/dev/null; exit 1; }}"#
     ));
     let output = runner.run(command, WAIT, INSPECT_LIMIT)?;
     let said = text(&output);
@@ -126,19 +133,23 @@ pub fn inspect(runner: &dyn Runner) -> Result<(String, Inspect)> {
             },
         );
     }
-    let (first, json) = said.split_once('\n').unwrap_or_default();
+    // Text before the boot line is the login shell's own (a `.bashrc` banner).
+    let from = if said.starts_with(BOOT) {
+        0
+    } else {
+        said.find(&format!("\n{BOOT}")).map_or(0, |at| at + 1)
+    };
+    let (first, json) = said[from..].split_once('\n').unwrap_or_default();
     let token = first.strip_prefix(BOOT).unwrap_or("none").trim().to_owned();
     let inspect = serde_json::from_str(json)
         .map_err(|error| Error::TernProtocol(format!("inspect is not readable: {error}")))?;
     Ok((token, inspect))
 }
 
-/// The daemon's socket on the host, as the CLI finds it (`$TERN_DAEMON_SOCKET`,
-/// else `$XDG_RUNTIME_DIR/tern/daemon.sock`); `None` unless it is a socket.
+/// The daemon's socket on the host, as the CLI finds it ([`SOCKET`]); `None`
+/// unless it is a socket.
 pub fn socket(runner: &dyn Runner) -> Result<Option<String>> {
-    let command = script(
-        r#"s=${TERN_DAEMON_SOCKET:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/tern/daemon.sock}; [ -S "$s" ] && printf '%s\n' "$s""#,
-    );
+    let command = script(&format!(r#"{SOCKET}; [ -S "$s" ] && printf '%s\n' "$s""#));
     let output = runner.run(command, WAIT, 4096)?;
     Ok((output.exit_status == Some(0))
         .then(|| text(&output).lines().last().map(str::to_owned))
@@ -151,13 +162,20 @@ pub(super) fn safe(id: &str) -> bool {
     !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// The sections of `ids` in output of the form `@@HLTERN <id>\n<body>…`.
-fn sections(output: &Output) -> HashMap<String, String> {
+/// This call's section marker: [`MARK`] and 16 random hex digits, then a space.
+fn marker() -> Result<String> {
+    let mut nonce = [0u8; 8];
+    getrandom::fill(&mut nonce).map_err(Error::Random)?;
+    Ok(format!("{MARK}{:016x} ", u64::from_be_bytes(nonce)))
+}
+
+/// The sections of output of the form `<mark><id>\n<body>…`.
+fn sections(output: &Output, mark: &str) -> HashMap<String, String> {
     let text = text(output);
     let mut out = HashMap::new();
     let mut current: Option<(String, String)> = None;
     for line in text.split_inclusive('\n') {
-        if let Some(rest) = line.strip_prefix(MARK) {
+        if let Some(rest) = line.strip_prefix(mark) {
             if let Some((id, body)) = current.take() {
                 out.insert(id, body);
             }
@@ -199,16 +217,17 @@ pub fn reports(
         .collect::<Vec<_>>()
         .join(" ");
     let names = model::SCREEN_ENV.join("|");
+    let mark = marker()?;
     // The foreground's pid is the last `"pid"` from its key on: one line of
     // pretty JSON, or the last on the one line of compact JSON (it comes last).
     let output = runner.run(
         script(&format!(
-            r#"for id in {list}; do printf '{MARK}%s\n' "$id"; j=$("$t" process "$id" --json 2>/dev/null); printf '%s\n' "$j"; p=$(printf '%s\n' "$j" | sed -n '/"foreground"/,/"pid"/s/.*"pid": *\([0-9][0-9]*\).*/\1/p' | tail -n 1); if [ -n "$p" ] && [ -r "/proc/$p/environ" ]; then printf '{ENV}\n'; tr '\0' '\n' < "/proc/$p/environ" | grep -E '^({names})=' ; fi; done"#
+            r#"for id in {list}; do printf '{mark}%s\n' "$id"; j=$("$t" process "$id" --json 2>/dev/null); printf '%s\n' "$j"; p=$(printf '%s\n' "$j" | sed -n '/"foreground"/,/"pid"/s/.*"pid": *\([0-9][0-9]*\).*/\1/p' | tail -n 1); if [ -n "$p" ] && [ -r "/proc/$p/environ" ]; then printf '{ENV}\n'; tr '\0' '\n' < "/proc/$p/environ" | grep -E '^({names})=' ; fi; done"#
         )),
         WAIT,
         INSPECT_LIMIT,
     )?;
-    let mut found = sections(&output);
+    let mut found = sections(&output, &mark);
     Ok(ids
         .into_iter()
         .map(|id| {
@@ -240,14 +259,15 @@ pub fn captures(runner: &dyn Runner, ids: &[String]) -> Result<HashMap<String, S
         .map(|id| id.as_str())
         .collect::<Vec<_>>()
         .join(" ");
+    let mark = marker()?;
     let output = runner.run(
         script(&format!(
-            r#"for id in {list}; do printf '{MARK}%s\n' "$id"; o=$("$t" capture "$id" --ansi 2>/dev/null); if [ -z "$(printf %s "$o" | tr -d ' \t\r\n')" ]; then o=$("$t" capture "$id" --surfaces 2>/dev/null); fi; printf '%s\n' "$o"; done"#
+            r#"for id in {list}; do printf '{mark}%s\n' "$id"; o=$("$t" capture "$id" --ansi 2>/dev/null); if [ -z "$(printf %s "$o" | tr -d ' \t\r\n')" ]; then o=$("$t" capture "$id" --surfaces 2>/dev/null); fi; printf '%s\n' "$o"; done"#
         )),
         WAIT,
         CAPTURE_LIMIT,
     )?;
-    Ok(sections(&output)
+    Ok(sections(&output, &mark)
         .into_iter()
         .map(|(id, body)| (id, body.trim_end_matches('\n').to_owned()))
         .collect())
@@ -268,6 +288,7 @@ pub fn readable_sessions(
     if claims.is_empty() {
         return Ok(HashSet::new());
     }
+    let mark = marker()?;
     let mut body = format!(
         "hl_resolver=$(cat <<'HERDLINE_RESOLVE'\n{}\nHERDLINE_RESOLVE\n)\nhome=$(realpath -- \"$HOME\") || exit 0\n",
         crate::transcript::RESOLVER
@@ -275,14 +296,14 @@ pub fn readable_sessions(
     for (at, (file, id, argv)) in claims.iter().enumerate() {
         let argv = serde_json::to_string(argv).unwrap_or_else(|_| "[]".to_owned());
         body.push_str(&format!(
-            "printf '%s\\n' \"$hl_resolver\" | python3 - --core-verify omp {} {} {} \"$home\" >/dev/null 2>&1; printf '{MARK}%s\\n%s\\n' {at} \"$?\"\n",
+            "printf '%s\\n' \"$hl_resolver\" | python3 - --core-verify omp {} {} {} \"$home\" >/dev/null 2>&1; printf '{mark}%s\\n%s\\n' {at} \"$?\"\n",
             shell_quote(file),
             shell_quote(id),
             shell_quote(&argv),
         ));
     }
     let output = runner.run(sh(&body), WAIT, INSPECT_LIMIT)?;
-    let found = sections(&output);
+    let found = sections(&output, &mark);
     Ok(claims
         .iter()
         .enumerate()
@@ -407,49 +428,91 @@ pub fn input_ops(events: &[ClientPaneInputEvent]) -> Vec<InputOp> {
     ops
 }
 
-/// The one shell command that sends `ops` to `pane`, in order. `--` ends
-/// the CLI's flags before text, so text that starts with a dash is typed.
-pub fn send_body(pane: &str, ops: &[InputOp]) -> String {
+/// What one command may carry: sshd hands the whole command to the login
+/// shell as one argument, which Linux caps at 128 KiB.
+const COMMAND_BUDGET: usize = 96 * 1024;
+/// The most of one text a `send` call carries, counted as it is once quoted
+/// for the call and again for the command around it (a `'` costs 13 bytes).
+const TEXT_PIECE: usize = 32 * 1024;
+
+/// The length of `text` once [`shell_quote`]d (a `'` becomes `'\''`).
+fn quoted_len(text: &str) -> usize {
+    text.len() + 3 * text.matches('\'').count() + 2
+}
+
+/// `text` cut at characters into pieces of at most [`TEXT_PIECE`] once quoted twice.
+fn pieces(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let (mut start, mut cost) = (0, 0);
+    for (at, c) in text.char_indices() {
+        let size = if c == '\'' { 13 } else { c.len_utf8() };
+        if cost + size > TEXT_PIECE && at > start {
+            out.push(&text[start..at]);
+            (start, cost) = (at, 0);
+        }
+        cost += size;
+    }
+    out.push(&text[start..]);
+    out
+}
+
+/// The shell commands that send `ops` to `pane`, in order: one, unless the
+/// text is too big for one exec argument. Text then goes in several `send`
+/// calls, so a paste past [`TEXT_PIECE`] reaches the program as consecutive
+/// pastes. `--` ends the CLI's flags before text, so text that starts with
+/// a dash is typed.
+pub fn send_bodies(pane: &str, ops: &[InputOp]) -> Vec<String> {
     let mut calls = Vec::new();
     for op in ops {
-        let call = match op {
-            InputOp::Keys(keys) => format!(
+        match op {
+            InputOp::Keys(keys) => calls.push(format!(
                 r#""$t" send {pane} keys {}"#,
                 keys.iter()
                     .map(|key| shell_quote(key))
                     .collect::<Vec<_>>()
                     .join(" ")
-            ),
-            InputOp::Text(text) => format!(r#""$t" send {pane} text -- {}"#, shell_quote(text)),
-            InputOp::Paste(text) => format!(r#""$t" send {pane} paste -- {}"#, shell_quote(text)),
+            )),
+            InputOp::Text(text) | InputOp::Paste(text) => {
+                let verb = if matches!(op, InputOp::Text(_)) { "text" } else { "paste" };
+                for piece in pieces(text) {
+                    calls.push(format!(r#""$t" send {pane} {verb} -- {}"#, shell_quote(piece)));
+                }
+            }
             InputOp::Mouse {
                 button,
                 column,
                 row,
-            } => format!(
+            } => calls.push(format!(
                 r#""$t" send {pane} mouse press {column} {row} --button {button} && "$t" send {pane} mouse release {column} {row} --button {button}"#
-            ),
-        };
-        calls.push(call);
+            )),
+        }
     }
     // In order, and no later step after one that failed.
-    calls.join(" && ")
+    let room = COMMAND_BUDGET - quoted_len(FIND) - 64;
+    let mut bodies: Vec<String> = Vec::new();
+    for call in calls {
+        match bodies.last_mut() {
+            Some(body) if quoted_len(body) + quoted_len(&call) + 4 <= room => {
+                body.push_str(" && ");
+                body.push_str(&call);
+            }
+            _ => bodies.push(call),
+        }
+    }
+    bodies
 }
 
 /// Send `ops` to `pane`: false when the pane's id is not one or the CLI refused.
+/// Nothing after a refused command is sent.
 pub fn send(runner: &dyn Runner, pane: &str, ops: &[InputOp]) -> Result<()> {
     if !safe(pane) {
         return Err(Error::InvalidRequest("pane id"));
     }
-    if ops.is_empty() {
-        return Ok(());
+    for body in send_bodies(pane, ops) {
+        let output = runner.run(format!("({}) 2>&1", script(&body)), WAIT, INSPECT_LIMIT)?;
+        failed(&output)?;
     }
-    let output = runner.run(
-        format!("({}) 2>&1", script(&send_body(pane, ops))),
-        WAIT,
-        INSPECT_LIMIT,
-    )?;
-    failed(&output)
+    Ok(())
 }
 
 /// An error naming what the CLI said, for a command that did not exit 0.

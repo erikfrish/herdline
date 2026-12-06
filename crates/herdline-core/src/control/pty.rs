@@ -22,8 +22,8 @@ use crate::composer::{
 };
 use crate::ssh::Exec;
 use crate::transcript::Entry;
-use crate::util::sh;
-use herdr_client::{HERDR_CANDIDATES, protocol::AgentStatus, shell_quote};
+use crate::util::{find_herdr_or_exit, sh};
+use herdr_client::{protocol::AgentStatus, shell_quote};
 use serde::Serialize;
 use std::time::Duration;
 
@@ -271,12 +271,8 @@ const SCREEN_ROOM: usize = 64 * 1024;
 pub fn read_screen(exec: &Exec, session: &str, pane: &str) -> Result<Vec<String>, Refusal> {
     let script = format!(
         r#"exec 2>/dev/null
-herdr=
-{HERDR_CANDIDATES}
-    if [ -n "$path" ] && [ -x "$path" ]; then herdr=$path; break; fi
-done
-[ -n "$herdr" ] || exit 4
-exec "$herdr" --session {session} pane read {pane} --source visible --format text </dev/null"#,
+{find}exec "$herdr" --session {session} pane read {pane} --source visible --format text </dev/null"#,
+        find = find_herdr_or_exit(4),
         session = shell_quote(session),
         pane = shell_quote(pane),
     );
@@ -310,12 +306,8 @@ fn press_script(session: &str, pane: &str, key: Key) -> String {
     let Key::Esc = key;
     format!(
         r#"exec 2>/dev/null
-herdr=
-{HERDR_CANDIDATES}
-    if [ -n "$path" ] && [ -x "$path" ]; then herdr=$path; break; fi
-done
-[ -n "$herdr" ] || exit 4
-exec "$herdr" --session {session} pane send-keys {pane} esc </dev/null"#,
+{find}exec "$herdr" --session {session} pane send-keys {pane} esc </dev/null"#,
+        find = find_herdr_or_exit(4),
         session = shell_quote(session),
         pane = shell_quote(pane),
     )

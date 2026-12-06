@@ -7,9 +7,9 @@
 //! the server reload it, unless the config already sets `pane_scrollbars`.
 //! Ported from Bellterm #39.
 
-use crate::util::sh;
+use crate::util::{find_herdr_or_exit, sh};
 use crate::{Result, ssh::Exec};
-use herdr_client::{HERDR_CANDIDATES, shell_quote};
+use herdr_client::shell_quote;
 use std::{thread, time::Duration};
 use toml_edit::{DocumentMut, Item, table, value};
 
@@ -89,12 +89,8 @@ fi
 cat > "$t" || exit 1
 mv -f "$t" "$r" || exit 1
 trap - EXIT
-{HERDR_CANDIDATES}
-    if [ -n "$path" ] && [ -x "$path" ]; then
-        exec "$path" --session {session} server reload-config </dev/null
-    fi
-done
-exit 1"#,
+{find}exec "$herdr" --session {session} server reload-config </dev/null"#,
+        find = find_herdr_or_exit(1),
         empty = cksum(b""),
         read_sum = shell_quote(read_sum),
         session = shell_quote(session),
