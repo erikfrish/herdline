@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10243,
-    "versionName": "0.6.189",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.189/herdline-0.6.189.apk",
-    "sha256": "f0c84b422f5d2533bbc783c839fbd883aa32cb4033b35330da80023de746c834",
-    "size": 30673866,
+    "versionCode": 10244,
+    "versionName": "0.6.190",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.190/herdline-0.6.190.apk",
+    "sha256": "d98bd0d3aff28f37ad734dc83bf9b7a198bd52c97dbb2975e792409e5b0beb3d",
+    "size": 30708978,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Chat is live: replies, tool rows and questions arrive in about 0.2 s instead of up to 4 s.\n- Steer works when omp's turn has ended but a background job keeps the pane busy; without the Chat hook, one line says why and offers Restart.\n- Each session keeps its own draft; no more \"Draft for … Open\" in other chats.\n- Approve or deny omp's tool approvals right in Chat; Stop while an approval waits denies it and ends the turn.\n- A stopped turn says \"Stopped\"; provider errors say \"Failed\", with retries folded into one line.\n- Background-job notices show as readable Notice rows.\n- Much lighter on battery: no redraws while idle and ~0% CPU in the background.\n- Faster start; Back on a session goes to Hosts.\n- New icon and a splash that matches the app.",
-      "zh": "- 聊天实时更新:回复、工具行和提问约 0.2 秒到达,而不是最多 4 秒。\n- 当 omp 的回合已结束但后台任务让窗格保持忙碌时,Steer 也能使用;未安装聊天钩子时,只显示一行原因并提供\"重启\"。\n- 每个会话保留自己的草稿;其他聊天中不再出现\"Draft for … Open\"。\n- 直接在聊天中批准或拒绝 omp 的工具审批;审批等待时按停止会拒绝它并结束回合。\n- 被停止的回合显示\"已停止\";提供方错误显示\"失败\",重试合并为一行。\n- 后台任务通知显示为可读的\"通知\"行。\n- 更省电:空闲时不再重绘,后台 CPU 约为 0%。\n- 启动更快;在会话中按返回会回到主机列表。\n- 新图标,启动画面与应用一致。"
+      "en": "- A message is never lost: every send answers within 15 s; unsent or unconfirmed bubbles survive reconnects and restarts, and Retry, Discard and Unlock always work.\n- Retry after the agent restarted sends in one tap; if the pane now runs another session, one tap sends it there.\n- Chat stays on your tab when its agent stops answering, instead of jumping to another tab.\n- After a link drop, Chat catches up within about 2 s; one calm \"Reconnecting\" line instead of a red banner.\n- Stop while an approval waits is faster; failure lines wait until omp's retries are over, and the run clock keeps counting through them.\n- Long drafts type faster; same-name tabs keep their name; landscape bubbles sit at the right edge.\n- Question forms show the intro above the first question.",
+      "zh": "- 消息绝不会丢失:每次发送在 15 秒内给出结果;未发送或未确认的气泡在重连和重启后仍保留,重试、丢弃和解锁始终可用。\n- 代理重启后,重试一次点按即可发送;如果窗格已运行另一个会话,一次点按即可发送到那里。\n- 代理停止响应时,聊天停留在当前标签页,不再跳到其他标签页。\n- 连接中断后,聊天约 2 秒内跟上;只显示一行平静的\"正在重新连接\",不再出现红色横幅。\n- 审批等待时停止更快;失败行会等到 omp 的重试结束,运行计时在重试期间持续计时。\n- 长草稿输入更流畅;同名标签页保留名称;横屏时气泡靠右显示。\n- 提问表单的引言显示在第一个问题上方。"
     }
   }
 }
