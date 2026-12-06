@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10244,
-    "versionName": "0.6.190",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.190/herdline-0.6.190.apk",
-    "sha256": "d98bd0d3aff28f37ad734dc83bf9b7a198bd52c97dbb2975e792409e5b0beb3d",
-    "size": 30708978,
+    "versionCode": 10245,
+    "versionName": "0.6.191",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.191/herdline-0.6.191.apk",
+    "sha256": "06c4d6bb3df4e505643186fa8de4636bcb04d97637df8c3de917657a8ec25c7b",
+    "size": 31122234,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- A message is never lost: every send answers within 15 s; unsent or unconfirmed bubbles survive reconnects and restarts, and Retry, Discard and Unlock always work.\n- Retry after the agent restarted sends in one tap; if the pane now runs another session, one tap sends it there.\n- Chat stays on your tab when its agent stops answering, instead of jumping to another tab.\n- After a link drop, Chat catches up within about 2 s; one calm \"Reconnecting\" line instead of a red banner.\n- Stop while an approval waits is faster; failure lines wait until omp's retries are over, and the run clock keeps counting through them.\n- Long drafts type faster; same-name tabs keep their name; landscape bubbles sit at the right edge.\n- Question forms show the intro above the first question.",
-      "zh": "- 消息绝不会丢失:每次发送在 15 秒内给出结果;未发送或未确认的气泡在重连和重启后仍保留,重试、丢弃和解锁始终可用。\n- 代理重启后,重试一次点按即可发送;如果窗格已运行另一个会话,一次点按即可发送到那里。\n- 代理停止响应时,聊天停留在当前标签页,不再跳到其他标签页。\n- 连接中断后,聊天约 2 秒内跟上;只显示一行平静的\"正在重新连接\",不再出现红色横幅。\n- 审批等待时停止更快;失败行会等到 omp 的重试结束,运行计时在重试期间持续计时。\n- 长草稿输入更流畅;同名标签页保留名称;横屏时气泡靠右显示。\n- 提问表单的引言显示在第一个问题上方。"
+      "en": "- omp replies stream live as they are written (needs the updated Chat hook; restart a running omp to pick it up).\n- Haptics with one consistent feel (Settings → Haptics); nothing buzzes while a reply streams.\n- Swipe anywhere between tabs: a card previews the next tab, \"Let go to open\", end pills when there's nothing further.\n- Chat feels alive: one shared working beat, replies land with a check, questions rise in and settle into their answer.\n- Stop answers with a ring; dead tabs close in one tap; the composer resizes smoothly; predictive back.\n- Chat opens instantly on the last saved page; answer approvals and simple questions right from the notification.\n- omp's swipe deck (booldeck, omp 19.4+) works in Chat, plus every other omp question type: pickers, selects, approvals with all scopes, extension prompts.",
+      "zh": "- omp 的回复在生成时实时显示(需要更新聊天钩子;正在运行的 omp 需重启后生效)。\n- 统一手感的触觉反馈(设置 → 触觉);回复流式输出时不振动。\n- 在任意位置滑动切换标签页:卡片预览下一个标签页,\"松开即打开\",到头时显示提示。\n- 聊天更有生气:统一的工作节拍,回复完成时显示对勾,提问升起并收拢为答案。\n- 停止以圆环反馈;已结束的标签页一键关闭;输入框平滑伸缩;预见式返回。\n- 聊天即时打开上次保存的页面;直接在通知中回答审批和简单问题。\n- 聊天支持 omp 的滑动卡片(booldeck,omp 19.4+)以及其他所有 omp 提问类型:选择器、下拉框、各种范围的审批、扩展提示。"
     }
   }
 }
