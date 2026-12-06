@@ -6,7 +6,9 @@ import io.github.erikfrish.herdline.core.TranscriptWatch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
 
@@ -104,23 +106,25 @@ class ChatPushTest {
     }
 
     @Test
-    fun a_run_on_screen_when_the_link_goes_says_reconnecting_from_then_until_it_is_back() {
+    fun the_link_going_says_reconnecting_from_then_until_it_is_back() {
         val running = LinkWatch().observe(true, AgentStatus.Working, 1_000)
         assertNull(running.reconnecting)
         // Down: the status read now is Unknown, the run shown before it is what counts; the clock starts at the loss.
         val down = running.observe(false, AgentStatus.Unknown, 5_000)
         assertEquals(5_000L, down.reconnecting)
+        assertTrue(down.running)
         assertEquals(5_000L, down.observe(false, AgentStatus.Unknown, 19_000).reconnecting)
         // Back: gone at once.
         assertNull(down.observe(true, AgentStatus.Working, 20_000).reconnecting)
     }
 
     @Test
-    fun an_idle_pane_or_one_never_seen_live_has_no_reconnecting_line() {
-        assertNull(LinkWatch().observe(true, AgentStatus.Idle, 0).observe(false, AgentStatus.Unknown, 5).reconnecting)
-        // A first connect that never got there is no loss.
+    fun an_idle_pane_says_reconnecting_without_a_run_and_a_first_connect_is_no_loss() {
+        val idle = LinkWatch().observe(true, AgentStatus.Idle, 0).observe(false, AgentStatus.Unknown, 5)
+        assertEquals(5L, idle.reconnecting)
+        assertFalse(idle.running)
         assertNull(LinkWatch().observe(false, AgentStatus.Unknown, 5).reconnecting)
         // Blocked on a question counts as a run.
-        assertEquals(5L, LinkWatch().observe(true, AgentStatus.Blocked, 0).observe(false, AgentStatus.Unknown, 5).reconnecting)
+        assertTrue(LinkWatch().observe(true, AgentStatus.Blocked, 0).observe(false, AgentStatus.Unknown, 5).running)
     }
 }

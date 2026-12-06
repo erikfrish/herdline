@@ -577,6 +577,10 @@ fun SessionScreen(
         modes.forget(node.id, node.session, shown.boot, ::sessionOf) { pane -> shown.agentIn(pane)?.agent }
     }
     val chatWanted = chatFor(chatPane)
+    // The pane read in Chat: Chat stays on it while its agent does not answer (suspended, say), on the same
+    // tab, instead of falling back to the desktop's pane, which can be another tab's (QA 0.6.190).
+    var chatHeldPane by remember { mutableStateOf<String?>(null) }
+    val heldChat = chatHeld(chatHeldPane, reading?.pane, view, chatWanted)
     val entryChatPending = entry?.chatPending == true || restoreProbe != null && probeChecked != restoreProbe
     val entryReady = live && (restoreRefused || sessionEntryReady(view, entry, chatWanted, entryChatPending, frameFocus))
     LaunchedEffect(connection, entry?.id, entryChatPending, chatWanted, live) {
@@ -611,8 +615,11 @@ fun SessionScreen(
     val terminalReady = ready && frameFocus != null && frameFocus == view?.focusedPane
     val retained = presented?.takeIf { saved -> !ready && (view == null || modeRun(saved.view.boot) == modeRun(view?.boot) &&
         view?.panes?.any { pane -> pane.id == saved.pane } == true && (entry == null || entry.id == saved.pane)) }
-    val chatMode = retained?.chat ?: if (closed) presented?.chat == true else ready && chatWanted
-    SideEffect { chatOnScreen.value = chatMode }
+    val chatMode = retained?.chat ?: if (closed) presented?.chat == true else ready && (chatWanted || heldChat)
+    SideEffect {
+        chatOnScreen.value = chatMode
+        chatHeldPane = nextChatHeld(chatHeldPane, reading?.pane, chatMode && !closed, ready)
+    }
     // How this session looked when it last settled (TargetStore.looked): the header, mode switch and key row are
     // drawn from the first frame of a launch or a reconnect from it, so nothing is revealed once the link is up.
     val look = checkpoint?.takeIf { it.title != null && (focusPane == null || focusPane == it.pane) }.takeIf { !ready && retained == null }
@@ -956,6 +963,7 @@ fun SessionScreen(
 
     /** Terminal on screen for [pane], the desktop's already; with [keyboard], its keyboard too. */
     fun showTerminal(pane: String?, keyboard: Boolean) {
+        chatHeldPane = null
         showChat(false, pane)
         if (keyboard) {
             rawKeys = true
@@ -987,7 +995,8 @@ fun SessionScreen(
     fun openTerminal(keyboard: Boolean = false) {
         if (!ready) return
         terminalFailed = null
-        val pane = chatPane
+        // A Chat held on its pane while the agent does not answer opens that pane's terminal, not the desktop's.
+        val pane = chatPane ?: reading?.pane?.takeIf { heldChat }
         if (!chatMode || pane == null) {
             terminalOpening = null
             showTerminal(pane, keyboard)
@@ -1663,7 +1672,8 @@ fun SessionScreen(
                             }
                         }
                         var stripUp by remember(stripSince) { mutableStateOf(false) }
-                        val stripShown = stripSince != null && outage.strip && (stripLost != null || restoring && (restoringLong || stripUp))
+                        // In Chat its own "Reconnecting" line is the one sign of the outage (B4): no banner beside it.
+                        val stripShown = !chatMode && stripSince != null && outage.strip && (stripLost != null || restoring && (restoringLong || stripUp))
                         SideEffect { if (stripShown) stripUp = true }
                         val stripNow = if (stripShown && stripSince != null) {
                             OutageWords(

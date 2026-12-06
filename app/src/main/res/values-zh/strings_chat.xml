@@ -63,6 +63,7 @@
     <string name="chat_outgoing_retry">重试</string>
     <string name="chat_outgoing_edit">编辑</string>
     <string name="chat_outgoing_discard">丢弃</string>
+    <string name="chat_outgoing_not_confirmed">未确认</string>
     <string name="chat_select_text">选择文字</string>
     <string name="chat_select_done">完成选择</string>
     <string name="chat_context_meter">%1$s · %2$s</string>

@@ -288,18 +288,39 @@ internal class ChatKept {
     // Made on the first image row: a pane that shows none never builds its caches.
     val media by lazy { ChatMedia() }
     private val rechecking = Mutex()
-    // The poll's reads and the re-checks', one at a time: a slow read never lands over a newer answer.
-    private val reading = Mutex()
+    // The poll's reads and the re-checks', one at a time per link ([transcript] names it: a bound
+    // `connection::transcript` is equal for one connection): a slow read never lands over a newer answer,
+    // and one stuck on a link that went never holds up the next link's reads, nor lands after them (B4).
+    private var readLink: Any? = null
+    private var reading = Mutex()
+    private var epoch = 0L
+
+    private fun lockFor(link: Any): Pair<Mutex, Long> = synchronized(this) {
+        if (link != readLink) {
+            readLink = link
+            reading = Mutex()
+            epoch++
+        }
+        reading to epoch
+    }
+
+    private fun current(at: Long): Boolean = synchronized(this) { at == epoch }
 
     /**
      * One read of [pane]'s next page through [transcript]
      * ([Connection.transcript]), the poll's and a re-check's alike; it
-     * records how it went.
+     * records how it went. A read a newer link overtook is dropped.
      */
-    suspend fun readNext(transcript: suspend (JSONObject) -> Result<TranscriptPage>, pane: String): Boolean = reading.withLock {
+    suspend fun readNext(transcript: suspend (JSONObject) -> Result<TranscriptPage>, pane: String): Boolean {
+        val (lock, at) = lockFor(transcript)
+        return lock.withLock { readNextLocked(transcript, pane, at) }
+    }
+
+    private suspend fun readNextLocked(transcript: suspend (JSONObject) -> Result<TranscriptPage>, pane: String, at: Long): Boolean {
         val known = history
-        val at = known?.let { TranscriptRead.After(it.end) } ?: TranscriptRead.Tail
-        val page = transcript(transcriptRequest(pane, known?.identity, at))
+        val after = known?.let { TranscriptRead.After(it.end) } ?: TranscriptRead.Tail
+        val page = transcript(transcriptRequest(pane, known?.identity, after))
+        if (!current(at)) return true
         page.onSuccess { read ->
             // Merged into whatever is current now: a load of older entries may have finished meanwhile.
             history = history?.merge(read, appended = true) ?: ChatHistory.of(read)
@@ -311,7 +332,7 @@ internal class ChatKept {
             }
             read.failed(error)
         }
-        page.isSuccess || read.pending
+        return page.isSuccess || read.pending
     }
 
     /**
@@ -321,7 +342,12 @@ internal class ChatKept {
      * shown, never merged, so no entry of another session joins the frozen
      * one; a failure keeps the frozen page and its Detached.
      */
-    suspend fun identify(transcript: suspend (JSONObject) -> Result<TranscriptPage>, pane: String): Result<TranscriptPage> = reading.withLock {
+    suspend fun identify(transcript: suspend (JSONObject) -> Result<TranscriptPage>, pane: String): Result<TranscriptPage> {
+        val (lock, _) = lockFor(transcript)
+        return lock.withLock { identifyLocked(transcript, pane) }
+    }
+
+    private suspend fun identifyLocked(transcript: suspend (JSONObject) -> Result<TranscriptPage>, pane: String): Result<TranscriptPage> {
         read.identifying = true
         try {
             val page = transcript(transcriptRequest(pane, null, TranscriptRead.Tail))
@@ -338,7 +364,7 @@ internal class ChatKept {
                     error is TranscriptDetached -> read.detached = error.detachment
                 }
             }
-            page
+            return page
         } finally {
             read.identifying = false
         }
@@ -459,8 +485,11 @@ private fun ChatContent(
     var serverChildren by remember { mutableStateOf<Pair<io.github.erikfrish.herdline.core.TranscriptIdentity, IngressChildren>?>(null) }
     val status = chatStatus(linkLive, pane, view?.agentIn(pane), serverRunning?.takeIf { it.first == history?.identity }?.second)
     val busy by rememberUpdatedState(status == AgentStatus.Working || status == AgentStatus.Blocked)
-    // B4: what this pane's Chat saw of the link, so a run on screen when it went says Reconnecting.
-    androidx.compose.runtime.SideEffect { kept.link = kept.link.observe(linkLive, status, System.currentTimeMillis()) }
+    // B4: what this pane's Chat saw of the link, so its loss says Reconnecting. The link alone, never a session
+    // that is not ready for another reason (a pane being read anew, a stopped agent): those are no outage.
+    androidx.compose.runtime.SideEffect {
+        kept.link = kept.link.observe(connected, if (linkLive) status else kept.link.liveStatus ?: status, System.currentTimeMillis())
+    }
     val reconnecting = kept.link.reconnecting
     // An omp-native pane's own live UI (model picker, completion, asks); nothing of Chat changes where the pane has none.
     val agent = rememberPaneAgentSession(connection, pane)
@@ -553,7 +582,8 @@ private fun ChatContent(
     // that stood while away (the cross-fade of the old frame into the new one).
     var returning by remember { mutableStateOf(false) }
     val resumed = remember { booleanArrayOf(false) }
-    LaunchedEffect(linkLive) {
+    // A new link (a reconnect) starts its own loop at once: its first read is immediate, whatever the old link still waits on.
+    LaunchedEffect(linkLive, connection) {
         if (!linkLive) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             returning = resumed[0]
@@ -578,7 +608,7 @@ private fun ChatContent(
     }
     // The host's watch of the file shown: each change reads it at once.
     val watched = history?.identity
-    LaunchedEffect(linkLive, watched) {
+    LaunchedEffect(linkLive, watched, connection) {
         push = false
         if (!linkLive || watched == null) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -1200,9 +1230,9 @@ private fun ChatContent(
                             }
                             LiveGap { NeedsInputRow(asking, colors, onTerminal, dialogProblem.takeUnless { noControl || readOnlyProbe }?.let { stringResource(hostErrorRes(it)) }, answerReason) }
                         }
-                        // B4: the run on screen when the link went stays one calm line until it is back.
+                        // B4: while the link is down Chat says so in this one calm line, until it is back.
                         reconnecting != null && !footerByEditor -> item(key = "reconnecting") {
-                            LiveGap { ReconnectingStrip(reconnecting, colors) }
+                            LiveGap { ReconnectingStrip(reconnecting, kept.link.running, colors) }
                         }
                         turnRuns(status) && !footerByEditor -> item(key = "working") {
                             Box((if (motion) Modifier.animateItem(fadeInSpec = tween(200, easing = EmphasizedDecelerate), placementSpec = glide(), fadeOutSpec = tween(150)) else Modifier).padding(top = ChatSpace.tool)) {

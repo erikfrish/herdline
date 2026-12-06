@@ -171,6 +171,8 @@ internal fun ComposerBand(
     onFieldFocus: (Boolean) -> Unit,
     /** The draft is held (unsettled): read-only, and shown so (R1). */
     locked: Boolean,
+    /** A tap on the lock line: Unlock's confirmation, so "Unlock to edit" is never words without a way. */
+    onUnlock: (() -> Unit)? = null,
     /** A delivery is on its way: the To-line says so instead of the agent's status (R9). */
     inFlight: Boolean,
     /** UR3's pickers: the menu offers them only while [attachReason] is null. */
@@ -441,6 +443,7 @@ internal fun ComposerBand(
                             Modifier
                                 .height(toLineDp)
                                 .padding(end = if (expand) EXPAND_TARGET.dp else 0.dp)
+                                .then(if (lockLine && onUnlock != null) Modifier.clickable(onClickLabel = stringResource(R.string.composer_unlock), onClick = onUnlock) else Modifier)
                                 .testTag("composer:to_row"),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {

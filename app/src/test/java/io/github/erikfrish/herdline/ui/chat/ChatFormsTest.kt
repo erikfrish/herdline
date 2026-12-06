@@ -81,5 +81,28 @@ class ChatFormsTest {
         assertEquals("", formData(gated, onA).getString("why"))
     }
 
+    @Test
+    fun `an intro sits above the first question and is never a step of its own`() {
+        // QA 0.6.190 f3: "Pick a store" was step 1 with only Next; the options came on step 2.
+        val choice = """{"kind":"choice","name":"store","label":[],"required":true,"multi":false,"select":false,"other":false,"options":[{"value":"redis","label":[{"text":"Redis"}],"checked":false,"disabled":false}]}"""
+        val intro = """{"title":[],"blocks":[{"kind":"text","heading":false,"spans":[{"text":"Pick a store"}]}]}"""
+        val question = """{"title":[{"text":"Session store"}],"blocks":[{"kind":"field","field":$choice}]}"""
+        val outro = """{"title":[],"blocks":[{"kind":"text","heading":false,"spans":[{"text":"Thanks"}]}]}"""
+        val form = ChatForm.parse(org.json.JSONObject("""{"sections":[$intro,$question,$outro],"fields":[$choice],"hidden":[]}"""))
+        val steps = stepSections(form.sections)
+        assertEquals(1, steps.size)
+        assertEquals("Session store", io.github.erikfrish.herdline.core.formText(steps.single().title))
+        assertEquals(
+            listOf("Pick a store", "store", "Thanks"),
+            steps.single().blocks.map {
+                when (it) {
+                    is io.github.erikfrish.herdline.core.FormBlock.Text -> io.github.erikfrish.herdline.core.formText(it.spans)
+                    is io.github.erikfrish.herdline.core.FormBlock.Field -> it.field.name
+                    else -> "?"
+                }
+            },
+        )
+    }
+
     private fun JSONArray.strings() = (0 until length()).map(::getString)
 }

@@ -17,7 +17,12 @@ class ReconnectTest {
         assertFalse(reconnectsByItself(Connection.State.Failed("no route")))
     }
 
-    @Test fun theWaitDoublesFromOneSecondAndStopsAtThirty() {
-        assertEquals(listOf(1_000L, 2_000L, 4_000L, 8_000L, 16_000L, 30_000L, 30_000L), (0..6).map(::reconnectDelayMs))
+    @Test fun aShortDropIsRetriedEveryTwoSecondsForHalfAMinuteThenTheWaitDoublesToThirty() {
+        val waits = (0..19).map(::reconnectDelayMs)
+        assertEquals(1_000L, waits.first())
+        // A link back within the first half minute is found within 2 s of it.
+        val quick = waits.takeWhile { it <= 2_000L }
+        assertTrue(quick.sum() >= 28_000L && quick.all { it <= 2_000L })
+        assertEquals(listOf(4_000L, 8_000L, 16_000L, 30_000L, 30_000L), waits.drop(quick.size))
     }
 }

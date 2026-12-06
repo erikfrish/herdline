@@ -542,6 +542,8 @@ private fun FormEditor(
     var touched by rememberSaveable(id) { mutableStateOf(listOf<String>()) }
     var declining by rememberSaveable(id) { mutableStateOf(false) }
     var step by rememberSaveable(id) { mutableIntStateOf(0) }
+    // An intro (a section with no question) sits above the next question, never a step of its own.
+    val form = remember(form) { form.copy(sections = stepSections(form.sections)) }
     val steps = form.sections.size.coerceAtLeast(1)
     val at = step.coerceIn(0, steps - 1)
     val closed = submitError == FORM_NOT_OPEN
@@ -595,6 +597,32 @@ private fun FormEditor(
         if (submitting && onCancel != null) Progress(if (declining) R.string.form_declining else R.string.form_answering, colors)
         if (!submitting && blocked != null) Blocked(blocked, colors)
     }
+}
+
+/**
+ * The form's steps: each section that asks something, with any section before it that only says
+ * something (an intro paragraph, a heading) on top of it; one after the last question joins that one.
+ * A section's title moved this way stays above its words, as a heading.
+ */
+internal fun stepSections(sections: List<io.github.erikfrish.herdline.core.FormSection>): List<io.github.erikfrish.herdline.core.FormSection> {
+    fun asks(section: io.github.erikfrish.herdline.core.FormSection) = section.blocks.any { it is FormBlock.Field }
+    val lastAsking = sections.indexOfLast(::asks)
+    if (lastAsking < 0) return sections
+    val out = mutableListOf<io.github.erikfrish.herdline.core.FormSection>()
+    var lead = emptyList<FormBlock>()
+    sections.forEachIndexed { index, section ->
+        when {
+            asks(section) -> {
+                out += section.copy(blocks = lead + section.blocks)
+                lead = emptyList()
+            }
+            else -> {
+                val words = (if (formText(section.title).isBlank()) emptyList() else listOf(FormBlock.Text(section.title, heading = true))) + section.blocks
+                if (index < lastAsking) lead = lead + words else out[out.lastIndex] = out.last().copy(blocks = out.last().blocks + words)
+            }
+        }
+    }
+    return out
 }
 
 /** One edit: the whole new draft, and the field it came from. */

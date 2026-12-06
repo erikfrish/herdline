@@ -41,6 +41,10 @@ internal class Outgoing(val id: Long, val text: String, val at: Long, val files:
     var onEdit by mutableStateOf<(() -> Unit)?>(null)
     /** An unconfirmed send the user lets go: its bubble goes, nothing is sent. */
     var onDiscard by mutableStateOf<(() -> Unit)?>(null)
+    /** The agent session (its session file) it was written for; null where none was bound. */
+    var session by mutableStateOf<String?>(null)
+    /** Its Retry would go to another session than [session]: the button then says so. */
+    var toNewSession by mutableStateOf(false)
 
     /** The host refused it: the bubble stays, with what the user can do about it. */
     fun failed(retry: (() -> Unit)?, edit: (() -> Unit)?) {
@@ -104,9 +108,43 @@ internal fun restoredBubbles(outbox: List<Outgoing>, pending: List<PendingSend>,
     pending.filter { send -> outbox.none { it.record == send.id } }.map { send ->
         Outgoing(nextId(), send.text, send.at, send.files, send.id).apply {
             phase = if (send.state == PendingState.Failed) OutgoingPhase.Failed else OutgoingPhase.Unconfirmed
+            session = send.session
         }
     }
 
 /** The ids of [pending] sends whose bubble [outbox] no longer holds: the history showed them, or they were taken back. */
 internal fun settledPending(outbox: List<Outgoing>, pending: List<PendingSend>): List<String> =
     pending.filter { send -> outbox.none { it.record == send.id } }.map { it.id }
+
+/**
+ * Whether [out]'s Retry goes to another session than it was written for: the pane runs [now], whatever
+ * the composer is bound to meanwhile (it may already follow the new session). Unknown either way: no.
+ */
+internal fun retriesToNewSession(out: Outgoing, now: String?): Boolean =
+    out.phase == OutgoingPhase.Failed && out.session != null && now != null && out.session != now
+
+/**
+ * The bubbles a fresh send of [text] takes the place of: the same text no answer confirmed, or refused.
+ * The user sends it again (after Unlock, say), so it is one message: the new request replaces them,
+ * never a ghost of the first beside it.
+ */
+internal fun replacedBy(outbox: List<Outgoing>, text: String): List<Outgoing> =
+    outbox.filter { (it.phase == OutgoingPhase.Unconfirmed || it.phase == OutgoingPhase.Failed) && it.text == text }
+
+/**
+ * A controller taking over the bubbles of its draft's [mine] sends: each gets this controller's
+ * actions ([failed] for a refused one, [unconfirmed] for one no answer confirmed), replacing any
+ * a closed controller left. A send still Sending has nobody left to answer it: not confirmed.
+ */
+internal fun takeOverBubbles(outbox: List<Outgoing>, mine: Set<String>, failed: (Outgoing) -> Unit, unconfirmed: (Outgoing) -> Unit) {
+    outbox.filter { it.record in mine }.forEach { out ->
+        when (out.phase) {
+            OutgoingPhase.Failed -> failed(out)
+            OutgoingPhase.Sending, OutgoingPhase.Unconfirmed -> {
+                out.phase = OutgoingPhase.Unconfirmed
+                unconfirmed(out)
+            }
+            OutgoingPhase.Sent -> {}
+        }
+    }
+}

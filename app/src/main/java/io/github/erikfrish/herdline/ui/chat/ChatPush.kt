@@ -75,8 +75,9 @@ internal fun runStart(kept: Long?, status: AgentStatus, sawIdle: Boolean, items:
 
 /**
  * What Chat saw of the link for one pane (B4): the agent's status the last time the link was live, and
- * since when it has been down. A run that was on screen when the link went stays one calm line,
- * "Reconnecting" with the time since ([reconnecting]), until the link is back; then it is gone at once.
+ * since when it has been down. While it is down Chat says so in one calm line, "Reconnecting" with the
+ * time since ([reconnecting]), and, when a run was on screen ([running]), that the agent keeps running on
+ * the host; it is the one sign of the outage in Chat, gone the moment the link is back.
  */
 internal data class LinkWatch(val liveStatus: AgentStatus? = null, val lostAt: Long? = null) {
     fun observe(live: Boolean, status: AgentStatus, now: Long): LinkWatch = when {
@@ -85,6 +86,9 @@ internal data class LinkWatch(val liveStatus: AgentStatus? = null, val lostAt: L
         else -> this
     }
 
-    /** When the link went under a running or blocked agent; null while live, or when no run was shown. */
-    val reconnecting: Long? get() = lostAt?.takeIf { liveStatus == AgentStatus.Working || liveStatus == AgentStatus.Blocked }
+    /** When the link went; null while live, or before Chat ever saw it live (a first connect is no loss). */
+    val reconnecting: Long? get() = lostAt
+
+    /** The agent was running or asking when the link went. */
+    val running: Boolean get() = liveStatus == AgentStatus.Working || liveStatus == AgentStatus.Blocked
 }

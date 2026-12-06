@@ -32,6 +32,28 @@ internal fun hooklessOmp(view: ShellView?, pane: String): Boolean =
 internal fun chatOpens(view: ShellView?, pane: String, boundBoot: String?): Boolean =
     chatReadable(view, pane) || boundBoot != null && boundBoot == view?.boot && hooklessOmp(view, pane)
 
+/**
+ * Whether Chat stays on [reading] although it would not open there now ([chatWanted] false): the user was
+ * reading it in Chat ([held]) and the pane is still there. Its agent stopped answering (suspended, a shell
+ * in the foreground between runs, a restart): Chat says so on the same tab, and never falls back to the
+ * desktop's pane, which can be another tab's. Only an explicit Terminal, another pane read or the pane
+ * closing ends it.
+ */
+internal fun chatHeld(held: String?, reading: String?, view: ShellView?, chatWanted: Boolean): Boolean =
+    !chatWanted && held != null && held == reading && view?.panes?.any { it.id == held } == true
+
+/**
+ * The pane Chat holds on from now on: the one read while Chat is on screen, kept while it stays the pane
+ * read, dropped once another pane is read (an explicit Terminal drops it where it is asked for). Unchanged
+ * until the screen is [ready], so a reconnect keeps it.
+ */
+internal fun nextChatHeld(held: String?, reading: String?, chatShown: Boolean, ready: Boolean): String? = when {
+    !ready -> held
+    chatShown -> reading
+    reading != held -> null
+    else -> held
+}
+
 /** How a Chat tap's identifying read of a hookless OMP went. */
 internal sealed interface ProbeOutcome {
     /** The host proved the pane's session: Chat opens read only. */

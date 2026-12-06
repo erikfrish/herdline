@@ -131,6 +131,30 @@ class ChatKeptTest {
         assertFalse(kept.read.pending)
     }
 
+    @Test
+    fun b4_a_read_stuck_on_a_link_that_went_never_holds_up_the_new_links_read_nor_lands_after_it() = runBlocking {
+        val kept = ChatKept()
+        val stuckStarted = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        // The old connection's read: its SSH session is gone and the host command waits out its timeout.
+        val oldLink: suspend (JSONObject) -> Result<TranscriptPage> = {
+            stuckStarted.complete(Unit)
+            release.await()
+            Result.failure(IOException("the command on the host did not finish in time"))
+        }
+        val stuck = async { kept.readNext(oldLink, "w1:p2") }
+        stuckStarted.await()
+        // The reconnected link reads at once, while the old link's read still hangs.
+        val newLink: suspend (JSONObject) -> Result<TranscriptPage> = { Result.success(page) }
+        assertEquals(true, withTimeoutOrNull(BASELINE_WAIT_MS) { kept.readNext(newLink, "w1:p2") })
+        assertNotNull(kept.history)
+        // The old read fails late and changes nothing: no stale strip over the fresh page.
+        release.complete(Unit)
+        stuck.await()
+        assertNull(kept.read.problem)
+        assertEquals(page.end, kept.history?.end)
+    }
+
     private companion object {
         const val BASELINE_WAIT_MS = 2_000L
     }

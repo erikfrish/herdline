@@ -34,6 +34,7 @@ import io.github.erikfrish.herdline.core.REASON_UNUSABLE
 import io.github.erikfrish.herdline.core.TranscriptBlock
 import io.github.erikfrish.herdline.core.TranscriptEntry
 import io.github.erikfrish.herdline.core.TranscriptIdentity
+import io.github.erikfrish.herdline.core.TranscriptPage
 import io.github.erikfrish.herdline.data.Draft
 import io.github.erikfrish.herdline.data.SentRecord
 import io.github.erikfrish.herdline.data.SentState
@@ -77,14 +78,53 @@ internal fun agentNamed(agent: String?, names: Set<String>): Boolean =
  * The draft's sent record once the endpoint answered [outcome]. A refusal,
  * or no endpoint (the pane route then records its own), gives [before]
  * back: nothing left. Accepted is settled, since OMP holds it durably;
- * uncertain keeps the id, so Check can ask OMP for exactly that request.
+ * uncertain keeps the id, so Check can ask OMP for exactly that request,
+ * and where the history ended at the tap ([historyFrom]), so the session
+ * file can say it once the process that might hold it is gone.
  */
-internal fun sentAfterIngress(outcome: IngressSend, before: SentRecord?, text: String, now: Long): SentRecord? =
+internal fun sentAfterIngress(outcome: IngressSend, before: SentRecord?, text: String, now: Long, historyFrom: Long? = null): SentRecord? =
     when (outcome) {
-        is IngressSend.Accepted -> SentRecord(text, ingressReceipt(outcome.id), true, SentState.Confirmed, now)
-        is IngressSend.Uncertain -> SentRecord(text, ingressReceipt(outcome.id), true, SentState.Uncertain, now)
+        is IngressSend.Accepted -> SentRecord(text, ingressReceipt(outcome.id), true, SentState.Confirmed, now, historyFrom = historyFrom)
+        is IngressSend.Uncertain -> SentRecord(text, ingressReceipt(outcome.id), true, SentState.Uncertain, now, historyFrom = historyFrom)
         is IngressSend.Refused, IngressSend.Absent -> before
     }
+
+/** What an endpoint send no answer confirmed comes to once the pane's agent is read again. */
+internal enum class UnconfirmedFate {
+    /** The instance it went to still runs: only its own record can tell (Check). */
+    Alive,
+
+    /** The session file shows it: delivered. */
+    Landed,
+
+    /** The process that might have held it is gone and its session never got it: not sent. */
+    NotSent,
+
+    /** Nothing reads the pane's agent, or its history could not be read: still unknown. */
+    Unknown,
+}
+
+/**
+ * The fate of [sent], sent to [bound], now that the pane runs [now]. Only the
+ * process it went to could still hold it in a queue: while that one runs it stays
+ * [UnconfirmedFate.Alive]. Once it is gone, what it took is in its session file or
+ * nowhere: the same session resumed is read from where the history ended at the tap
+ * ([page], read after [SentRecord.historyFrom]); another session in the pane never
+ * had it, so the send is to be made again there.
+ */
+internal fun unconfirmedFate(sent: SentRecord, bound: TranscriptIdentity?, now: TranscriptIdentity?, page: TranscriptPage?): UnconfirmedFate {
+    if (bound == null || now == null) return UnconfirmedFate.Unknown
+    if (now == bound) return UnconfirmedFate.Alive
+    if (now.path != bound.path) return UnconfirmedFate.NotSent
+    val from = sent.historyFrom ?: return UnconfirmedFate.Unknown
+    if (page == null || page.reset || page.identity != now || page.start > from) return UnconfirmedFate.Unknown
+    return when {
+        io.github.erikfrish.herdline.ui.chat.ptyTurnLanded(page, now, from, sent.text) -> UnconfirmedFate.Landed
+        // Only a read to the file's end can say it is not there.
+        page.end < page.size -> UnconfirmedFate.Unknown
+        else -> UnconfirmedFate.NotSent
+    }
+}
 
 /** What a Chat send's bubble, and the editor it left, do once the endpoint answered (see [bubbleAfter]). */
 internal enum class BubbleStep {

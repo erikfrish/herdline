@@ -103,8 +103,10 @@
     <string name="chat_image_too_large">Image too large to show here (over 20 MB).</string>
     <string name="chat_image_unsupported">Chat cannot show this image.</string>
     <string name="chat_image_unreadable">This image cannot be read safely.</string>
-    <!-- Under a sent bubble the session's history hasn't shown for a while; the composer's notice says what to do. -->
+    <!-- Under a sent bubble the agent took but the session's history hasn't shown for a while; the composer's notice says what to do. -->
     <string name="chat_outgoing_unconfirmed">Queued · sends after this step</string>
+    <!-- Under a send no answer confirmed: the agent may never have got it; nothing says it is queued. -->
+    <string name="chat_outgoing_not_confirmed">Not confirmed</string>
     <string name="chat_truncated">Shortened for chat; the terminal has the rest</string>
     <string name="chat_working">Working</string>
     <!-- B4: the run's line while the link is down; the clock beside it counts from the loss. -->

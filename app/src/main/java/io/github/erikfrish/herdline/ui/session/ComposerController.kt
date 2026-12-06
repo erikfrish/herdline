@@ -556,6 +556,8 @@ internal class ComposerController(
      * Check and Unlock still speak for exactly the text that may have landed.
      */
     private fun endpointSend(deliverAs: String, typeIn: () -> Unit, again: Outgoing? = null) {
+        // A closed controller's scope runs nothing: a bubble posted here would say "Sending…" for ever.
+        if (closed) return
         val target = composerTarget() ?: return
         val instance = target.instance ?: return
         val files = again?.files ?: draft.attachments
@@ -570,25 +572,29 @@ internal class ComposerController(
         sending = true
         now.onDeliveryStart()
         val outbox = now.outbox?.takeIf { now.reading }
-        val posted = outbox?.post(key.pane, text, files, record = id)
+        // Sent again (after Unlock, say): the new request takes the old bubble's place, never a ghost beside it.
+        val replaced = if (again == null) outbox?.of(key.pane)?.outbox?.let { io.github.erikfrish.herdline.ui.chat.replacedBy(it, text) }.orEmpty() else emptyList()
+        replaced.forEach { outbox?.unsend(key.pane, it) }
+        val gone = replaced.mapNotNull { it.record }
+        val posted = outbox?.post(key.pane, text, files, record = id)?.also { it.session = instance.path }
         // The bubble holds the send now: the editor empties at once and stays the user's.
         val left = if (posted != null && again == null) {
             value = TextFieldValue("")
             clearedText = text
             clearedAt = SystemClock.uptimeMillis()
-            draft.copy(text = "", selectionStart = 0, selectionEnd = 0, attachments = draft.attachments.filterNot { it.id in carried })
-        } else draft
+            draft.copy(text = "", selectionStart = 0, selectionEnd = 0, attachments = draft.attachments.filterNot { it.id in carried }, queued = draft.queued - gone.toSet()).withoutPending(gone)
+        } else draft.copy(queued = draft.queued - gone.toSet()).withoutPending(gone)
         if (posted != null) flight = id
         // As for the pane route: on disk before the request may leave, so a
         // restart before the answer reads back unconfirmed, with the id Check asks for.
         // The text and files this request carries are kept by its id with it: a
         // withdrawal restores exactly them, never the queue's display text (QA m43 C3).
         val historyEnd = outbox?.of(key.pane)?.history?.end
-        val record = SentRecord(text, ingressReceipt(id), true, SentState.Queued, System.currentTimeMillis())
+        val record = SentRecord(text, ingressReceipt(id), true, SentState.Queued, System.currentTimeMillis(), historyFrom = historyEnd)
         // Its bubble is kept with the draft until it is confirmed delivered: a reconnect, a restart
         // or a dead process shows it again (syncPending), never loses it.
         val queuedNow = left.copy(sent = record).queuedWith(id, text, files, after = historyEnd)
-        save(if (posted != null) queuedNow.withPending(PendingSend(id, text, files, posted.at, PendingState.Sending)) else queuedNow)
+        save(if (posted != null) queuedNow.withPending(PendingSend(id, text, files, posted.at, PendingState.Sending, session = instance.path)) else queuedNow)
         // On disk the text stays in the editor until the answer: a restart before it reads back held there, as before the tap.
         val ahead = if (posted != null && again == null) draft.copy(text = text, selectionStart = text.length, selectionEnd = text.length, attachments = draft.attachments + files) else draft
         scope.launch {
@@ -597,7 +603,7 @@ internal class ComposerController(
                 // is uncertain, with its id for Check; a late answer changes nothing it said.
                 scope.answeredWithin(SEND_DEADLINE_MS, IngressSend.Uncertain(id)) { via.ingressSend(target, id, text, staged, deliverAs) }
             }
-            val sent = sentAfterIngress(outcome, before, text, System.currentTimeMillis())
+            val sent = sentAfterIngress(outcome, before, text, System.currentTimeMillis(), historyFrom = historyEnd)
             if (outcome is IngressSend.Accepted) {
                 // OMP holds it: the text and its files leave the editor. Nothing
                 // was typed into the pane, so the terminal is not brought up.
@@ -636,7 +642,7 @@ internal class ComposerController(
                 BubbleStep.Doubt -> {
                     restore(text, files)
                     posted.phase = OutgoingPhase.Unconfirmed
-                    posted.onDiscard = { outbox.unsend(key.pane, posted) }
+                    posted.onDiscard = { discard(posted) }
                 }
                 null -> {}
             }
@@ -678,7 +684,8 @@ internal class ComposerController(
         when (retryRoute(binding, draft.instance, readInstance)) {
             RetryRoute.Send -> {}
             RetryRoute.Rebind -> rebind()
-            RetryRoute.AskNewSession -> {
+            // The bubble already said "Send to the new session": its one tap binds there and sends.
+            RetryRoute.AskNewSession -> if (out.toNewSession) rebind() else {
                 retryHeld = out
                 return
             }
@@ -693,6 +700,96 @@ internal class ComposerController(
         endpointSend(if (queueVerb) "queue" else "auto", { typeIn(submit = true) }, again = out)
     }
 
+    /**
+     * Whether each failed bubble's Retry would go to another session now: it then says "Send to the new
+     * session". Its own session decides, not only the composer's binding, which may already follow the new one.
+     */
+    fun markRetryRoutes() {
+        val memory = inputs.outbox?.takeIf { inputs.reading } ?: return
+        val asks = retryRoute(binding, draft.instance, readInstance) == RetryRoute.AskNewSession
+        val now = readInstance?.path
+        memory.of(key.pane).outbox.forEach {
+            if (it.phase == OutgoingPhase.Failed) it.toNewSession = asks || io.github.erikfrish.herdline.ui.chat.retriesToNewSession(it, now)
+        }
+    }
+
+    /**
+     * Discard on a send no answer confirmed: its bubble goes and nothing is sent. Where the draft is held
+     * for that very send, the hold goes too: the pane is released and the copy of the text the editor
+     * holds for it leaves, so the composer is free for the next message.
+     */
+    fun discard(out: Outgoing) {
+        inputs.outbox?.unsend(key.pane, out)
+        val id = out.record ?: return
+        val held = draft.sent?.takeIf { it.state == SentState.Uncertain && ingressId(it) == id }
+        if (held == null) return save(draft.withoutPending(listOf(id)))
+        connection.unlock(key.nodeId, key.session, key.pane)
+        checkUnknown = false
+        save(releasedFor(id, out.text, out.files.map { it.id }.toSet()).withoutPending(listOf(id)))
+    }
+
+    /** The draft once the send [id] no longer holds it: no record, out of the queue, and the editor's copy of [text] gone. */
+    private fun releasedFor(id: String, text: String, files: Set<String>): Draft {
+        val left = if (value.text == text) "" else value.text
+        if (left != value.text) value = TextFieldValue(left, TextRange(left.length))
+        return draft.copy(
+            sent = null,
+            text = left,
+            selectionStart = left.length,
+            selectionEnd = left.length,
+            attachments = if (left.isEmpty()) draft.attachments.filterNot { it.id in files } else draft.attachments,
+            queued = draft.queued - id,
+        )
+    }
+
+    private var settling = false
+
+    /**
+     * A send no answer confirmed, once the process it went to is gone ([unconfirmedFate]): the session
+     * file says whether it landed; if not, it was not sent, and its bubble offers Retry (or Send to the
+     * new session) at once. Nothing changes while that process still runs or nothing can be read.
+     */
+    fun settleUnconfirmed() {
+        val sent = draft.sent?.takeIf { it.state == SentState.Uncertain } ?: return
+        val id = ingressId(sent) ?: return
+        val bound = draft.instance ?: return
+        val now = readInstance ?: return
+        if (now == bound || settling) return
+        val from = sent.historyFrom
+        val via = connection
+        settling = true
+        scope.launch {
+            val page = if (now.path == bound.path && from != null) {
+                scope.answeredWithin(SEND_DEADLINE_MS, null) { via.transcript(transcriptRequest(key.pane, now, TranscriptRead.After(from))).getOrNull() }
+            } else null
+            settling = false
+            // Unlocked, discarded or replaced meanwhile: that stands.
+            if (draft.sent != sent) return@launch
+            when (unconfirmedFate(sent, bound, now, page)) {
+                UnconfirmedFate.Landed -> landed(sent)
+                UnconfirmedFate.NotSent -> notSent(sent, id)
+                UnconfirmedFate.Unknown -> checkUnknown = true
+                UnconfirmedFate.Alive -> {}
+            }
+        }
+    }
+
+    /** [sent] never reached an agent: the hold goes, and its bubble (if Chat shows one) says Not sent with Retry. */
+    private fun notSent(sent: SentRecord, id: String) {
+        connection.unlock(key.nodeId, key.session, key.pane)
+        checkUnknown = false
+        val carried = draft.pending.firstOrNull { it.id == id }
+        if (carried == null) {
+            // No bubble holds it: the text stays in the editor, free to send again.
+            save(draft.copy(sent = null, queued = draft.queued - id))
+            return
+        }
+        save(releasedFor(id, sent.text, carried.files.map { it.id }.toSet()).pendingAt(id, PendingState.Failed))
+        val memory = inputs.outbox?.takeIf { inputs.reading } ?: return
+        memory.of(key.pane).outbox.firstOrNull { it.record == id }?.let { failedBubble(it, canRetry = true) }
+        markRetryRoutes()
+    }
+
     /** A Retry held because another session runs in the pane now ([RetryRoute.AskNewSession]). */
     var retryHeld by mutableStateOf<Outgoing?>(null)
         private set
@@ -705,21 +802,30 @@ internal class ComposerController(
     }
 
     // The Chat memory this editor last showed the draft's pending sends in: a new one (a reconnect,
-    // a new daemon boot, a restart) gets them all back.
+    // a new daemon boot, a restart) gets them all back, and a new controller takes over the bubbles.
     private var pendingShownIn: ChatMemory? = null
 
     /**
      * The draft's sends not yet confirmed delivered and Chat's bubbles, kept as one: a memory made
      * anew shows every one again ([ChatMemory.restore]); in the same memory, a bubble gone (the
      * history showed it, or the user took it back or let it go) leaves the draft too.
+     *
+     * Chat's memory outlives this controller (it closes once Chat is left with nothing on its way), so
+     * on its first sync it takes over every bubble of the draft's: Retry, Edit and Discard then act
+     * here, never in a closed controller whose sends could not start (QA 0.6.190 N3a).
      */
     fun syncPending() {
         val memory = inputs.outbox?.takeIf { inputs.reading } ?: return
         if (pendingShownIn !== memory) {
             pendingShownIn = memory
-            memory.restore(key.pane, draft.pending).forEach { out ->
-                if (out.phase == OutgoingPhase.Failed) failedBubble(out, canRetry = true) else out.onDiscard = { memory.unsend(key.pane, out) }
-            }
+            memory.restore(key.pane, draft.pending)
+            io.github.erikfrish.herdline.ui.chat.takeOverBubbles(
+                memory.of(key.pane).outbox,
+                mine = draft.pending.map { it.id }.toSet() - setOfNotNull(flight),
+                failed = { failedBubble(it, canRetry = true) },
+                unconfirmed = { out -> out.onDiscard = { discard(out) } },
+            )
+            markRetryRoutes()
             return
         }
         // A send under way posts its bubble and records it in one step: nothing to settle meanwhile.
@@ -962,17 +1068,21 @@ internal class ComposerController(
     /**
      * Check on an uncertain endpoint send: OMP's own durable record for its
      * id. It sends nothing; only a stored accept or refusal settles the
-     * draft, and anything else leaves it held as it was.
+     * draft, and anything else leaves it held as it was. Once the process it
+     * went to is gone, its session file answers instead ([settleUnconfirmed]).
      */
     fun ingressCheck() {
         val sent = draft.sent ?: return
         val id = ingressId(sent) ?: return
+        val now = readInstance
+        if (sent.state == SentState.Uncertain && now != null && draft.instance != null && now != draft.instance) return settleUnconfirmed()
         val target = composerTarget()?.takeIf { it.instance != null } ?: return
         val via = connection
         checking = true
         checkUnknown = false
         scope.launch {
-            val found = ingressChecked(via.ingressStatus(target, id))
+            val read = scope.answeredWithin(SEND_DEADLINE_MS, null) { via.ingressStatus(target, id) }
+            val found = read?.let(::ingressChecked) ?: IngressCheck.Unknown
             checking = false
             // Unlocked or replaced while the host was asked: that stands.
             if (draft.sent != sent) return@launch

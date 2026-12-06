@@ -550,12 +550,15 @@ private fun OutgoingStatus(out: Outgoing, phase: OutgoingPhase, colors: ChatColo
             // No answer either way: said without a spinner; the composer's notice holds Check. It stays until
             // the history shows it or the user lets it go.
             OutgoingPhase.Unconfirmed -> Row(Modifier.testTag("chat:outgoing_unconfirmed"), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.chat_outgoing_unconfirmed), style = meta, modifier = Modifier.padding(end = 4.dp))
+                Text(stringResource(R.string.chat_outgoing_not_confirmed), style = meta, modifier = Modifier.padding(end = 4.dp))
                 out.onDiscard?.let { discard -> OutgoingAction(stringResource(R.string.chat_outgoing_discard), colors, "chat:outgoing_discard") { tick(); discard() } }
             }
             OutgoingPhase.Failed -> Row(Modifier.testTag("chat:outgoing_failed"), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.chat_outgoing_failed), style = ChatType.meta.copy(color = colors.err), modifier = Modifier.padding(end = 4.dp))
-                out.onRetry?.let { retry -> OutgoingAction(stringResource(R.string.chat_outgoing_retry), colors, "chat:outgoing_retry") { tick(); retry() } }
+                // Another session runs in the pane now: the one tap says where it goes.
+                out.onRetry?.let { retry ->
+                    OutgoingAction(stringResource(if (out.toNewSession) R.string.composer_send_new_session else R.string.chat_outgoing_retry), colors, "chat:outgoing_retry") { tick(); retry() }
+                }
                 out.onEdit?.let { edit -> OutgoingAction(stringResource(R.string.chat_outgoing_edit), colors, "chat:outgoing_edit") { tick(); edit() } }
             }
         }

@@ -330,7 +330,7 @@ data class Draft(
             JSONArray(
                 pending.map { p ->
                     JSONObject().put("id", p.id).put("text", p.text).put("files", JSONArray(p.files.map { it.toJson() }))
-                        .put("at", p.at).put("state", p.state.name)
+                        .put("at", p.at).put("state", p.state.name).put("session", p.session ?: JSONObject.NULL)
                 },
             ),
         )
@@ -394,8 +394,9 @@ data class Draft(
                             entry.optString("text"),
                             (0 until (files?.length() ?: 0)).mapNotNull { j -> files?.optJSONObject(j)?.let(DraftAttachment::fromJson) },
                             entry.optLong("at"),
+                            session = if (entry.has("session") && !entry.isNull("session")) entry.getString("session") else null,
                             // One still on its way when the app went never got its answer here.
-                            runCatching { PendingState.valueOf(entry.optString("state")) }.getOrDefault(PendingState.Unconfirmed)
+                            state = runCatching { PendingState.valueOf(entry.optString("state")) }.getOrDefault(PendingState.Unconfirmed)
                                 .let { s -> if (s == PendingState.Sending) PendingState.Unconfirmed else s },
                         )
                     }
@@ -411,8 +412,18 @@ const val QUEUED_FILES_KEPT = 16
 /** Where a Chat send not yet confirmed delivered stands, as its bubble says it. */
 enum class PendingState { Sending, Unconfirmed, Failed }
 
-/** A Chat send not yet confirmed delivered ([Draft.pending]): its own [id], its text and files, when it left. */
-data class PendingSend(val id: String, val text: String, val files: List<DraftAttachment>, val at: Long, val state: PendingState)
+/**
+ * A Chat send not yet confirmed delivered ([Draft.pending]): its own [id], its text and files, when it left,
+ * and the agent [session] (its session file) it was written for.
+ */
+data class PendingSend(
+    val id: String,
+    val text: String,
+    val files: List<DraftAttachment>,
+    val at: Long,
+    val state: PendingState,
+    val session: String? = null,
+)
 
 /**
  * What one queued send carried: its [text] as sent (null when not recorded) and its [files].

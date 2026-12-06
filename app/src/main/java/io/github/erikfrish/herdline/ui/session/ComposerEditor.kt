@@ -320,6 +320,12 @@ internal fun Editor(
     // draft once their bubble went (the history showed it, or the user took it back or let it go).
     val pendingBubbles = outbox?.takeIf { reading }?.of(key.pane)?.outbox
     LaunchedEffect(outbox, pendingBubbles?.size) { controller.syncPending() }
+    // The pane's agent read anew: a send held unconfirmed settles once the process it went to is gone,
+    // and each failed bubble's Retry says whether it would go to another session.
+    LaunchedEffect(readInstance, binding, pendingBubbles?.size) {
+        controller.settleUnconfirmed()
+        controller.markRetryRoutes()
+    }
     val keyboard = LocalSoftwareKeyboardController.current
 
     // In Chat the endpoint and its queue are read at the instance poll's
@@ -895,6 +901,7 @@ internal fun Editor(
         onFieldFocus = onFieldFocus,
         // In flight the draft is sending, not locked (QA HB2-w); held once it stays unconfirmed.
         locked = draft.unsettled && !waiting,
+        onUnlock = { unlockAsk = true },
         inFlight = waiting && !detached,
         namesPane = !reading,
         // While Chat's agent works, the empty slot is its Stop; typing turns it back into Send or Steer.
