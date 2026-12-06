@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10241,
-    "versionName": "0.6.187",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.187/herdline-0.6.187.apk",
-    "sha256": "90516d4df8ff37222c4fe16a535f88e8a8a88feac6ba7e82a331aae2f6733b22",
-    "size": 30452094,
+    "versionCode": 10243,
+    "versionName": "0.6.189",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.189/herdline-0.6.189.apk",
+    "sha256": "f0c84b422f5d2533bbc783c839fbd883aa32cb4033b35330da80023de746c834",
+    "size": 30673866,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against a sandboxed and the owner's idle Tern daemon, a sandboxed herdr-core and a mock agent; no live-host QA of the owner's sessions"
+      "reason": "Emulator-checked against a sandboxed herdr-core and a mock agent; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- Native omp (an omp drawing its own UI in Tern, or herdr-core's omp-native tab) opens as Chat only: no more empty Terminal view showing just \"omp\".\n- New tab → omp on a Tern host starts native omp; on herdr-core \"omp\" is the native one and \"omp (terminal)\" the classic one.\n- Each host in the side panel can have its own view: open the host's ⋮ menu → View. Hosts without their own view follow the default.",
-      "zh": "- 原生 omp（在 Tern 中自行绘制界面的 omp，或 herdr-core 的 omp-native 标签页）只以聊天方式打开，不再出现只显示“omp”的空终端视图。\n- 在 Tern 主机上新建标签页 → omp 会启动原生 omp；在 herdr-core 上“omp”为原生版本，“omp (terminal)”为经典版本。\n- 侧边栏中的每台主机都可以有自己的视图：打开主机的 ⋮ 菜单 → 视图。没有单独视图的主机沿用默认视图。"
+      "en": "- Chat is live: replies, tool rows and questions arrive in about 0.2 s instead of up to 4 s.\n- Steer works when omp's turn has ended but a background job keeps the pane busy; without the Chat hook, one line says why and offers Restart.\n- Each session keeps its own draft; no more \"Draft for … Open\" in other chats.\n- Approve or deny omp's tool approvals right in Chat; Stop while an approval waits denies it and ends the turn.\n- A stopped turn says \"Stopped\"; provider errors say \"Failed\", with retries folded into one line.\n- Background-job notices show as readable Notice rows.\n- Much lighter on battery: no redraws while idle and ~0% CPU in the background.\n- Faster start; Back on a session goes to Hosts.\n- New icon and a splash that matches the app.",
+      "zh": "- 聊天实时更新:回复、工具行和提问约 0.2 秒到达,而不是最多 4 秒。\n- 当 omp 的回合已结束但后台任务让窗格保持忙碌时,Steer 也能使用;未安装聊天钩子时,只显示一行原因并提供\"重启\"。\n- 每个会话保留自己的草稿;其他聊天中不再出现\"Draft for … Open\"。\n- 直接在聊天中批准或拒绝 omp 的工具审批;审批等待时按停止会拒绝它并结束回合。\n- 被停止的回合显示\"已停止\";提供方错误显示\"失败\",重试合并为一行。\n- 后台任务通知显示为可读的\"通知\"行。\n- 更省电:空闲时不再重绘,后台 CPU 约为 0%。\n- 启动更快;在会话中按返回会回到主机列表。\n- 新图标,启动画面与应用一致。"
     }
   }
 }
