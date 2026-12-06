@@ -11,6 +11,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
+import androidx.compose.animation.animateContentSize
+import io.github.erikfrish.herdline.ui.components.glide
+import io.github.erikfrish.herdline.ui.components.motionAllowed
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.MaterialTheme
@@ -134,9 +139,16 @@ fun Composer(
     val offers = { tabZoomed: Boolean? ->
         shortPaneOffers(tabZoomed, landscape, imeVisible, hideKeyboardReachesSend, portraitReachesSend)
     }
+    // D2: in Chat the composer grows and shrinks with Glide (a notice, chips, completions, more lines, a send
+    // emptying the field), so the history above rides its edge instead of jumping. Never while the keyboard
+    // moves (the inset animation already moves it) and never in Terminal, whose grid must see final heights only.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val imeSettled = WindowInsets.ime.getBottom(density) == WindowInsets.imeAnimationTarget.getBottom(density)
+    val grows = reading != null && imeSettled && motionAllowed()
     Column(
         modifier
             .fillMaxWidth()
+            .then(if (grows) Modifier.animateContentSize(glide()) else Modifier)
             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f))
             .padding(start = 12.dp, end = 12.dp, top = if (beforeInput == null) fit.outer.dp else 0.dp, bottom = fit.outer.dp)
             .testTag("composer"),

@@ -41,6 +41,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.erikfrish.herdline.ui.glass.GlassMenu
 import io.github.erikfrish.herdline.core.AskDialog
+import io.github.erikfrish.herdline.core.ChatDialog
+import io.github.erikfrish.herdline.ui.chat.ChatFormCard
+import io.github.erikfrish.herdline.ui.chat.FORM_INVALID
+import io.github.erikfrish.herdline.ui.chat.FORM_NOT_OPEN
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import org.json.JSONObject
 import io.github.erikfrish.herdline.core.AskDraft
 import io.github.erikfrish.herdline.core.AskQuestion
 import io.github.erikfrish.herdline.core.AskRefusal
@@ -98,6 +105,14 @@ internal fun denyOption(q: AskQuestion): String? =
  */
 @Composable
 fun OmpAskCard(asked: AskDialog, control: OmpControl, c: TspColors, modifier: Modifier = Modifier) {
+    asked.deck?.let { cards ->
+        io.github.erikfrish.herdline.ui.chat.OmpDeckCard(asked, cards, control, c.chat, modifier)
+        return
+    }
+    asked.native?.let { native ->
+        OmpNativeCard(asked, native, control, c, modifier)
+        return
+    }
     val dialog = remember(asked) { withoutApprovalDefaults(asked) }
     val drafts = remember(dialog.id) { mutableStateMapOf<String, AskDraft>() }
     var sending by remember(dialog.id) { mutableStateOf(false) }
@@ -180,7 +195,12 @@ fun OmpAskCard(asked: AskDialog, control: OmpControl, c: TspColors, modifier: Mo
         val q = dialog.questions.getOrNull(at)
         if (q != null) {
             val draft = drafts[q.id] ?: q.initial
-            QuestionView(q, draft, c, showHeader = n == 1) { drafts[q.id] = it; if (!uncertain) refused = null }
+            QuestionView(q, draft, c, showHeader = n == 1) { next ->
+                drafts[q.id] = next
+                if (!uncertain) refused = null
+                // One question, one pick: the pick is the answer (an approval still waits for its Submit).
+                if (oneTap(dialog) && !next.otherOn && next.selected.isNotEmpty() && !sending && !uncertain) OmpAsk.answers(dialog, drafts)?.let(::submit)
+            }
             if (noteOpen || draft.note.isNotEmpty()) {
                 OutlinedTextField(
                     value = draft.note, onValueChange = { drafts[q.id] = draft.copy(note = it) }, modifier = Modifier.fillMaxWidth().testTag("ask:note"),
@@ -219,7 +239,7 @@ fun OmpAskCard(asked: AskDialog, control: OmpControl, c: TspColors, modifier: Mo
                 ChatButton({ step = at + 1 }, chat, Modifier.testTag("ask:next"), ChatButtonKind.Primary, enabled = OmpAsk.stepProblem(dialog, drafts, at) == null) {
                     ChatButtonText(stringResource(R.string.ask_next))
                 }
-            } else {
+            } else if (q == null || !oneTap(dialog) || drafts[q.id]?.otherOn == true || refused != null) {
                 ChatButton(
                     onClick = { OmpAsk.answers(dialog, drafts)?.let(::submit) },
                     colors = chat, modifier = Modifier.testTag("ask:submit"), kind = ChatButtonKind.Primary,
@@ -266,14 +286,16 @@ private fun QuestionView(q: AskQuestion, draft: AskDraft, c: TspColors, showHead
         }
         if (q.isText) {
             OutlinedTextField(
-                value = draft.text, onValueChange = { change(draft.copy(text = it)) }, modifier = Modifier.fillMaxWidth(),
-                singleLine = q.text != "textarea", textStyle = MaterialTheme.typography.bodyMedium,
+                value = draft.text, onValueChange = { change(draft.copy(text = it)) }, modifier = Modifier.fillMaxWidth().testTag("ask:text"),
+                singleLine = q.text != "textarea", minLines = if (q.text == "textarea") 3 else 1, textStyle = MaterialTheme.typography.bodyMedium,
                 keyboardOptions = KeyboardOptions(keyboardType = when (q.text) {
                     "number", "integer", "range" -> KeyboardType.Number
                     "email" -> KeyboardType.Email
                     "url" -> KeyboardType.Uri
+                    "password" -> KeyboardType.Password
                     else -> KeyboardType.Text
                 }),
+                visualTransformation = if (q.text == "password") PasswordVisualTransformation() else VisualTransformation.None,
             )
             return@Column
         }
@@ -299,4 +321,55 @@ private fun QuestionView(q: AskQuestion, draft: AskDraft, c: TspColors, showHead
             }
         }
     }
+}
+
+/** A dialog of one single-choice question that is no approval: a tap on an option answers it. */
+internal fun oneTap(dialog: AskDialog): Boolean =
+    dialog.questions.singleOrNull()?.let { q -> !q.isText && !q.multi && q.card == null && !isApproval(q) } == true
+
+/** The host's refusal of an answer to a listed OMP dialog, in the words of the form card's results. */
+internal fun nativeRefusal(reason: String): String = when (reason) {
+    "gone" -> FORM_NOT_OPEN
+    "bad_answer" -> FORM_INVALID
+    else -> reason
+}
+
+/**
+ * A dialog the host lists as OMP does (a form as OMP parsed it, a tool approval): drawn by the form and
+ * approval cards and answered in OMP's own shape. A declinable one (an MCP elicitation) declines; any
+ * other closes as Esc does in the terminal, where the host can.
+ */
+@Composable
+private fun OmpNativeCard(asked: AskDialog, native: ChatDialog, control: OmpControl, c: TspColors, modifier: Modifier) {
+    var submitting by remember(asked.id) { mutableStateOf(false) }
+    var error by remember(asked.id) { mutableStateOf<String?>(null) }
+    val canCancel by control.canCancelAsk.collectAsState()
+    val scope = rememberCoroutineScope()
+    fun answer(body: JSONObject) {
+        submitting = true
+        error = null
+        scope.launch {
+            error = control.answer(asked.id, OmpAsk.nativeAnswers(body))?.let(::nativeRefusal)
+            submitting = false
+            control.refreshDialogs()
+        }
+    }
+    val onCancel: (() -> Unit)? = when {
+        native.raw.optBoolean("declinable") -> { { answer(JSONObject().put("decline", true)) } }
+        canCancel && native.kind != "approve" -> {
+            {
+                submitting = true
+                scope.launch {
+                    error = control.cancelAsk(asked.id)?.takeIf { it != "gone" }?.let(::nativeRefusal)
+                    submitting = false
+                    control.refreshDialogs()
+                }
+            }
+        }
+        else -> null
+    }
+    ChatFormCard(
+        native, c.chat, submitting, error, onSubmit = { body, _ -> answer(body) }, modifier = modifier.testTag("ask:native"),
+        onCancel = onCancel, deadline = asked.timeout?.let { t -> asked.at?.plus(t) },
+    )
 }

@@ -14,6 +14,13 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import io.github.erikfrish.herdline.ui.components.glide
+import io.github.erikfrish.herdline.ui.components.motionAllowed
+import kotlinx.coroutines.launch
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -459,7 +466,25 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
     // Back pops a page; on the session it goes to the Hosts list, then the root, where Back leaves the app (rootBack).
     // Declared before the drawer's own, which so takes Back first while the drawer is open; a screen's own handlers outrank both.
     val back = rootBack(stack, showSession, drawerOpen = drawer.currentValue == DrawerValue.Open)
-    BackHandler(enabled = back != null) { back?.let(::replace) }
+    // B6: Back follows the finger. While the gesture runs the page shrinks toward 0.92 and leans 8 dp the
+    // way the finger goes; a release goes back, a cancel springs the page home with Glide.
+    val backPull = remember { Animatable(0f) }
+    var backFromLeft by remember { mutableStateOf(true) }
+    val backScope = rememberCoroutineScope()
+    val backMotion = motionAllowed()
+    PredictiveBackHandler(enabled = back != null) { events ->
+        try {
+            events.collect { e ->
+                backFromLeft = e.swipeEdge == BackEventCompat.EDGE_LEFT
+                if (backMotion) backPull.snapTo(e.progress)
+            }
+            backPull.snapTo(0f)
+            back?.let(::replace)
+        } catch (cancel: kotlin.coroutines.cancellation.CancellationException) {
+            backScope.launch { backPull.animateTo(0f, glide()) }
+            throw cancel
+        }
+    }
     BackHandler(enabled = drawer.currentValue == DrawerValue.Open) { closeDrawer() }
 
     @Composable
@@ -556,14 +581,33 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
                 onEnd = { velocity -> drawerFollow.end(velocity / density.density) },
             ),
         ) {
+            // B6: no wait before a page shows. A push comes 24 dp from the end over 200 ms while the old page
+            // fades in 150; a pop is its mirror in 150 ms. Motion off cuts.
+            val pageMotion = motionAllowed()
+            val lastStack = remember { mutableStateOf(stack) }
+            val pops = pagePops(lastStack.value, stack)
+            androidx.compose.runtime.SideEffect { lastStack.value = stack }
+            val travel = with(density) { 24.dp.roundToPx() } * if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
             AnimatedContent(
                 targetState = route,
                 transitionSpec = {
-                    (fadeIn(tween(220, delayMillis = 40)) + scaleIn(tween(260), initialScale = 0.97f)) togetherWith
-                        (fadeOut(tween(160)) + scaleOut(tween(200), targetScale = 1.02f))
+                    when {
+                        !pageMotion -> fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                        pops -> (fadeIn(tween(150)) + slideInHorizontally(tween(150)) { -travel }) togetherWith
+                            (fadeOut(tween(150)) + slideOutHorizontally(tween(150)) { travel })
+                        else -> (fadeIn(tween(200)) + slideInHorizontally(tween(200)) { travel }) togetherWith
+                            (fadeOut(tween(150)) + slideOutHorizontally(tween(150)) { -travel })
+                    }
                 },
                 label = "screen",
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    val p = backPull.value
+                    if (p == 0f) return@graphicsLayer
+                    val s = 1f - 0.08f * p
+                    scaleX = s
+                    scaleY = s
+                    translationX = 8.dp.toPx() * p * if (backFromLeft) 1f else -1f
+                },
             ) { target ->
                 saved.SaveableStateProvider(if (target == MAIN) "main:$here" else target) {
                     CompositionLocalProvider(LocalWindowClass provides windowClass) { Screen(target) }

@@ -5,8 +5,6 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContextWrapper
-import android.os.Build
-import android.view.HapticFeedbackConstants
 import android.view.Window
 import android.view.WindowManager
 import android.widget.Toast
@@ -83,16 +81,18 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.platform.LocalHapticFeedback
+import io.github.erikfrish.herdline.ui.components.Haptic
+import io.github.erikfrish.herdline.ui.components.haptic
+import io.github.erikfrish.herdline.ui.components.rememberHaptics
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -147,10 +147,6 @@ import kotlinx.coroutines.launch
 /** How much of a failed install or update the state card shows. */
 private const val SETUP_OUTPUT_LINES = 40
 
-/** REJECT, the closest haptic to a bell, exists from API 30; older devices get a long press. */
-internal val BellHaptic =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
-
 /**
  * When the terminal says typed input was not sent: every refusal buzzes, but the "Not sent" note shows only on
  * the first refusal of a streak (held-down typing would stack them) and again only after an input was accepted;
@@ -202,9 +198,9 @@ internal fun terminalListener(
     /** The latest "not sent" note, replaced by the next so they never queue up. */
     private var refusedNote: Toast? = null
 
-    /** Typed text or a paste the core did not take: a buzz each time, and the note when [RefusalNotes] says. */
+    /** Typed text or a paste the core did not take: [Haptic.Failed] each time, and the note when [RefusalNotes] says. */
     private fun refused(note: Boolean) {
-        view.performHapticFeedback(BellHaptic)
+        view.haptic(Haptic.Failed)
         if (!note) return
         refusedNote?.cancel()
         refusedNote = Toast.makeText(view.context, R.string.terminal_input_not_sent, Toast.LENGTH_SHORT).also { it.show() }
@@ -237,7 +233,10 @@ internal fun terminalListener(
     override fun onKey(keyCode: Int, metaState: Int, unicode: Int, repeat: Boolean): Boolean {
         if (!ready()) return false
         onUsed()
-        return connection.key(pane(), keyCode, metaState, unicode, repeat)
+        val sent = connection.key(pane(), keyCode, metaState, unicode, repeat)
+        // A key with a character falls back to typed text, which answers for itself; a held key buzzes once.
+        if (!sent && unicode == 0 && !repeat) view.haptic(Haptic.Failed)
+        return sent
     }
 
     override fun onText(text: String) {
@@ -259,6 +258,7 @@ internal fun terminalListener(
         if (text.isNotEmpty()) {
             view.context.getSystemService(ClipboardManager::class.java)
                 .setPrimaryClip(ClipData.newPlainText("Herdline", text))
+            view.haptic(Haptic.Tick)
         }
     }
 
@@ -271,7 +271,7 @@ internal fun terminalListener(
     }
 
     override fun onFontSize(sp: Float) {
-        app.settings.update { it.copy(fontSize = sp.coerceIn(8f, 24f)) }
+        app.settings.update { it.copy(fontSize = sp.coerceIn(TerminalView.MIN_FONT_SP, TerminalView.MAX_FONT_SP)) }
     }
 
     override fun onModifiersConsumed() = onLatchCleared(0)
@@ -422,7 +422,7 @@ internal fun PlaceButton(
     /** The ▾ that says a tap opens the tabs; off beside an open sidebar, which is already the switcher. */
     chevron: Boolean = true,
 ) {
-    val haptics = LocalHapticFeedback.current
+    val haptics = rememberHaptics()
     var menu by remember { mutableStateOf(false) }
     val canMenu = onRename != null && onClose != null
     Box(
@@ -434,7 +434,7 @@ internal fun PlaceButton(
                 onClick = onClick,
                 onLongClick = if (canMenu) {
                     {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        haptics.hold()
                         menu = true
                     }
                 } else null,
@@ -527,7 +527,10 @@ internal fun ModeSwitch(chat: Boolean, chatAvailable: Boolean, onMode: (Boolean)
             }
         }
     }
+    val tick = io.github.erikfrish.herdline.ui.components.rememberTick()
     val pick = { toChat: Boolean ->
+        // A tick only for a real change: tapping the mode already shown is silent (A3).
+        if (selectionChanged(chat, toChat)) tick()
         tappedTo.value = toChat
         onMode(toChat)
     }
@@ -731,7 +734,23 @@ internal fun StateCard(
     onHostJob: (HostJob) -> Unit,
     backend: Backend?,
     onLeave: () -> Unit,
+    /** J1: an attempt the user's tap started runs: the action says "Reconnecting…" with a turning arc and takes no tap. */
+    waiting: Boolean = false,
+    /** Each increase shakes the card: the tapped attempt failed, and the card now says why. */
+    shakes: Int = 0,
 ) {
+    val allowed = motionAllowed()
+    val shake = remember { Animatable(0f) }
+    LaunchedEffect(shakes) {
+        if (shakes == 0 || !allowed) return@LaunchedEffect
+        shake.animateTo(0f, androidx.compose.animation.core.keyframes {
+            durationMillis = 240
+            0f at 0
+            8f at 60
+            -8f at 120
+            4f at 180
+        })
+    }
     val core = backend == Backend.HerdrCore
     val tern = backend == Backend.Tern
     val (title, body) = when (state) {
@@ -793,6 +812,7 @@ internal fun StateCard(
     ) {
         Column(
             Modifier
+                .graphicsLayer { translationX = shake.value.dp.toPx() }
                 .widthIn(max = 460.dp)
                 .fillMaxWidth()
                 .shadow(1.dp, GroupShape)
@@ -845,13 +865,25 @@ internal fun StateCard(
                     }
                     else -> stringResource(R.string.reconnect) to onRetry
                 }
-                GlassButton(
-                    label,
-                    onClick = action,
-                    primary = hostAction == null,
-                    accent = if (warning) MaterialTheme.colorScheme.error else accent,
-                    modifier = Modifier.weight(1.4f).testTag("session:primary_action"),
-                )
+                Box(Modifier.weight(1.4f), contentAlignment = Alignment.CenterStart) {
+                    GlassButton(
+                        if (waiting) stringResource(R.string.reconnect_waiting) else label,
+                        onClick = { if (!waiting) action() },
+                        primary = hostAction == null,
+                        accent = if (warning) MaterialTheme.colorScheme.error else accent,
+                        modifier = Modifier.fillMaxWidth().testTag("session:primary_action"),
+                    )
+                    if (waiting) {
+                        val ink = if (hostAction == null) Color.White else MaterialTheme.colorScheme.onSurface
+                        val arc = Modifier.padding(start = 14.dp).size(16.dp).testTag("session:reconnect_waiting")
+                        // Still form under reduced motion: the same arc, not turning.
+                        if (allowed) {
+                            androidx.compose.material3.CircularProgressIndicator(arc, color = ink, strokeWidth = 2.dp)
+                        } else {
+                            androidx.compose.material3.CircularProgressIndicator(progress = { 0.75f }, modifier = arc, color = ink, strokeWidth = 2.dp)
+                        }
+                    }
+                }
             }
         }
     }

@@ -26,7 +26,22 @@
     <string name="tab_strip_show">Show</string>
     <string name="tab_strip_hide">Hide</string>
     <string name="tab_strip_help">A row of tabs under the session header. Hidden, switch tabs from the title or by swiping the header.</string>
-    <string name="header_gestures_help">Swipe sideways on Chat, the terminal, the bottom bar or the title to change tabs; turning this off turns them all off. Swipe right from just inside the left edge, or tap ☰, for the drawer. On the title, swipe down for Tabs (the sidebar on wide layouts), or up to hide the keyboard. Tabs stop at workspace ends.</string>
+    <string name="header_gestures_help">Swipe sideways anywhere on Chat, the terminal, the bottom bar or the title to change tabs: a card shows the tab you would open, and letting go once it says so opens it. Turning this off turns them all off. The screen\'s edges stay Back\'s. Swipe right from just inside the left edge, or tap ☰, for the drawer. On the title, swipe down for Tabs (the sidebar on wide layouts), or up to hide the keyboard. Tabs stop at workspace ends.</string>
+    <string name="haptics_toggle">Haptics</string>
+    <string name="haptics_help">Light ticks and buzzes for taps, swipes, sends and answers, and when a question arrives. Follows Android touch feedback. The terminal bell has its own switch.</string>
+    <string name="tab_swipe_next">Next tab</string>
+    <string name="tab_swipe_previous">Previous tab</string>
+    <string name="tab_swipe_open">Let go to open</string>
+    <!-- The peek card's place in the workspace's tabs: "2 of 5". -->
+    <string name="tab_swipe_position">%1$d of %2$d</string>
+    <string name="tab_swipe_no_previous">No previous tab</string>
+    <string name="tab_swipe_caught_up">All caught up</string>
+    <!-- The end of the tabs while other tabs' agents still work; %1$d is how many. -->
+    <string name="tab_swipe_caught_up_working">All caught up · %1$d working</string>
+    <!-- The peek card's status line: the status, then how long it has been in it ("Working · 4m"). -->
+    <string name="tab_swipe_since">%1$s · %2$s</string>
+    <!-- What TalkBack says after Next tab / Previous tab: the tab's title and "2 of 5". -->
+    <string name="tab_swipe_announce">%1$s, %2$s</string>
 
     <!-- The Tabs sheet's view chooser; %1$s is the current view. -->
     <string name="terminal_suggestions">Keyboard suggestions in the terminal</string>

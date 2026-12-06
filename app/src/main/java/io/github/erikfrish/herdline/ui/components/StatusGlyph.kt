@@ -141,11 +141,13 @@ fun StatusGlyph(
 /** The Working dot: a soft alpha pulse read in the layer only; steady when [pulsing] is false. */
 @Composable
 private fun Pulse(color: Color, modifier: Modifier, pulsing: Boolean) {
+    // On the shared beat: two beats a breath, in step with Chat's dots and every other working glyph.
+    val start = remember { beatOffset(BEAT_MS * 2) }
     val alpha = if (pulsing) {
         rememberInfiniteTransition(label = "pulse").animateFloat(
             initialValue = 1f,
             targetValue = 0.45f,
-            animationSpec = infiniteRepeatable(tween(1000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            animationSpec = infiniteRepeatable(tween(BEAT_MS, easing = FastOutSlowInEasing), RepeatMode.Reverse, initialStartOffset = start),
             label = "alpha",
         )
     } else {
@@ -198,11 +200,13 @@ private class LastStatus {
  */
 @Composable
 private fun Arc(color: Color, modifier: Modifier, turning: Boolean, onTurn: ((Float) -> Unit)? = null) {
+    // One turn a beat, in phase with the shared clock.
+    val start = remember { beatOffset(BEAT_MS) }
     val turn = if (turning) {
         rememberInfiniteTransition(label = "arc").animateFloat(
             initialValue = 0f,
             targetValue = 360f,
-            animationSpec = infiniteRepeatable(tween(1200, easing = LinearEasing)),
+            animationSpec = infiniteRepeatable(tween(BEAT_MS, easing = LinearEasing), initialStartOffset = start),
             label = "turn",
         )
     } else {

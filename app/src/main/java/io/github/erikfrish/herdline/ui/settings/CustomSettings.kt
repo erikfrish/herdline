@@ -187,6 +187,10 @@ internal fun LazyListScope.layoutSettings(store: SettingsStore, settings: Settin
             Toggle(stringResource(R.string.header_gestures), stringResource(R.string.header_gestures_help), settings.headerGestures) { on ->
                 store.update { it.copy(headerGestures = on) }
             }
+            GlassDivider()
+            Toggle(stringResource(R.string.haptics_toggle), stringResource(R.string.haptics_help), settings.haptics) { on ->
+                store.update { it.copy(haptics = on) }
+            }
         }
     }
     item {

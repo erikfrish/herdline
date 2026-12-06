@@ -26,11 +26,20 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.InputMethodManager
+import android.view.VelocityTracker
 import android.widget.OverScroller
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.RenderFrame
 import io.github.erikfrish.herdline.core.Viewport
 import io.github.erikfrish.herdline.data.TerminalScheme
+import io.github.erikfrish.herdline.ui.components.Haptic
+import io.github.erikfrish.herdline.ui.components.SwipeIntent
+import io.github.erikfrish.herdline.ui.components.SwipeVerdict
+import io.github.erikfrish.herdline.ui.components.TabSwipeSink
+import io.github.erikfrish.herdline.ui.components.ZoomSteps
+import io.github.erikfrish.herdline.ui.components.haptic
+import io.github.erikfrish.herdline.ui.components.swipeStarts
+import io.github.erikfrish.herdline.ui.EDGE_SWIPE_DP
 import io.github.erikfrish.herdline.ui.theme.TerminalSchemes
 import kotlin.math.abs
 import kotlin.math.floor
@@ -94,13 +103,20 @@ class TerminalView(context: Context) : View(context) {
             invalidate()
         }
     private var focusedPane: String? = null
-    /** Local tab navigation only; never forwarded as terminal input. */
-    var onTabSwipe: ((Int) -> Unit)? = null
+    /**
+     * The tab swipe, recognised here because the view takes every touch it gets: [SwipeIntent] decides,
+     * and the screen's peek follows. Local navigation only; never forwarded as terminal input.
+     */
+    var onTabSwipe: TabSwipeSink? = null
     private var tabSwipeStartX = 0f
     private var tabSwipeStartY = 0f
     private var tabSwipeStarted = 0L
+    private var tabSwipe = SwipeVerdict.Dead
     private var tabSwipeClaimed = false
-    private var tabSwipeRejected = false
+    private var tabSwipeVelocity: VelocityTracker? = null
+    private val tabSwipeIntent by lazy {
+        SwipeIntent.of(resources.displayMetrics.density, android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat())
+    }
 
     /**
      * Whether the keyboard may offer suggestions and corrections here. Off,
@@ -734,7 +750,7 @@ class TerminalView(context: Context) : View(context) {
 
         override fun onLongPress(e: MotionEvent) {
             val cell = cellAt(e.x, e.y) ?: return
-            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            haptic(Haptic.Hold)
             selection = wordAt(cell) ?: (cell to cell.copyOf())
             selecting = true
             invalidate()
@@ -743,9 +759,17 @@ class TerminalView(context: Context) : View(context) {
 
     private var selecting = false
 
+    private val zoom = ZoomSteps(MIN_FONT_SP, MAX_FONT_SP)
+
     private val scaler = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+            zoom.start(fontSizeSp)
+            return true
+        }
+
         override fun onScale(detector: ScaleGestureDetector): Boolean {
             fontSizeSp *= detector.scaleFactor
+            zoom.move(fontSizeSp)?.let { haptic(it) }
             listener?.onFontSize(fontSizeSp)
             return true
         }
@@ -787,24 +811,37 @@ class TerminalView(context: Context) : View(context) {
         if (scrollPin != null) postOnAnimation(::stepFling)
     }
 
+    /** The swipe ends here: told as a cancel when [cancel], its velocity tracking let go either way. */
+    private fun endTabSwipe(cancel: Boolean) {
+        if (tabSwipe == SwipeVerdict.Swiping && cancel) onTabSwipe?.cancel()
+        tabSwipe = SwipeVerdict.Dead
+        tabSwipeVelocity?.recycle()
+        tabSwipeVelocity = null
+    }
+
+    /** Whether a touch landing at [rawX] may be a tab swipe: never on Back's edges or the drawer's band. */
+    private fun swipeMayStart(rawX: Float): Boolean {
+        val insets = ViewCompat.getRootWindowInsets(this)?.getInsets(WindowInsetsCompat.Type.systemGestures())
+        val density = resources.displayMetrics.density
+        return swipeStarts(rawX, rootView.width.toFloat(), density, (insets?.left ?: 0).toFloat(), (insets?.right ?: 0).toFloat(), EDGE_SWIPE_DP * density)
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             tabSwipeStartX = event.x
             tabSwipeStartY = event.y
             tabSwipeStarted = event.eventTime
             tabSwipeClaimed = false
-            tabSwipeRejected = selection != null || onTabSwipe == null
+            tabSwipe = if (selection != null || onTabSwipe == null || !swipeMayStart(event.rawX)) SwipeVerdict.Dead else SwipeVerdict.Pending
         }
-        if (event.pointerCount > 1 || selecting || scaler.isInProgress) tabSwipeRejected = true
         val dx = event.x - tabSwipeStartX
         val dy = event.y - tabSwipeStartY
-        if (!tabSwipeRejected && !tabSwipeClaimed) {
-            val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
-            if (abs(dy) >= slop && abs(dy) >= abs(dx) ||
-                event.eventTime - tabSwipeStarted >= android.view.ViewConfiguration.getLongPressTimeout()) {
-                tabSwipeRejected = true
-            } else if (abs(dx) >= maxOf(slop.toFloat(), 24 * resources.displayMetrics.density) && abs(dx) >= 2 * abs(dy)) {
+        if (event.pointerCount > 1 || selecting || scaler.isInProgress) endTabSwipe(cancel = true)
+        if (tabSwipe == SwipeVerdict.Pending) {
+            tabSwipe = tabSwipeIntent.recognise(dx, dy, event.eventTime - tabSwipeStarted)
+            if (tabSwipe == SwipeVerdict.Swiping) {
                 tabSwipeClaimed = true
+                tabSwipeVelocity = VelocityTracker.obtain()
                 val cancel = MotionEvent.obtain(event)
                 cancel.action = MotionEvent.ACTION_CANCEL
                 gestures.onTouchEvent(cancel)
@@ -812,9 +849,22 @@ class TerminalView(context: Context) : View(context) {
             }
         }
         if (tabSwipeClaimed) {
-            if (event.actionMasked == MotionEvent.ACTION_UP && !tabSwipeRejected) onTabSwipe?.invoke(if (dx < 0) 1 else -1)
+            if (tabSwipe == SwipeVerdict.Swiping) {
+                tabSwipeVelocity?.addMovement(event)
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_UP -> {
+                        val velocity = tabSwipeVelocity?.let { it.computeCurrentVelocity(1000); it.xVelocity } ?: 0f
+                        onTabSwipe?.release(dx, velocity)
+                        endTabSwipe(cancel = false)
+                    }
+                    MotionEvent.ACTION_CANCEL -> endTabSwipe(cancel = true)
+                    else -> if (tabSwipeIntent.holds(dx, dy)) onTabSwipe?.drag(dx) else endTabSwipe(cancel = true)
+                }
+            }
             return true
         }
+        if (tabSwipe == SwipeVerdict.Pending && event.actionMasked == MotionEvent.ACTION_UP) tabSwipe = SwipeVerdict.Dead
+
         if (event.actionMasked == MotionEvent.ACTION_DOWN) multiTouchGesture = false
         else if (event.pointerCount > 1) multiTouchGesture = true
         scaler.onTouchEvent(event)
@@ -1034,8 +1084,9 @@ class TerminalView(context: Context) : View(context) {
     }
 
     companion object {
-        const val MIN_FONT_SP = 7f
-        const val MAX_FONT_SP = 32f
+        /** The pinch's end stops, the same as the Settings slider's range. */
+        const val MIN_FONT_SP = 8f
+        const val MAX_FONT_SP = 24f
         private const val KEY_CTRL = KeyEvent.META_CTRL_ON
         private const val KEY_ALT = KeyEvent.META_ALT_ON
 

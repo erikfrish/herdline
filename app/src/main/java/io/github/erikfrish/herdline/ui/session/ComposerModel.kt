@@ -38,6 +38,7 @@ import io.github.erikfrish.herdline.ui.components.NOTICE_LINE
 import io.github.erikfrish.herdline.ui.components.NOTICE_LINES
 import io.github.erikfrish.herdline.ui.components.NOTICE_PAD_TOP
 import io.github.erikfrish.herdline.ui.components.NOTICE_PAD_UNDER_ACTIONS
+import io.github.erikfrish.herdline.ui.components.Haptic
 import kotlin.math.ceil
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -227,6 +228,18 @@ internal fun ingressRefusalCode(outcome: IngressSend.Refused): String =
         "needs_server", "server_discovery" -> outcome.detail.takeIf { outcome.reason == REASON_UNUSABLE } ?: outcome.reason
         else -> outcome.reason
     }
+
+/**
+ * The feel of an endpoint send's answer: [Haptic.Sent] once the agent took it, [Haptic.Failed] when it was
+ * refused, nothing for doubt (its notice offers Check) nor for a send [typed] into the pane instead, whose
+ * own delivery answers for it.
+ */
+internal fun ingressCue(outcome: IngressSend, typed: Boolean): Haptic? = when {
+    typed -> null
+    outcome is IngressSend.Accepted -> Haptic.Sent
+    outcome is IngressSend.Refused -> Haptic.Failed
+    else -> null
+}
 
 /** The generic unsafe-route result describes its link, not a delivery receipt. */
 internal data class ComposerRefusal(val code: String, val link: Connection? = null) {

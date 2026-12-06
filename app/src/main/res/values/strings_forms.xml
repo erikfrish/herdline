@@ -57,6 +57,15 @@
     <string name="form_svg_hide_source">Hide SVG source</string>
     <!-- %1$s: the picture's description from the form. -->
     <string name="form_media_alt">Description: %1$s</string>
+    <!-- A Mermaid diagram in a question: its source, and the action that draws it in the browser (the diagram travels in the link's fragment, never to a server). -->
+    <string name="form_diagram">Diagram</string>
+    <string name="form_diagram_view">View diagram</string>
+    <!-- %1$s: the time of day a timed question closes by itself, submitting what it holds. -->
+    <string name="form_deadline">Closes by itself at %1$s with what it holds</string>
+    <string name="form_pick_date">Pick a date</string>
+    <string name="form_pick_time">Pick a time</string>
+    <string name="form_pick_ok">OK</string>
+    <string name="form_pick_cancel">Cancel</string>
     <!-- An OMP tool approval in Chat: the card's label, OMP's answers as buttons, and the line it settles into. -->
     <string name="approval_needed">Approval needed</string>
     <string name="approval_once">Approve</string>

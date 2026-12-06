@@ -15,6 +15,7 @@ import io.github.erikfrish.herdline.data.NodeStore
 import io.github.erikfrish.herdline.data.IconVariants
 import io.github.erikfrish.herdline.data.SettingsStore
 import io.github.erikfrish.herdline.data.TargetStore
+import io.github.erikfrish.herdline.data.PageCache
 import io.github.erikfrish.herdline.data.UpdateChecker
 import io.github.erikfrish.herdline.service.AgentNotifications
 import io.github.erikfrish.herdline.ui.terminal.FontManager
@@ -48,6 +49,10 @@ class HerdlineApp : Application() {
     lateinit var updates: UpdateChecker
         private set
     lateinit var targets: TargetStore
+        private set
+
+    /** The last history page per pane, for Chat's first frame (B1). */
+    lateinit var pages: PageCache
         private set
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -106,6 +111,7 @@ class HerdlineApp : Application() {
         fonts = FontManager(this)
         updates = UpdateChecker(this)
         targets = TargetStore(this)
+        pages = PageCache(java.io.File(noBackupFilesDir, "chat"))
         notifications = AgentNotifications(this)
         connectionManager = ConnectionManager(this, scope, nodes, keychain, settings, notifications) { node, dark ->
             val current = settings.settings.value

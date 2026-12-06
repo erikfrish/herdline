@@ -56,9 +56,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import io.github.erikfrish.herdline.ui.components.rememberHaptics
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -324,7 +323,7 @@ private fun TabCard(entry: TabEntry, here: Here?, workspace: Boolean, pinned: Bo
     val (host, space, tab) = entry
     val current = here.holds(host, tab)
     val scheme = MaterialTheme.colorScheme
-    val haptics = LocalHapticFeedback.current
+    val haptics = rememberHaptics()
     var open by remember { mutableStateOf(false) }
     val status = tab.status.toAgent()
     val split = tab.panes.size > 1
@@ -336,7 +335,7 @@ private fun TabCard(entry: TabEntry, here: Here?, workspace: Boolean, pinned: Bo
             .border(1.dp, if (tab.status == PlaceStatus.NeedsYou) scheme.error.copy(alpha = 0.7f) else scheme.outlineVariant, shape)
             .combinedClickable(
                 onClick = { tab.entry?.let { actions.openPane(host.nodeId, it.id, tab.key) } },
-                onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); open = true },
+                onLongClick = { haptics.hold(); open = true },
                 onLongClickLabel = stringResource(R.string.more),
             )
             .padding(start = 8.dp, top = 8.dp, bottom = 0.dp)
@@ -403,7 +402,7 @@ fun RailLine(row: DrawerRow.Rail, here: Here?, pins: Map<String, List<String>>, 
 private fun TabChip(entry: TabEntry, current: Boolean, pinned: Boolean, actions: DrawerActions) {
     val (host, _, tab) = entry
     val scheme = MaterialTheme.colorScheme
-    val haptics = LocalHapticFeedback.current
+    val haptics = rememberHaptics()
     var open by remember { mutableStateOf(false) }
     val shape = MaterialTheme.shapes.large
     val detail = tabDetail(tab) ?: stringResource(R.string.switcher_shell)
@@ -413,7 +412,7 @@ private fun TabChip(entry: TabEntry, current: Boolean, pinned: Boolean, actions:
             .border(1.dp, if (tab.status == PlaceStatus.NeedsYou) scheme.error.copy(alpha = 0.7f) else scheme.outlineVariant, shape)
             .combinedClickable(
                 onClick = { tab.entry?.let { actions.openPane(host.nodeId, it.id, tab.key) } },
-                onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); open = true },
+                onLongClick = { haptics.hold(); open = true },
                 onLongClickLabel = stringResource(R.string.more),
             )
             .padding(start = 8.dp)

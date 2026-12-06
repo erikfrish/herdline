@@ -74,6 +74,7 @@ fn install_is_private_idempotent_and_reported() {
             "ingress-send.ts",
             "ingress-server.ts",
             "ingress-wire.ts",
+            "live-reply.ts",
             "live-subagents.ts",
             "package.json",
             "pi-compat.ts",

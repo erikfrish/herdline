@@ -14,11 +14,18 @@
 //! The link is one exec channel beside the command slots ([`Exec::command_stream`]),
 //! open only while some pane is polled: a pane nobody waited on for
 //! [`IDLE`] is dropped, and the last one dropped closes it.
+//!
+//! An OMP's pane ([`Target::Live`]) also carries the reply OMP is writing,
+//! which reaches the file only once complete: the host command relays the
+//! pushes of its ingress endpoint on the same link ([`live`]), and each one
+//! is a revision too, answered with the reply so far. No exec per chunk, and
+//! no command slot.
 
 use crate::util::lock;
 use crate::{Result, host_assets, ssh::Exec};
 use herdr_client::shell_quote;
 use serde::Serialize;
+use serde_json::Value;
 use std::{
     collections::HashMap,
     io::{Read, Write},
@@ -39,21 +46,36 @@ const RETRY: Duration = Duration::from_secs(5);
 const TICK: Duration = Duration::from_secs(5);
 /// The watcher's lines are a few bytes; a longer one is a broken host.
 const LINE_MAX: usize = 256;
+/// A relayed reply push: at most 16 Ki characters of text, or a tool call's
+/// arguments, escaped; a longer line is a broken host.
+const LIVE_LINE_MAX: usize = 1024 * 1024;
 
-/// What [`Watches::poll`] answers: the pane's revision, and whether its file
-/// is watched now. With `push` false the caller polls the file itself.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+/// What [`Watches::poll`] answers: the pane's file revision, and whether its
+/// file is watched now. With `push` false the caller polls the file itself.
+/// [`live`](Self::live) is the reply being written, when it changed after
+/// `since`: its own `rev`, its message's `ts`, `ended`, and the `blocks` so
+/// far as a transcript page has them; without a `ts` there is none any more.
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Answer {
     pub rev: u64,
     pub push: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub live: Option<Value>,
 }
 
 /// What tells a pane's changes: its session file, or for an agent that keeps
 /// history in its own server, a host script (gated on the pane's instance)
-/// that prints a line for each server event naming the session.
+/// that prints a line for each server event naming the session; for OMP and
+/// Pi, the file and the reply process `pid` writes for `session` (the session
+/// file its ingress sidecar names).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
     File(Vec<u8>),
+    Live {
+        path: Vec<u8>,
+        pid: u32,
+        session: String,
+    },
     Script(String),
 }
 
@@ -99,17 +121,22 @@ struct Pane {
     /// The host confirmed the watch.
     held: bool,
     rev: u64,
+    /// The reply being written, and the revision it last changed at.
+    live: Option<live::Reply>,
+    live_rev: u64,
     waiting: usize,
     polled: Instant,
 }
 
 /// One line the host command writes.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 enum Event {
     Ready,
     Changed(u64),
     /// A script watch ended (its server went, or its gate refused).
     Gone(u64),
+    /// A push of the reply OMP is writing, as its endpoint sent it.
+    Live(u64, Value),
 }
 
 fn parse(line: &[u8]) -> Option<Event> {
@@ -119,6 +146,11 @@ fn parse(line: &[u8]) -> Option<Event> {
         _ => {
             if let Some(rest) = line.strip_prefix(b"c ") {
                 id(rest).map(Event::Changed)
+            } else if let Some(rest) = line.strip_prefix(b"l ") {
+                let at = rest.iter().position(|&byte| byte == b' ')?;
+                let update = serde_json::from_slice::<Value>(&rest[at + 1..]).ok()?;
+                update.is_object().then_some(())?;
+                Some(Event::Live(id(&rest[..at])?, update))
             } else {
                 id(line.strip_prefix(b"g ")?).map(Event::Gone)
             }
@@ -146,9 +178,10 @@ impl Watches {
         resolve: impl FnOnce() -> Result<Option<Target>>,
     ) -> Answer {
         let deadline = Instant::now() + wait.min(MAX_WAIT);
-        let unwatched = Answer {
+        let unwatched = || Answer {
             rev: since,
             push: false,
+            live: None,
         };
         let mut state = lock(&self.shared.state);
         state.reap(Some(pane));
@@ -158,7 +191,7 @@ impl Watches {
         if !state.panes.contains_key(pane) {
             drop(state);
             let Ok(path) = resolve() else {
-                return unwatched;
+                return unwatched();
             };
             state = lock(&self.shared.state);
             state.drop_pane(pane);
@@ -172,6 +205,8 @@ impl Watches {
                     held: false,
                     // Its first revision is the host's word that the watch holds.
                     rev: 0,
+                    live: None,
+                    live_rev: 0,
                     waiting: 0,
                     polled: Instant::now(),
                 },
@@ -191,17 +226,21 @@ impl Watches {
         loop {
             let held = {
                 let Some(known) = state.panes.get(pane) else {
-                    return unwatched;
+                    return unwatched();
                 };
                 let linked = known.id.is_some() && state.linked(known.generation);
-                if known.rev > since {
+                if known.rev > since || known.live_rev > since {
                     return Answer {
                         rev: known.rev,
                         push: linked && known.held,
+                        live: (known.live_rev > since).then(|| match &known.live {
+                            Some(reply) => reply.answer(known.live_rev),
+                            None => serde_json::json!({"rev": known.live_rev}),
+                        }),
                     };
                 }
                 if !linked {
-                    return unwatched;
+                    return unwatched();
                 }
                 known.held
             };
@@ -210,6 +249,7 @@ impl Watches {
                 return Answer {
                     rev: since,
                     push: held,
+                    live: None,
                 };
             }
             if let Some(known) = state.panes.get_mut(pane) {
@@ -300,6 +340,9 @@ impl State {
         let line = match &known.path {
             Some(Target::File(path)) => format!("a {id} {}\n", hex(path)),
             Some(Target::Script(script)) => format!("x {id} {}\n", hex(script.as_bytes())),
+            Some(Target::Live { path, pid, session }) => {
+                format!("o {id} {} {pid} {}\n", hex(path), hex(session.as_bytes()))
+            }
             None => return,
         };
         self.next_id += 1;
@@ -386,29 +429,66 @@ impl State {
             known.held = false;
         }
     }
+
+    /// A push of the reply pane `id` shows, on link `generation`: a revision once it changed something.
+    fn live(&mut self, generation: u64, id: u64, update: &Value) {
+        if !self.linked(generation) {
+            return;
+        }
+        let Some(known) = self
+            .panes
+            .values_mut()
+            .find(|known| known.id == Some(id) && known.generation == generation)
+        else {
+            return;
+        };
+        if live::Reply::apply(&mut known.live, update) {
+            self.seq += 1;
+            known.live_rev = self.seq;
+        }
+    }
 }
 
 /// Reads link `generation` until it ends, then says so to every waiter.
 fn read_link(shared: &Shared, generation: u64, mut reader: UnixStream) {
     let mut pending = Vec::new();
-    let mut chunk = [0u8; 1024];
+    // Where the search for the next line end resumes: a long push arrives in many reads.
+    let mut scanned = 0;
+    let mut chunk = vec![0u8; 64 * 1024];
     loop {
         match reader.read(&mut chunk) {
             Ok(0) => break,
             Ok(read) => {
                 pending.extend_from_slice(&chunk[..read]);
-                let mut state = lock(&shared.state);
-                while let Some(at) = pending.iter().position(|&byte| byte == b'\n') {
-                    match parse(&pending[..at]) {
-                        Some(Event::Changed(id)) => state.changed(generation, id),
-                        Some(Event::Gone(id)) => state.gone(generation, id),
-                        Some(Event::Ready) | None => {}
-                    }
-                    pending.drain(..=at);
+                let mut events = Vec::new();
+                let mut start = 0;
+                while let Some(at) = pending[scanned..].iter().position(|&byte| byte == b'\n') {
+                    let end = scanned + at;
+                    events.extend(parse(&pending[start..end]));
+                    start = end + 1;
+                    scanned = start;
                 }
-                drop(state);
-                shared.changed.notify_all();
-                if pending.len() > LINE_MAX {
+                pending.drain(..start);
+                scanned = pending.len();
+                if !events.is_empty() {
+                    let mut state = lock(&shared.state);
+                    for event in &events {
+                        match event {
+                            Event::Changed(id) => state.changed(generation, *id),
+                            Event::Gone(id) => state.gone(generation, *id),
+                            Event::Live(id, update) => state.live(generation, *id, update),
+                            Event::Ready => {}
+                        }
+                    }
+                    drop(state);
+                    shared.changed.notify_all();
+                }
+                let limit = if pending.starts_with(b"l ") {
+                    LIVE_LINE_MAX
+                } else {
+                    LINE_MAX
+                };
+                if pending.len() > limit {
                     break;
                 }
             }
@@ -434,6 +514,8 @@ fn read_link(shared: &Shared, generation: u64, mut reader: UnixStream) {
     drop(state);
     shared.changed.notify_all();
 }
+
+mod live;
 
 #[cfg(test)]
 mod tests;

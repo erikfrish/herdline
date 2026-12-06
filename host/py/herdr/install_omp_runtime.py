@@ -11,7 +11,7 @@ import stat
 import sys
 
 # Same list and order as contracts/constants.json `hook_files`.
-FILES = ('herdline-core.ts', 'herdline-ingress.ts', 'live-subagents.ts', 'herdline-dialogs.ts', 'herdline-constants.json',
+FILES = ('herdline-core.ts', 'herdline-ingress.ts', 'live-subagents.ts', 'live-reply.ts', 'herdline-dialogs.ts', 'herdline-constants.json',
          'ingress-wire.ts', 'ingress-roles.ts', 'ingress-records.ts', 'ingress-send.ts', 'ingress-control.ts',
          'ingress-intercept.ts', 'ingress-server.ts', 'pi-compat.ts', 'pi-dialogs.ts')
 # The app passes them one base64 payload per stdin line (`-`), as together they outgrow one argument.

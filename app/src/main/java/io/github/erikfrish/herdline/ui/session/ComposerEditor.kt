@@ -75,6 +75,7 @@ import io.github.erikfrish.herdline.ui.chat.tsp.TspBarParts
 import io.github.erikfrish.herdline.ui.chat.tsp.field
 import io.github.erikfrish.herdline.ui.chat.tsp.rememberTspColors
 import io.github.erikfrish.herdline.ui.components.ConfirmDialog
+import io.github.erikfrish.herdline.ui.components.rememberHaptics
 import io.github.erikfrish.herdline.ui.components.InfoSheet
 import io.github.erikfrish.herdline.ui.components.ItemRow
 import io.github.erikfrish.herdline.ui.components.NoticeAction
@@ -180,6 +181,7 @@ internal fun Editor(
     var modelSheet by remember(key) { mutableStateOf(false) }
 
     // What a tap decides by is what is drawn now.
+    val haptics = rememberHaptics()
     controller.inputs = ComposerInputs(
         sessionReady = sessionReady,
         reading = reading,
@@ -194,6 +196,7 @@ internal fun Editor(
         onDeliveryStart = onDeliveryStart,
         captureViewport = captureViewport,
         onRetarget = onRetarget,
+        cue = haptics::play,
     )
     SideEffect { controller.bind(connection) }
     val binding = controller.binding
@@ -484,6 +487,8 @@ internal fun Editor(
         // The endpoint's steer where the program has one; the pane's paste is OMP's alone.
         steers = if (endpoint) agentNamed(draft.agent, Harness.steerAgents) else check?.program == "omp",
         paneSteer = paneSteer,
+        stopEnded = chatKept?.stopEnded == true,
+        paneIdle = view?.agentIn(key.pane)?.status.let { it == AgentStatus.Idle || it == AgentStatus.Done },
     )
     val sendEnabled = gates.sendEnabled
     val steerEnabled = gates.steerEnabled
@@ -905,7 +910,10 @@ internal fun Editor(
         inFlight = waiting && !detached,
         namesPane = !reading,
         // While Chat's agent works, the empty slot is its Stop; typing turns it back into Send or Steer.
-        onStop = outbox?.takeIf { reading }?.of(key.pane)?.workingFooter?.takeIf { !it.stopping }?.onStop,
+        // A Stop on its way keeps the slot, which turns its ring until the answer and then plays it.
+        onStop = outbox?.takeIf { reading }?.of(key.pane)?.workingFooter?.onStop,
+        stopping = outbox?.takeIf { reading }?.of(key.pane)?.workingFooter?.stopping == true,
+        stopProblem = outbox?.takeIf { reading }?.of(key.pane)?.workingFooter?.problem,
         focusAsk = focusAsk,
         noticeLine = noticeLine(notice).takeIf { fit.twoRow },
         fieldHint = fieldHint(

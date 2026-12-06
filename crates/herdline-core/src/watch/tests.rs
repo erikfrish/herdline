@@ -126,7 +126,8 @@ fn a_quiet_file_waits_out_the_poll() {
         answer,
         Answer {
             rev: since,
-            push: true
+            push: true,
+            live: None
         }
     );
 }
@@ -269,7 +270,8 @@ fn a_link_that_ends_answers_without_push_then_reopens_and_reads_once() {
         ended,
         Answer {
             rev: since,
-            push: false
+            push: false,
+            live: None
         }
     );
     assert!(started.elapsed() < Duration::from_secs(2));
@@ -279,7 +281,8 @@ fn a_link_that_ends_answers_without_push_then_reopens_and_reads_once() {
         held_back,
         Answer {
             rev: since,
-            push: false
+            push: false,
+            live: None
         }
     );
     // Once it passes, the file is watched on a new link with no resolve, and
@@ -300,7 +303,8 @@ fn a_file_less_agent_or_a_failed_resolve_answers_at_once_without_push() {
         store,
         Answer {
             rev: 3,
-            push: false
+            push: false,
+            live: None
         }
     );
     // Known to have no file: not resolved again, and no link opened for it.
@@ -314,7 +318,8 @@ fn a_file_less_agent_or_a_failed_resolve_answers_at_once_without_push() {
         failed,
         Answer {
             rev: 3,
-            push: false
+            push: false,
+            live: None
         }
     );
     // A failed resolve is tried again on the next poll.
@@ -397,7 +402,8 @@ fn each_line_a_server_script_prints_is_a_change_and_its_end_stops_push() {
         ended,
         Answer {
             rev: event.rev,
-            push: false
+            push: false,
+            live: None
         }
     );
     assert!(started.elapsed() < Duration::from_secs(2));
@@ -422,4 +428,261 @@ fn a_dropped_pane_stops_its_server_script() {
     let before = fs::metadata(&alive).unwrap().modified().unwrap();
     thread::sleep(Duration::from_millis(300));
     assert_eq!(fs::metadata(&alive).unwrap().modified().unwrap(), before);
+}
+
+#[test]
+fn a_reply_line_parses_with_its_push() {
+    assert_eq!(
+        parse(br#"l 4 {"ts":9,"end":true}"#),
+        Some(Event::Live(4, serde_json::json!({"ts": 9, "end": true})))
+    );
+    assert_eq!(parse(b"l 4 nope"), None);
+    assert_eq!(parse(b"l 4 [1]"), None);
+    assert_eq!(parse(b"l x {}"), None);
+}
+
+#[test]
+fn a_reply_appends_by_block_restarts_for_another_message_and_reads_as_the_transcript_does() {
+    use super::live::Reply;
+    use serde_json::json;
+    let mut slot = None;
+    assert!(Reply::apply(
+        &mut slot,
+        &json!({"ts": 5, "reset": true, "parts": [
+            {"i": 0, "type": "thinking", "set": "Hm"},
+            {"i": 1, "type": "text", "set": "Hel"},
+        ]})
+    ));
+    assert!(Reply::apply(
+        &mut slot,
+        &json!({"ts": 5, "parts": [
+            {"i": 1, "type": "text", "add": "lo"},
+            {"i": 2, "type": "toolCall", "id": "c1", "name": "read", "args": {"path": "a.md", "i": "Reading"}},
+        ]})
+    ));
+    let answer = slot.as_ref().unwrap().answer(7);
+    assert_eq!(answer["rev"], 7);
+    assert_eq!(answer["ts"], 5);
+    assert_eq!(answer["ended"], false);
+    assert_eq!(
+        answer["blocks"][0],
+        json!({"type": "thinking", "text": "Hm", "truncated": false})
+    );
+    assert_eq!(
+        answer["blocks"][1],
+        json!({"type": "text", "text": "Hello", "truncated": false})
+    );
+    // The tool call as a session file's: pretty arguments, OMP's intent `i` left out.
+    assert_eq!(answer["blocks"][2]["call_id"], "c1");
+    assert_eq!(answer["blocks"][2]["args"], "{\n  \"path\": \"a.md\"\n}");
+    // An append to a block of another kind, or nothing usable, starts it over.
+    assert!(Reply::apply(
+        &mut slot,
+        &json!({"ts": 5, "parts": [{"i": 0, "type": "text", "add": "x"}], "end": true})
+    ));
+    let answer = slot.as_ref().unwrap().answer(8);
+    assert_eq!(answer["blocks"][0]["text"], "x");
+    assert_eq!(answer["ended"], true);
+    assert!(!Reply::apply(&mut slot, &json!({"parts": []})));
+    // The next message replaces it whole.
+    assert!(Reply::apply(
+        &mut slot,
+        &json!({"ts": 6, "parts": [{"i": 0, "type": "text", "add": "Next"}]})
+    ));
+    let answer = slot.as_ref().unwrap().answer(9);
+    assert_eq!(
+        answer["blocks"],
+        json!([{"type": "text", "text": "Next", "truncated": false}])
+    );
+    // Past the transcript's own cap the text reads as cut, as the finished one will.
+    let long = "é".repeat(crate::transcript::TEXT_LIMIT);
+    Reply::apply(
+        &mut slot,
+        &json!({"ts": 6, "parts": [{"i": 0, "type": "text", "add": long}]}),
+    );
+    let answer = slot.as_ref().unwrap().answer(10);
+    assert_eq!(answer["blocks"][0]["truncated"], true);
+    assert!(Reply::apply(&mut slot, &json!({"gone": true})));
+    assert!(slot.is_none());
+}
+
+/// An OMP's ingress endpoint as the watch finds it: its sidecar and socket in a private runtime dir.
+struct Endpoint {
+    _dir: tempfile::TempDir,
+    exec: Exec,
+    listener: std::os::unix::net::UnixListener,
+    file: std::path::PathBuf,
+}
+
+const SESSION: &str = "/home/u/.omp/sessions/s1.jsonl";
+
+fn endpoint() -> Endpoint {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = temp();
+    let folder = dir.path().join("run").join("herdline-ingress");
+    fs::create_dir_all(&folder).unwrap();
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(
+        folder.join("s1-4242.json"),
+        serde_json::json!({"v": 1, "pid": 4242, "sessionId": "s1", "sessionFile": SESSION, "nonce": "n"}).to_string(),
+    )
+    .unwrap();
+    let listener = std::os::unix::net::UnixListener::bind(folder.join("s1-4242.sock")).unwrap();
+    let file = dir.path().join("s1.jsonl");
+    fs::write(&file, "{}\n").unwrap();
+    let exec = Exec::local(vec![
+        ("PATH".to_owned(), std::env::var("PATH").unwrap_or_default()),
+        (
+            "XDG_RUNTIME_DIR".to_owned(),
+            dir.path().join("run").display().to_string(),
+        ),
+    ]);
+    Endpoint {
+        _dir: dir,
+        exec,
+        listener,
+        file,
+    }
+}
+
+fn live_target(file: &Path) -> Option<Target> {
+    Some(Target::Live {
+        path: file.as_os_str().as_encoded_bytes().to_vec(),
+        pid: 4242,
+        session: SESSION.to_owned(),
+    })
+}
+
+/// Polls until the reply satisfies `done`; the answer, and the revision to poll on from.
+fn live_until(
+    watches: &Watches,
+    end: &Endpoint,
+    mut since: u64,
+    done: impl Fn(&Value) -> bool,
+) -> (Answer, u64) {
+    let started = Instant::now();
+    loop {
+        assert!(started.elapsed() < WAIT, "no such reply after {since}");
+        let answer = watches.poll(&end.exec, "p1", "a", since, WAIT, || {
+            Ok(live_target(&end.file))
+        });
+        since = since.max(answer.rev).max(
+            answer
+                .live
+                .as_ref()
+                .and_then(|live| live["rev"].as_u64())
+                .unwrap_or(0),
+        );
+        if answer.live.as_ref().is_some_and(&done) {
+            return (answer, since);
+        }
+    }
+}
+
+#[test]
+fn an_omp_reply_is_relayed_on_the_link_as_it_is_written_and_ends_with_its_endpoint() {
+    use std::io::{BufRead, BufReader};
+    let end = endpoint();
+    let (sent, pushes) = std::sync::mpsc::channel::<Option<String>>();
+    let listener = end.listener.try_clone().unwrap();
+    let server = thread::spawn(move || {
+        let (mut client, _) = listener.accept().unwrap();
+        let mut subscribe = String::new();
+        BufReader::new(client.try_clone().unwrap())
+            .read_line(&mut subscribe)
+            .unwrap();
+        let request: Value = serde_json::from_str(&subscribe).unwrap();
+        assert_eq!(request["op"], "live");
+        // The reply so far comes first, then the answer, as the extension writes them.
+        let id = request["id"].as_str().unwrap();
+        client
+            .write_all(format!("{{\"live\":{{\"ts\":5,\"reset\":true,\"parts\":[{{\"i\":0,\"type\":\"text\",\"set\":\"Hel\"}}]}}}}\n{{\"id\":\"{id}\",\"live\":1}}\n{{\"queue\":[]}}\n").as_bytes())
+            .unwrap();
+        while let Ok(Some(line)) = pushes.recv() {
+            client.write_all(line.as_bytes()).unwrap();
+        }
+    });
+    let watches = Watches::default();
+    let text = |live: &Value| {
+        live["blocks"][0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let (first, since) = live_until(&watches, &end, 0, |live| text(live) == "Hel");
+    let file_rev = first.rev;
+    let pushed = Instant::now();
+    sent.send(Some(
+        "{\"live\":{\"ts\":5,\"parts\":[{\"i\":0,\"type\":\"text\",\"add\":\"lo\"}]}}\n".into(),
+    ))
+    .unwrap();
+    let (grown, since) = live_until(&watches, &end, since, |live| text(live) == "Hello");
+    assert!(
+        pushed.elapsed() < Duration::from_millis(500),
+        "late by {:?}",
+        pushed.elapsed()
+    );
+    // A reply is no change of the file: Chat reads no page for it.
+    assert_eq!(grown.rev, file_rev);
+    assert!(grown.push);
+    sent.send(Some("{\"live\":{\"ts\":5,\"end\":true}}\n".into()))
+        .unwrap();
+    let (_, since) = live_until(&watches, &end, since, |live| {
+        live["ended"] == true && text(live) == "Hello"
+    });
+    // The endpoint closes (OMP exited): the reply is gone.
+    sent.send(None).unwrap();
+    server.join().unwrap();
+    live_until(&watches, &end, since, |live| live.get("ts").is_none());
+}
+
+#[test]
+fn an_endpoint_without_the_live_op_is_asked_once_and_the_file_watch_holds() {
+    use std::io::{BufRead, BufReader};
+    let end = endpoint();
+    let listener = end.listener.try_clone().unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let accepted = Arc::new(AtomicUsize::new(0));
+    let count = accepted.clone();
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stopped = stop.clone();
+    let server = thread::spawn(move || {
+        let mut clients = Vec::new();
+        while !stopped.load(Ordering::Relaxed) {
+            if let Ok((client, _)) = listener.accept() {
+                count.fetch_add(1, Ordering::Relaxed);
+                client.set_nonblocking(false).unwrap();
+                let mut line = String::new();
+                BufReader::new(client.try_clone().unwrap())
+                    .read_line(&mut line)
+                    .unwrap();
+                let id = serde_json::from_str::<Value>(&line).unwrap()["id"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned();
+                // An older copy of the extension: an op it does not know.
+                (&client)
+                    .write_all(
+                        format!("{{\"id\":\"{id}\",\"outcome\":\"uncertain\"}}\n").as_bytes(),
+                    )
+                    .unwrap();
+                clients.push(client);
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+    });
+    let watches = Watches::default();
+    let opened = watches.poll(&end.exec, "p1", "a", 0, WAIT, || Ok(live_target(&end.file)));
+    assert!(
+        opened.push && opened.rev > 0 && opened.live.is_none(),
+        "{opened:?}"
+    );
+    // Past the retry delay nothing asks again.
+    thread::sleep(Duration::from_millis(2600));
+    append(&end.file, "{}\n");
+    let changed = next(&watches, &end.exec, "p1", "a", opened.rev);
+    assert!(changed.push && changed.live.is_none());
+    stop.store(true, Ordering::Relaxed);
+    server.join().unwrap();
+    assert_eq!(accepted.load(Ordering::Relaxed), 1);
 }

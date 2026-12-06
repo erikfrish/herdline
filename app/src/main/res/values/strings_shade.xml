@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Answer from the notification (K1) -->
+    <string name="shade_deny">Deny</string>
+    <string name="shade_approve">Approve</string>
+    <string name="shade_answer">Answer</string>
+    <string name="shade_approved">Approved</string>
+    <string name="shade_approved_tool">Approved · %1$s</string>
+    <string name="shade_denied">Denied</string>
+    <string name="shade_denied_tool">Denied · %1$s</string>
+    <string name="shade_answered">Answered</string>
+    <string name="shade_answered_with">Answered · %1$s</string>
+    <string name="shade_answered_elsewhere">Already answered</string>
+    <string name="shade_answer_failed">Couldn\'t answer · Open</string>
+    <!-- Reconnect card waiting on the attempt the user tapped (J1) -->
+    <string name="reconnect_waiting">Reconnecting…</string>
+</resources>

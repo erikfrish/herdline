@@ -68,14 +68,31 @@ fun transcriptRequest(pane: String, expect: TranscriptIdentity?, read: Transcrip
 
 /**
  * One answer of the session-file watch ([Connection.transcriptWatch]): the
- * revision now, and whether the host watches the file ([push]); without it
- * the caller polls.
+ * file's revision, and whether the host watches the file ([push]); without it
+ * the caller polls. [live] is the reply the agent is writing, when it changed
+ * since the revision asked from.
  */
-data class TranscriptWatch(val rev: Long, val push: Boolean) {
+data class TranscriptWatch(val rev: Long, val push: Boolean, val live: LiveReply? = null) {
     companion object {
         fun parse(json: String): TranscriptWatch = JSONObject(json).let {
-            TranscriptWatch(it.getLong("rev"), it.getBoolean("push"))
+            TranscriptWatch(it.getLong("rev"), it.getBoolean("push"), it.optJSONObject("live")?.let(LiveReply::parse))
         }
+    }
+}
+
+/**
+ * The message an OMP is writing now, as the host's watch relays it (`watch.rs`): [ts] is its own
+ * timestamp, as the session file will record it, null once there is none (the endpoint closed);
+ * [blocks] are read as a transcript entry's, so each keeps its index when the message lands.
+ */
+data class LiveReply(val rev: Long, val ts: Long?, val ended: Boolean, val blocks: List<TranscriptBlock>) {
+    companion object {
+        fun parse(json: JSONObject) = LiveReply(
+            rev = json.getLong("rev"),
+            ts = json.longOrNull("ts"),
+            ended = json.optBoolean("ended"),
+            blocks = json.optJSONArray("blocks").objects().mapNotNull(TranscriptBlock::parse),
+        )
     }
 }
 
@@ -141,7 +158,7 @@ sealed interface TranscriptBlock {
                 images = json.optJSONArray("images").objects().map(::image),
                 truncated = json.optBoolean("truncated"),
                 exitCode = json.longOrNull("exit_code"),
-                answers = json.optJSONArray("answers").objects().map(ChatFormAnswer::parse),
+                answers = BoolDeck.withVerdicts(json.optJSONArray("answers").objects().map(ChatFormAnswer::parse), json.optString("text")),
                 timedOut = json.optBoolean("timed_out"),
                 subagents = json.optJSONArray("subagents").objects().mapNotNull(TranscriptSubagent.Companion::parse).take(MAX_SUBAGENTS),
             )

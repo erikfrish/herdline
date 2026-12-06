@@ -135,7 +135,11 @@ export function fakeOmp(options: { hooks?: boolean; control?: boolean; ask?: boo
 	ctx.hasUI = true;
 	ctx.mode = "tui";
 	if (options.ask !== false) {
-		Object.assign(ui, { formDialog: dialogCall("form"), askDialog: dialogCall("ask") });
+		Object.assign(ui, { formDialog: dialogCall("form"), askDialog: dialogCall("ask"), approve: dialogCall("approve"), declinableFormDialog: dialogCall("declinable") });
+		// An extension's dialogs take their options third: (title, options | message | placeholder | prefill, options).
+		for (const call of ["select", "confirm", "input", "editor"]) {
+			ui[call] = (first: unknown, _second: unknown, o: { signal?: AbortSignal; onAbandon?: () => void } = {}) => dialogCall(call)(first, o);
+		}
 	} else if (options.ask === false) {
 		// A UI whose dialogs are getters, as an RPC host's: nothing to wrap.
 	}

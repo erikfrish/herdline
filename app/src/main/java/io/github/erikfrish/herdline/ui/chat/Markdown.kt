@@ -43,6 +43,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -340,28 +341,89 @@ private fun Selectable(on: Boolean, modifier: Modifier, content: @Composable () 
     if (on) SelectionContainer(modifier, content) else Box(modifier) { content() }
 }
 
+/** A block's inline marks, for the kinds that have them. */
+private fun inlineOf(block: MdBlock, code: SpanStyle, link: TextLinkStyles): AnnotatedString? = when (block) {
+    is MdBlock.Paragraph -> inlineMarkdown(block.text, code, link)
+    is MdBlock.Heading -> inlineMarkdown(block.text, code, link)
+    is MdBlock.Bullet -> inlineMarkdown(block.text, code, link)
+    is MdBlock.Quote -> inlineMarkdown(block.text, code, link)
+    else -> null
+}
+
+/**
+ * Where a growing text's settled part ends: just after its last blank line outside a code fence,
+ * [from] with none after it. What comes before it can no longer change how it parses
+ * ([markdownBlocks] ends every block at a blank line), so it parses alone to the same blocks.
+ * [from] must itself be such a cut (or 0): the scan starts there, outside any fence.
+ */
+internal fun frozenCut(text: String, from: Int = 0): Int {
+    var fenced = false
+    var cut = from
+    var at = from
+    while (at < text.length) {
+        val end = text.indexOf('\n', at).let { if (it < 0) text.length else it }
+        var first = at
+        while (first < end && text[first].isWhitespace()) first++
+        if (text.startsWith("```", first) || text.startsWith("~~~", first)) fenced = !fenced
+        else if (!fenced && first == end && end < text.length) cut = end + 1
+        at = end + 1
+    }
+    return cut
+}
+
+/**
+ * The settled blocks of a reply being written ([frozenCut]), kept with their inline marks between
+ * frames; only the open tail is parsed again, healed for display ([healed]).
+ */
+internal class MdFreeze {
+    private var prefix = ""
+    private var styles: Pair<SpanStyle, TextLinkStyles>? = null
+    private var blocks: List<MdBlock> = emptyList()
+    private var inline: List<AnnotatedString?> = emptyList()
+
+    fun parse(text: String, code: SpanStyle, link: TextLinkStyles): Pair<List<MdBlock>, List<AnnotatedString?>> {
+        val grows = styles == code to link && text.startsWith(prefix)
+        if (!grows) {
+            prefix = ""
+            styles = code to link
+            blocks = emptyList()
+            inline = emptyList()
+        }
+        // Only the text after what settled is scanned and parsed again.
+        val cut = frozenCut(text, prefix.length)
+        if (cut > prefix.length) {
+            // Only the part that settled since: blank-line bounded parts parse alone to the same blocks.
+            val settled = markdownBlocks(text.substring(prefix.length, cut))
+            prefix = text.substring(0, cut)
+            blocks = blocks + settled
+            inline = inline + settled.map { inlineOf(it, code, link) }
+        }
+        val tail = markdownBlocks(healed(text.substring(cut)))
+        return (blocks + tail) to (inline + tail.map { inlineOf(it, code, link) })
+    }
+}
+
 /**
  * A reply's Markdown. [dense] sets the prose on 22 sp lines instead of 24,
  * for the short window over the keyboard (see [ChatType.prose]). A message bubble that has actions of
- * its own passes [selectable] false until the user asks to select.
+ * its own passes [selectable] false until the user asks to select. [streaming]: the text only grows,
+ * a reply being written; the blocks before its last blank line are parsed once and kept
+ * ([MdFreeze]), only the open tail is parsed again. Both read the same blocks, so the finished
+ * reply draws exactly what the live one did.
  */
 @Composable
-fun Markdown(text: String, colors: ChatColors, modifier: Modifier = Modifier, color: Color = colors.text, dense: Boolean = false, selectable: Boolean = true) {
-    val blocks = remember(text) { markdownBlocks(text) }
+fun Markdown(text: String, colors: ChatColors, modifier: Modifier = Modifier, color: Color = colors.text, dense: Boolean = false, selectable: Boolean = true, streaming: Boolean = false) {
     val codeStyle = rememberCodeStyle(colors)
     val code = remember(codeStyle) { SpanStyle(fontFamily = FontFamily.Monospace, fontSize = ChatType.inlineCode, color = codeStyle.inline.color) }
     val link = remember(colors) { TextLinkStyles(SpanStyle(color = colors.accentText, fontWeight = FontWeight.Medium, textDecoration = TextDecoration.Underline)) }
+    val freeze = remember { MdFreeze() }
     // Each block's inline marks, parsed once per text: a recomposition that changes nothing (a scroll, a
     // status tick while the reply streams) does not parse the whole reply again.
-    val inline = remember(blocks, code, link) {
-        blocks.map { block ->
-            when (block) {
-                is MdBlock.Paragraph -> inlineMarkdown(block.text, code, link)
-                is MdBlock.Heading -> inlineMarkdown(block.text, code, link)
-                is MdBlock.Bullet -> inlineMarkdown(block.text, code, link)
-                is MdBlock.Quote -> inlineMarkdown(block.text, code, link)
-                else -> null
-            }
+    val (blocks, inline) = remember(text, streaming, code, link) {
+        if (streaming) {
+            freeze.parse(text, code, link)
+        } else {
+            markdownBlocks(text).let { it to it.map { block -> inlineOf(block, code, link) } }
         }
     }
     val body = ChatType.prose(dense).copy(color = color)
@@ -379,7 +441,8 @@ fun Markdown(text: String, colors: ChatColors, modifier: Modifier = Modifier, co
                     previous is MdBlock.Quote && block is MdBlock.Quote -> 0.dp
                     else -> PARAGRAPH_GAP
                 }
-                val gap = Modifier.padding(top = top)
+                // While a reply is written each block draws in a layer of its own: the growing tail repaints alone.
+                val gap = Modifier.padding(top = top).then(if (streaming) Modifier.graphicsLayer() else Modifier)
                 // Prose keeps a readable line; code and tables keep the full width.
                 val prose = gap.widthIn(max = LocalProseMaxWidth.current)
                 when (block) {
@@ -449,6 +512,7 @@ fun codeStartsCollapsed(code: String): Boolean = code.trimEnd('\n').lines().size
 @Composable
 fun CodeBlock(code: String, colors: ChatColors, language: String = "", modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val tick = io.github.erikfrish.herdline.ui.components.rememberTick()
     val total = remember(code) { code.trimEnd('\n').lines().size }
     var all by rememberSaveable(code) { mutableStateOf(!codeStartsCollapsed(code)) }
     val shown = remember(code, all) { if (all) code.trimEnd('\n') else capLines(code, CODE_COLLAPSED_LINES).first }
@@ -496,6 +560,7 @@ fun CodeBlock(code: String, colors: ChatColors, language: String = "", modifier:
                 .widthIn(min = 48.dp)
                 .clickable(role = Role.Button) {
                     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("code", code))
+                    tick()
                 }
                 .padding(horizontal = 10.dp)
                 .testTag("chat:code:copy"),

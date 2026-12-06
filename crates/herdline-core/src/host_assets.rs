@@ -153,6 +153,10 @@ pub(crate) const OMP_SUBAGENTS: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../host/omp/live-subagents.ts"
 ));
+pub(crate) const OMP_LIVE_REPLY: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../host/omp/live-reply.ts"
+));
 pub(crate) const OMP_DIALOGS: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../host/omp/herdline-dialogs.ts"
@@ -202,6 +206,7 @@ pub(crate) const OMP_RUNTIME: &[(&str, &[u8])] = &[
     ("herdline-core.ts", OMP_CORE),
     ("herdline-ingress.ts", OMP_INGRESS),
     ("live-subagents.ts", OMP_SUBAGENTS),
+    ("live-reply.ts", OMP_LIVE_REPLY),
     ("herdline-dialogs.ts", OMP_DIALOGS),
     ("herdline-constants.json", OMP_HERDLINE_CONSTANTS),
     ("ingress-wire.ts", OMP_INGRESS_WIRE),

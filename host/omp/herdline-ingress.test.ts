@@ -431,6 +431,8 @@ describe("the ask dialogs of a plain omp", () => {
 			{
 				id: "d1",
 				at: expect.any(Number),
+				timeout: 5,
+				dialog: expect.objectContaining({ dialogId: "d1", kind: "formDialog", submittable: true }),
 				questions: [
 					{
 						id: "colour",
@@ -478,6 +480,23 @@ describe("the ask dialogs of a plain omp", () => {
 		expect(await running).toBe(native);
 		expect(await pending(s)).toEqual([]);
 		expect(await answer(s, [{ id: "colour", selected: ["Red"] }])).toMatchObject({ reason: "gone" });
+	});
+
+	test("a booldeck is answered from Herdline as OMP's own deck answers it: true, false, skipped left out", async () => {
+		const s = await setup();
+		const running = formDialog(
+			s,
+			'<form><booldeck yes="Fix" no="Ignore"><card name="a"><p>A?</p></card><card name="b"><p>B?</p></card><card name="c"><p>C?</p></card></booldeck></form>',
+		);
+		await Promise.resolve();
+		expect((await pending(s))[0]?.questions).toMatchObject([
+			{ id: "a", question: "A?", options: [{ label: "Fix" }, { label: "Ignore" }], card: { yes: "Fix", no: "Ignore" } },
+			{ id: "b" },
+			{ id: "c" },
+		]);
+		expect(await answer(s, [{ id: "a", selected: ["Fix"] }, { id: "c", selected: ["Ignore"] }])).toEqual({ id: OTHER, ok: true });
+		expect(s.native[0]?.signal?.aborted).toBe(true);
+		expect(await running).toEqual({ data: { a: true, c: false }, timedOut: false });
 	});
 
 	test("the tool's own abort reaches the terminal dialog and is its result", async () => {
@@ -591,9 +610,9 @@ describe("the ask dialogs of a plain omp", () => {
 		});
 	});
 
-	test("a form with cards, or none to answer, is the terminal's alone, and a second session wraps nothing twice", async () => {
+	test("a deck with an unnamed card, or a form with none to answer, is the terminal's alone, and a second session wraps nothing twice", async () => {
 		const s = await setup();
-		for (const html of ["<form><booldeck><card name='a'>Q</card></booldeck></form>", "<p>nothing to fill</p>"]) {
+		for (const html of ["<form><booldeck><card>Q</card></booldeck></form>", "<p>nothing to fill</p>"]) {
 			const running = formDialog(s, html);
 			await Promise.resolve();
 			expect(await pending(s)).toEqual([]);

@@ -6,7 +6,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import constants from "./herdline-constants.json" with { type: "json" };
 import type { DialogBook } from "./ingress-intercept";
-import { COMMANDS_MAX, CONTROL_OPS, type ControlOp, type Line, MODELS_MAX, type Published, parseAnswers } from "./ingress-wire";
+import { COMMANDS_MAX, CONTROL_OPS, type ControlOp, type Line, MODELS_MAX, type Published, nativeAnswer, parseAnswers } from "./ingress-wire";
 
 const COMMAND_SOURCES = ["builtin", "skill", "prompt", "extension"];
 
@@ -62,14 +62,23 @@ export class Control {
 					return {
 						id,
 						ok: true,
-						dialogs: [...dialogs.values()].map(d => ({ id: d.id, questions: d.questions, at: d.at })),
+						dialogs: [...dialogs.values()].map(d => ({
+							id: d.id,
+							questions: d.questions,
+							at: d.at,
+							...(d.timeout ? { timeout: d.timeout } : {}),
+							...(d.native ? { dialog: d.native } : {}),
+						})),
 					};
 				case "ask_answer": {
 					const dialog = typeof line.dialog === "string" ? dialogs.get(line.dialog) : undefined;
 					if (!dialog) return refuse("gone");
-					const answers = parseAnswers(line.answers);
-					// One answer per dialog: the first that fits resolves it and unlists it.
-					if (!answers || !dialog.answer(answers)) return refuse("bad_answer");
+					// One answer per dialog: the first that fits resolves it and unlists it. An answer in the
+					// shape OMP's own dialog returns (the listed `dialog`'s) travels as the one item `{answer}`.
+					const native = nativeAnswer(line.answers);
+					const answers = native ? undefined : parseAnswers(line.answers);
+					const taken = native ? dialog.answerNative?.(native.answer) === true : answers !== undefined && dialog.answer(answers);
+					if (!taken) return refuse("bad_answer");
 					dialogs.delete(dialog.id);
 					return { id, ok: true };
 				}

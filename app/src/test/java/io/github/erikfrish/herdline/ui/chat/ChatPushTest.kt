@@ -1,6 +1,7 @@
 package io.github.erikfrish.herdline.ui.chat
 
 import io.github.erikfrish.herdline.core.AgentStatus
+import io.github.erikfrish.herdline.core.LiveReply
 import io.github.erikfrish.herdline.core.TranscriptSteer
 import io.github.erikfrish.herdline.core.TranscriptWatch
 import kotlinx.coroutines.CancellationException
@@ -26,6 +27,7 @@ class ChatPushTest {
                     },
                     pushed = { log += "push $it" },
                     changed = { log += "read" },
+                    live = { log += "live ${it.rev} ${it.ts}" },
                     retry = { log += "retry" },
                 )
             }
@@ -35,6 +37,30 @@ class ChatPushTest {
     }
 
     private fun answer(rev: Long, push: Boolean) = Result.success(TranscriptWatch(rev, push))
+
+    @Test
+    fun a_reply_being_written_comes_on_the_watch_reads_nothing_and_moves_the_next_wait_past_it() {
+        fun live(rev: Long, ts: Long) = LiveReply(rev, ts, false, emptyList())
+        assertEquals(
+            listOf(
+                "watch 0", "push true", "read",
+                // The reply grew: no page read, and the wait goes on after its revision.
+                "watch 4", "push true", "live 5 7",
+                "watch 5", "push true", "live 6 7",
+                // The file changed after it: a read; an older reply revision is not passed on again.
+                "watch 6", "push true", "read",
+                "watch 8",
+            ),
+            follow(
+                listOf(
+                    answer(4, true),
+                    Result.success(TranscriptWatch(4, true, live(5, 7))),
+                    Result.success(TranscriptWatch(4, true, live(6, 7))),
+                    Result.success(TranscriptWatch(8, true, live(6, 7))),
+                ),
+            ),
+        )
+    }
 
     @Test
     fun each_pushed_change_reads_once_at_once_and_the_next_wait_starts_from_it() {

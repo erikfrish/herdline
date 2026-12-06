@@ -50,13 +50,36 @@ fun <T> motionSpec(allowed: Boolean, spec: AnimationSpec<T>): AnimationSpec<T> =
  * stays 1 and the ripple alone answers the press. A [pressed] of 1 releases.
  */
 fun Modifier.pressScale(interaction: InteractionSource, pressed: Float): Modifier = composed {
-    val allowed = motionAllowed()
     val down by interaction.collectIsPressedAsState()
+    squashed(down, pressed)
+}
+
+/** [pressScale] for a control that tracks its own touch-down ([down]) instead of an [InteractionSource]: key caps. */
+fun Modifier.pressScale(down: Boolean, pressed: Float): Modifier = composed { squashed(down, pressed) }
+
+@Composable
+private fun Modifier.squashed(down: Boolean, pressed: Float): Modifier {
+    val allowed = motionAllowed()
     val squash = animateFloatAsState(if (down && allowed) pressed else 1f, motionSpec(allowed, jelly(pressThreshold(pressed))), label = "pressScale")
-    drawWithContent {
+    return drawWithContent {
         val s = squash.value
         if (s == 1f) drawContent() else scale(s) { this@drawWithContent.drawContent() }
     }
+}
+
+/**
+ * The app's press depths for [pressScale], one per kind of control. Rows (drawer
+ * lines, menu items, settings rows) never scale: their tint answers the press.
+ */
+object Press {
+    /** Cards and banners. */
+    const val Panel = 0.985f
+
+    /** Buttons: ChatButton, the Send and Stop faces, pills. */
+    const val Button = 0.96f
+
+    /** Icon buttons and key caps. */
+    const val Icon = 0.92f
 }
 
 /**

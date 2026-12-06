@@ -40,4 +40,16 @@ class StopOutcomeTest {
         // A turn that still runs when the wait ends: not confirmed, never silent.
         assertEquals(false, runBlocking { stopSettles(300) { true } })
     }
+
+    @Test
+    fun once_a_taken_stop_reads_idle_herdrs_stale_wait_gives_way_so_send_comes_back() {
+        // Herdr still says the agent waits on its approval; OMP itself already reads idle.
+        assertEquals(io.github.erikfrish.herdline.core.AgentStatus.Idle, afterStop(io.github.erikfrish.herdline.core.AgentStatus.Blocked, stopEnded = true, running = false))
+        assertEquals(io.github.erikfrish.herdline.core.AgentStatus.Idle, afterStop(io.github.erikfrish.herdline.core.AgentStatus.Working, stopEnded = true, running = false))
+        // OMP not read yet, or running again (a new turn): Herdr's word stands.
+        assertEquals(io.github.erikfrish.herdline.core.AgentStatus.Blocked, afterStop(io.github.erikfrish.herdline.core.AgentStatus.Blocked, stopEnded = true, running = null))
+        assertEquals(io.github.erikfrish.herdline.core.AgentStatus.Blocked, afterStop(io.github.erikfrish.herdline.core.AgentStatus.Blocked, stopEnded = true, running = true))
+        // No stop of ours: an idle OMP with a dialog open (an extension's own question) still reads as waiting.
+        assertEquals(io.github.erikfrish.herdline.core.AgentStatus.Blocked, afterStop(io.github.erikfrish.herdline.core.AgentStatus.Blocked, stopEnded = false, running = false))
+    }
 }

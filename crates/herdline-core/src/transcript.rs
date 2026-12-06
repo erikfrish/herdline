@@ -1513,7 +1513,9 @@ pub(crate) fn tern_instance(exec: &Exec, core: &Core) -> Result<Option<Identity>
 /// which keep history in their own server, that server's event stream
 /// behind the same instance gate their controls use. None for any other
 /// agent with a store of its own: nothing tells it. A pane that holds
-/// another instance now is an error, never its file.
+/// another instance now is an error, never its file. An OMP or Pi with a
+/// known pid is watched with its live reply too, which its ingress endpoint
+/// pushes when the extension is loaded there.
 pub(crate) fn watch_path(
     exec: &Exec,
     source: BackendSource<'_>,
@@ -1531,7 +1533,15 @@ pub(crate) fn watch_path(
     if current != *expect || path.is_empty() || path.len() > PATH_LIMIT {
         return Err(Error::NoTranscript);
     }
-    Ok(Some(crate::watch::Target::File(path.to_vec())))
+    let path = path.to_vec();
+    Ok(Some(match expect.pid {
+        Some(pid) if matches!(expect.agent, Agent::Omp | Agent::Pi) => crate::watch::Target::Live {
+            path,
+            pid,
+            session: expect.path.clone(),
+        },
+        _ => crate::watch::Target::File(path),
+    }))
 }
 
 /// Sets `$store`: the blob store OMP process `pid` writes to, resolved by
@@ -2208,9 +2218,15 @@ fn content(content: &Value) -> Vec<Block> {
     if let Some(text) = content.as_str() {
         return vec![text_block(text, false)];
     }
-    let Some(parts) = content.as_array() else {
-        return Vec::new();
-    };
+    match content.as_array() {
+        Some(parts) => content_blocks(parts),
+        None => Vec::new(),
+    }
+}
+
+/// An array of typed content parts as blocks; the live reply reads its parts the same way
+/// ([`crate::watch`]), so a block keeps its index when the finished message replaces it.
+pub(crate) fn content_blocks(parts: &[Value]) -> Vec<Block> {
     parts
         .iter()
         .enumerate()

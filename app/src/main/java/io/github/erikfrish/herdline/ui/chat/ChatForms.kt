@@ -1,6 +1,8 @@
 package io.github.erikfrish.herdline.ui.chat
 
 import android.graphics.Bitmap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -25,6 +27,7 @@ import io.github.erikfrish.herdline.ui.glass.menuColor
 import io.github.erikfrish.herdline.ui.glass.MenuShape
 import io.github.erikfrish.herdline.ui.components.AgentChoiceRow
 import io.github.erikfrish.herdline.ui.components.ChoiceColors
+import io.github.erikfrish.herdline.ui.components.Haptic
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -115,6 +118,19 @@ import org.json.JSONObject
 internal const val FORM_NOT_OPEN = "not_open"
 internal const val FORM_INVALID = "invalid"
 internal const val FORM_KIND_MISMATCH = "kind_mismatch"
+
+/** The host's word for an answer or a decline it took. */
+private val DIALOG_TAKEN = setOf("submitted", "cancelled")
+
+/**
+ * The feel of the host's answer [code] to a question's or approval's answer or decline: [Haptic.Sent] once it
+ * was taken, [Haptic.Failed] for any refusal, nothing while unknown (null: it may still have gone).
+ */
+internal fun dialogCue(code: String?): Haptic? = when (code) {
+    null -> null
+    in DIALOG_TAKEN -> Haptic.Sent
+    else -> Haptic.Failed
+}
 
 /** One choice field's draft: the picked option values, and the "Other" answer when [otherOn]. */
 internal data class ChoiceDraft(val selected: List<String>, val otherOn: Boolean = false, val otherText: String = "")
@@ -231,7 +247,8 @@ internal fun answersSaver(secret: Set<String>) = Saver<FormAnswers, String>(
 /**
  * An agent's question as a native form: every section, its context and its
  * fields, with an explicit Submit that hands `{data}` to [onSubmit]. Nothing
- * is sent on selection, by a key, or by a default. The draft lives per
+ * is sent by a key or by a default; only a form whose one question is a
+ * single choice is answered by the tap on an option ([instantChoice]). The draft lives per
  * [ChatDialog.id], so a new dialog never inherits an old answer, and it
  * survives a failed submit. While [submitting], or once the host says the
  * dialog is no longer open, the form shows the answer but takes no input.
@@ -253,12 +270,19 @@ fun ChatFormCard(
     blocked: String? = null,
     settled: DialogSettled? = null,
     onTerminal: (() -> Unit)? = null,
+    /** When the question closes by itself (OMP's `ask.timeout`), epoch millis. */
+    deadline: Long? = null,
 ) {
+    val deck = dialog.form?.takeIf { it.cards.isNotEmpty() }
+    if (deck != null && settled == null) {
+        DeckFormCard(dialog, deck, colors, submitting, submitError, onSubmit, blocked, modifier)
+        return
+    }
     approvalPrompt(dialog)?.takeIf { settled == null }?.let { prompt ->
         ApprovalCard(dialog.id, prompt, colors, submitting, submitError, onSubmit, blocked, onTerminal, modifier)
         return
     }
-    FormFrame(colors, modifier.testTag("chat:form")) {
+    FormFrame(colors, modifier.chatResize().testTag("chat:form")) {
         Text(
             stringResource(R.string.form_from_agent),
             style = ChatType.label.copy(color = colors.muted),
@@ -285,7 +309,7 @@ fun ChatFormCard(
                     if (submitting) Progress(R.string.form_declining, colors) else if (blocked != null) Blocked(blocked, colors)
                 }
             }
-            else -> FormEditor(dialog.id, form, colors, submitting, blocked, submitError, onSubmit, dialog.submittable, onCancel)
+            else -> FormEditor(dialog.id, form, colors, submitting, blocked, submitError, onSubmit, dialog.submittable, onCancel, deadline)
         }
     }
 }
@@ -297,6 +321,10 @@ fun ChatFormCard(
  */
 @Composable
 fun ChatFormAnswers(answers: List<ChatFormAnswer>, timedOut: Boolean, colors: ChatColors, modifier: Modifier = Modifier) {
+    if (answers.any { it.verdict != null }) {
+        DeckAnswers(answers, colors, modifier)
+        return
+    }
     FormFrame(colors, modifier.testTag("chat:form:answers")) {
         Text(
             stringResource(if (timedOut) R.string.form_timed_out_label else R.string.form_answered),
@@ -411,7 +439,20 @@ private fun ApprovalCard(
     LaunchedEffect(submitError) { if (submitError != null) chosen = null }
     val approved = stringResource(R.string.approval_approved)
     val denied = stringResource(R.string.approval_denied)
-    when (val face = approvalFace(chosen, submitError)) {
+    val motion = io.github.erikfrish.herdline.ui.components.motionAllowed()
+    // One item, one key: the card shrinks into its settled line (clipped as it goes), never swapped for a new row
+    // that would be drawn over the tool row beneath it.
+    androidx.compose.animation.AnimatedContent(
+        approvalFace(chosen, submitError),
+        transitionSpec = {
+            val enter = tween<Float>(if (motion) 200 else 0, easing = EmphasizedDecelerate)
+            (androidx.compose.animation.fadeIn(enter) togetherWith androidx.compose.animation.fadeOut(tween(if (motion) 150 else 0))) using
+                androidx.compose.animation.SizeTransform(clip = true) { _, _ -> tween(if (motion) 220 else 0, easing = EmphasizedDecelerate) }
+        },
+        contentKey = { it is ApprovalFace.Settled },
+        label = "approvalFace",
+    ) { face ->
+    when (face) {
         is ApprovalFace.Settled -> Row(
             modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = 4.dp).testTag("chat:approval:settled"),
             verticalAlignment = Alignment.CenterVertically,
@@ -475,6 +516,7 @@ private fun ApprovalCard(
             }
         }
     }
+    }
 }
 
 /** The call OMP asks about, monospace as it wrote it; a long one starts folded to its head. */
@@ -535,6 +577,7 @@ private fun FormEditor(
     onSubmit: (JSONObject, String) -> Unit,
     submittable: Boolean,
     onCancel: (() -> Unit)?,
+    deadline: Long? = null,
 ) {
     val saver = remember(form) { answersSaver(secretFields(form)) }
     var answers by rememberSaveable(id, stateSaver = saver) { mutableStateOf(initialAnswers(form)) }
@@ -550,6 +593,9 @@ private fun FormEditor(
     val editable = submittable && !submitting && blocked == null && !closed
     val active = activeNames(form, answers)
     val errors = formErrors(form, answers).filterKeys { tried || it in touched }
+    // A form that asks one thing with one pick: the pick is the answer, sent at once, as OMP's own dialog does on Enter.
+    val instant = remember(form) { instantChoice(form) }
+    val pickedOther = instant != null && answers.choice(instant).otherOn
     if (steps > 1) {
         val labels = form.sections.mapIndexed { i, section -> formText(section.title).ifBlank { (i + 1).toString() } }
         ChatStepTabs(labels, at, colors) { step = it }
@@ -557,6 +603,15 @@ private fun FormEditor(
     FormContent(form, answers, colors, editable, errors, active, onlyStep = at.takeIf { steps > 1 }) { change ->
         answers = change.answers
         if (change.name !in touched) touched = touched + change.name
+        val picked = instant?.takeIf { it.name == change.name }?.let(change.answers::choice)
+        if (editable && picked != null && !picked.otherOn && picked.selected.isNotEmpty() && formErrors(form, change.answers).isEmpty()) {
+            tried = true
+            onSubmit(JSONObject().put("data", formData(form, change.answers)), answerSummary(form, change.answers))
+        }
+    }
+    deadline?.let { at ->
+        val time = remember(at) { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(at)) }
+        Text(stringResource(R.string.form_deadline, time), style = ChatType.meta.copy(color = colors.muted), modifier = Modifier.testTag("chat:form:deadline"))
     }
     if (submitError != null) {
         Notice(submitErrorText(submitError), colors, warn = closed, modifier = Modifier.testTag("chat:form:result"))
@@ -579,7 +634,7 @@ private fun FormEditor(
             if (at > 0) ChatButton({ step = at - 1 }, colors, Modifier.testTag("chat:form:back")) { ChatButtonText(stringResource(R.string.ask_back)) }
             if (at < steps - 1) {
                 ChatButton({ step = at + 1 }, colors, Modifier.testTag("chat:form:next"), ChatButtonKind.Primary) { ChatButtonText(stringResource(R.string.ask_next)) }
-            } else if (submittable) {
+            } else if (submittable && (instant == null || pickedOther || submitError != null)) {
                 ChatButton(
                     onClick = {
                         tried = true
@@ -625,6 +680,16 @@ internal fun stepSections(sections: List<io.github.erikfrish.herdline.core.FormS
     return out
 }
 
+/** The one choice field whose pick answers [form] at once: a single choice (radios or a select), the form's only field. */
+internal fun instantChoice(form: ChatForm): FormField.Choice? =
+    (form.fields.singleOrNull() as? FormField.Choice)?.takeIf { !it.multi && it.conditions.isEmpty() && form.sections.size <= 1 }
+
+/**
+ * Whether a single select may be left without a pick: optional, and opened with none. OMP's own single select
+ * always opens on one (the first enabled option when none is marked) and always submits it, so it never is.
+ */
+internal fun clearableSelect(field: FormField.Choice): Boolean = !field.required && field.options.none { it.checked && !it.disabled }
+
 /** One edit: the whole new draft, and the field it came from. */
 private class FormChange(val name: String, val answers: FormAnswers)
 
@@ -655,23 +720,30 @@ private fun FormContent(
             )
         }
         section.blocks.forEach { block ->
-            when (block) {
-                is FormBlock.Text -> Text(
-                    spanned(block.spans, colors),
-                    style = (if (block.heading) ChatType.heading2 else ChatType.prose(false)).copy(color = colors.text),
-                    modifier = if (block.heading) Modifier.semantics { heading() } else Modifier,
-                )
-                is FormBlock.ListItems -> FormList(block, colors)
-                is FormBlock.Pre -> CodeBlock(block.text, colors)
-                is FormBlock.Table -> FormTable(block, colors)
-                is FormBlock.Field -> field(block.field, groupTitle)
-                is FormBlock.Picture -> FormPicture(block, colors)
-                is FormBlock.Link -> FormLink(block, colors)
-                is FormBlock.Svg -> FormSvg(block, colors)
-            }
+            if (block is FormBlock.Field) field(block.field, groupTitle) else FormBlockView(block, colors)
         }
     }
     if (onlyStep == null || onlyStep == form.sections.lastIndex) form.fields.filterNot { it.name in placed }.forEach { field(it, null) }
+}
+
+/** One context block of a form or a deck card, as the form draws it; a field draws nothing here. */
+@Composable
+internal fun FormBlockView(block: FormBlock, colors: ChatColors) {
+    when (block) {
+        is FormBlock.Text -> Text(
+            spanned(block.spans, colors),
+            style = (if (block.heading) ChatType.heading2 else ChatType.prose(false)).copy(color = colors.text),
+            modifier = if (block.heading) Modifier.semantics { heading() } else Modifier,
+        )
+        is FormBlock.ListItems -> FormList(block, colors)
+        is FormBlock.Pre -> CodeBlock(block.text, colors)
+        is FormBlock.Mermaid -> FormMermaid(block.source, colors)
+        is FormBlock.Table -> FormTable(block, colors)
+        is FormBlock.Field -> Unit
+        is FormBlock.Picture -> FormPicture(block, colors)
+        is FormBlock.Link -> FormLink(block, colors)
+        is FormBlock.Svg -> FormSvg(block, colors)
+    }
 }
 
 /** A page the question points to, opened in the browser on a tap; only http(s), else its address as text. */
@@ -814,6 +886,8 @@ private fun FormPicture(block: FormBlock.Picture, colors: ChatColors) {
                     .clip(MaterialTheme.shapes.small),
                 contentScale = ContentScale.Fit,
             )
+            FormMedia.Vector -> svgDataMarkup(block.src)?.let { SvgPicture(it, alt ?: stringResource(R.string.chat_image)) }
+                ?: Notice(stringResource(R.string.form_svg_unsupported), colors, warn = true, modifier = Modifier.testTag("chat:form:media-error"))
             else -> Notice(
                 stringResource(
                     when (now) {
@@ -832,12 +906,12 @@ private fun FormPicture(block: FormBlock.Picture, colors: ChatColors) {
     }
 }
 
-/** SVG is not drawn: no renderer here runs without a WebView. Its description and source stay readable. */
+/** An inline SVG, drawn with scripts and loads off ([SvgPicture]); its description and source stay readable. */
 @Composable
 private fun FormSvg(block: FormBlock.Svg, colors: ChatColors) {
     var source by rememberSaveable(block.markup) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("chat:form:svg")) {
-        Notice(stringResource(R.string.form_svg_unsupported), colors, warn = true, modifier = Modifier.testTag("chat:form:media-error"))
+        SvgPicture(block.markup, block.alt.ifBlank { stringResource(R.string.chat_image) })
         block.alt.takeIf(String::isNotBlank)?.let {
             Text(stringResource(R.string.form_media_alt, it), style = ChatType.meta.copy(color = colors.muted))
         }
@@ -869,9 +943,10 @@ private fun Notice(text: String, colors: ChatColors, warn: Boolean, modifier: Mo
 @Composable
 private fun FieldLabel(field: FormField, colors: ChatColors, groupTitle: String?) {
     val ownLabel = formText(field.label)
-    val grouped = field is FormField.Choice && ownLabel.isBlank() && groupTitle != null
+    // A choice group without its own label is asked by the text above it (OMP's question rule), never by its name.
+    val grouped = field is FormField.Choice && ownLabel.isBlank()
     if (grouped && !field.required) return
-    val label = ownLabel.ifBlank { if (grouped) groupTitle!! else field.name }
+    val label = ownLabel.ifBlank { groupTitle ?: field.name }
     val required = "*"
     val spoken = if (field.required) stringResource(R.string.form_label_required_spoken, label) else label
     Row(
@@ -998,7 +1073,7 @@ private fun Select(field: FormField.Choice, draft: ChoiceDraft, colors: ChatColo
                 .testTag("chat:form:input:${field.name}"),
         )
         ExposedDropdownMenu(expanded = expanded && editable, onDismissRequest = { expanded = false }, shape = MenuShape, containerColor = menuColor()) {
-            if (!field.required) {
+            if (clearableSelect(field)) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.form_no_answer), color = colors.muted) },
                     onClick = { set(draft.copy(selected = emptyList(), otherOn = false)); expanded = false },
@@ -1053,12 +1128,20 @@ private fun TextInput(field: FormField.Text, text: String, colors: ChatColors, e
     }
     val counter = field.maxLength?.let { stringResource(R.string.form_count, text.length, it) }
     val supporting = listOfNotNull(error, hint, counter).joinToString(" · ").takeIf(String::isNotEmpty)
+    val picker = pickerType(field) != null
     OutlinedTextField(
         text, onText,
         readOnly = !editable,
         isError = error != null,
         placeholder = if (field.placeholder.isNotBlank()) {
             { Text(field.placeholder) }
+        } else if (picker) {
+            { Text(if (field.type == "time") "HH:MM" else if (field.type == "date") "YYYY-MM-DD" else "YYYY-MM-DDTHH:MM") }
+        } else {
+            null
+        },
+        trailingIcon = if (picker) {
+            { PickerAction(field, text, editable, onText) }
         } else {
             null
         },

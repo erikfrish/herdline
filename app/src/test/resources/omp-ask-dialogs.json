@@ -1,0 +1,526 @@
+{
+ "ok": true,
+ "dialogs": [
+  {
+   "id": "d1",
+   "at": 1700,
+   "timeout": 30000,
+   "questions": [
+    {
+     "id": "go",
+     "question": "go",
+     "options": [
+      {
+       "label": "Yes"
+      },
+      {
+       "label": "No"
+      }
+     ],
+     "other": true,
+     "description": "Ship it?\nflowchart LR\na --> b",
+     "recommended": 0,
+     "initial": {
+      "selected": [
+       "Yes"
+      ]
+     }
+    }
+   ],
+   "dialog": {
+    "dialogId": "d1",
+    "source": "ui",
+    "submittable": true,
+    "cancellable": true,
+    "createdAt": 1700,
+    "kind": "formDialog",
+    "form": {
+     "sections": [
+      {
+       "title": [],
+       "blocks": [
+        {
+         "kind": "text",
+         "spans": [
+          {
+           "text": "Ship it?"
+          }
+         ],
+         "heading": false
+        },
+        {
+         "kind": "mermaid",
+         "source": "flowchart LR\n  a --> b"
+        },
+        {
+         "kind": "svg",
+         "markup": "<svg viewBox=\"0 0 20 10\" aria-label=\"Bar\"><rect width=\"20\" height=\"10\"></rect></svg>",
+         "alt": "Bar"
+        },
+        {
+         "kind": "field",
+         "field": {
+          "kind": "choice",
+          "name": "go",
+          "multi": false,
+          "select": false,
+          "other": true,
+          "label": [],
+          "options": [
+           {
+            "value": "yes",
+            "label": [
+             {
+              "text": "Yes"
+             }
+            ],
+            "checked": true,
+            "disabled": false
+           },
+           {
+            "value": "no",
+            "label": [
+             {
+              "text": "No"
+             }
+            ],
+            "checked": false,
+            "disabled": false
+           }
+          ],
+          "required": false
+         }
+        },
+        {
+         "kind": "field",
+         "field": {
+          "kind": "text",
+          "name": "",
+          "type": "text",
+          "multiline": false,
+          "label": [],
+          "value": "",
+          "placeholder": "",
+          "required": false,
+          "rows": 1
+         }
+        }
+       ],
+       "fieldset": false
+      }
+     ],
+     "fields": [
+      {
+       "kind": "choice",
+       "name": "go",
+       "multi": false,
+       "select": false,
+       "other": true,
+       "label": [],
+       "options": [
+        {
+         "value": "yes",
+         "label": [
+          {
+           "text": "Yes"
+          }
+         ],
+         "checked": true,
+         "disabled": false
+        },
+        {
+         "value": "no",
+         "label": [
+          {
+           "text": "No"
+          }
+         ],
+         "checked": false,
+         "disabled": false
+        }
+       ],
+       "required": false
+      },
+      {
+       "kind": "text",
+       "name": "",
+       "type": "text",
+       "multiline": false,
+       "label": [],
+       "value": "",
+       "placeholder": "",
+       "required": false,
+       "rows": 1
+      }
+     ],
+     "hidden": [
+      [
+       "token",
+       "t1"
+      ]
+     ],
+     "cards": [],
+     "defaults": {
+      "token": "t1",
+      "go": "yes"
+     },
+     "questions": {
+      "go": "go"
+     }
+    }
+   }
+  },
+  {
+   "id": "d2",
+   "at": 1700,
+   "questions": [
+    {
+     "id": "when",
+     "question": "When",
+     "options": [],
+     "text": "date",
+     "other": true,
+     "required": true
+    },
+    {
+     "id": "tag",
+     "question": "Tag",
+     "options": [],
+     "text": "text",
+     "other": true
+    },
+    {
+     "id": "mail",
+     "question": "Mail",
+     "options": [],
+     "text": "email",
+     "other": true
+    }
+   ],
+   "dialog": {
+    "dialogId": "d2",
+    "source": "ui",
+    "submittable": true,
+    "cancellable": true,
+    "createdAt": 1700,
+    "kind": "formDialog",
+    "declinable": true,
+    "form": {
+     "sections": [
+      {
+       "title": [],
+       "blocks": [
+        {
+         "kind": "field",
+         "field": {
+          "kind": "text",
+          "name": "when",
+          "type": "date",
+          "multiline": false,
+          "label": [
+           {
+            "text": "When"
+           }
+          ],
+          "value": "",
+          "placeholder": "",
+          "required": true,
+          "rows": 1
+         }
+        },
+        {
+         "kind": "field",
+         "field": {
+          "kind": "text",
+          "name": "tag",
+          "type": "text",
+          "multiline": false,
+          "label": [
+           {
+            "text": "Tag"
+           }
+          ],
+          "value": "",
+          "placeholder": "",
+          "required": false,
+          "pattern": "v[0-9]+",
+          "rows": 1
+         }
+        },
+        {
+         "kind": "field",
+         "field": {
+          "kind": "text",
+          "name": "mail",
+          "type": "email",
+          "multiline": false,
+          "label": [
+           {
+            "text": "Mail"
+           }
+          ],
+          "value": "",
+          "placeholder": "",
+          "required": false,
+          "rows": 1
+         }
+        }
+       ],
+       "fieldset": false
+      }
+     ],
+     "fields": [
+      {
+       "kind": "text",
+       "name": "when",
+       "type": "date",
+       "multiline": false,
+       "label": [
+        {
+         "text": "When"
+        }
+       ],
+       "value": "",
+       "placeholder": "",
+       "required": true,
+       "rows": 1
+      },
+      {
+       "kind": "text",
+       "name": "tag",
+       "type": "text",
+       "multiline": false,
+       "label": [
+        {
+         "text": "Tag"
+        }
+       ],
+       "value": "",
+       "placeholder": "",
+       "required": false,
+       "pattern": "v[0-9]+",
+       "rows": 1
+      },
+      {
+       "kind": "text",
+       "name": "mail",
+       "type": "email",
+       "multiline": false,
+       "label": [
+        {
+         "text": "Mail"
+        }
+       ],
+       "value": "",
+       "placeholder": "",
+       "required": false,
+       "rows": 1
+      }
+     ],
+     "hidden": [],
+     "cards": [],
+     "defaults": {
+      "when": "",
+      "tag": "",
+      "mail": ""
+     },
+     "questions": {
+      "when": "When",
+      "tag": "Tag",
+      "mail": "Mail"
+     }
+    }
+   }
+  },
+  {
+   "id": "d3",
+   "at": 1700,
+   "questions": [
+    {
+     "id": "approval",
+     "question": "Allow tool: bash",
+     "options": [
+      {
+       "label": "Approve once"
+      },
+      {
+       "label": "Approve for this session"
+      },
+      {
+       "label": "Approve Directory: ~/src"
+      },
+      {
+       "label": "Always Approve Directory: ~/src"
+      },
+      {
+       "label": "Deny"
+      }
+     ],
+     "required": true,
+     "description": "rm -rf build/"
+    }
+   ],
+   "dialog": {
+    "dialogId": "d3",
+    "source": "ui",
+    "submittable": true,
+    "cancellable": true,
+    "createdAt": 1700,
+    "kind": "approve",
+    "title": "bash: rm -rf build/",
+    "message": "Allow tool: bash\nrm -rf build/",
+    "options": [
+     "once",
+     "session",
+     "deny"
+    ],
+    "grants": [
+     {
+      "scope": "folder",
+      "label": "Approve Directory: ~/src",
+      "alwaysLabel": "Always Approve Directory: ~/src"
+     }
+    ],
+    "approvalWire": 1
+   }
+  },
+  {
+   "id": "d4",
+   "at": 1700,
+   "questions": [],
+   "dialog": {
+    "dialogId": "other",
+    "source": "ui",
+    "submittable": true,
+    "cancellable": true,
+    "createdAt": 1700,
+    "kind": "formDialog",
+    "form": {
+     "sections": [
+      {
+       "title": [],
+       "blocks": [
+        {
+         "kind": "field",
+         "field": {
+          "kind": "text",
+          "name": "when",
+          "type": "date",
+          "multiline": false,
+          "label": [
+           {
+            "text": "When"
+           }
+          ],
+          "value": "",
+          "placeholder": "",
+          "required": true,
+          "rows": 1
+         }
+        },
+        {
+         "kind": "field",
+         "field": {
+          "kind": "text",
+          "name": "tag",
+          "type": "text",
+          "multiline": false,
+          "label": [
+           {
+            "text": "Tag"
+           }
+          ],
+          "value": "",
+          "placeholder": "",
+          "required": false,
+          "pattern": "v[0-9]+",
+          "rows": 1
+         }
+        },
+        {
+         "kind": "field",
+         "field": {
+          "kind": "text",
+          "name": "mail",
+          "type": "email",
+          "multiline": false,
+          "label": [
+           {
+            "text": "Mail"
+           }
+          ],
+          "value": "",
+          "placeholder": "",
+          "required": false,
+          "rows": 1
+         }
+        }
+       ],
+       "fieldset": false
+      }
+     ],
+     "fields": [
+      {
+       "kind": "text",
+       "name": "when",
+       "type": "date",
+       "multiline": false,
+       "label": [
+        {
+         "text": "When"
+        }
+       ],
+       "value": "",
+       "placeholder": "",
+       "required": true,
+       "rows": 1
+      },
+      {
+       "kind": "text",
+       "name": "tag",
+       "type": "text",
+       "multiline": false,
+       "label": [
+        {
+         "text": "Tag"
+        }
+       ],
+       "value": "",
+       "placeholder": "",
+       "required": false,
+       "pattern": "v[0-9]+",
+       "rows": 1
+      },
+      {
+       "kind": "text",
+       "name": "mail",
+       "type": "email",
+       "multiline": false,
+       "label": [
+        {
+         "text": "Mail"
+        }
+       ],
+       "value": "",
+       "placeholder": "",
+       "required": false,
+       "rows": 1
+      }
+     ],
+     "hidden": [],
+     "cards": [],
+     "defaults": {
+      "when": "",
+      "tag": "",
+      "mail": ""
+     },
+     "questions": {
+      "when": "When",
+      "tag": "Tag",
+      "mail": "Mail"
+     }
+    }
+   }
+  }
+ ]
+}

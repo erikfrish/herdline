@@ -23,13 +23,18 @@ export function privateDir(dir: string): boolean {
 	);
 }
 
+/** Bytes a live subscriber may leave unread before it is dropped. */
+export const LIVE_BACKLOG = 1024 * 1024;
+
 export class Endpoint {
 	readonly #pi: ExtensionAPI;
-	readonly #handle: (request: unknown) => Promise<object | undefined>;
+	readonly #handle: (request: unknown, client: net.Socket) => Promise<object | undefined>;
 	readonly #clients = new Set<net.Socket>();
+	/** The clients that asked for the live reply ([pushLive]). */
+	readonly #live = new Set<net.Socket>();
 	#server: net.Server | undefined;
 
-	constructor(pi: ExtensionAPI, handle: (request: unknown) => Promise<object | undefined>) {
+	constructor(pi: ExtensionAPI, handle: (request: unknown, client: net.Socket) => Promise<object | undefined>) {
 		this.#pi = pi;
 		this.#handle = handle;
 	}
@@ -58,10 +63,31 @@ export class Endpoint {
 		for (const client of this.#clients) if (!client.destroyed) client.write(line);
 	}
 
+	/** [client] gets every [pushLive] from now on, until it closes. */
+	subscribe(client: net.Socket): void {
+		if (!client.destroyed) this.#live.add(client);
+	}
+
+	/**
+	 * Sends [message] as one line to every subscribed client. A client that stopped reading
+	 * ({@link LIVE_BACKLOG} unsent) is dropped rather than buffered for: it subscribes again
+	 * and starts from a whole snapshot.
+	 */
+	pushLive(message: object): void {
+		if (this.#live.size === 0) return;
+		const line = `${JSON.stringify(message)}\n`;
+		for (const client of this.#live) {
+			if (client.destroyed) this.#live.delete(client);
+			else if (client.writableLength > LIVE_BACKLOG) client.destroy();
+			else client.write(line);
+		}
+	}
+
 	/** Disconnects every client and stops listening. */
 	async close(): Promise<void> {
 		for (const client of this.#clients) client.destroy();
 		this.#clients.clear();
+		this.#live.clear();
 		const server = this.#server;
 		this.#server = undefined;
 		if (!server) return;
@@ -91,7 +117,10 @@ export class Endpoint {
 			}
 		});
 		client.on("error", () => {});
-		client.on("close", () => this.#clients.delete(client));
+		client.on("close", () => {
+			this.#clients.delete(client);
+			this.#live.delete(client);
+		});
 	}
 
 	async #answer(client: net.Socket, line: string): Promise<void> {
@@ -104,7 +133,7 @@ export class Endpoint {
 		}
 		let reply: object | undefined;
 		try {
-			reply = await this.#handle(request);
+			reply = await this.#handle(request, client);
 		} catch (error) {
 			this.#pi.logger.warn("herdline-ingress: request failed", { error: String(error) });
 			const id = (request as { id?: unknown }).id;

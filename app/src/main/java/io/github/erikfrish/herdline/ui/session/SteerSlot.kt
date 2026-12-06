@@ -71,6 +71,11 @@ internal data class SlotGates(val steerRoute: Boolean, val sendEnabled: Boolean,
  * wears Steer where the program steers, disabled and [SlotGates.rereading],
  * until a read made in the current state answers. Nothing goes meanwhile,
  * and nothing goes by itself when that read comes.
+ *
+ * [stopEnded]: our own Stop ended the turn, the host took it and OMP's own
+ * server reads idle (Chat's afterStop). Herdr's Working and a probe polled
+ * before the Stop are the stale reads then: no re-reading and no Steer, Send
+ * is back on OMP's word (F-A1).
  */
 internal fun slotGates(
     free: Boolean,
@@ -85,8 +90,17 @@ internal fun slotGates(
     staged: Boolean,
     steers: Boolean,
     paneSteer: ComposerCheck.Gate?,
+    stopEnded: Boolean = false,
+    /** Herdr reads the pane idle or done: the turn is over, not only paused on a question. */
+    paneIdle: Boolean = false,
 ): SlotGates {
     val live = (probe as? IngressProbe.Live)?.takeIf { endpoint }
+    // The other way round: a probe asked mid-turn, once Herdr reads the turn over, is the stale read. After our
+    // own Stop that is the only one left; Send comes back without waiting for the next poll.
+    val turnOverSince = live != null && !live.state.idle && probedWorking && paneIdle
+    if (stopEnded || turnOverSince) {
+        return SlotGates(steerRoute = false, sendEnabled = free && sendGate?.ok == true, steerEnabled = false)
+    }
     val checkedBefore = live == null && check?.status.let { it != null && it != AgentStatus.Working }
     val probedBefore = live != null && live.state.idle && !probedWorking
     if (paneWorking && (checkedBefore || probedBefore)) {

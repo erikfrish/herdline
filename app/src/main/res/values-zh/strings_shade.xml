@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shade_deny">拒绝</string>
+    <string name="shade_approve">批准</string>
+    <string name="shade_answer">回答</string>
+    <string name="shade_approved">已批准</string>
+    <string name="shade_approved_tool">已批准 · %1$s</string>
+    <string name="shade_denied">已拒绝</string>
+    <string name="shade_denied_tool">已拒绝 · %1$s</string>
+    <string name="shade_answered">已回答</string>
+    <string name="shade_answered_with">已回答 · %1$s</string>
+    <string name="shade_answered_elsewhere">已在别处回答</string>
+    <string name="shade_answer_failed">无法回答 · 打开</string>
+    <string name="reconnect_waiting">正在重新连接…</string>
+</resources>

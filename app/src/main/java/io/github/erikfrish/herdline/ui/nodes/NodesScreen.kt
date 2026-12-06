@@ -77,11 +77,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import io.github.erikfrish.herdline.ui.components.rememberHaptics
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -168,12 +167,12 @@ fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation, onBack: (() -> Un
     val list = rememberLazyListState()
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val haptics = LocalHapticFeedback.current
+    val haptics = rememberHaptics()
     val motion by rememberUpdatedState(motionAllowed())
     val drag = remember(list) {
         HostDrag(
             list, scope, edgeSpeed = with(density) { 12.dp.toPx() }, motion = { motion },
-            onSwap = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
+            onSwap = { haptics.tick() },
             onDrop = app.nodes::reorder,
         )
     }
@@ -392,6 +391,7 @@ fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation, onBack: (() -> Un
                 app.nodes.delete(node)
                 app.keychain.forgetPassword(node.id)
                 app.targets.forget(node.id)
+                app.pages.forgetNode(node.id)
                 app.settings.forgetHost(node.id)
                 deleting = null
             },
@@ -562,7 +562,7 @@ private fun NodeCard(
     }
     val view = connection?.view?.collectAsState()?.value
     val interaction = remember { MutableInteractionSource() }
-    val haptics = LocalHapticFeedback.current
+    val haptics = rememberHaptics()
     val at = group.indexOf(node.id)
     val canUp = at > 0
     val canDown = at in 0 until group.lastIndex
@@ -570,7 +570,7 @@ private fun NodeCard(
     val upLabel = stringResource(R.string.host_move_up)
     val downLabel = stringResource(R.string.host_move_down)
     val lift by animateDpAsState(if (lifted) 8.dp else 0.dp, motionSpec(motionAllowed(), glide()), label = "lift")
-    val pickUp = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
+    val pickUp = { haptics.hold() }
     Box(modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
         Row(
             Modifier

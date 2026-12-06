@@ -2,6 +2,7 @@ package io.github.erikfrish.herdline.ui.chat
 
 import io.github.erikfrish.herdline.ui.components.StatusStrip
 import io.github.erikfrish.herdline.ui.components.StripSeverity
+import io.github.erikfrish.herdline.ui.components.pressScale
 import androidx.compose.material3.minimumInteractiveComponentSize
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -114,6 +115,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.erikfrish.herdline.R
+import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.core.IngressChildren
 import io.github.erikfrish.herdline.core.MarkerKind
 import io.github.erikfrish.herdline.core.StopRefused
@@ -198,6 +200,18 @@ internal fun androidx.compose.foundation.lazy.LazyItemScope.LiveGap(content: @Co
     } else Modifier
     Box(enter.padding(top = ChatSpace.turn)) { content() }
 }
+
+/**
+ * A question, an approval or an ask card arriving under the transcript (S3): it rises [Rise] from
+ * behind the composer edge (the list clips it there) with Glide while it fades in as [LiveGap] does.
+ */
+@Composable
+internal fun androidx.compose.foundation.lazy.LazyItemScope.RisingGap(content: @Composable () -> Unit) {
+    LiveGap { Box(Modifier.riseIn(Rise)) { content() } }
+}
+
+/** How far a card comes up from the composer. */
+internal val Rise = 24.dp
 
 /** M3's emphasized-decelerate curve, for what enters the chat. */
 internal val EmphasizedDecelerate = androidx.compose.animation.core.CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
@@ -300,7 +314,11 @@ internal fun quoted(text: String): String = text.trimEnd().lines().joinToString(
 @Composable
 private fun QuietAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, colors: ChatColors, tag: String, onClick: () -> Unit) {
     Box(
-        Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+        Modifier.size(48.dp).let { m ->
+            val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+            m.pressScale(press, io.github.erikfrish.herdline.ui.components.Press.Icon).clip(CircleShape)
+                .clickable(interactionSource = press, indication = androidx.compose.material3.ripple(), role = Role.Button, onClickLabel = label, onClick = onClick)
+        }
             .semantics { contentDescription = label }.testTag(tag),
         contentAlignment = Alignment.Center,
     ) {
@@ -442,6 +460,7 @@ private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifie
     var actionsOpen by remember { mutableStateOf(false) }
     var selecting by remember { mutableStateOf(false) }
     val tick = rememberTick()
+    val haptics = io.github.erikfrish.herdline.ui.components.rememberHaptics()
     val actionsLabel = stringResource(R.string.chat_message_actions)
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
         // The small corner points at the end edge, where the turn sits; it mirrors in RTL.
@@ -460,7 +479,7 @@ private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifie
                         // One gesture, one menu: the bubble's own actions answer a long press, and its text is
                         // selectable only after "Select text", so the system toolbar never opens over them.
                         if (actions == null || selecting) m
-                        else m.pointerInput(Unit) { detectTapGestures(onLongPress = { tick(); actionsOpen = !actionsOpen }) }
+                        else m.pointerInput(Unit) { detectTapGestures(onLongPress = { haptics.hold(); actionsOpen = !actionsOpen }) }
                             .semantics { onLongClick(actionsLabel) { actionsOpen = !actionsOpen; true } }
                     }
                     .padding(horizontal = 16.dp, vertical = 10.dp)
@@ -590,7 +609,11 @@ internal fun ChatRow(item: ChatItem, colors: ChatColors, expanded: MutableMap<St
             // Already in the history, so OMP has taken it: a plain message, steered or not.
         )
         is ChatItem.Assistant -> Column(Modifier.fillMaxWidth().testTag("chat:assistant")) {
-            Markdown(item.text, colors, dense = dense)
+            // A reply still being written reads its own text here, so only this row recomposes as it grows,
+            // shows it as it is revealed, and the Markdown heals its open end; the same blocks once finished.
+            val text = if (item.streaming) LocalLiveText.current[item.key] ?: item.text else item.text
+            val shown = revealed(text, item.streaming)
+            Markdown(shown, colors, dense = dense, selectable = !item.streaming, streaming = item.streaming)
             if (item.truncated) Text(stringResource(R.string.chat_truncated), style = ChatType.meta.copy(color = colors.dim), modifier = Modifier.padding(top = 4.dp))
         }
         is ChatItem.Thinking -> {
@@ -1221,16 +1244,17 @@ internal fun WorkingRow(
     stopping: Boolean = false,
     stopProblem: String? = null,
     stopReason: String? = null,
+    waiting: Boolean = false,
 ) {
     Column(Modifier.fillMaxWidth().testTag("chat:working"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = colors.working)
+            WorkGlyphSlot(if (waiting) WorkFace.Waiting else WorkFace.Working, colors)
             Text(
                 if (what != null) stringResource(R.string.chat_working_on, what) else stringResource(R.string.chat_working),
                 style = ChatType.meta.copy(color = colors.muted),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).shimmer(!waiting && !stopping && stopProblem == null, colors.text),
             )
             if (onStop != null) {
                 androidx.compose.material3.TextButton(onClick = onStop, enabled = !stopping, modifier = Modifier.heightIn(min = 48.dp).testTag("chat:stop")) {
@@ -1327,12 +1351,21 @@ internal const val STOP_SETTLE_MS = 10_000L
 
 /**
  * After the host took a Stop, "Stopping…" holds until the turn ends: true once [running] reads
- * false, false when [settleMs] passes with it still running, so the tap never ends in silence.
+ * false (each call may read the program itself), false when [settleMs] passes with it still
+ * running, so the tap never ends in silence.
  */
-internal suspend fun stopSettles(settleMs: Long, running: () -> Boolean): Boolean =
+internal suspend fun stopSettles(settleMs: Long, running: suspend () -> Boolean): Boolean =
     withTimeoutOrNull(settleMs) { while (running()) delay(STOP_SETTLE_POLL_MS) } != null
 
-private const val STOP_SETTLE_POLL_MS = 100L
+private const val STOP_SETTLE_POLL_MS = 150L
+
+/**
+ * The status Chat shows once a Stop it sent has ended the turn ([stopEnded]) and the program
+ * itself reads idle ([running] false): Herdr's status still reading the wait or the work is stale
+ * by then, and Idle brings Send back at once. Any other moment keeps [status].
+ */
+internal fun afterStop(status: AgentStatus, stopEnded: Boolean, running: Boolean?): AgentStatus =
+    if (stopEnded && running == false && (status == AgentStatus.Blocked || status == AgentStatus.Working)) AgentStatus.Idle else status
 
 /** A PTY stop's refusal (`control/pty.rs` `Refusal`) in words; each means no key reached the pane. */
 @StringRes

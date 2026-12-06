@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- An agent's yes/no card deck (OMP's <booldeck>) in Chat (ChatDeck.kt). -->
+<resources>
+    <string name="deck_yes">是</string>
+    <string name="deck_no">否</string>
+    <string name="deck_skip">跳过</string>
+    <string name="deck_undo">撤销</string>
+    <string name="deck_send_again">重新发送</string>
+    <string name="deck_sending">正在发送…</string>
+    <string name="deck_not_taken">答案未被接受。请重新发送，或撤销一张卡片。</string>
+    <string name="deck_hint">← %1$s · → %2$s · ↑ 跳过</string>
+    <string name="deck_skipped">已跳过</string>
+    <string name="deck_count">%1$d %2$s</string>
+    <plurals name="deck_skipped_count">
+        <item quantity="other">%d 已跳过</item>
+    </plurals>
+    <string name="deck_progress">已回答 %1$d / %2$d</string>
+    <string name="deck_card_spoken">第 %1$d 张，共 %2$d 张：%3$s。向右滑表示%4$s，向左滑表示%5$s，向上滑跳过。</string>
+    <string name="deck_line_spoken">%1$s：%2$s</string>
+    <string name="deck_show_answers">显示答案</string>
+    <string name="deck_hide_answers">隐藏答案</string>
+</resources>

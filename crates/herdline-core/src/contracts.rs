@@ -15,6 +15,7 @@ pub const HOOK_FILES: &[&str] = &[
     "herdline-core.ts",
     "herdline-ingress.ts",
     "live-subagents.ts",
+    "live-reply.ts",
     "herdline-dialogs.ts",
     "herdline-constants.json",
     "ingress-wire.ts",

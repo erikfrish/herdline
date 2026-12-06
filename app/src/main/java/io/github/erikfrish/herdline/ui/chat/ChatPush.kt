@@ -1,6 +1,7 @@
 package io.github.erikfrish.herdline.ui.chat
 
 import io.github.erikfrish.herdline.core.AgentStatus
+import io.github.erikfrish.herdline.core.LiveReply
 import io.github.erikfrish.herdline.core.TranscriptWatch
 import kotlinx.coroutines.delay
 
@@ -20,12 +21,16 @@ internal const val WATCH_RETRY_MS = 10_000L
  * a revision too, which reads whatever was written before it held. [pushed]
  * says after each answer whether the host watches the file now; while it
  * does not, Chat keeps its own polls and the watch is asked again after
- * [retry]. Runs until cancelled.
+ * [retry]. The reply the agent is writing comes on the same watch: each
+ * new one goes to [live], and reads nothing. Its revisions and the file's
+ * come from one counter, so the next wait starts after both. Runs until
+ * cancelled.
  */
 internal suspend fun followTranscript(
     watch: suspend (since: Long) -> Result<TranscriptWatch>,
     pushed: (Boolean) -> Unit,
     changed: () -> Unit,
+    live: (LiveReply) -> Unit = {},
     retry: suspend () -> Unit = { delay(WATCH_RETRY_MS) },
 ): Nothing {
     var since = 0L
@@ -33,9 +38,11 @@ internal suspend fun followTranscript(
         val answer = watch(since).getOrNull()
         val push = answer?.push == true
         pushed(push)
-        if (answer != null && answer.rev > since) {
-            since = answer.rev
-            changed()
+        if (answer != null) {
+            val reply = answer.live?.takeIf { it.rev > since }
+            reply?.let(live)
+            if (answer.rev > since) changed()
+            since = maxOf(since, answer.rev, reply?.rev ?: 0L)
         }
         if (!push) retry()
     }

@@ -4,12 +4,7 @@ package io.github.erikfrish.herdline.ui.session
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,7 +14,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
@@ -186,72 +180,5 @@ class HeaderGesturesTest {
         compose.waitForIdle()
         assertTrue(swipes.isEmpty())
         assertTrue(presses.isEmpty())
-    }
-    @Test
-    fun chatHorizontalSwipesNavigateWhileVerticalDragsStillScroll() {
-        var scroll: androidx.compose.foundation.ScrollState? = null
-        var detector by mutableStateOf(false)
-        compose.setContent {
-            val state = rememberScrollState()
-            scroll = state
-            Box(
-                Modifier.size(300.dp, 400.dp)
-                    .then(if (detector) Modifier.headerSwipes(true, target, horizontalOnly = true) { swipes += it } else Modifier)
-                    .testTag("chat"),
-            ) {
-                Text(
-                    (1..200).joinToString("\n") { "Message $it" },
-                    Modifier.fillMaxSize().verticalScroll(state).testTag("chat:scroll"),
-                )
-            }
-        }
-        val parentBounds = compose.onNodeWithTag("chat").fetchSemanticsNode().boundsInRoot
-        val scrollBounds = compose.onNodeWithTag("chat:scroll").fetchSemanticsNode().boundsInRoot
-        assertEquals(parentBounds.width, scrollBounds.width, 1f)
-        assertEquals(parentBounds.height, scrollBounds.height, 1f)
-        compose.onNodeWithTag("chat:scroll").performTouchInput { swipeUp() }
-        compose.runOnIdle { assertTrue("The fixture itself must scroll", scroll!!.value > 0) }
-        compose.runOnIdle { detector = true }
-        compose.onNodeWithTag("chat").performTouchInput {
-            down(center)
-            moveTo(center + Offset(-120.dp.toPx(), 0f), 100)
-            up()
-        }
-        compose.runOnIdle { assertEquals(listOf(HeaderSwipe.Left), swipes.toList()) }
-        val before = compose.runOnIdle { scroll!!.value }
-        compose.onNodeWithTag("chat:scroll").performTouchInput { swipeUp() }
-        compose.runOnIdle {
-            assertTrue("Chat must retain vertical scrolling", scroll!!.value > before)
-            assertEquals(listOf(HeaderSwipe.Left), swipes.toList())
-        }
-    }
-
-    @Test
-    fun aBlockThatScrollsSidewaysInChatScrollsAndNeverSwitchesTabs() {
-        var wide: androidx.compose.foundation.ScrollState? = null
-        compose.setContent {
-            val state = rememberScrollState()
-            wide = state
-            Box(Modifier.size(300.dp, 400.dp).headerSwipes(true, target, horizontalOnly = true) { swipes += it }.testTag("chat")) {
-                // A code block wider than the screen, as Chat draws one.
-                Text("x".repeat(400), Modifier.size(300.dp, 80.dp).horizontalScroll(state).testTag("chat:code"), softWrap = false)
-            }
-        }
-        compose.onNodeWithTag("chat:code").performTouchInput {
-            down(center)
-            moveTo(center + Offset(-120.dp.toPx(), 0f), 100)
-            up()
-        }
-        compose.runOnIdle {
-            assertTrue("The block must scroll", wide!!.value > 0)
-            assertTrue("No tab switch under a scrolling block", swipes.isEmpty())
-        }
-        // Outside the block the same drag still switches tabs.
-        compose.onNodeWithTag("chat").performTouchInput {
-            down(Offset(center.x, height - 20f))
-            moveTo(Offset(center.x - 120.dp.toPx(), height - 20f), 100)
-            up()
-        }
-        compose.runOnIdle { assertEquals(listOf(HeaderSwipe.Left), swipes.toList()) }
     }
 }

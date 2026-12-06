@@ -1362,8 +1362,9 @@ impl Session {
     }
 
     /// Waits up to `wait_ms` for the session file of the instance `request`
-    /// shows to change after revision `since` ([`crate::watch`]), answering
-    /// JSON `{"rev","push"}`; with `push` false the caller polls instead.
+    /// shows, or the reply it is writing, to change after revision `since`
+    /// ([`crate::watch`]), answering JSON `{"rev","push","live"?}`; with
+    /// `push` false the caller polls instead.
     /// Blocks: call it from a background thread.
     pub fn transcript_watch(&self, request: &str, since: u64, wait_ms: u64) -> Result<String> {
         let conn = self.conn()?;
@@ -1372,6 +1373,7 @@ impl Session {
             None => crate::watch::Answer {
                 rev: since,
                 push: false,
+                live: None,
             },
             Some(expect) => self.1.poll(
                 &conn.watch_exec()?,

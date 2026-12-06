@@ -186,6 +186,11 @@ class ConnectionService : Service() {
                             connection.transcript(transcriptRequest(event.pane, null, TranscriptRead.Tail)).getOrNull()
                         }?.let(::replyLine)
                     } else null
+                    // A question the agent waits on: answerable from the shade when its host lists it in time (K1).
+                    val boot = view?.boot
+                    val ask = if (event.attention && event.pane != null && boot != null) {
+                        withTimeoutOrNull(REPLY_WAIT_MS) { readShadeAsk(connection, boot, event.pane) }
+                    } else null
                     notes.post(
                         nodeId = connection.node.id,
                         node = connection.node.title,
@@ -197,6 +202,7 @@ class ConnectionService : Service() {
                         body = reply ?: event.pane?.let { pane -> view?.let { notificationBody(it, pane) } } ?: event.body,
                         attention = event.attention,
                         lock = settings.lockDetail,
+                        ask = ask,
                     )
                 }
             }

@@ -154,6 +154,11 @@
                 android:value="Keeps the SSH connection to the user's Herdr terminal daemon open while agents run" />
         </service>
 
+        <!-- Answer buttons on agent notifications; only this app's own PendingIntents reach it. -->
+        <receiver
+            android:name=".service.ShadeAnswerReceiver"
+            android:exported="false" />
+
         <!-- Only cacheDir/updates/, read-only to the installer it is granted to. -->
         <provider
             android:name="androidx.core.content.FileProvider"

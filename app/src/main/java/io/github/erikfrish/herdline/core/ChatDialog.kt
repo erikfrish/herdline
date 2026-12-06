@@ -4,8 +4,13 @@ import io.github.erikfrish.herdline.core.json.strictObjects
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** OMP's parsed form, not a second interpretation of its HTML. */
-data class ChatForm(val sections: List<FormSection>, val fields: List<FormField>, val hidden: List<Pair<String, String>>) {
+/** OMP's parsed form, not a second interpretation of its HTML; [cards] is its `<booldeck>` (OMP 19.4+), when it has one. */
+data class ChatForm(
+    val sections: List<FormSection>,
+    val fields: List<FormField>,
+    val hidden: List<Pair<String, String>>,
+    val cards: List<DeckCard> = emptyList(),
+) {
     fun defaults(): JSONObject = active(JSONObject().also { data ->
         hidden.forEach { (name, value) -> data.put(name, value) }
         fields.forEach { field ->
@@ -35,31 +40,20 @@ data class ChatForm(val sections: List<FormSection>, val fields: List<FormField>
 
     companion object {
         fun parse(json: JSONObject): ChatForm {
-            val fields = json.getJSONArray("fields").strictObjects().map(FormField::parse)
+            // A control without a name submits nothing (OMP leaves it out of the data): it is not drawn either.
+            val fields = json.getJSONArray("fields").strictObjects().filter { it.optString("name").isNotEmpty() }.map(FormField::parse)
             require(fields.map { it.name }.distinct().size == fields.size) { "Duplicate form field" }
             val sections = json.getJSONArray("sections").strictObjects().map { section ->
-                FormSection(spans(section.optJSONArray("title")), section.getJSONArray("blocks").strictObjects().map { block ->
-                    when (val kind = block.getString("kind")) {
-                        "text" -> FormBlock.Text(spans(block.optJSONArray("spans")), block.optBoolean("heading"))
-                        "list" -> FormBlock.ListItems(block.getJSONArray("items").arrays().map(::spans), block.optBoolean("ordered"))
-                        "pre" -> FormBlock.Pre(block.getString("text"))
-                        "table" -> FormBlock.Table(block.getJSONArray("rows").arrays().map { row -> row.arrays().map(::spans) }, block.optInt("headerRows"))
-                        "field" -> {
-                            val name = block.getJSONObject("field").getString("name")
-                            FormBlock.Field(fields.firstOrNull { it.name == name } ?: error("Unknown form field"))
-                        }
-                        "image" -> FormBlock.Picture(block.getString("src"), block.optString("alt"))
-                        "link" -> FormBlock.Link(block.getString("url"), spans(block.optJSONArray("label")))
-                        "svg" -> FormBlock.Svg(block.getString("markup"), block.optString("alt"))
-                        else -> error("Unsupported form block: $kind")
-                    }
-                })
+                val blocks = section.getJSONArray("blocks").strictObjects()
+                    .filterNot { it.optString("kind") == "field" && it.optJSONObject("field")?.optString("name").isNullOrEmpty() }
+                FormSection(spans(section.optJSONArray("title")), blocks.map { formBlock(it, fields) })
             }
             val hidden = json.optJSONArray("hidden")?.arrays().orEmpty().map { pair ->
                 require(pair.length() == 2)
                 pair.getString(0) to pair.getString(1)
             }
-            return ChatForm(sections, fields, hidden)
+            val cards = json.optJSONArray("cards")?.strictObjects().orEmpty().map { DeckCard.parse(it) { block -> formBlock(block, emptyList()) } }
+            return ChatForm(sections, fields, hidden, cards)
         }
     }
 }
@@ -111,8 +105,17 @@ data class FormOption(val value: String, val label: List<FormSpan>, val checked:
 data class FormSection(val title: List<FormSpan>, val blocks: List<FormBlock>)
 
 data class ChatAnswerOption(val label: String, val selected: Boolean)
-/** Display-only answers OMP wrote after a form settled; password values are masked by the host. */
-data class ChatFormAnswer(val name: String, val question: String, val answer: String, val options: List<ChatAnswerOption> = emptyList()) {
+/**
+ * Display-only answers OMP wrote after a form settled; password values are masked by the host. [verdict]: a
+ * `<booldeck>` card's swipe, read from the result's data ([withVerdicts]).
+ */
+data class ChatFormAnswer(
+    val name: String,
+    val question: String,
+    val answer: String,
+    val options: List<ChatAnswerOption> = emptyList(),
+    val verdict: Verdict? = null,
+) {
     companion object {
         fun parse(json: JSONObject) = ChatFormAnswer(
             json.optString("name"), json.getString("question"), json.getString("answer"),
@@ -125,6 +128,8 @@ sealed interface FormBlock {
     data class Text(val spans: List<FormSpan>, val heading: Boolean) : FormBlock
     data class ListItems(val items: List<List<FormSpan>>, val ordered: Boolean) : FormBlock
     data class Pre(val text: String) : FormBlock
+    /** A Mermaid diagram's source (`<pre class="mermaid">`). */
+    data class Mermaid(val source: String) : FormBlock
     data class Table(val rows: List<List<List<FormSpan>>>, val headerRows: Int) : FormBlock
     data class Field(val field: FormField) : FormBlock
     data class Picture(val src: String, val alt: String) : FormBlock
@@ -239,8 +244,12 @@ fun formFieldError(field: FormField, value: Any?): String? {
     }
     if (field.minLength != null && text.length < field.minLength) return "Needs at least ${field.minLength} characters"
     if (field.maxLength != null && text.length > field.maxLength) return "At most ${field.maxLength} characters"
-    if (field.type == "email" && !Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$").matches(text)) return "Enter an email address"
+    if (field.type == "email" && !Regex("^[^\\s@]+@[^\\s@]+$").matches(text)) return "Enter an email address"
     if (field.type == "url" && runCatching { java.net.URI(text).isAbsolute }.getOrDefault(false).not()) return "Enter a full URL"
+    // Anchored as HTML does; a pattern this side cannot compile is left to OMP, which checks every answer again.
+    field.pattern?.let { pattern -> runCatching { Regex("^(?:$pattern)$") }.getOrNull() }?.let { regex ->
+        if (!regex.matches(text)) return "Must match ${field.pattern}"
+    }
     return null
 }
 
@@ -267,6 +276,23 @@ data class ChatDialog(val id: String, val kind: String, val title: String, val f
 fun visibleDialogs(dialogs: List<ChatDialog>): List<ChatDialog> {
     val ids = dialogs.mapTo(HashSet()) { it.id }
     return dialogs.filter { it.parentId !in ids }
+}
+
+/** One block of OMP's form. */
+internal fun formBlock(block: JSONObject, fields: List<FormField>): FormBlock = when (val kind = block.getString("kind")) {
+    "text" -> FormBlock.Text(spans(block.optJSONArray("spans")), block.optBoolean("heading"))
+    "list" -> FormBlock.ListItems(block.getJSONArray("items").arrays().map(::spans), block.optBoolean("ordered"))
+    "pre" -> FormBlock.Pre(block.getString("text"))
+    "mermaid" -> FormBlock.Mermaid(block.getString("source"))
+    "table" -> FormBlock.Table(block.getJSONArray("rows").arrays().map { row -> row.arrays().map(::spans) }, block.optInt("headerRows"))
+    "field" -> {
+        val name = block.getJSONObject("field").getString("name")
+        FormBlock.Field(fields.firstOrNull { it.name == name } ?: error("Unknown form field"))
+    }
+    "image" -> FormBlock.Picture(block.getString("src"), block.optString("alt"))
+    "link" -> FormBlock.Link(block.getString("url"), spans(block.optJSONArray("label")))
+    "svg" -> FormBlock.Svg(block.getString("markup"), block.optString("alt"))
+    else -> error("Unsupported form block: $kind")
 }
 
 private fun spans(array: JSONArray?): List<FormSpan> = array?.strictObjects().orEmpty().map { FormSpan(it.getString("text"), it.optString("style").takeIf(String::isNotEmpty)) }

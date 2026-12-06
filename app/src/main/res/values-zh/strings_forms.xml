@@ -49,6 +49,13 @@
     <string name="form_svg_show_source">显示 SVG 源码</string>
     <string name="form_svg_hide_source">隐藏 SVG 源码</string>
     <string name="form_media_alt">描述：%1$s</string>
+    <string name="form_diagram">图示</string>
+    <string name="form_diagram_view">查看图示</string>
+    <string name="form_deadline">将于 %1$s 自动关闭，并按当前内容提交</string>
+    <string name="form_pick_date">选择日期</string>
+    <string name="form_pick_time">选择时间</string>
+    <string name="form_pick_ok">确定</string>
+    <string name="form_pick_cancel">取消</string>
     <string name="approval_needed">需要批准</string>
     <string name="approval_once">批准</string>
     <string name="approval_once_beside_grants">仅批准一次</string>

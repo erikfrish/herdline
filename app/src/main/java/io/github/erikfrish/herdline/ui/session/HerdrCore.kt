@@ -110,13 +110,6 @@ internal fun unsupportedShown(record: io.github.erikfrish.herdline.core.Pane?, c
     record?.unsupported.takeIf { !chatMode }
 
 /**
- * Whether the content area takes the tab swipe itself: whenever [UnsupportedPaneCard] covers the terminal
- * for [unsupported] (any reason: a desktop mod panel, a lost, ended or starting terminal), since then no
- * TerminalView sees the touch and its own tab swipe never fires. Every tab stays swipeable.
- */
-internal fun paneCardSwipes(unsupported: String?): Boolean = unsupported != null
-
-/**
  * Over a herdr-core pane that has no running terminal ([Pane.unsupported]):
  * why, in place of a blank screen, and never an offer to type. It covers the
  * terminal, takes its taps, and changes no grid. A lost or ended terminal

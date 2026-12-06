@@ -4,6 +4,8 @@ import io.github.erikfrish.herdline.data.LastViewed
 import io.github.erikfrish.herdline.data.Node
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StartRouteTest {
@@ -45,5 +47,15 @@ class StartRouteTest {
         assertNull(rootBack(listOf(MAIN), sessionShown = false, drawerOpen = false))
         // An open drawer closes first, by its own handler.
         assertNull(rootBack(listOf(MAIN), sessionShown = true, drawerOpen = true))
+    }
+
+    @Test
+    fun everyBackMovePlaysAsAPopAndEveryOtherAsAPush() {
+        assertTrue(pagePops(listOf(MAIN, "settings"), listOf(MAIN)))
+        // The session giving way to Hosts is Back too, though the stack stays one deep.
+        assertTrue(pagePops(listOf(MAIN), listOf(HOSTS)))
+        assertFalse(pagePops(listOf(MAIN), listOf(MAIN, "settings")))
+        // Hosts opening a session replaces the root forward.
+        assertFalse(pagePops(listOf(HOSTS), listOf(MAIN)))
     }
 }

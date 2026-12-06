@@ -23,11 +23,22 @@ data class AskQuestion(
     val initial: AskDraft = AskDraft(),
     /** Text above a form field that is not its label; none for an ask tool question. */
     val description: String? = null,
+    /** A `<booldeck>` card of a plain OMP (the host reads its deck), with the deck's own text on the first. */
+    val card: DeckCard? = null,
+    val cardIntro: List<String> = emptyList(),
 ) {
     val isText: Boolean get() = options.isEmpty() && text != null
 }
 
-data class AskDialog(val id: String, val at: Long?, val questions: List<AskQuestion>)
+/**
+ * One waiting dialog. [native]: the dialog as OMP lists it (a form as OMP parsed it, a tool approval's own
+ * answers), when the host sends it; it is then answered in OMP's own shape ([OmpAsk.nativeAnswers]).
+ * [timeout]: how long after [at] it closes on its own.
+ */
+data class AskDialog(val id: String, val at: Long?, val questions: List<AskQuestion>, val native: ChatDialog? = null, val timeout: Long? = null) {
+    /** Every question is a card: the dialog is a deck. */
+    val deck: List<DeckCard>? get() = questions.takeIf { it.isNotEmpty() && it.all { q -> q.card != null } }?.map { it.card!! }
+}
 
 /** What the user has put in for one question. [otherOn]: the free-text choice is picked, [other] its text. */
 data class AskDraft(val selected: List<String> = emptyList(), val otherOn: Boolean = false, val other: String = "", val text: String = "", val note: String = "")
@@ -82,11 +93,22 @@ object OmpAsk {
                             text = init.optString("text"),
                         )
                     } ?: AskDraft(),
+                    card = q.optJSONObject("card")?.let { c ->
+                        runCatching {
+                            DeckCard.parse(c.put("name", qid)) { formBlock(it, emptyList()) }
+                        }.getOrNull()
+                    },
+                    cardIntro = q.optJSONObject("card")?.optJSONArray("intro")?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).takeIf(String::isNotBlank) } }.orEmpty(),
                 )
             }
-            AskDialog(id, d.longOrNull("at"), questions)
+            // A snapshot this app cannot read leaves the dialog to its questions, as for a host that sends none.
+            val native = d.optJSONObject("dialog")?.let { runCatching { ChatDialog.parse(it) }.getOrNull() }?.takeIf { it.id == id }
+            AskDialog(id, d.longOrNull("at"), questions, native, d.longOrNull("timeout")?.takeIf { it > 0 })
         }
     }
+
+    /** The `answers` that carry [answer], a reply in the shape OMP's own dialog returns, for a dialog with a [AskDialog.native] snapshot. */
+    fun nativeAnswers(answer: JSONObject): JSONArray = JSONArray().put(JSONObject().put("answer", answer))
 
     /** Picks or unpicks [label]: one at a time for a single choice, any number for a multi one; picking clears the Other choice of a single. */
     fun toggle(q: AskQuestion, draft: AskDraft, label: String): AskDraft = when {

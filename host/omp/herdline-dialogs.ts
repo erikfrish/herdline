@@ -1,16 +1,18 @@
 /**
- * What the phone needs to answer OMP's `ask` dialogs, without OMP's own form
- * model (which no extension can reach): the questions of an html `<form>`
- * (what the `ask` tool hands `ui.formDialog`) or of a `ui.askDialog` call,
+ * What the phone needs to answer OMP's `ask` dialogs: the questions of an
+ * html `<form>` (what the `ask` tool hands `ui.formDialog`) or of a
+ * `ui.askDialog` call,
  * and the dialog result built from the phone's answers in exactly the shape
  * OMP's own dialog returns. OMP itself then turns that result into the
  * tool result, as it does for a TUI answer.
  *
  * The form reading follows OMP's html form parser for what a phone can
  * answer: named radio, checkbox, select, text, number and textarea inputs.
- * A form with anything else a user must answer (`<booldeck>` cards) is not
- * read: that dialog stays the terminal's.
+ * A form with `<booldeck>` cards (OMP 19.4.0+) is read as a deck instead
+ * ([parseDeck]): each card a question with its two sides as options.
  */
+import type { FormField as OmpField, HtmlForm } from "@oh-my-pi/pi-coding-agent/tools/html-form/parse";
+import { isRecord } from "./ingress-wire";
 
 /** One option the phone may pick. */
 export interface DialogOption {
@@ -36,6 +38,8 @@ export interface DialogQuestion {
 	recommended?: number;
 	/** A form's own starting answer, as OMP's dialog opens on it: the labels checked, or a text field's value. */
 	initial?: { selected: string[]; text?: string };
+	/** A `<booldeck>` card: its two sides, its content as OMP's form blocks, and the deck's own text on the first. */
+	card?: { yes: string; no: string; blocks: unknown[]; intro?: string[] };
 }
 
 /** One question's answer as Herdline sends it. */
@@ -566,4 +570,366 @@ export function askResult(questions: AskDialogQuestion[], answers: DialogAnswer[
 		});
 	}
 	return { kind: "submit" as const, results };
+}
+
+// =============================================================================
+// <booldeck>
+// =============================================================================
+
+/*
+ * OMP's `<booldeck>`: an `ask` form of yes/no cards the user swipes right (`true`), left (`false`) or up
+ * (skipped, no answer). A plain OMP hands it to `ui.formDialog` like any form; the dialog result is the
+ * shape OMP's own deck returns, `{data: {card: boolean}}`. Each card is a question with its two sides as
+ * options and its content as OMP's form blocks (`card`), so an app that knows no deck still answers it as
+ * plain questions.
+ */
+
+type Span = { text: string };
+/** One block of a card, in OMP's form-block shape (`tools/html-form/parse.ts`). */
+export type DeckBlock =
+	| { kind: "text"; spans: Span[]; heading: boolean }
+	| { kind: "list"; items: Span[][]; ordered: boolean }
+	| { kind: "pre"; text: string }
+	| { kind: "mermaid"; source: string }
+	| { kind: "image"; src: string; alt: string }
+	| { kind: "svg"; markup: string; alt: string };
+
+export interface DeckCard {
+	name: string;
+	yes: string;
+	no: string;
+	question: string;
+	blocks: DeckBlock[];
+}
+
+export interface Deck {
+	/** The form's text outside the deck (its question), one paragraph per entry. */
+	intro: string[];
+	cards: DeckCard[];
+}
+
+/** Markup as one line of text: tags dropped, entities decoded, whitespace folded. */
+const plain = (html: string) => decode(html.replace(/<[^>]*>/g, "")).replace(/\s+/g, " ").trim();
+
+function attr(source: string, name: string): string | undefined {
+	const m = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i").exec(source);
+	return m ? decode(m[1] ?? m[2] ?? m[3] ?? "") : undefined;
+}
+
+/** Paragraphs of loose markup: block tags and `<br>` break it. */
+function deckParagraphs(html: string): string[] {
+	return html
+		.split(/<\/?(?:p|div|br|hr|section|article|blockquote|dd|dt|dl|tr|table)\b[^>]*>/i)
+		.map(plain)
+		.filter(Boolean);
+}
+
+const SPECIAL =
+	/<svg\b[^>]*>[\s\S]*?<\/svg>|<pre\b([^>]*)>([\s\S]*?)<\/pre>|<img\b([^>]*)>|<(ul|ol)\b[^>]*>([\s\S]*?)<\/\4>|<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/gi;
+
+function deckBlocks(html: string): DeckBlock[] {
+	const out: DeckBlock[] = [];
+	const text = (part: string) => {
+		for (const p of deckParagraphs(part)) out.push({ kind: "text", spans: [{ text: p }], heading: false });
+	};
+	let at = 0;
+	for (const m of html.matchAll(SPECIAL)) {
+		text(html.slice(at, m.index));
+		at = m.index + m[0].length;
+		const whole = m[0];
+		if (/^<svg/i.test(whole)) {
+			const alt = attr(/^<svg\b([^>]*)>/i.exec(whole)?.[1] ?? "", "aria-label") ?? plain(/<title>([\s\S]*?)<\/title>/i.exec(whole)?.[1] ?? "");
+			out.push({ kind: "svg", markup: whole, alt });
+		} else if (m[2] !== undefined) {
+			const code = /^\s*<code\b([^>]*)>([\s\S]*?)<\/code>\s*$/i.exec(m[2]);
+			const mermaid = /\bmermaid\b/i.test(attr(m[1] ?? "", "class") ?? "") || /\blanguage-mermaid\b/i.test(attr(code?.[1] ?? "", "class") ?? "");
+			const body = decode((code?.[2] ?? m[2]).replace(/<[^>]*>/g, "")).replace(/^\r?\n/, "").replace(/\s+$/, "");
+			out.push(mermaid ? { kind: "mermaid", source: body } : { kind: "pre", text: body });
+		} else if (m[3] !== undefined) {
+			const src = attr(m[3], "src");
+			if (src) out.push({ kind: "image", src, alt: attr(m[3], "alt") ?? "" });
+		} else if (m[4] !== undefined) {
+			const items = [...(m[5] ?? "").matchAll(/<li\b[^>]*>([\s\S]*?)(?=<li\b|$)/gi)].map(li => plain(li[1] ?? "")).filter(Boolean);
+			if (items.length > 0) out.push({ kind: "list", items: items.map(item => [{ text: item }]), ordered: m[4].toLowerCase() === "ol" });
+		} else {
+			const heading = plain(m[6] ?? "");
+			if (heading) out.push({ kind: "text", spans: [{ text: heading }], heading: true });
+		}
+	}
+	text(html.slice(at));
+	return out;
+}
+
+/** OMP's `cardQuestion`: the first text block, else the first picture's alt, else the name. */
+function cardQuestion(name: string, blocks: DeckBlock[]): string {
+	for (const b of blocks) if (b.kind === "text") return b.spans.map(s => s.text).join("");
+	for (const b of blocks) if ((b.kind === "image" || b.kind === "svg") && b.alt) return b.alt;
+	return name;
+}
+
+/**
+ * The deck of [html], or undefined when it has none, or a card the phone cannot answer by name
+ * (unnamed, or a name two cards share: OMP refuses those before it asks anyway).
+ */
+export function parseDeck(html: string): Deck | undefined {
+	const form = /<form\b[^>]*>([\s\S]*?)(?:<\/form>|$)/i.exec(html)?.[1] ?? html;
+	const deckOpen = /<booldeck\b([^>]*)>/i.exec(form);
+	if (!deckOpen) return undefined;
+	const yes = attr(deckOpen[1] ?? "", "yes") || "Yes";
+	const no = attr(deckOpen[1] ?? "", "no") || "No";
+	const cards: DeckCard[] = [];
+	const names = new Set<string>();
+	for (const m of form.matchAll(/<card\b([^>]*)>([\s\S]*?)<\/card>/gi)) {
+		const own = m[1] ?? "";
+		const name = attr(own, "name") ?? "";
+		if (!name || names.has(name)) return undefined;
+		names.add(name);
+		const blocks = deckBlocks(m[2] ?? "");
+		cards.push({ name, yes: attr(own, "yes") || yes, no: attr(own, "no") || no, question: cardQuestion(name, blocks), blocks });
+	}
+	if (cards.length === 0) return undefined;
+	const outside = form.replace(/<booldeck\b[\s\S]*?(?:<\/booldeck>|$)/gi, "\n").replace(/<(script|style|button)\b[\s\S]*?<\/\1>/gi, "");
+	return { intro: deckParagraphs(outside), cards };
+}
+
+/** A card's text besides its question, for an app that shows it as a plain question. */
+function cardContext(card: DeckCard): string | undefined {
+	const parts = card.blocks.flatMap(b => {
+		if (b.kind === "text") return [b.spans.map(s => s.text).join("")];
+		if (b.kind === "list") return b.items.map(item => `- ${item.map(s => s.text).join("")}`);
+		if (b.kind === "pre") return [b.text];
+		if (b.kind === "mermaid") return [b.source];
+		return b.alt ? [b.alt] : [];
+	});
+	const first = parts.indexOf(card.question);
+	if (first >= 0) parts.splice(first, 1);
+	const text = parts.join("\n").trim();
+	return text || undefined;
+}
+
+/** The phone's questions for [deck]: one per card, its two sides as options, never required (up skips). */
+export function deckQuestions(deck: Deck): DialogQuestion[] {
+	return deck.cards.map((card, index) => {
+		const description = [index === 0 ? deck.intro.join("\n") : "", cardContext(card) ?? ""].filter(Boolean).join("\n");
+		return {
+			id: card.name,
+			question: card.question,
+			options: [{ label: card.yes }, { label: card.no }],
+			...(description ? { description } : {}),
+			card: { yes: card.yes, no: card.no, blocks: card.blocks, ...(index === 0 && deck.intro.length > 0 ? { intro: deck.intro } : {}) },
+		};
+	});
+}
+
+/**
+ * The `formDialog` result for [answers]: each answered card `true` for its yes side, `false` for its no
+ * side; a card with no answer (or none picked) is skipped and left out, as OMP's own deck does. Undefined
+ * when an answer names no card, names one twice, or picks anything but exactly one side.
+ */
+export function deckResult(deck: Deck, answers: DialogAnswer[]): { data: { [name: string]: boolean }; timedOut: false } | undefined {
+	const data: { [name: string]: boolean } = Object.create(null);
+	const seen = new Set<string>();
+	for (const answer of answers) {
+		const card = deck.cards.find(c => c.name === answer.id);
+		if (!card || seen.has(answer.id) || answer.other !== undefined) return undefined;
+		seen.add(answer.id);
+		if (answer.selected.length === 0) continue;
+		const [side] = answer.selected;
+		if (answer.selected.length !== 1 || (side !== card.yes && side !== card.no)) return undefined;
+		data[card.name] = side === card.yes;
+	}
+	return { data, timedOut: false };
+}
+
+// =============================================================================
+// OMP's own form model, and its other waiting dialogs
+// =============================================================================
+
+/*
+ * Where this OMP lets an extension import it (OMP 19.x: `tools/html-form`), a form is listed with OMP's own
+ * parse of it, in the shape OMP's `getOpenDialogs` gives (`form`: sections and their blocks, fields, hidden
+ * pairs, defaults, each field's question), and an answer is the result OMP's form dialog resolves with,
+ * `{data, notes?}`, checked with OMP's own `fieldError`. A phone that reads it draws every control, hint and
+ * picture the form has; one that does not still answers the [formQuestions].
+ */
+
+type HtmlFormValue = string | number | boolean | string[];
+
+/** The parts of OMP's `tools/html-form` the native snapshot needs. */
+export interface OmpForms {
+	parseHtmlForm(html: string): HtmlForm;
+	fieldQuestions(form: HtmlForm): Map<OmpField, string>;
+	defaultFormData(form: HtmlForm): { [name: string]: HtmlFormValue };
+	fieldError(field: OmpField, value: HtmlFormValue | undefined): string | undefined;
+	textValue(field: Extract<OmpField, { kind: "text" }>, text: string): HtmlFormValue;
+	isArrayChoice(field: Extract<OmpField, { kind: "choice" }>): boolean;
+}
+
+/**
+ * OMP's form parser and checks, or undefined where this OMP (or Pi) has none an extension can import.
+ * Dynamic, with literal specifiers: a compiled OMP serves its own modules to an extension by rewriting
+ * the literal specifiers it finds, and an OMP or Pi without them fails this import, not the extension's load.
+ */
+export async function loadOmpForms(): Promise<OmpForms | undefined> {
+	try {
+		const forms: Partial<OmpForms> = {
+			...(await import("@oh-my-pi/pi-coding-agent/tools/html-form/parse")),
+			...(await import("@oh-my-pi/pi-coding-agent/tools/html-form/data")),
+		};
+		const names = ["parseHtmlForm", "fieldQuestions", "defaultFormData", "fieldError", "textValue", "isArrayChoice"] as const;
+		return names.every(name => typeof forms[name] === "function") ? (forms as OmpForms) : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** A listed dialog's own snapshot, as OMP's `getOpenDialogs` lists one. */
+export type NativeDialog = { [key: string]: unknown };
+
+/** A native snapshot no larger than this is listed; a bigger one (inline pictures) is answered by its questions. */
+export const NATIVE_DIALOG_MAX = 512 * 1024;
+
+/** The `form` of OMP's snapshot: its parse unchanged and detached, plus its defaults and each named field's question. */
+export function describeForm(forms: OmpForms, form: HtmlForm): { [key: string]: unknown } {
+	const questions: { [name: string]: string } = {};
+	for (const [field, question] of forms.fieldQuestions(form)) if (field.name) questions[field.name] = question;
+	return { ...structuredClone(form), defaults: forms.defaultFormData(form), questions };
+}
+
+/** The value [raw] submits for [field]: undefined for no answer, null when the field cannot submit it. */
+function formValue(forms: OmpForms, field: OmpField, raw: unknown): HtmlFormValue | undefined | null {
+	if (raw === undefined) return undefined;
+	if (field.kind === "text") {
+		if (typeof raw === "number") return field.type === "number" || field.type === "range" ? raw : null;
+		return typeof raw === "string" ? forms.textValue(field, raw) : null;
+	}
+	const enabled = new Set(field.options.flatMap(option => (option.disabled ? [] : [option.value])));
+	if (forms.isArrayChoice(field)) {
+		if (!Array.isArray(raw) || !raw.every(item => typeof item === "string")) return null;
+		const unknown = raw.filter(item => !enabled.has(item));
+		if (unknown.length > (field.other ? 1 : 0) || unknown.some(item => item.trim() === "")) return null;
+		return raw as string[];
+	}
+	if (typeof raw !== "string") return null;
+	if (enabled.has(raw)) return raw;
+	return field.other && raw.trim() !== "" ? raw.trim() : null;
+}
+
+/**
+ * The result OMP's form dialog resolves with for [answer] (`{data, notes?}`), or undefined when OMP's own dialog
+ * would not submit it: a key that is no named field or hidden input, a value its field cannot submit, or one its
+ * `fieldError` refuses. Hidden inputs keep the form's values; a field left out has no answer.
+ */
+export function acceptFormAnswer(
+	forms: OmpForms,
+	form: HtmlForm,
+	answer: unknown,
+): { data: { [name: string]: HtmlFormValue }; notes?: unknown[]; timedOut: false } | undefined {
+	if (!isRecord(answer) || !isRecord(answer.data)) return undefined;
+	const given = answer.data;
+	const fields = new Map<string, OmpField>();
+	for (const field of form.fields) if (field.name) fields.set(field.name, field);
+	const hidden = new Map(form.hidden);
+	const data: { [name: string]: HtmlFormValue } = Object.create(null);
+	for (const [name, value] of form.hidden) data[name] = value;
+	for (const key of Object.keys(given)) if (!fields.has(key) && !hidden.has(key)) return undefined;
+	for (const [name, field] of fields) {
+		const value = formValue(forms, field, given[name]);
+		if (value === null || forms.fieldError(field, value) !== undefined) return undefined;
+		if (value !== undefined) data[name] = value;
+	}
+	const notes = acceptNotes(fields, data, answer.notes);
+	if (notes === null) return undefined;
+	return { data, ...(notes ? { notes } : {}), timedOut: false };
+}
+
+/** Notes on checked options, as OMP's dialog returns them; null when one names no checked option. */
+function acceptNotes(fields: Map<string, OmpField>, data: { [name: string]: HtmlFormValue }, raw: unknown): unknown[] | undefined | null {
+	if (raw === undefined) return undefined;
+	if (!Array.isArray(raw)) return null;
+	const notes = [];
+	for (const note of raw) {
+		if (!isRecord(note)) return null;
+		const { name, question, option, value, text } = note;
+		if (typeof name !== "string" || typeof question !== "string" || typeof option !== "string" || typeof value !== "string" || typeof text !== "string") {
+			return null;
+		}
+		if (fields.get(name)?.kind !== "choice") return null;
+		const submitted = data[name];
+		if (!(Array.isArray(submitted) ? submitted.includes(value) : submitted === value)) return null;
+		if (text.trim() !== "") notes.push({ name, question, option, value, text });
+	}
+	return notes.length > 0 ? notes : undefined;
+}
+
+/** A tool approval as OMP's `ui.approve` is given it. */
+export interface ApprovalPrompt {
+	full: string;
+	compact: string;
+	session?: string;
+	grants?: { scope: "folder" | "target"; label: string; alwaysLabel: string }[];
+}
+
+export type ApprovalAnswer = "once" | "session" | "deny" | { grant: "folder" | "target"; always: boolean };
+
+/** Whether [prompt] is a tool approval this module can list. */
+export function isApprovalPrompt(prompt: unknown): prompt is ApprovalPrompt {
+	return isRecord(prompt) && typeof prompt.full === "string" && typeof prompt.compact === "string";
+}
+
+/** An approval's answers in OMP's order, each with the label the terminal shows it under. */
+function approvalChoices(prompt: ApprovalPrompt): { label: string; answer: ApprovalAnswer }[] {
+	const grants = prompt.grants ?? [];
+	return [
+		{ label: grants.length > 0 ? "Approve once" : "Approve", answer: "once" },
+		...(prompt.session !== undefined ? [{ label: prompt.session || "Approve for this session", answer: "session" as const }] : []),
+		...grants.map(g => ({ label: g.label, answer: { grant: g.scope, always: false } })),
+		...grants.map(g => ({ label: g.alwaysLabel, answer: { grant: g.scope, always: true } })),
+		{ label: "Deny", answer: "deny" },
+	];
+}
+
+/** The approval as OMP's `getOpenDialogs` lists one: `options` and `grants` are what its answers may be. */
+export function approvalSnapshot(prompt: ApprovalPrompt): NativeDialog {
+	return {
+		kind: "approve",
+		title: prompt.compact,
+		message: prompt.full,
+		options: ["once", ...(prompt.session !== undefined ? ["session"] : []), "deny"],
+		...(prompt.grants?.length ? { grants: prompt.grants.map(g => ({ ...g })) } : {}),
+		approvalWire: 1,
+	};
+}
+
+/** The approval's one question, for a phone that draws questions only: its choices by label. */
+export function approvalQuestions(prompt: ApprovalPrompt): DialogQuestion[] {
+	const lines = prompt.full.split("\n");
+	const description = lines.slice(1).join("\n").trim();
+	return [
+		{
+			id: "approval",
+			question: lines[0]?.trim() || prompt.compact,
+			options: approvalChoices(prompt).map(c => ({ label: c.label })),
+			required: true,
+			...(description ? { description } : {}),
+		},
+	];
+}
+
+/** What `ui.approve` returns for [answer] (`{approval}` as the phone sends it), or undefined when the prompt offers no such answer. */
+export function approvalAnswer(prompt: ApprovalPrompt, answer: unknown): ApprovalAnswer | undefined {
+	const value = isRecord(answer) ? answer.approval : undefined;
+	if (value === "once" || value === "deny" || (value === "session" && prompt.session !== undefined)) return value;
+	if (isRecord(value) && typeof value.always === "boolean") {
+		const grant = prompt.grants?.find(g => g.scope === value.grant);
+		if (grant) return { grant: grant.scope, always: value.always };
+	}
+	return undefined;
+}
+
+/** What `ui.approve` returns for the question's answer: the choice picked by its label. */
+export function approvalResult(prompt: ApprovalPrompt, answers: DialogAnswer[]): ApprovalAnswer | undefined {
+	const [answer] = answers;
+	if (answers.length !== 1 || answer?.id !== "approval" || answer.other !== undefined || answer.selected.length !== 1) return undefined;
+	return approvalChoices(prompt).find(c => c.label === answer.selected[0])?.answer;
 }

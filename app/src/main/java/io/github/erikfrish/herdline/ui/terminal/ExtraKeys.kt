@@ -5,8 +5,6 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.view.KeyEvent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -43,11 +41,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import io.github.erikfrish.herdline.ui.components.Press
+import io.github.erikfrish.herdline.ui.components.pressScale
+import io.github.erikfrish.herdline.ui.components.rememberHaptics
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -437,7 +435,7 @@ private fun RowScope.KeyCap(
     onAttach: () -> Unit,
     onToggleKeyboard: () -> Unit,
 ) {
-    val haptics = LocalHapticFeedback.current
+    val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
     val latchOn = stringResource(R.string.extra_key_latch_on)
@@ -445,7 +443,6 @@ private fun RowScope.KeyCap(
     val active = key is ExtraKey.Modifier && latched and key.meta != 0
     val enter = key is ExtraKey.Key && key.keyCode == KeyEvent.KEYCODE_ENTER
     var down by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (down) 0.92f else 1f, spring(dampingRatio = 0.5f, stiffness = 900f), label = "key")
     val (rest, ink) = when {
         active -> colors.secondaryContainer to colors.onSecondaryContainer
         enter -> colors.primaryContainer to colors.onPrimaryContainer
@@ -492,7 +489,7 @@ private fun RowScope.KeyCap(
                         // On a page that swipes, the first send (and its buzz) waits
                         // for the release or the hold, so a swipe only pages.
                         if (!pages) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            haptics.tick()
                             onKey(key.keyCode, false)
                         }
                         var held = false
@@ -500,7 +497,7 @@ private fun RowScope.KeyCap(
                             delay(400)
                             held = true
                             if (pages) {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                haptics.tick()
                                 onKey(key.keyCode, false)
                                 delay(60)
                             }
@@ -517,7 +514,7 @@ private fun RowScope.KeyCap(
                             repeat.cancel()
                         }
                         if (pages && !held && up != null) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            haptics.tick()
                             onKey(key.keyCode, false)
                         }
                     } finally {
@@ -526,11 +523,18 @@ private fun RowScope.KeyCap(
                 }
             }
         } else {
-            hit.press(key, { down = it }) { onKey(key.keyCode, false) }
+            // Esc, Tab, Enter: one tick on the send (release), like the repeating keys.
+            hit.press(key, { down = it }) {
+                haptics.tick()
+                onKey(key.keyCode, false)
+            }
         }
-        is ExtraKey.Text -> hit.press(key, { down = it }) { onText(key.text) }
+        is ExtraKey.Text -> hit.press(key, { down = it }) {
+            haptics.tick()
+            onText(key.text)
+        }
         is ExtraKey.Modifier -> hit.press(key to latched, { down = it }) {
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            haptics.tick()
             onLatch(latched xor key.meta)
         }
         is ExtraKey.Action -> hit.press(key, { down = it }) { key.run() }
@@ -542,7 +546,7 @@ private fun RowScope.KeyCap(
             Modifier
                 .fillMaxWidth()
                 .height(CapHeight)
-                .graphicsLayer { scaleX = scale; scaleY = scale }
+                .pressScale(down, Press.Icon)
                 .clip(KeyShape)
                 .background(fill)
                 .drawBehind {

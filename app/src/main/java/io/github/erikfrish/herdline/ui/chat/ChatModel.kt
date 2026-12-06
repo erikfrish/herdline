@@ -172,7 +172,8 @@ sealed interface ChatItem {
         /** The images the message carried, drawn with its bubble. */
         val images: List<TranscriptImage> = emptyList(),
     ) : ChatItem
-    data class Assistant(override val key: String, val text: String, val truncated: Boolean, override val timestamp: Long? = null) : ChatItem
+    /** [streaming]: the agent is still writing it (a live reply, ChatLive.kt); it is drawn as it is revealed. */
+    data class Assistant(override val key: String, val text: String, val truncated: Boolean, override val timestamp: Long? = null, val streaming: Boolean = false) : ChatItem
     data class Thinking(override val key: String, val text: String, override val timestamp: Long? = null) : ChatItem
     /**
      * A tool call and, once it arrived, its result; either may be outside what is loaded. [timestamp] is the call's.

@@ -11,6 +11,8 @@
     <string name="session_split_down">向下分屏</string>
     <string name="session_close_pane">关闭窗格…</string>
     <string name="session_close_tab">关闭标签页…</string>
+    <string name="session_close_pane_now">关闭窗格</string>
+    <string name="session_close_tab_now">关闭标签页</string>
     <string name="session_disconnect">断开连接…</string>
     <string name="session_disconnect_title">要断开与 %1$s 的连接吗？</string>
     <string name="session_disconnect_text">Herdr 会在主机上继续运行，所有代理和终端都保留。随时可以重新连接。</string>

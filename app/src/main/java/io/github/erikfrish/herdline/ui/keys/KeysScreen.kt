@@ -73,6 +73,7 @@ import io.github.erikfrish.herdline.ui.components.KeyIcon
 import io.github.erikfrish.herdline.ui.components.StatusLabel
 import io.github.erikfrish.herdline.ui.components.SectionHeader
 import io.github.erikfrish.herdline.ui.components.TextDialog
+import io.github.erikfrish.herdline.ui.components.rememberTick
 import io.github.erikfrish.herdline.ui.glass.GlassAlertDialog
 import io.github.erikfrish.herdline.ui.glass.GlassButton
 import io.github.erikfrish.herdline.ui.glass.GlassField
@@ -106,6 +107,7 @@ fun KeysScreen(app: HerdlineApp, onBack: () -> Unit) {
     val identities by app.keychain.identities.collectAsState()
     val nodes by app.nodes.nodes.collectAsState()
     val scope = rememberCoroutineScope()
+    val tick = rememberTick()
     val snackbar = remember { SnackbarHostState() }
     var dialog by remember { mutableStateOf<KeyDialog?>(null) }
     var add by remember { mutableStateOf(false) }
@@ -156,6 +158,7 @@ fun KeysScreen(app: HerdlineApp, onBack: () -> Unit) {
                     users = nodes.count { (it.identityId ?: Keychain.DEVICE) == identity.id && it.auth == AuthMethod.Key },
                     onCopy = {
                         context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("ssh public key", identity.publicKey))
+                        tick()
                         // Android 13 and later confirm copies themselves; a second notice would cover theirs.
                         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                             scope.launch { snackbar.showSnackbar(context.getString(R.string.public_key_copied)) }

@@ -164,6 +164,16 @@ export function parseAnswers(value: unknown): DialogAnswer[] | undefined {
 }
 
 /**
+ * [value]'s answer in the shape OMP's own dialog returns, when it is the one item `{answer}` (no `id`): how
+ * Herdline answers a dialog listed with its OMP snapshot (a form's `{data}`, an approval's `{approval}`).
+ */
+export function nativeAnswer(value: unknown): { answer: unknown } | undefined {
+	if (!Array.isArray(value) || value.length !== 1) return undefined;
+	const [item] = value;
+	return isRecord(item) && "answer" in item && !("id" in item) ? { answer: item.answer } : undefined;
+}
+
+/**
  * The public hooks the endpoint needs, missing from [ctx]'s OMP: the queue
  * and dialog-depth hooks of Slice O, the dialog snapshot and submit and the
  * session flush of O2. Collab is not among them: `ctx.isCollabSession()`

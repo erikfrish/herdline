@@ -14,6 +14,8 @@
     <string name="session_split_down">Split down</string>
     <string name="session_close_pane">Close pane…</string>
     <string name="session_close_tab">Close tab…</string>
+    <string name="session_close_pane_now">Close pane</string>
+    <string name="session_close_tab_now">Close tab</string>
     <string name="session_disconnect">Disconnect…</string>
     <string name="session_disconnect_title">Disconnect from %1$s?</string>
     <string name="session_disconnect_text">Herdr keeps running on the host, with every agent and terminal. Connect again at any time.</string>

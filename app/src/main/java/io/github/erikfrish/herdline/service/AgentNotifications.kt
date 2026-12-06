@@ -30,6 +30,8 @@ import io.github.erikfrish.herdline.core.firstLine
 import io.github.erikfrish.herdline.data.AppLanguages
 import io.github.erikfrish.herdline.data.LockDetail
 import io.github.erikfrish.herdline.ui.MainActivity
+import io.github.erikfrish.herdline.core.Connection
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** What the live card is doing, as far as the platform reports it. */
 enum class Promotion {
@@ -98,6 +100,9 @@ class AgentNotifications(private val context: Context) {
         /** How long after a burst of re-posts [reassert] checks what the shade shows. */
         private const val REASSERT_MS = 1_500L
 
+        /** How long a shade answer waits for the host before it reads as not answered. */
+        private const val ANSWER_WAIT_MS = 8_000L
+
         /** PUBLIC for Full; PRIVATE otherwise, with a publicVersion for the system's own redaction. */
         internal fun visibility(lock: LockDetail): Int =
             if (lock == LockDetail.Full) NotificationCompat.VISIBILITY_PUBLIC else NotificationCompat.VISIBILITY_PRIVATE
@@ -114,6 +119,8 @@ class AgentNotifications(private val context: Context) {
         val at: Long,
         /** When the link went down while this note was shown; null while current. */
         val staleSince: Long? = null,
+        /** The question the shade can answer for it; null for none or one no longer asked from the shade. */
+        val ask: ShadeAsk? = null,
     )
 
     /** What a child notification carries beyond its constant fields. */
@@ -225,7 +232,7 @@ class AgentNotifications(private val context: Context) {
     }
 
     /** A daemon notification for [pane] of [nodeId] arrived while Herdline is in the background; [received] saw it first. */
-    fun post(
+    internal fun post(
         nodeId: String,
         node: String,
         pane: String?,
@@ -234,6 +241,7 @@ class AgentNotifications(private val context: Context) {
         body: String?,
         attention: Boolean,
         lock: LockDetail,
+        ask: ShadeAsk? = null,
     ) {
         if (!canNotify()) return
         val key = AlertKey(nodeId, pane)
@@ -243,7 +251,7 @@ class AgentNotifications(private val context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
         val alert = alerts.onEvent(key, kind, showing(manager, key.tag))
         if (alert == Alert.Skip) return
-        val note = Note(key, kind, node, agent, title, body, now)
+        val note = Note(key, kind, node, agent, title, body, now, ask = ask.takeIf { attention })
         notes[key.tag] = note
         publish(manager, note, lock, silent = alert == Alert.Silent, force = true)
     }
@@ -419,6 +427,68 @@ class AgentNotifications(private val context: Context) {
     }
 
     /**
+     * The user tapped [action] on [tag]'s notification, for question [dialogId] (K1): the answer
+     * goes through the same dialog submit the Chat card uses, on the service's [connections]. The
+     * notification then reads the result with a check and goes after [SHADE_DONE_MS], or says it
+     * could not answer and stays, tapping into the app at the question.
+     */
+    suspend fun answer(fallback: AlertKey, dialogId: String, action: String, connections: Map<String, Connection>, lock: LockDetail) {
+        val tag = fallback.tag
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val note = notes[tag]
+        val ask = note?.ask?.takeIf { it.question.dialogId == dialogId }
+        val body = ask?.let { shadeAnswer(it.question, action) }
+        val connection = note?.let { connections[it.key.nodeId] }
+        // Below Android 12 the action cannot ask for unlock itself: approving waits for the app.
+        val unlocked = action == ACTION_DENY || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S || !LockGate.isDeviceLocked(context)
+        val code = if (ask != null && body != null && connection != null && unlocked) {
+            withTimeoutOrNull(ANSWER_WAIT_MS) { connection.ingressSubmitDialog(ask.target, dialogId, body).getOrNull() }
+        } else null
+        val texts = AppLanguages.localized(context)
+        val result = ask?.let { shadeResult(it.question, action, code, lock, ResourceShadeTexts(texts)) } ?: ShadeResult.Refused
+        // A note this process never posted (it was restarted for the tap): the earlier one is gone, so say so.
+        val key = note?.key ?: fallback
+        val words = when (result) {
+            is ShadeResult.Done -> "✓ " + result.words
+            ShadeResult.Refused -> texts.getString(R.string.shade_answer_failed)
+        }
+        val child = NotificationCompat.Builder(context, CHANNEL_ATTENTION)
+            .setSmallIcon(if (result is ShadeResult.Done) R.drawable.ic_done else R.drawable.ic_needs_input)
+            .setWhen(note?.at ?: System.currentTimeMillis())
+            .setShowWhen(true)
+            .setContentTitle(words)
+            .setContentIntent(open(key.nodeId, key.pane, key.tag))
+            .setAutoCancel(true)
+            .setGroup(group(key.nodeId))
+            .setSilent(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        if (result is ShadeResult.Done) child.setTimeoutAfter(SHADE_DONE_MS)
+        NotificationPostTime.mark()
+        manager.notify(key.tag, AGENT_ID, child.build())
+        children.forget(key.tag)
+        if (result is ShadeResult.Done) {
+            // Answered: nothing re-posts the question, and the summary goes with it.
+            notes.remove(key.tag)
+            main.postDelayed({ tidy(manager, key.nodeId) }, SHADE_DONE_MS + 100)
+        } else if (note != null) {
+            // Refused: it stays, to be answered in the app.
+            notes[key.tag] = note.copy(ask = null)
+        }
+    }
+
+    private fun answerIntent(key: AlertKey, dialogId: String, action: String): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        (key.tag + "\n" + dialogId + "\n" + action).hashCode(),
+        Intent(context, ShadeAnswerReceiver::class.java)
+            .setAction(ShadeAnswerReceiver.ACTION)
+            .putExtra(ShadeAnswerReceiver.EXTRA_NODE, key.nodeId)
+            .putExtra(ShadeAnswerReceiver.EXTRA_PANE, key.pane)
+            .putExtra(ShadeAnswerReceiver.EXTRA_DIALOG, dialogId)
+            .putExtra(ShadeAnswerReceiver.EXTRA_ACTION, action),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    /**
      * Drops the node's group summary once none of its agent notifications is
      * left (lab.3 finding D13): a summary alone in the shade reads as a
      * notification that goes nowhere. [cancel] forgets a note at once, while
@@ -474,6 +544,23 @@ class AgentNotifications(private val context: Context) {
                 .setVisibility(visibility(lock))
                 .setPublicVersion(publicOf(channel, words.public, icon).setWhen(note.at).setShowWhen(true).build())
             words.main.big?.let { child.setStyle(NotificationCompat.BigTextStyle().bigText(it)) }
+            note.ask?.let { ask ->
+                val showsWords = !locked || lock == LockDetail.Full
+                val question = ask.question
+                // The command approved shows above the buttons, the same text as the card.
+                if (question is ShadeQuestion.Approval && showsWords) child.setStyle(NotificationCompat.BigTextStyle().bigText(question.prompt))
+                val actions = shadeActions(question, local.getString(R.string.shade_deny), local.getString(R.string.shade_approve), showsWords)
+                if (actions.isEmpty()) {
+                    child.addAction(NotificationCompat.Action.Builder(0, local.getString(R.string.shade_answer), open(nodeId, note.key.pane, note.key.tag)).build())
+                }
+                actions.forEach { action ->
+                    child.addAction(
+                        NotificationCompat.Action.Builder(0, action.label, answerIntent(note.key, question.dialogId, action.id))
+                            .setAuthenticationRequired(action.unlock)
+                            .build(),
+                    )
+                }
+            }
             NotificationPostTime.mark()
             manager.notify(note.key.tag, AGENT_ID, child.build())
         }

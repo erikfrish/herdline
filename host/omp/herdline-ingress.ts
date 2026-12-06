@@ -24,7 +24,8 @@
  * Split by concern: `ingress-wire` (names, limits, shapes), `ingress-roles`
  * (which copy acts), `ingress-records` (durable records), `ingress-send`
  * (send and status, FULL and BASIC profiles), `ingress-control`,
- * `ingress-intercept` (dialogs), `ingress-server` (socket), `pi-compat`, `pi-dialogs`. This file
+ * `ingress-intercept` (dialogs), `ingress-server` (socket), `live-reply` (the reply being
+ * written, pushed to subscribers), `pi-compat`, `pi-dialogs`. This file
  * publishes the endpoint and routes requests.
  */
 import * as fs from "node:fs";
@@ -32,6 +33,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { randomBytes } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
+import type * as net from "node:net";
 import { Commands, Control } from "./ingress-control";
 import { DialogBook } from "./ingress-intercept";
 import { Journal } from "./ingress-records";
@@ -58,6 +60,7 @@ import {
 	sameInstance,
 } from "./ingress-wire";
 import { LiveSubagents } from "./live-subagents";
+import { LiveReply } from "./live-reply";
 
 export { CUSTOM_TYPE, DIR_NAME, type IngressOptions, collabRefusal, controlCaps, missingHooks, parseAnswers } from "./ingress-wire";
 export { COMMANDS_MAX, CONTROL_OPS, IMAGE_LIMIT, LINE_MAX, MODELS_MAX } from "./ingress-wire";
@@ -81,6 +84,8 @@ export class Ingress {
 	readonly #sender: Sender;
 	readonly #control: Control;
 	readonly #commands: Commands;
+	/** The assistant message OMP is writing, pushed to the clients that asked for it. */
+	readonly #live = new LiveReply(update => this.#published?.endpoint.pushLive({ live: update }));
 
 	constructor(raw: ExtensionAPI, options: IngressOptions) {
 		const compat = adapt(raw);
@@ -154,7 +159,7 @@ export class Ingress {
 			caps: this.#caps(ctx),
 			// Pi has no hooks to list a queue, yet stops a turn through its own abort.
 			ops: missingHooks(ctx).length === 0 || this.#compat.flavor === "pi" ? ["abort"] : [],
-			endpoint: new Endpoint(this.#pi, request => this.handle(request)),
+			endpoint: new Endpoint(this.#pi, (request, client) => this.handle(request, client)),
 		};
 		const missing = missingHooks(ctx);
 		const socket = path.join(dir, `${base}.sock`);
@@ -199,6 +204,7 @@ export class Ingress {
 		for (const stop of this.#stopSubagents) stop();
 		this.#stopSubagents = [];
 		this.#subagents.clear();
+		this.#live.clear();
 		if (!published) return;
 		fs.rmSync(published.sidecar, { force: true });
 		await published.endpoint.close();
@@ -217,8 +223,8 @@ export class Ingress {
 		return published.sessionFile !== ctx.sessionManager.getSessionFile() || published.sessionId !== ctx.sessionManager.getSessionId();
 	}
 
-	/** Answers one request line's JSON; undefined when it carries no id to answer to. */
-	async handle(request: unknown): Promise<object | undefined> {
+	/** Answers one request line's JSON; undefined when it carries no id to answer to. [client] is the socket it came on. */
+	async handle(request: unknown, client?: net.Socket): Promise<object | undefined> {
 		const published = this.#published;
 		if (!published || typeof request !== "object" || request === null) return undefined;
 		const line = request as Line;
@@ -227,6 +233,7 @@ export class Ingress {
 		const ctx = published.ctx;
 		const sender = this.#sender;
 		if (Control.handles(line.op)) return this.#control.answer(published, id, line);
+		if (line.op === "live" && line.v === WIRE_VERSION && client) return this.#subscribe(published, id, client);
 		if (line.op === "abort" && line.v === WIRE_VERSION && published.ops.includes("abort")) return this.#abort(published, id, line);
 		if (line.op === "send_basic" || line.op === "status") {
 			if (published.caps.includes("send_basic") && (line.op === "send_basic" || missingHooks(ctx).length > 0)) {
@@ -305,6 +312,27 @@ export class Ingress {
 		this.#published.endpoint.push({ dialogs: openDialogs(ctx) });
 	}
 
+	/**
+	 * [client] gets the live reply from now on: first whatever was pushed of the message being
+	 * written, then each change. Read-only; an older copy answers this op as unknown.
+	 */
+	#subscribe(published: Live, id: string, client: net.Socket): object {
+		const snapshot = this.#live.snapshot();
+		if (snapshot && !client.destroyed) client.write(`${JSON.stringify({ live: snapshot })}\n`);
+		published.endpoint.subscribe(client);
+		return { id, live: 1 };
+	}
+
+	/** OMP's `message_update`: the assistant message so far. */
+	messageUpdated(message: { role?: unknown }): void {
+		if (this.#published) this.#live.update(message);
+	}
+
+	/** An assistant message reached message_end: complete, and in the session file next. */
+	assistantEnded(message: { role?: unknown }): void {
+		if (this.#published) this.#live.end(message);
+	}
+
 	/** A user message reached message_end: the one Herdline sent with this id is in the session. */
 	messageEnded(requestId: string): void {
 		this.#journal.ended(requestId);
@@ -362,7 +390,9 @@ export function install(pi: ExtensionAPI, options: IngressOptions): Ingress {
 	pi.on("input", event => ingress.inputSubmitted(event.text));
 	pi.on("ui_dialog_open", (_event, ctx) => ingress.dialogsChanged(ctx));
 	pi.on("ui_dialog_close", (_event, ctx) => ingress.dialogsChanged(ctx));
+	pi.on("message_update", event => ingress.messageUpdated(event.message));
 	pi.on("message_end", event => {
+		if (event.message.role === "assistant") ingress.assistantEnded(event.message);
 		const message = event.message;
 		if (message.role !== "user") return;
 		if (typeof message.requestId === "string") ingress.messageEnded(message.requestId);

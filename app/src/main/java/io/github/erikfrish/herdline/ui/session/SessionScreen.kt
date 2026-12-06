@@ -104,7 +104,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isContainer
 import androidx.compose.ui.semantics.semantics
@@ -122,6 +124,12 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.erikfrish.herdline.HerdlineApp
 import io.github.erikfrish.herdline.R
+import io.github.erikfrish.herdline.CARD_WAIT_MS
+import io.github.erikfrish.herdline.CardCue
+import io.github.erikfrish.herdline.CardFace
+import io.github.erikfrish.herdline.cardState
+import io.github.erikfrish.herdline.cardStep
+import io.github.erikfrish.herdline.cardTapped
 import io.github.erikfrish.herdline.core.RenderFrame
 import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.core.AttachmentStager
@@ -174,7 +182,11 @@ import io.github.erikfrish.herdline.ui.chat.chatColors
 import io.github.erikfrish.herdline.ui.chat.rememberHarnessRuntime
 import io.github.erikfrish.herdline.ui.components.ConfirmDialog
 import io.github.erikfrish.herdline.ui.components.PasswordsDialog
+import io.github.erikfrish.herdline.ui.components.ArrivalCue
+import io.github.erikfrish.herdline.ui.components.Haptic
+import io.github.erikfrish.herdline.ui.components.haptic
 import io.github.erikfrish.herdline.ui.components.motionAllowed
+import io.github.erikfrish.herdline.ui.components.rememberHaptics
 import io.github.erikfrish.herdline.ui.glass.GlassIconButton
 import io.github.erikfrish.herdline.ui.glass.GlassSnackbarHost
 import io.github.erikfrish.herdline.ui.glass.menuColor
@@ -253,6 +265,8 @@ fun SessionScreen(
     val context = LocalContext.current
     // The bell's feedback goes through the screen's root view, so Chat and Terminal both feel it.
     val feedbackView = LocalView.current
+    // Bells and questions that arrive buzz at most once per 2 s, and never in the screen's first 3 s.
+    val arrivals = remember(connection) { ArrivalCue(android.os.SystemClock.uptimeMillis()) }
     val settings by app.settings.settings.collectAsState()
     val fontChanges by app.fonts.changes.collectAsState()
     val state by key(connection) { connection.state.collectAsState() }
@@ -420,7 +434,7 @@ fun SessionScreen(
                     // Read at the bell, never a stale composition's value; only on this screen, in the foreground, unlocked.
                     val wanted = app.settings.settings.value.vibrateOnBell && app.viewingSession == node.id &&
                         feedbackView.isAttachedToWindow && feedbackView.hasWindowFocus() && !LockGate.isDeviceLocked(context)
-                    if (wanted) feedbackView.performHapticFeedback(BellHaptic)
+                    if (wanted && arrivals.allow(android.os.SystemClock.uptimeMillis())) feedbackView.haptic(Haptic.Armed, always = true)
                 }
                 is Connection.Event.Problem -> banners = banners.add(AgentNote(coreReasonText(context, event.message), null, NoteKind.Problem, null, ++noteCount))
                 // Terminal ids may name other terminals now: what this phone chose by id goes.
@@ -857,11 +871,36 @@ fun SessionScreen(
         connection.focusPane(pane)
     }
 
+    // The tab swipe, from anywhere below the header but Back's edges and the drawer's band: one peek for Chat,
+    // the cards, the bottom bar and the terminal (which hears its own touches and reports here). Its landing
+    // also plays for a tab chosen any other way (I2), so it is made before [chooseTab].
+    val haptics = rememberHaptics()
+    val swipe = rememberTabSwipeState(haptics)
+    val shownTab = tab?.id
+    // A dead tab or pane closed in one tap (I4): `sent` once the view no longer has it.
+    var closedAtOnce by remember(node.id, node.session) { mutableStateOf<String?>(null) }
+    // J1's reconnect card: a tap waits on the attempt it started (see the card below).
+    var face by remember(node.id, node.session) { mutableStateOf<CardFace>(CardFace.Idle) }
+    var cardShakes by remember(node.id, node.session) { mutableIntStateOf(0) }
+    fun tapped() { face = cardTapped(state, android.os.SystemClock.elapsedRealtime()) }
+    // Sign in opened the password dialog from the card: its Connect is the card's attempt.
+    var cardSignIn by remember(node.id, node.session) { mutableStateOf(false) }
+    LaunchedEffect(view, closedAtOnce) {
+        val gone = closedAtOnce ?: return@LaunchedEffect
+        val shown = view ?: return@LaunchedEffect
+        if (shown.tabs.none { it.id == gone } && shown.panes.none { it.id == gone }) {
+            haptics.sent()
+            closedAtOnce = null
+        }
+    }
+
     /** A tab choice opens and focuses the exact pane remembered on this phone. */
     fun chooseTab(tab: String) {
         if (!ready) return
         choices++
         val shown = view ?: return
+        // Strip tap, drawer pick, TalkBack step, swipe: the tab comes in from the side it sits on (I2).
+        swipe.land(landingStep(shown.workspaces.flatMap { shown.tabsOf(it.id) }.map { it.id }, shownTab, tab))
         val pane = paneForTab(shown, tab, lastRead)
         if (pane != null) {
             choosePane(pane)
@@ -905,19 +944,43 @@ fun SessionScreen(
     val navigationTarget = remember(node.id, node.session, view?.boot, workspace?.id, tab?.id, focusedPane, chatMode) { Any() }
     val navigationEnabled = settings.headerGestures && ready && !closed &&
         pendingTab == null && terminalOpening == null
-    // The drawer opens from the screen's edge only; a sideways swipe elsewhere changes tab.
-    val chatSwipes = if (navigationEnabled) Modifier.headerSwipes(
-        enabled = true, target = navigationTarget, horizontalOnly = true,
-    ) { swipe ->
-        when (swipe) {
-            HeaderSwipe.Left -> step(1)
-            HeaderSwipe.Right -> step(-1)
-            else -> Unit
-        }
-    } else Modifier
     val tabIndex = tabs.indexOfFirst { it.id == tab?.id }
-    val previousTab = tabs.getOrNull(tabIndex - 1)?.takeIf { tabIndex > 0 }?.let { displayView?.tabTitle(it.id) }
-    val nextTab = tabs.getOrNull(tabIndex + 1)?.takeIf { tabIndex >= 0 }?.let { displayView?.tabTitle(it.id) }
+    swipe.has = { by -> by != 0 && tabIndex >= 0 && tabs.getOrNull(tabIndex + by) != null }
+    swipe.onStep = ::step
+    val tabSwipes = Modifier.tabSwipe(navigationEnabled, swipe)
+    // Since when each tab has been in its status, as this screen saw it: the peek's "Working · 4m".
+    var tabClock by remember(node.id, node.session) { mutableStateOf(emptyMap<String, StatusSince>()) }
+    LaunchedEffect(tabs) { tabClock = statusClock(tabClock, tabs, android.os.SystemClock.uptimeMillis()) }
+    val peekNow = android.os.SystemClock.uptimeMillis()
+    val peekHost = app.connections.value.values.map { it.node }.let { hosts -> shortHostLabels(hosts)[node.id] } ?: node.title
+    val previousPeek = displayView?.let { tabPeek(it, tabs, tab?.id, -1, peekHost, tabClock, peekNow) }
+    val nextPeek = displayView?.let { tabPeek(it, tabs, tab?.id, 1, peekHost, tabClock, peekNow) }
+    val othersWorking = othersWorking(tabs, tab?.id)
+    // TalkBack's Next tab / Previous tab on the title: the same step, and where it went said aloud.
+    val nextWords = tabStepWords(nextPeek, 1, othersWorking)
+    val previousWords = tabStepWords(previousPeek, -1, othersWorking)
+    val tabActions = if (navigationEnabled) listOf(
+        CustomAccessibilityAction(stringResource(R.string.tab_swipe_next)) {
+            if (nextPeek != null) step(1)
+            @Suppress("DEPRECATION") feedbackView.announceForAccessibility(nextWords)
+            true
+        },
+        CustomAccessibilityAction(stringResource(R.string.tab_swipe_previous)) {
+            if (previousPeek != null) step(-1)
+            @Suppress("DEPRECATION") feedbackView.announceForAccessibility(previousWords)
+            true
+        },
+    ) else emptyList()
+    // A question or approval arriving on the tab on screen: the agent turned to need the person here.
+    var askedOn by remember(node.id) { mutableStateOf<Pair<String, AgentStatus>?>(null) }
+    LaunchedEffect(tab?.id, tab?.status) {
+        val now = tab?.let { it.id to it.status }
+        val was = askedOn
+        askedOn = now
+        if (now != null && was?.first == now.first && was.second != AgentStatus.Blocked && now.second == AgentStatus.Blocked &&
+            arrivals.allow(android.os.SystemClock.uptimeMillis())
+        ) haptics.armed()
+    }
 
     // A Terminal tab or workspace choice lands where Herdr puts the focus: that pane is then the one read here.
     LaunchedEffect(pendingTab, desktopPane) {
@@ -1174,7 +1237,7 @@ fun SessionScreen(
                 val sessionWidth = windowWidth
                 val sideComposer = sideComposerWidthDp(sessionWidth.value, typingShort)?.dp?.takeIf { !composerHidden }
                 // The terminal hears the column's height under the header as it is measured, before its own layout.
-                SessionColumn(sideComposer, Modifier.fillMaxSize().background(chromeColor).imePadding(), onRoom = { terminal?.chatRoomPx = it }, column = composerColumn) {
+                SessionColumn(sideComposer, Modifier.fillMaxSize().tabLanding(swipe, tab?.id).background(chromeColor).imePadding(), onRoom = { terminal?.chatRoomPx = it }, column = composerColumn) {
                     // The palette's own container behind the header, lent to the glass controls on it: no hue
                     // laid over it, since most palettes' primaries are teal or green (Catppuccin, Gruvbox, Everforest).
                     val headerColor = MaterialTheme.colorScheme.surfaceContainer
@@ -1344,7 +1407,7 @@ fun SessionScreen(
                                             onClick = { openDrawer(true) },
                                             onRename = tab?.let { t -> { prompt = Prompt.RenameTab(t.id, t.label) } },
                                             onClose = tab?.let { t -> { prompt = Prompt.CloseTab(t.id, t.label) } },
-                                            modifier = modifier.then(headerGestures),
+                                            modifier = modifier.then(headerGestures).semantics { customActions = tabActions },
                                         )
                                     }
                                 }
@@ -1394,10 +1457,9 @@ fun SessionScreen(
                     // Nothing in Chat or Terminal draws above this box, under the
                     // tab row and its accent line: overscroll stretch and bubble
                     // shadows would otherwise spill up (lab.7 L3).
-                    // A pane the phone draws a card for (a desktop mod panel, a lost, ended or starting terminal) has no
-                    // TerminalView taking touches: the card takes the tab swipe, so no tab is a dead end (paneCardSwipes).
-                    val cardSwipes = if (paneCardSwipes(paneUnsupported)) chatSwipes else Modifier
-                    Box(Modifier.layoutId(ContentSlot).fillMaxSize().clipToBounds().then(cardSwipes).onSizeChanged { contentPx = it.height }) {
+                    // The tab swipe listens over all of it: Chat, a card the phone draws for a pane (a desktop mod panel, a
+                    // lost, ended or starting terminal) and the banners; the terminal takes its own touches and reports them.
+                    Box(Modifier.layoutId(ContentSlot).fillMaxSize().clipToBounds().then(tabSwipes).onSizeChanged { contentPx = it.height }) {
                         var historyBounds by remember(connection, view?.boot, chatPane, chatWanted) { mutableStateOf<Rect?>(null) }
                         // QF-6c, QF9-N: Terminal on a pane Herdr leaves no row of its own, keyboard up or down;
                         // its notice covers the terminal. Not while the keyboard is up for the composer's field.
@@ -1476,7 +1538,7 @@ fun SessionScreen(
                                 },
                                 update = { view ->
                                     view.latchedMeta = latched
-                                    view.onTabSwipe = if (terminalShown && navigationEnabled) { by -> step(by) } else null
+                                    view.onTabSwipe = swipe.takeIf { terminalShown && navigationEnabled }
                                     view.windowKey = windowKey
                                     // Terminal on screen owns Herdr's grid; under Chat one grid goes per visit, Chat's settled one.
                                     view.sharesGrid = terminalShown
@@ -1607,7 +1669,7 @@ fun SessionScreen(
                                             }
                                         }
                                     } else {
-                                        chatSwipes
+                                        Modifier
                                     },
                                     // The tab's readable title (Titles.kt), never a pane ID.
                                     tabTitle = tab?.let { t -> displayView?.tabTitle(t.id) },
@@ -1638,16 +1700,30 @@ fun SessionScreen(
                             // The ⋮ menu's rule: the pane of a split closes alone, a tab's only pane closes with its tab.
                             val record = desktopRecord
                             val split = record != null && (view?.panes?.count { it.tab == record.tab } ?: 0) > 1
+                            // I4: an ended or lost terminal has nothing to lose, so it closes in one tap; a live one asks (P7).
+                            val atOnce = closesAtOnce(reason)
                             UnsupportedPaneCard(
                                 reason,
                                 accent,
-                                closeLabel = if (split) R.string.session_close_pane else R.string.session_close_tab,
+                                closeLabel = when {
+                                    split && atOnce -> R.string.session_close_pane_now
+                                    split -> R.string.session_close_pane
+                                    atOnce -> R.string.session_close_tab_now
+                                    else -> R.string.session_close_tab
+                                },
                                 close = record?.let { pane ->
                                     {
-                                        prompt = if (split) {
-                                            Prompt.ClosePane(pane.id)
-                                        } else {
-                                            Prompt.CloseTab(pane.tab, view?.tabs?.firstOrNull { it.id == pane.tab }?.label.orEmpty())
+                                        when {
+                                            atOnce && split -> {
+                                                connection.closePane(pane.id)
+                                                closedAtOnce = pane.id
+                                            }
+                                            atOnce -> {
+                                                connection.closeTab(pane.tab)
+                                                closedAtOnce = pane.tab
+                                            }
+                                            split -> prompt = Prompt.ClosePane(pane.id)
+                                            else -> prompt = Prompt.CloseTab(pane.tab, view?.tabs?.firstOrNull { it.id == pane.tab }?.label.orEmpty())
                                         }
                                     }
                                 },
@@ -1729,29 +1805,70 @@ fun SessionScreen(
                             EmptyHost(accent) { prompt = Prompt.NewWorkspace(null) }
                         }
                         if (!lostLive) {
+                            // J1: a tap on the card waits on the attempt it started, then dissolves (`sent`) or shakes (`failed`).
+                            LaunchedEffect(state, face) {
+                                val step = cardStep(face, state, android.os.SystemClock.elapsedRealtime())
+                                when (step.cue) {
+                                    CardCue.Dissolve -> haptics.sent()
+                                    CardCue.Shake -> {
+                                        haptics.failed()
+                                        cardShakes++
+                                    }
+                                    null -> Unit
+                                }
+                                face = step.face
+                                // No state may come to end a wait: past CARD_WAIT_MS the card follows the state again.
+                                if (step.face is CardFace.Waiting) {
+                                    delay(CARD_WAIT_MS + 1)
+                                    face = cardStep(step.face, state, android.os.SystemClock.elapsedRealtime()).face
+                                }
+                            }
+                            val drawn = cardState(face, state)
+                            val lastDrawn = remember(node.id, node.session) { mutableStateOf<Connection.State?>(drawn) }
+                            if (drawn != null) androidx.compose.runtime.SideEffect { lastDrawn.value = drawn }
+                            val cardMotion = motionAllowed()
                             // A password host signs in with its saved password, which never enters the
                             // attempt's secrets: its rejection is the password's even when none was typed.
                             val passwordUsed = rejected != null && (rejected.auth == AuthMethod.Password || app.usedPassword(node.id, rejected.id))
-                            StateCard(
-                                state = state,
-                                accent = accent,
-                                passwordUsed = passwordUsed,
-                                signIn = rejected != null && (Routes.fallbackEligible(rejected) || passwordUsed),
-                                onRetry = ::retry,
-                                onSignIn = {
-                                    rejected?.let {
-                                        askKeyRejectedBy = (state as? Connection.State.AuthRejected)?.host?.takeUnless { passwordUsed }
-                                        askPasswords = listOf(it)
-                                    }
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = drawn != null,
+                                enter = androidx.compose.animation.EnterTransition.None,
+                                exit = if (cardMotion && face == CardFace.Dissolving) {
+                                    androidx.compose.animation.fadeOut(tween(150)) + androidx.compose.animation.scaleOut(tween(150), targetScale = 1.02f)
+                                } else {
+                                    androidx.compose.animation.ExitTransition.None
                                 },
-                                onTrust = { trusted ->
-                                    app.nodes.trust(trusted.host, trusted.fingerprint)
-                                    retry()
-                                },
-                                onHostJob = ::askHostJob,
-                                backend = node.backend,
-                                onLeave = { onMenu(false) },
-                            )
+                            ) {
+                                val cardOn = drawn ?: lastDrawn.value ?: return@AnimatedVisibility
+                                StateCard(
+                                    state = cardOn,
+                                    accent = accent,
+                                    passwordUsed = passwordUsed,
+                                    signIn = rejected != null && (Routes.fallbackEligible(rejected) || passwordUsed),
+                                    onRetry = {
+                                        tapped()
+                                        retry()
+                                    },
+                                    onSignIn = {
+                                        rejected?.let {
+                                            // The attempt starts with the dialog's Connect, not this tap: a cancel leaves the card as it was.
+                                            cardSignIn = true
+                                            askKeyRejectedBy = (state as? Connection.State.AuthRejected)?.host?.takeUnless { passwordUsed }
+                                            askPasswords = listOf(it)
+                                        }
+                                    },
+                                    onTrust = { trusted ->
+                                        tapped()
+                                        app.nodes.trust(trusted.host, trusted.fingerprint)
+                                        retry()
+                                    },
+                                    onHostJob = ::askHostJob,
+                                    backend = node.backend,
+                                    onLeave = { onMenu(false) },
+                                    waiting = face is CardFace.Waiting,
+                                    shakes = cardShakes,
+                                )
+                            }
                         }
                         // Over the terminal's top edge, under the tab row: an overlay that never resizes the grid (BN-1).
                         val note = banners.settle(viewedPane, blockedPanes, askingInChat).shown
@@ -1808,6 +1925,7 @@ fun SessionScreen(
                             onDismiss = { id -> banners = banners.dismiss(id) },
                             below = with(LocalDensity.current) { outagePx.toDp() },
                         )
+                        TabPeekLayer(swipe, previousPeek, nextPeek, othersWorking)
                         GlassSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
                     }
                     if (!chatMode) {
@@ -1927,7 +2045,7 @@ fun SessionScreen(
                                 // Zoom is shared with the desktop: only ever turn it on here, never toggle it off by surprise.
                                 if (target != null && targetTab?.zoomed == false) connection.toggleZoom(target)
                             },
-                            modifier = Modifier.composerSwipe(navigationEnabled, tab?.id, previousTab, nextTab) { step(it) }.onSizeChanged { composerPx = it.height }.navigationBarsPadding(),
+                            modifier = tabSwipes.onSizeChanged { composerPx = it.height }.navigationBarsPadding(),
                             hideKeyboardReachesSend = reach.hideKeyboard,
                             portraitReachesSend = reach.portrait,
                             side = sideComposer != null,
@@ -1978,6 +2096,8 @@ fun SessionScreen(
             hops = hops,
             reason = askKeyRejectedBy?.let { stringResource(R.string.key_rejected_fallback_text, it) },
             onConnect = { secrets, remember ->
+                if (cardSignIn) tapped()
+                cardSignIn = false
                 askPasswords = null
                 askKeyRejectedBy = null
                 val job = jobAfterPasswords
@@ -1985,6 +2105,7 @@ fun SessionScreen(
                 jobAfterPasswords = null
             },
             onDismiss = {
+                cardSignIn = false
                 askPasswords = null
                 askKeyRejectedBy = null
                 jobAfterPasswords = null
@@ -1992,3 +2113,10 @@ fun SessionScreen(
         )
     }
 }
+
+/**
+ * I4: a pane whose terminal ended or was lost closes in one tap, its tab with it when it is the only one:
+ * nothing runs there, so nothing can be lost. Every other reason (a desktop-only panel, one still
+ * starting) keeps the confirmation.
+ */
+internal fun closesAtOnce(reason: String): Boolean = reason == ReasonCode.TERMINAL_FINISHED || reason == ReasonCode.TERMINAL_LOST

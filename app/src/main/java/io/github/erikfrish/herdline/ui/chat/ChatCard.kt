@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.erikfrish.herdline.ui.components.ChoiceColors
+import io.github.erikfrish.herdline.ui.components.pressScale
 
 /** The one frame of a live card: native cards, asks and forms. [border] is the outline unless a tone or selection overrides it. */
 @Composable
@@ -59,22 +60,25 @@ fun ChatButton(
     content: @Composable RowScope.() -> Unit,
 ) {
     val pad = ButtonDefaults.ContentPadding
+    // One source for the ripple and the squash, which sits before the button's own clip and background.
+    val press = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val face = modifier.pressScale(press, io.github.erikfrish.herdline.ui.components.Press.Button)
     when (kind) {
         ChatButtonKind.Primary -> Button(
-            onClick, modifier, enabled = enabled, contentPadding = pad,
+            onClick, face, enabled = enabled, contentPadding = pad, interactionSource = press,
             colors = ButtonDefaults.buttonColors(containerColor = colors.accentText, contentColor = colors.bg),
             content = content,
         )
         ChatButtonKind.Danger -> OutlinedButton(
-            onClick, modifier, enabled = enabled, contentPadding = pad, border = BorderStroke(1.dp, colors.err.copy(alpha = 0.4f)),
+            onClick, face, enabled = enabled, contentPadding = pad, border = BorderStroke(1.dp, colors.err.copy(alpha = 0.4f)), interactionSource = press,
             colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.err), content = content,
         )
         ChatButtonKind.Quiet -> TextButton(
-            onClick, modifier, enabled = enabled, contentPadding = pad,
+            onClick, face, enabled = enabled, contentPadding = pad, interactionSource = press,
             colors = ButtonDefaults.textButtonColors(contentColor = colors.muted), content = content,
         )
         ChatButtonKind.Secondary -> OutlinedButton(
-            onClick, modifier, enabled = enabled, contentPadding = pad, border = BorderStroke(1.dp, colors.outline),
+            onClick, face, enabled = enabled, contentPadding = pad, border = BorderStroke(1.dp, colors.outline), interactionSource = press,
             colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.text), content = content,
         )
     }

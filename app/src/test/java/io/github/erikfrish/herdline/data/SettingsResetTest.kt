@@ -29,6 +29,7 @@ class SettingsResetTest {
         hostViews = mapOf("n1" to DrawerView(layout = DrawerLayout.Rails)),
         composerMenu = listOf("larger_editor", "insert"),
         headerGestures = false,
+        haptics = false,
         showTabStrip = true,
         terminalSuggestions = true,
         notifyAttention = false,
@@ -62,6 +63,7 @@ class SettingsResetTest {
         "hostViews" to { it.hostViews },
         "composerMenu" to { it.composerMenu },
         "headerGestures" to { it.headerGestures },
+        "haptics" to { it.haptics },
         "showTabStrip" to { it.showTabStrip },
         "terminalSuggestions" to { it.terminalSuggestions },
         "notifyAttention" to { it.notifyAttention },
@@ -77,7 +79,7 @@ class SettingsResetTest {
     private val scopes = mapOf(
         ResetScope.Appearance to setOf("themeMode", "appTheme", "uiScale", "density", "accent", "iconVariant"),
         ResetScope.Terminal to setOf("font", "fontSize", "darkScheme", "lightScheme", "terminalSuggestions", "vibrateOnBell", "keepScreenOn", "extraKeys", "showExtraKeys"),
-        ResetScope.Layout to setOf("drawerLayout", "drawerOrder", "drawerShow", "hideShells", "hideIdleDone", "hostViews", "composerMenu", "headerGestures", "showTabStrip"),
+        ResetScope.Layout to setOf("drawerLayout", "drawerOrder", "drawerShow", "hideShells", "hideIdleDone", "hostViews", "composerMenu", "headerGestures", "haptics", "showTabStrip"),
         ResetScope.Notifications to setOf("notifyAttention", "notifyDone", "notifyConnection", "liveActivity", "notificationFields", "lockDetail"),
     )
 

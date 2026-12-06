@@ -2,6 +2,26 @@ package io.github.erikfrish.herdline.ui.session
 
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import io.github.erikfrish.herdline.ui.components.Haptic
+import io.github.erikfrish.herdline.ui.components.Press
+import io.github.erikfrish.herdline.ui.components.pressScale
+import io.github.erikfrish.herdline.ui.components.rememberHaptics
+import kotlinx.coroutines.delay
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.BackHandler
@@ -185,6 +205,10 @@ internal fun ComposerBand(
     namesPane: Boolean = true,
     /** Stop the running turn: shown in the slot while the field is empty; null where no turn runs or none can stop. */
     onStop: (() -> Unit)? = null,
+    /** Chat's Stop call is out: the slot keeps Stop, its ring turning, until the answer. */
+    stopping: Boolean = false,
+    /** Why the last Stop did nothing (Chat's stop problem), read when [stopping] ends. */
+    stopProblem: String? = null,
     /** Each increase focuses the field and shows the keyboard (a message's Quote or Edit). */
     focusAsk: Int = 0,
     /** omp-native's bar (model, rate, cost) for the band's bottom row; Send moves into it. Null: the band is one row. */
@@ -216,10 +240,42 @@ internal fun ComposerBand(
     // The only primary action: Send, once the native check allows; while a turn runs and
     // nothing is typed, Stop in its place. The two faces swap with a quick scale and fade.
     val tick = rememberTick()
+    val haptics = rememberHaptics()
     val motion = motionAllowed()
+    // A Stop this slot started answers here: Sent and the ring closes, or Failed and the square shakes.
+    // The face stays for that answer even when the turn's end takes Stop away in the same frame.
+    var stopMine by remember { mutableStateOf(false) }
+    var stopClosing by remember { mutableStateOf(false) }
+    var stopShakes by remember { mutableIntStateOf(0) }
+    var stopHeld by remember { mutableStateOf(false) }
+    val wasStopping = remember { mutableStateOf(false) }
+    val problemNow by rememberUpdatedState(stopProblem)
+    LaunchedEffect(stopping) {
+        val answer = stopAnswer(wasStopping.value, stopping, problemNow)
+        wasStopping.value = stopping
+        if (answer == null) return@LaunchedEffect
+        val mine = stopMine
+        stopMine = false
+        if (!mine) return@LaunchedEffect
+        haptics.play(answer)
+        stopHeld = true
+        try {
+            if (answer == Haptic.Sent) {
+                stopClosing = true
+                if (motion) delay(STOP_CLOSE_MS)
+            } else {
+                stopShakes++
+                if (motion) delay(STOP_SHAKE_MS)
+            }
+        } finally {
+            stopClosing = false
+            stopHeld = false
+        }
+    }
+    val sendPress = remember { MutableInteractionSource() }
     val sendSlot: @Composable () -> Unit = {
         AnimatedContent(
-            targetState = primaryAction(face, canStop = onStop != null, hasText = hasText),
+            targetState = primaryAction(face, canStop = onStop != null || stopping || stopHeld, hasText = hasText && !stopHeld),
             transitionSpec = {
                 if (motion) (scaleIn(glide(), initialScale = 0.6f) + fadeIn(tween(120))) togetherWith (scaleOut(tween(100), targetScale = 0.6f) + fadeOut(tween(100)))
                 else fadeIn(tween(0)) togetherWith fadeOut(tween(0))
@@ -227,7 +283,11 @@ internal fun ComposerBand(
             label = "sendOrStop",
         ) { action ->
             when (action) {
-                PrimaryAction.Stop -> StopButton { tick(); onStop?.invoke() }
+                PrimaryAction.Stop -> StopButton(stopping = stopping, closing = stopClosing, shakes = stopShakes, enabled = onStop != null && !stopping && !stopHeld) {
+                    tick()
+                    stopMine = true
+                    onStop?.invoke()
+                }
                 // Nothing to deliver and nothing to stop: no dead button, the slot keeps its width.
                 PrimaryAction.None -> Box(Modifier.size(48.dp))
                 else -> Box(
@@ -239,11 +299,12 @@ internal fun ComposerBand(
                         // clickable so the precheck notice explains the refusal
                         // (lab.3 D5).
                         .semantics { if (!sendEnabled) disabled() }
-                        .clickable(enabled = sendEnabled, onClickLabel = sendHint, role = Role.Button) { tick(); onSend() }
+                        // No tick on the tap: the answer plays Sent or Failed once it comes (ComposerInputs.cue).
+                        .clickable(enabled = sendEnabled, onClickLabel = sendHint, role = Role.Button, interactionSource = sendPress, indication = LocalIndication.current) { onSend() }
                         .testTag("composer:send"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    SendFace(sendEnabled, accent, face, sends)
+                    SendFace(sendEnabled, accent, face, sends, sendPress)
                 }
             }
         }
@@ -265,10 +326,12 @@ internal fun ComposerBand(
         .padding(start = 4.dp, end = 4.dp, top = fit.bandTop.dp, bottom = fit.band.dp)
     val plus: @Composable () -> Unit = {
         Box {
+            val plusPress = remember { MutableInteractionSource() }
             Box(
                 Modifier
                     .size(48.dp)
-                    .clickable(role = Role.Button, onClick = { onMenu(true) })
+                    .pressScale(plusPress, Press.Icon)
+                    .clickable(role = Role.Button, interactionSource = plusPress, indication = LocalIndication.current, onClick = { onMenu(true) })
                     .testTag("composer:plus"),
                 contentAlignment = Alignment.Center,
             ) {
@@ -772,37 +835,109 @@ internal fun LargerEditor(
 /** The 40 dp slot face inside a 48 dp target. */
 @Composable
 private fun SendButton(enabled: Boolean, accent: Color, hint: String?, face: SlotFace, sends: Int, onSend: () -> Unit) {
+    val press = remember { MutableInteractionSource() }
     Box(
         Modifier
             .heightIn(min = 48.dp)
             .widthIn(min = 48.dp)
-            .clickable(enabled = enabled, onClickLabel = hint, role = Role.Button, onClick = onSend)
+            .clickable(enabled = enabled, onClickLabel = hint, role = Role.Button, interactionSource = press, indication = LocalIndication.current, onClick = onSend)
             .testTag("composer:send"),
         contentAlignment = Alignment.Center,
     ) {
-        SendFace(enabled, accent, face, sends)
+        SendFace(enabled, accent, face, sends, press)
     }
 }
 
 /**
  * Stop the running turn: a round tonal slot where Send sits (surfaceContainerHighest, a square in onSurface),
- * quiet next to the filled primary action and never the accent's Send.
+ * quiet next to the filled primary action and never the accent's Send. It squashes under the finger; while
+ * the call is out past [STOP_DWELL_MS] the square shrinks and a ring turns around it ([stopping]); a stop
+ * that took closes the ring ([closing]); each of [shakes] shakes the square: the stop did not take.
  */
 @Composable
-private fun StopButton(onStop: () -> Unit) {
+private fun StopButton(stopping: Boolean, closing: Boolean, shakes: Int, enabled: Boolean, onStop: () -> Unit) {
+    val allowed = motionAllowed()
+    val press = remember { MutableInteractionSource() }
+    // A fast Stop never flashes a ring: it shows only once the call has been out a moment, and closes only if shown.
+    var dwelt by remember { mutableStateOf(false) }
+    LaunchedEffect(stopping, closing) {
+        if (stopping) {
+            delay(STOP_DWELL_MS)
+            dwelt = true
+        } else if (!closing) {
+            dwelt = false
+        }
+    }
+    val square by animateDpAsState(if (dwelt) 9.dp else 13.dp, motionSpec(allowed, glide()), label = "stopSquare")
+    val sweep = remember { Animatable(STOP_ARC) }
+    LaunchedEffect(closing) {
+        if (closing && allowed) sweep.animateTo(360f, tween(STOP_CLOSE_MS.toInt())) else sweep.snapTo(if (closing) 360f else STOP_ARC)
+    }
+    val turn = if (dwelt && !closing && allowed) {
+        rememberInfiniteTransition(label = "stopRing").animateFloat(0f, 360f, infiniteRepeatable(tween(1000, easing = LinearEasing)), label = "stopTurn")
+    } else null
+    val shake = remember { Animatable(0f) }
+    LaunchedEffect(shakes) {
+        if (shakes == 0 || !allowed) return@LaunchedEffect
+        shake.animateTo(0f, keyframes {
+            durationMillis = STOP_SHAKE_MS.toInt()
+            0f at 0
+            4f at 60
+            -4f at 120
+            2f at 180
+        })
+    }
+    val ring = MaterialTheme.colorScheme.onSurface
     Box(
         Modifier
             .heightIn(min = 48.dp)
             .widthIn(min = 48.dp)
-            .clickable(onClickLabel = stringResource(R.string.chat_stop_run), role = Role.Button, onClick = onStop)
+            .clickable(enabled = enabled, onClickLabel = stringResource(R.string.chat_stop_run), role = Role.Button, interactionSource = press, indication = LocalIndication.current, onClick = onStop)
             .testTag("composer:stop"),
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(13.dp).background(MaterialTheme.colorScheme.onSurface, RoundedCornerShape(3.dp)))
+        Box(
+            Modifier
+                .size(40.dp)
+                .pressScale(press, Press.Button)
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape)
+                .drawBehind {
+                    if (!dwelt) return@drawBehind
+                    val stroke = 2.dp.toPx()
+                    val inset = 2.dp.toPx() + stroke / 2
+                    drawArc(
+                        ring,
+                        startAngle = -90f + (turn?.value ?: 0f),
+                        sweepAngle = sweep.value,
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = Size(size.width - 2 * inset, size.height - 2 * inset),
+                        style = Stroke(stroke, cap = StrokeCap.Round),
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier
+                    .graphicsLayer { translationX = shake.value.dp.toPx() }
+                    .size(square)
+                    .background(MaterialTheme.colorScheme.onSurface, RoundedCornerShape(3.dp)),
+            )
         }
     }
 }
+
+/** How long a Stop call is out before its ring shows. */
+private const val STOP_DWELL_MS = 120L
+
+/** The ring closing into a full circle once a stop took. */
+private const val STOP_CLOSE_MS = 250L
+
+/** The square's shake when a stop did not take. */
+private const val STOP_SHAKE_MS = 240L
+
+/** The turning arc's sweep while a stop is out, in degrees. */
+private const val STOP_ARC = 90f
 
 /**
  * The band's one muted notice line (the two-row fit): the sentence, three lines at most, with the notice's
@@ -847,7 +982,7 @@ private fun ComposerNoticeLine(line: NoticeLine, accent: Color) {
  * around it and the delivery itself never wait for them.
  */
 @Composable
-private fun SendFace(enabled: Boolean, accent: Color, face: SlotFace, sends: Int) {
+private fun SendFace(enabled: Boolean, accent: Color, face: SlotFace, sends: Int, press: InteractionSource) {
     val allowed = motionAllowed()
     val onSurface = MaterialTheme.colorScheme.onSurface
     val fillTarget = if (enabled) accent else onSurface.copy(alpha = 0.12f)
@@ -880,7 +1015,7 @@ private fun SendFace(enabled: Boolean, accent: Color, face: SlotFace, sends: Int
         shift.snapTo(0f)
         fade.animateTo(1f, tween(120))
     }
-    val popped = Modifier.graphicsLayer {
+    val popped = Modifier.pressScale(press, Press.Button).graphicsLayer {
         scaleX = pop.value
         scaleY = pop.value
     }

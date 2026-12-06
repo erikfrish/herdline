@@ -44,8 +44,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
+import io.github.erikfrish.herdline.ui.components.rememberHaptics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -68,6 +67,13 @@ import io.github.erikfrish.herdline.ui.components.statusSpoken
 import io.github.erikfrish.herdline.ui.glass.GlassMenu
 import io.github.erikfrish.herdline.ui.glass.GlassMenuItem
 import io.github.erikfrish.herdline.ui.theme.indicatorAccent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.util.lerp
+import io.github.erikfrish.herdline.ui.components.glide
+import io.github.erikfrish.herdline.ui.components.motionAllowed
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Titles in the tab row are cut here, so one long task title never hides its neighbours. */
 private const val TAB_TITLE_CHARS = 18
@@ -214,7 +220,7 @@ internal fun TabRow(
     hostOffline: Boolean = false,
 ) {
     val list = rememberLazyListState()
-    val haptics = LocalHapticFeedback.current
+    val haptics = rememberHaptics()
     val selected = tabs.indexOfFirst { it.id == selectedId }
     LaunchedEffect(selected, tabs.size) {
         if (selected < 0) return@LaunchedEffect
@@ -231,6 +237,35 @@ internal fun TabRow(
     val markColor = MaterialTheme.colorScheme.onSurface
     // The halo cuts the dot out of the glyph beneath it, in the row's own backdrop.
     val haloColor = backdrop
+    // I1: one underline over the strip that glides between tabs as the mode pill does, its leading edge
+    // first and the trailing one 25 ms after. Its edges are read from the live layout every frame, so the
+    // strip's own scroll carries it; a tab that was off screen (or motion off) puts it there at once.
+    val allowed = motionAllowed()
+    val lead = remember { Animatable(1f) }
+    val trail = remember { Animatable(1f) }
+    val from = remember { mutableStateOf<String?>(null) }
+    val placedOn = remember { mutableStateOf(selectedId) }
+    LaunchedEffect(selectedId) {
+        val before = placedOn.value
+        placedOn.value = selectedId
+        val shown = list.layoutInfo.visibleItemsInfo
+        if (!allowed || !selectionChanged(before, selectedId) || shown.none { it.key == before } || shown.none { it.key == selectedId }) {
+            from.value = null
+            lead.snapTo(1f)
+            trail.snapTo(1f)
+            return@LaunchedEffect
+        }
+        from.value = before
+        lead.snapTo(0f)
+        trail.snapTo(0f)
+        coroutineScope {
+            launch { lead.animateTo(1f, glide()) }
+            launch {
+                delay(25)
+                trail.animateTo(1f, glide())
+            }
+        }
+    }
     Row(
         Modifier.fillMaxWidth().height(48.dp).testTag("session:tabrow"),
         verticalAlignment = Alignment.CenterVertically,
@@ -249,6 +284,16 @@ internal fun TabRow(
                     }
                     .drawWithContent {
                         drawContent()
+                        val inset = 10.dp.toPx()
+                        fun edges(id: String?) = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == id }?.let { (it.offset + inset) to (it.offset + it.size - inset) }
+                        edges(selectedId)?.let { to ->
+                            val was = edges(from.value) ?: to
+                            val forward = to.first > was.first
+                            val s = lerp(was.first, to.first, if (forward) trail.value else lead.value)
+                            val e = lerp(was.second, to.second, if (forward) lead.value else trail.value)
+                            val line = 3.dp.toPx()
+                            if (e > s) drawRect(indicator, topLeft = Offset(s, size.height - line), size = Size(e - s, line))
+                        }
                         val edge = fade.toPx()
                         if (list.canScrollBackward) {
                             drawRect(Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), 0f, edge), size = Size(edge, size.height), blendMode = BlendMode.DstOut)
@@ -275,22 +320,19 @@ internal fun TabRow(
                         Row(
                             Modifier
                                 .fillMaxHeight()
-                                .drawBehind {
-                                    if (chosen) {
-                                        val inset = 10.dp.toPx()
-                                        val line = 3.dp.toPx()
-                                        drawRect(indicator, topLeft = Offset(inset, size.height - line), size = Size(size.width - 2 * inset, line))
-                                    }
-                                }
                                 .semantics {
                                     this.selected = chosen
                                     if (state.isNotEmpty()) stateDescription = state
                                 }
                                 .combinedClickable(
                                     role = Role.Tab,
-                                    onClick = { onTab(t.id) },
+                                    // A tick only when the pick changes the tab: a re-tap of the shown one is silent.
+                                    onClick = {
+                                        if (selectionChanged(selectedId, t.id)) haptics.tick()
+                                        onTab(t.id)
+                                    },
                                     onLongClick = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        haptics.hold()
                                         menu = true
                                     },
                                     onLongClickLabel = stringResource(R.string.more),
@@ -325,3 +367,6 @@ internal fun TabRow(
         }
     }
 }
+
+/** Whether picking [picked] changes a selection now on [current]: only then does the pick tick. */
+internal fun <T> selectionChanged(current: T, picked: T): Boolean = current != picked

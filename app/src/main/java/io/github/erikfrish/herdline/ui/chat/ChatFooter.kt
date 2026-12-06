@@ -61,6 +61,8 @@ import io.github.erikfrish.herdline.ui.chat.tsp.TspCompletionOver
 import io.github.erikfrish.herdline.ui.chat.tsp.TspMeterOver
 import io.github.erikfrish.herdline.ui.chat.tsp.rememberTspColors
 import io.github.erikfrish.herdline.ui.components.motionAllowed
+import io.github.erikfrish.herdline.ui.components.BEAT_MS
+import io.github.erikfrish.herdline.ui.components.beatOffset
 import io.github.erikfrish.herdline.ui.components.InfoSheet
 import io.github.erikfrish.herdline.ui.session.AgentControls
 import io.github.erikfrish.herdline.ui.session.rememberPaneAgentSession
@@ -82,6 +84,10 @@ internal data class WorkingFooterState(
     val onStop: (() -> Unit)?, val stopping: Boolean,
     val problem: String?, val reason: String?,
     val activity: String? = null, val since: Long? = null,
+    /** The agent waits on the user's answer: the glyph stops and turns into the Blocked mark. */
+    val waiting: Boolean = false,
+    /** When the reply landed (epoch ms): the line says Done with a check, its clock frozen there, until it folds away. */
+    val ended: Long? = null,
 )
 
 internal fun chatFooterData(entries: List<TranscriptEntry>): ChatFooterData {
@@ -163,8 +169,9 @@ internal fun UsageSheet(facts: UsageFacts, onDismiss: () -> Unit) {
 }
 
 /**
- * Three dots breathing in turn while the agent works; with motion off they
- * stand still at full strength, and the words beside them say the same.
+ * Three dots breathing in a left-to-right wave while the agent works, on the shared beat
+ * ([beatOffset]): every dot and glyph on screen shows the same phase. With motion off they stand
+ * still at full strength, and the words beside them say the same.
  */
 @Composable
 internal fun WorkingDots(colors: ChatColors, modifier: Modifier = Modifier) {
@@ -173,9 +180,11 @@ internal fun WorkingDots(colors: ChatColors, modifier: Modifier = Modifier) {
         // The transition exists only while it may move: a running one asks for a frame every vsync, read or not.
         val beat = if (motion) rememberInfiniteTransition(label = "workingDots") else null
         repeat(3) { i ->
+            // The stagger is the start offset, paid once: a delay in the tween would be paid on every repeat.
+            val start = remember { beatOffset(BEAT_MS, lag = i * DOT_LAG_MS) }
             val lift = beat?.animateFloat(
                 initialValue = 0.3f, targetValue = 1f,
-                animationSpec = infiniteRepeatable(tween(520, delayMillis = i * 140), RepeatMode.Reverse),
+                animationSpec = infiniteRepeatable(tween(BEAT_MS / 2), RepeatMode.Reverse, initialStartOffset = start),
                 label = "dot$i",
             )
             Box(
@@ -189,6 +198,9 @@ internal fun WorkingDots(colors: ChatColors, modifier: Modifier = Modifier) {
         }
     }
 }
+
+/** How far each dot of the wave trails the one before it. */
+private const val DOT_LAG_MS = 150
 
 /**
  * Chat's one line while the link is down (B4): what the agent does now is not known, so no dots and no
@@ -223,20 +235,31 @@ internal fun ReconnectingStrip(since: Long, running: Boolean, colors: ChatColors
 @Composable
 internal fun WorkingStrip(working: WorkingFooterState, cached: Boolean, colors: ChatColors, draftTyped: Boolean) {
     val motion = motionAllowed()
-    val now by produceState(System.currentTimeMillis(), working.since) {
-        while (working.since != null) {
+    val ended = working.ended
+    val now by produceState(ended ?: System.currentTimeMillis(), working.since, ended) {
+        while (working.since != null && ended == null) {
             value = System.currentTimeMillis()
             delay(1000)
         }
     }
-    val what = working.activity?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_working)
+    val what = when {
+        ended != null -> stringResource(R.string.status_done)
+        else -> working.activity?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_working)
+    }
+    val face = when {
+        ended != null -> WorkFace.Done
+        working.waiting -> WorkFace.Waiting
+        else -> WorkFace.Working
+    }
+    // Only the agent's own activity shimmers: not a wait on the user, a Stop on its way, or Done.
+    val sweeping = face == WorkFace.Working && !working.stopping && working.problem == null
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp).testTag("chat:working")) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 36.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            WorkingDots(colors)
+            WorkGlyphSlot(face, colors)
             AnimatedContent(
                 targetState = what,
                 transitionSpec = {
@@ -250,14 +273,14 @@ internal fun WorkingStrip(working: WorkingFooterState, cached: Boolean, colors: 
                 modifier = Modifier.weight(1f),
                 label = "workingWhat",
             ) { shown ->
-                Text(shown, style = ChatType.meta.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("chat:working_what"))
+                Text(shown, style = ChatType.meta.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.shimmer(sweeping && shown == what, colors.text).testTag("chat:working_what"))
             }
             if (cached) Text(stringResource(R.string.chat_footer_cached), style = ChatType.meta.copy(color = colors.blocked), maxLines = 1)
             working.since?.let { since ->
                 Text(turnClock(now - since), style = ChatType.meta.copy(color = colors.dim, fontFeatureSettings = "tnum"), maxLines = 1, modifier = Modifier.testTag("chat:working_clock"))
             }
             // Only while the composer's button is Steer: an empty composer already offers Stop.
-            working.onStop?.takeIf { draftTyped && !working.stopping }?.let { stop ->
+            working.onStop?.takeIf { draftTyped && !working.stopping && ended == null }?.let { stop ->
                 val label = stringResource(R.string.chat_stop_run)
                 Box(
                     Modifier.heightIn(min = 48.dp).clip(CircleShape).clickable(onClickLabel = label, role = androidx.compose.ui.semantics.Role.Button, onClick = stop).testTag("chat:stop_pill"),
@@ -312,7 +335,7 @@ internal fun ChatSessionFooter(connection: Connection, pane: String, memory: Cha
     val gemini = history?.identity?.agent == "gemini" || shellView?.agentIn(pane)?.agent.equals("gemini", ignoreCase = true)
     if (history == null && !tspView.available && barControl == null && !gemini) return
     val state by connection.state.collectAsState()
-    val cached = state !is Connection.State.Connected || kept.read.problem != null
+    val cached = state !is Connection.State.Connected || kept.read.problem != null || kept.cachedLate
     val motion = motionAllowed()
     val tspColors = rememberTspColors(colors.accent)
     Column(Modifier.fillMaxWidth()) {

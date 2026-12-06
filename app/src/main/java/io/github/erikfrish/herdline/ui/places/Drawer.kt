@@ -52,8 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
+import io.github.erikfrish.herdline.ui.components.rememberHaptics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -301,15 +300,20 @@ private fun Line(
     dense: Boolean = false,
     minHeight: Dp = if (detail != null) (if (dense) 52.dp else 56.dp) else 48.dp,
     titleStyle: androidx.compose.ui.text.TextStyle = if (dense) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
+    /** A tap opens what the row names (not a fold): it ticks when that is not what is open already. */
+    picks: Boolean = true,
 ) {
-    val haptics = LocalHapticFeedback.current
+    val haptics = rememberHaptics()
     var open by remember { mutableStateOf(false) }
     Row(
         modifier.fillMaxWidth().padding(start = indent).heightIn(min = minHeight).clip(MaterialTheme.shapes.large)
             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
             .combinedClickable(
-                onClick = onClick,
-                onLongClick = menu?.let { { haptics.performHapticFeedback(HapticFeedbackType.LongPress); open = true } },
+                onClick = {
+                    if (picks && !selected) haptics.tick()
+                    onClick()
+                },
+                onLongClick = menu?.let { { haptics.hold(); open = true } },
                 onLongClickLabel = if (menu != null) stringResource(R.string.more) else null,
             )
             .padding(start = 8.dp)
@@ -533,6 +537,7 @@ private fun TabItem(row: DrawerRow.Tab, pins: List<String>, actions: DrawerActio
         indent = 8.dp,
         tag = "tab-row:${tab.id}",
         onClick = { if (split) toggle() else entry?.let { actions.openPane(host.nodeId, it.id, tab.key) } },
+        picks = !split,
         leading = { TabGlyph(status, agentTab, host.offline) },
         pinned = pinned,
         menuLabel = stringResource(R.string.tab_actions, tab.title),

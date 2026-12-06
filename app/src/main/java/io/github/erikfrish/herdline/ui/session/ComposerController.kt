@@ -50,6 +50,7 @@ import io.github.erikfrish.herdline.ui.chat.ChatMemory
 import io.github.erikfrish.herdline.ui.chat.Outgoing
 import io.github.erikfrish.herdline.ui.chat.OutgoingPhase
 import io.github.erikfrish.herdline.ui.chat.historyEnd
+import io.github.erikfrish.herdline.ui.components.Haptic
 import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -87,6 +88,8 @@ internal class ComposerInputs(
     val onDeliveryStart: () -> Unit,
     val captureViewport: () -> Viewport?,
     val onRetarget: (String) -> Unit,
+    /** Plays the feel of a delivery's answer ([Haptic.Sent], [Haptic.Failed]); never on the tap itself. */
+    val cue: (Haptic) -> Unit = {},
 ) {
     companion object {
         /** Before the first composition: nothing may go. */
@@ -160,6 +163,12 @@ internal class ComposerController(
 
     /** The refusal code the notice slot says, unless it belongs to an older link. */
     val refusal: String? get() = refusalNotice?.on(connection)
+
+    /** A refused act: its notice, and [Haptic.Failed]. */
+    private fun refuse(notice: ComposerRefusal) {
+        refusalNotice = notice
+        inputs.cue(Haptic.Failed)
+    }
 
     // A steer: its phase, the text it took and the record that text replaced.
     var steer by mutableStateOf<SteerPhase>(SteerPhase.Idle)
@@ -465,11 +474,12 @@ internal class ComposerController(
                 // The Enter's receipt is the pane's, not the agent's: the editor
                 // keeps the text until the history shows the steer (P1 watch).
                 save(draft.copy(sent = steerEntered(steerText, was.awaiting ?: "", steerFrom, now)))
+                if (was != SteerPhase.Sent) inputs.cue(Haptic.Sent)
             }
             SteerPhase.Uncertain -> save(draft.copy(sent = SentRecord(steerText, was.awaiting ?: "", true, SentState.Uncertain, now)))
             is SteerPhase.Refused -> {
                 save(draft.copy(sent = steerBefore))
-                refusalNotice = ComposerRefusal(phase.reason)
+                refuse(ComposerRefusal(phase.reason))
             }
             // The paste sits in the pane's box, settled; the draft stays here.
             is SteerPhase.Left -> save(draft.copy(sent = steerBefore))
@@ -532,7 +542,7 @@ internal class ComposerController(
             MoveOutcome.Refused -> {
                 moveConflict = null
                 // Name the held side: this tab's own delivery, or the draft's (lab.8.1 N3).
-                refusalNotice = ComposerRefusal(if (store.get(key.copy(pane = to))?.unsettled == true) MOVE_TARGET_HELD else MOVE_UNSETTLED)
+                refuse(ComposerRefusal(if (store.get(key.copy(pane = to))?.unsettled == true) MOVE_TARGET_HELD else MOVE_UNSETTLED))
             }
             MoveOutcome.Conflict -> moveConflict = to
             MoveOutcome.Unchanged -> {}
@@ -647,6 +657,7 @@ internal class ComposerController(
                 null -> {}
             }
             if (step != null) save(draft.pendingAfter(id, step))
+            ingressCue(outcome, typed)?.let(now.cue)
             when {
                 typed -> if (posted == null || value.text == text) typeIn()
                 outcome is IngressSend.Refused -> ComposerRefusal.endpoint(outcome, via, connection)?.let { refusalNotice = it }
@@ -690,7 +701,7 @@ internal class ComposerController(
                 return
             }
             RetryRoute.Refuse -> {
-                bindingRefusal(binding)?.let { refusalNotice = ComposerRefusal(it) }
+                bindingRefusal(binding)?.let { refuse(ComposerRefusal(it)) }
                 return
             }
         }
@@ -869,9 +880,10 @@ internal class ComposerController(
                 CommandRun.Ran -> {
                     write(if (value.text == text) "" else value.text)
                     save(draft.copy(sent = commandRan(text, System.currentTimeMillis())))
+                    inputs.cue(Haptic.Sent)
                 }
                 CommandRun.Unsupported -> typeIn(submit = true, command = true)
-                is CommandRun.Refused -> refusalNotice = ComposerRefusal(outcome.reason)
+                is CommandRun.Refused -> refuse(ComposerRefusal(outcome.reason))
                 // Never run twice on a guess, and nothing is held: the text stays for the user to decide.
                 CommandRun.Uncertain -> refusalNotice = ComposerRefusal("command_uncertain")
             }
@@ -879,7 +891,7 @@ internal class ComposerController(
     }
 
     private fun refuseCommand(code: String) {
-        refusalNotice = ComposerRefusal(code)
+        refuse(ComposerRefusal(code))
     }
 
     /**
@@ -930,6 +942,7 @@ internal class ComposerController(
             sending = false
             when (outcome) {
                 is Connection.Delivery.Queued -> {
+                    now.cue(Haptic.Sent)
                     val p = Pending(outcome.receipt, text, submit, via, draft.attachments.map { it.id }.toSet(), watched, historyFrom, to,
                         submittedText = ptySubmittedBody(text, staged), submittedImages = staged.count { it.kind == AttachmentKind.IMAGE }, command = command)
                     val answered = early.remove(outcome.receipt)
@@ -942,7 +955,7 @@ internal class ComposerController(
                 }
                 is Connection.Delivery.Refused -> {
                     posted?.let { outbox?.unsend(key.pane, it) }
-                    refusalNotice = ComposerRefusal(outcome.reason)
+                    refuse(ComposerRefusal(outcome.reason))
                 }
                 // Never "not sent": the Uncertain notice offers Check and Unlock.
                 is Connection.Delivery.Uncertain -> {}
@@ -1005,7 +1018,7 @@ internal class ComposerController(
      */
     private fun pasteSteer() {
         if (draft.attachments.isNotEmpty()) {
-            refusalNotice = ComposerRefusal("attachment_steer")
+            refuse(ComposerRefusal("attachment_steer"))
             return
         }
         if (!mayStart()) return
@@ -1087,11 +1100,14 @@ internal class ComposerController(
             // Unlocked or replaced while the host was asked: that stands.
             if (draft.sent != sent) return@launch
             when (found) {
-                IngressCheck.Accepted -> landed(sent)
+                IngressCheck.Accepted -> {
+                    landed(sent)
+                    inputs.cue(Haptic.Sent)
+                }
                 is IngressCheck.Refused -> {
                     save(draft.copy(sent = null))
                     via.unlock(key.nodeId, key.session, key.pane)
-                    refusalNotice = ComposerRefusal(found.reason)
+                    refuse(ComposerRefusal(found.reason))
                 }
                 IngressCheck.Unknown -> checkUnknown = true
             }
@@ -1261,10 +1277,10 @@ internal class ComposerController(
             val room = (MAX_ATTACHMENTS - draft.attachments.size).coerceAtLeast(0)
             val picked = withContext(Dispatchers.IO) { uris.take(room).map { pickedAttachment(context.contentResolver, it) } }
             if (waiting || draft.unsettled) {
-                refusalNotice = ComposerRefusal(PICKS_WHILE_BUSY)
+                refuse(ComposerRefusal(PICKS_WHILE_BUSY))
                 return@launch
             }
-            if (uris.size > room) refusalNotice = ComposerRefusal(PICKS_OVER_LIMIT)
+            if (uris.size > room) refuse(ComposerRefusal(PICKS_OVER_LIMIT))
             if (picked.isEmpty()) return@launch
             save(draft.copy(attachments = draft.attachments + picked))
             picked.forEach { upload(it.id) }

@@ -87,6 +87,8 @@ data class Settings(
     val composerMenu: List<String> = ComposerMenu.DEFAULT,
     /** Swipes on the session's title row: left/right switch tabs, down opens Tabs, up hides the keyboard. */
     val headerGestures: Boolean = true,
+    /** Ticks and buzzes on taps, sends, answers and swipes; the terminal bell has its own [vibrateOnBell]. */
+    val haptics: Boolean = true,
     /** The row of tabs under the session header; the header's title and swipes switch tabs without it. */
     val showTabStrip: Boolean = false,
     /** Keyboard suggestions while typing straight into the terminal. */
@@ -137,6 +139,7 @@ data class Settings(
                 hostViews = d.hostViews,
                 composerMenu = d.composerMenu,
                 headerGestures = d.headerGestures,
+                haptics = d.haptics,
                 showTabStrip = d.showTabStrip,
             )
             ResetScope.Notifications -> copy(
@@ -199,6 +202,7 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences) {
             hostViews = decodeHostViews(prefs.getString("drawer_host_views", null)),
             composerMenu = ComposerMenu.repaired(savedControls(ids("composer_menu"), ids("composer_menu_known"), ComposerMenu.DEFAULT)),
             headerGestures = prefs.getBoolean("header_gestures", d.headerGestures),
+            haptics = prefs.getBoolean("haptics", d.haptics),
             showTabStrip = prefs.getBoolean("show_tab_strip", d.showTabStrip),
             terminalSuggestions = prefs.getBoolean("terminal_suggestions", d.terminalSuggestions),
             notifyAttention = prefs.getBoolean("notify_attention", d.notifyAttention),
@@ -242,6 +246,7 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences) {
             .putString("composer_menu_known", ComposerMenu.DEFAULT.joinToString(","))
             .putBoolean("terminal_suggestions", next.terminalSuggestions)
             .putBoolean("header_gestures", next.headerGestures)
+            .putBoolean("haptics", next.haptics)
             .putBoolean("show_tab_strip", next.showTabStrip)
             .putBoolean("notify_attention", next.notifyAttention)
             .putBoolean("notify_done", next.notifyDone)

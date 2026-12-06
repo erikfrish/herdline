@@ -36,3 +36,10 @@ internal fun rootBack(stack: List<String>, sessionShown: Boolean, drawerOpen: Bo
     sessionShown && stack.single() == MAIN -> listOf(HOSTS)
     else -> null
 }
+
+/**
+ * Whether going from [before] to [now] is a move back (B6: the page leaves toward the end it came from):
+ * a page popped, or the session root giving way to Hosts as [rootBack] does. Anything else is a push.
+ */
+internal fun pagePops(before: List<String>, now: List<String>): Boolean =
+    now.size < before.size || (now.size == 1 && before.size == 1 && before.single() == MAIN && now.single() == HOSTS)

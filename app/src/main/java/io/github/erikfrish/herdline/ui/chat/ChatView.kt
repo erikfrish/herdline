@@ -271,15 +271,27 @@ fun rememberHarnessRuntime(connection: Connection, memory: ChatMemory, pane: Str
 
 internal class ChatKept {
     var history by mutableStateOf<ChatHistory?>(null)
+    /** The saved page Chat opened on (B1), until the first live read replaces or continues it. */
+    var cached by mutableStateOf<io.github.erikfrish.herdline.data.CachedPage?>(null)
+    /** [cached] still stands after [io.github.erikfrish.herdline.data.PageCache.CACHED_MARK_MS]: the Cached mark shows. */
+    var cachedLate by mutableStateOf(false)
+    /** The daemon boot Chat reads under now, as the view says; plain, set by the composed Chat. */
+    var boot: String? = null
     var workingFooter by mutableStateOf<WorkingFooterState?>(null)
     /** The link as this pane's Chat saw it: a run on screen when it went says Reconnecting (B4). */
     var link by mutableStateOf(LinkWatch())
     /** The composer holds text, so its one button is Steer and Stop moves to the working line. */
     var draftTyped by mutableStateOf(false)
+    /** Our own Stop ended the turn: the host took it and the program reads idle (afterStop), whatever Herdr still says. */
+    var stopEnded by mutableStateOf(false)
     /** Chat sends the history doesn't show yet, oldest first. */
     val outbox = mutableStateListOf<Outgoing>()
     /** History rows of user messages that replaced a pale bubble: drawn in place, never faded in a second time. Plain, not state. */
     val handedOff = HashSet<String>()
+    /** Timestamps of the messages Chat drew live: their history rows keep the live rows' keys (withLiveReplies). Plain, not state. */
+    val liveShown = HashSet<Long>()
+    /** The text of each live reply row being written (liveTexts), read by that row alone. */
+    val liveText = mutableStateMapOf<String, String>()
     /** Text a message's Quote or Edit hands the composer; it takes it once and clears it. */
     var prefill by mutableStateOf<String?>(null)
     val read = ChatReadState()
@@ -317,17 +329,20 @@ internal class ChatKept {
     }
 
     private suspend fun readNextLocked(transcript: suspend (JSONObject) -> Result<TranscriptPage>, pane: String, at: Long): Boolean {
-        val known = history
+        // A saved page from another daemon boot names nothing the host knows now: read the newest page afresh.
+        val known = history?.takeUnless { cached.let { it != null && (boot == null || it.boot != boot) } }
         val after = known?.let { TranscriptRead.After(it.end) } ?: TranscriptRead.Tail
         val page = transcript(transcriptRequest(pane, known?.identity, after))
         if (!current(at)) return true
         page.onSuccess { read ->
             // Merged into whatever is current now: a load of older entries may have finished meanwhile.
-            history = history?.merge(read, appended = true) ?: ChatHistory.of(read)
+            history = landRead(history, cached, boot, read)
+            cached = null
             this.read.succeeded()
         }.onFailure { error ->
             if (error is TranscriptPending) {
                 history = null
+                cached = null
                 expanded.clear()
             }
             read.failed(error)
@@ -354,6 +369,7 @@ internal class ChatKept {
             page.onSuccess { got ->
                 if (history?.identity != got.identity) expanded.clear()
                 history = ChatHistory.of(got)
+                cached = null
                 read.succeeded()
             }.onFailure { error ->
                 val refusal = (error as? TranscriptRefused)?.refusal
@@ -383,6 +399,16 @@ internal class ChatKept {
         }
     }
 }
+
+/**
+ * [history] with the live page [read] taken in. While it is the [cached] page Chat opened on, a read
+ * under another daemon boot or of another session replaces it (never shown as current); one that
+ * continues it merges, the same entry offsets keeping the same item keys. A boot not known yet
+ * proves nothing, so it replaces too.
+ */
+internal fun landRead(history: ChatHistory?, cached: io.github.erikfrish.herdline.data.CachedPage?, boot: String?, read: TranscriptPage): ChatHistory =
+    if (cached != null && (boot == null || !cached.continuedBy(boot, read.identity))) ChatHistory.of(read)
+    else history?.merge(read, appended = true) ?: ChatHistory.of(read)
 
 /**
  * How this pane's last reads went, kept with its history rather than
@@ -456,6 +482,22 @@ private fun ChatContent(
     columnMax: Dp?,
 ) {
     var history by kept::history
+    // Instant open (B1): a pane with nothing read yet starts from its saved page on the first frame.
+    val pages = (LocalContext.current.applicationContext as io.github.erikfrish.herdline.HerdlineApp).pages
+    val pageKey = remember(connection, pane) { io.github.erikfrish.herdline.data.PageKey(connection.node.id, connection.node.session, pane) }
+    remember(kept) {
+        if (kept.history == null) pages.load(pageKey)?.let {
+            kept.cached = it
+            kept.history = ChatHistory.of(it.page)
+        }
+    }
+    // The Cached mark only once the live read is late, never as a flash on every open.
+    LaunchedEffect(kept, kept.cached) {
+        kept.cachedLate = false
+        if (kept.cached == null) return@LaunchedEffect
+        delay(io.github.erikfrish.herdline.data.PageCache.CACHED_MARK_MS)
+        kept.cachedLate = kept.cached != null
+    }
     var problem by kept.read::problem
     val refusal by kept.read::refusal
     var loadingOlder by remember { mutableStateOf(false) }
@@ -480,10 +522,27 @@ private fun ChatContent(
     val connected = connection.state.collectAsState().value is Connection.State.Connected
     val linkLive = sessionReady && connected
     val view by connection.view.collectAsState()
+    kept.boot = view?.boot
+    // Each page a live read brought is saved for the next open; the saved page itself is not saved again.
+    LaunchedEffect(kept.history, kept.cached, view?.boot) {
+        val boot = view?.boot ?: return@LaunchedEffect
+        val shown = kept.history ?: return@LaunchedEffect
+        if (kept.cached != null) return@LaunchedEffect
+        pages.record(pageKey, boot, shown.identity, shown.entries, shown.hasOlder, shown.todos, shown.context)
+    }
     var serverRunning by remember { mutableStateOf<Pair<io.github.erikfrish.herdline.core.TranscriptIdentity, Boolean>?>(null) }
     // The sessions the program's own server says this one started, for exactly the instance shown.
     var serverChildren by remember { mutableStateOf<Pair<io.github.erikfrish.herdline.core.TranscriptIdentity, IngressChildren>?>(null) }
-    val status = chatStatus(linkLive, pane, view?.agentIn(pane), serverRunning?.takeIf { it.first == history?.identity }?.second)
+    // A Stop the host took: once the program reads idle, Herdr's status still reading the wait is stale (afterStop).
+    var stopTaken by remember(pane) { mutableStateOf(false) }
+    // The dialogs a Stop closed (an approval denied): never drawn again, until a read no longer lists them.
+    val stopClosed = remember(pane) { mutableStateMapOf<String, Unit>() }
+    val herdrStatus = view?.agentIn(pane)?.status
+    LaunchedEffect(herdrStatus) { if (herdrStatus != AgentStatus.Blocked && herdrStatus != AgentStatus.Working) stopTaken = false }
+    val serverRun = serverRunning?.takeIf { it.first == history?.identity }?.second
+    val status = afterStop(chatStatus(linkLive, pane, view?.agentIn(pane), serverRun), stopTaken, serverRun)
+    // The composer's slot takes OMP's idle over Herdr's stale Working too (slotGates).
+    androidx.compose.runtime.SideEffect { kept.stopEnded = stopTaken && serverRun == false }
     val busy by rememberUpdatedState(status == AgentStatus.Working || status == AgentStatus.Blocked)
     // B4: what this pane's Chat saw of the link, so its loss says Reconnecting. The link alone, never a session
     // that is not ready for another reason (a pane being read anew, a stopped agent): those are no outage.
@@ -606,8 +665,22 @@ private fun ChatContent(
             }
         }
     }
-    // The host's watch of the file shown: each change reads it at once.
+    // The host's watch of the file shown: each change reads it at once. It also brings the reply being written.
     val watched = history?.identity
+    // What the watch said of the replies being written; the list sees only their shape (liveShape), each row its text.
+    val liveFull = remember(pane, watched) { arrayOf<List<HeldReply>>(emptyList()) }
+    var liveHeld by remember(pane, watched) { mutableStateOf<List<HeldReply>>(emptyList()) }
+    fun hold(next: List<HeldReply>) {
+        liveFull[0] = next
+        val texts = liveTexts(next)
+        kept.liveText.keys.retainAll(texts.keys)
+        texts.forEach { (key, text) -> if (kept.liveText[key] != text) kept.liveText[key] = text }
+        val shape = liveShape(next)
+        if (shape != liveHeld) liveHeld = shape
+    }
+    // A finger on the list: plain, read by the reveal each frame, so a touch recomposes nothing.
+    val finger = remember { booleanArrayOf(false) }
+    val revealSnap = remember { { finger[0] } }
     LaunchedEffect(linkLive, watched, connection) {
         push = false
         if (!linkLive || watched == null) return@LaunchedEffect
@@ -615,17 +688,29 @@ private fun ChatContent(
             try {
                 followTranscript(
                     watch = { since -> connection.transcriptWatch(transcriptRequest(pane, watched, TranscriptRead.Tail), since, WATCH_WAIT_MS) },
-                    pushed = { push = it },
+                    pushed = {
+                        push = it
+                        // Nothing tells more of a reply now: what is drawn of it waits for the history only so long.
+                        if (!it) hold(endedReplies(liveFull[0], System.currentTimeMillis()))
+                    },
                     changed = {
                         wake.trySend(Unit)
                         dialogWake.trySend(Unit)
                         askWake.trySend(Unit)
                     },
+                    live = { hold(heldReplies(liveFull[0], it, System.currentTimeMillis())) },
                 )
             } finally {
                 push = false
+                hold(endedReplies(liveFull[0], System.currentTimeMillis()))
             }
         }
+    }
+    // A reply that ended and that no read showed leaves after its hold.
+    LaunchedEffect(liveHeld) {
+        val first = liveHeld.mapNotNull { it.endedAt }.minOrNull() ?: return@LaunchedEffect
+        delay((first + LIVE_HOLD_MS - System.currentTimeMillis()).coerceAtLeast(0))
+        hold(prunedReplies(liveFull[0], System.currentTimeMillis()))
     }
 
     val shown = history
@@ -702,18 +787,27 @@ private fun ChatContent(
         stopping = true
         stopProblem = null
         scope.launch {
+            var taken = false
             try {
                 val result = stopOutcome(STOP_ANSWER_MS, { connection.ingressAbort(target) }) { stopProblem = it }
                 if (result.getOrNull() == true) {
+                    taken = true
+                    stopTaken = true
                     // Taken: the transcript, the dialogs, the asks and the turn's state are read now.
                     wake.trySend(Unit)
                     dialogWake.trySend(Unit)
                     askWake.trySend(Unit)
                     // "Stopping…" holds until the turn ends (a waiting dialog closes first), or says it did not;
                     // each check asks the program's own state again rather than wait for a poll.
-                    if (!stopSettles(STOP_SETTLE_MS) { stateWake.trySend(Unit); runningNow }) stopProblem = STOP_UNCONFIRMED
+                    if (!stopSettles(STOP_SETTLE_MS) { stateWake.trySend(Unit); runningNow }) {
+                        stopProblem = STOP_UNCONFIRMED
+                        // The turn still runs, so whatever it waits on is open still: show it again.
+                        stopClosed.clear()
+                    }
                 }
             } finally {
+                // Not taken: the dialogs it would have closed are still open, so they show again.
+                if (!taken) stopClosed.clear()
                 stopping = false
             }
         }
@@ -724,7 +818,14 @@ private fun ChatContent(
     // over the history it was shown with until a newer read lands (or a short while passes), so
     // nothing blinks out between the two.
     // A turn waiting on the user's answer still runs: its row, clock and Stop stay (turnRuns).
-    val working = turnRuns(status)
+    // A stop line the history shows after the run began ends the row at once, though Herdr may still read Working.
+    val runBase = remember(pane) { RunBase() }
+    if (!turnRuns(status) || history == null) runBase.on = false
+    else if (!runBase.on) {
+        runBase.on = true
+        runBase.key = persistedItems.lastOrNull()?.key
+    }
+    val working = turnRuns(status) && !runStopped(persistedItems, runBase.key)
     val runActivity = if (status == AgentStatus.Blocked) stringResource(R.string.chat_waiting_answer) else workingOn(persistedItems)
     var workedOver by remember(pane) { mutableStateOf<List<ChatItem>?>(null) }
     var workedSince by remember(pane) { mutableStateOf<Long?>(null) }
@@ -756,14 +857,18 @@ private fun ChatContent(
     // Only a run this Chat saw at work: a session opened on an old failure shows it at once.
     val holdFailure = workedOver != null && failureHeld(tailFailure, working, settledFailure)
     // A failure held while OMP may retry keeps the run's row, as the retry's back-off is still the run.
-    val footerWorking = if (footerByEditor && !dense && (working || trailing || holdFailure)) WorkingFooterState(
+    // The reply landed: the line says Done a moment, its clock frozen, then folds away (S1).
+    var doneAt by remember(pane) { mutableStateOf<Long?>(null) }
+    val footerWorking = if (footerByEditor && !dense && (working || trailing || holdFailure || doneAt != null)) WorkingFooterState(
         // The trailing row offers no Stop: the turn already ended.
         if (working && stopTarget != null && linkLive) footerStop else null,
-        stopping, stopProblem,
+        if (working) stopping else false, if (working) stopProblem else null,
         if (stopTarget == null) controlReason(identity?.agent, HarnessKey.Stop, R.string.control_stop_unavailable) else null,
         activity = runActivity,
         // The run's start, never the newest message: a steer or a send not read yet never moves it.
         since = if (working) runSince else workedSince,
+        waiting = working && status == AgentStatus.Blocked,
+        ended = doneAt.takeUnless { working || trailing || holdFailure },
     ) else null
     androidx.compose.runtime.SideEffect { kept.workingFooter = footerWorking }
     androidx.compose.runtime.DisposableEffect(kept) {
@@ -771,8 +876,12 @@ private fun ChatContent(
     }
     // The endpoint's live children, folded into the task calls that spawned them.
     var liveSubagents by remember(dialogTarget) { mutableStateOf<List<IngressSubagent>>(emptyList()) }
-    val items = remember(persistedItems, liveSubagents, holdFailure) {
-        withLiveSubagents(if (holdFailure) persistedItems.dropLast(1) else persistedItems, liveSubagents)
+    val loaded = history != null
+    val items = remember(persistedItems, liveSubagents, holdFailure, liveHeld, loaded) {
+        val persisted = withLiveSubagents(if (holdFailure) persistedItems.dropLast(1) else persistedItems, liveSubagents)
+        // The reply being written goes after the history, once there is one to put it under.
+        if (loaded) liveHeld.forEach { held -> held.reply.ts?.let(kept.liveShown::add) }
+        withLiveReplies(persisted, if (loaded) liveHeld else emptyList(), kept.liveShown)
     }
     val aliveKids = remember(items) { aliveSubagents(items) }
     var dialogs by remember(dialogTarget) { mutableStateOf<List<ChatDialog>>(emptyList()) }
@@ -780,11 +889,19 @@ private fun ChatContent(
     // The server holds more open dialogs than the snapshot shows: said, never passed off as all of them.
     var dialogsMore by remember(dialogTarget) { mutableStateOf(false) }
     var submittingDialog by remember(dialogTarget) { mutableStateOf<String?>(null) }
+    val haptics = io.github.erikfrish.herdline.ui.components.rememberHaptics()
     val uncertainDialogs = remember(dialogTarget) { mutableStateMapOf<String, Boolean>() }
     val currentDialogTarget by rememberUpdatedState(dialogTarget)
     val dialogErrors = remember(dialogTarget) { mutableStateMapOf<String, String>() }
     // Questions this phone answered or declined, shown as they ended; never resent.
     val settledDialogs = remember(dialogTarget) { mutableStateMapOf<String, Pair<ChatDialog, DialogSettled>>() }
+    // A Stop tap closes the dialogs open then (the host denies an approval before it aborts): they leave at once,
+    // and a read that raced the host's close and still lists one never brings it back (stopClosed).
+    LaunchedEffect(stopping) {
+        if (!stopping || dialogs.isEmpty()) return@LaunchedEffect
+        dialogs.forEach { stopClosed[it.id] = Unit }
+        dialogs = emptyList()
+    }
     // The endpoint's last read for an OMP pane: without a usable one, the questionnaire says why (ompControlMissing).
     var ompProbe by remember(dialogTarget) { mutableStateOf<IngressProbe?>(null) }
     // Whether the first dialogs read has answered (failed or not): until then the blocked row stays quiet.
@@ -810,7 +927,9 @@ private fun ChatContent(
                 result.onSuccess { snapshot ->
                     try {
                         val array = snapshot.dialogs
-                        dialogs = visibleDialogs((0 until array.length()).map { ChatDialog.parse(array.getJSONObject(it)) }).filterNot { it.id in settledDialogs }
+                        val listed = visibleDialogs((0 until array.length()).map { ChatDialog.parse(array.getJSONObject(it)) })
+                        stopClosed.keys.retainAll(listed.mapTo(HashSet()) { it.id })
+                        dialogs = listed.filterNot { it.id in settledDialogs || it.id in stopClosed }
                         dialogsMore = snapshot.more
                         dialogProblem = null
                     } catch (error: IllegalArgumentException) {
@@ -852,6 +971,7 @@ private fun ChatContent(
                 val result = connection.ingressSubmitDialog(target, dialog.id, answer)
                 if (currentDialogTarget != target) return@launch
                 val code = result.getOrNull()
+                dialogCue(code)?.let(haptics::play)
                 when {
                     // A question the host can decline shows how it ended; OMP's own forms settle in the transcript.
                     dialog.cancellable && code == "submitted" -> settle(dialog, DialogSettled.Answered(summary))
@@ -881,7 +1001,9 @@ private fun ChatContent(
             try {
                 val result = connection.ingressCancelDialog(target, dialog.id)
                 if (currentDialogTarget != target) return@launch
-                when (result.getOrNull()) {
+                val code = result.getOrNull()
+                dialogCue(code)?.let(haptics::play)
+                when (code) {
                     "cancelled" -> settle(dialog, DialogSettled.Declined).also { wake.trySend(Unit) }
                     FORM_NOT_OPEN -> settle(dialog, DialogSettled.NoLongerAsked)
                     DIALOG_ANSWERED_ELSEWHERE -> settle(dialog, DialogSettled.AnsweredElsewhere)
@@ -906,6 +1028,26 @@ private fun ChatContent(
     val metricDetails = remember(lines, shown?.entries) { shown?.let { replyMetricLines(lines, it.entries, full = true) }.orEmpty() }
     // The newest finished reply carries the model and cost in its quiet line (no strip above the editor).
     val lastReply = remember(lines, replies) { lines.lastOrNull { it.key in replies }?.key }
+    // The reply landing (S1): the run's row was on screen, and the run ended on a new reply.
+    var land by remember(pane) { mutableStateOf(ReplyLanding()) }
+    val runShown = working || trailing || holdFailure
+    // A run the user or the agent stopped lands nothing: its partial reply is no "Done".
+    val landReply = lastReply.takeUnless { runStopped(persistedItems, null) }
+    val onScreen = io.github.erikfrish.herdline.ui.components.LocalShown.current
+    LaunchedEffect(runShown, landReply) {
+        val step = landStep(
+            land, runShown, landReply, android.os.SystemClock.uptimeMillis(),
+            touching = finger[0], onScreen = onScreen && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+        )
+        land = step.state
+        if (step.cue) haptics.tick()
+    }
+    LaunchedEffect(land.landedAt) {
+        if (land.landedAt == null) return@LaunchedEffect
+        doneAt = System.currentTimeMillis()
+        delay(DONE_HOLD_MS)
+        doneAt = null
+    }
     val titled = remember(lines) { lines.titledKey }
     val unavailable = chatUnavailable(shown != null, problem != null, readHere, live = linkLive)
     val refused = refusal.takeIf { unavailable }
@@ -1115,7 +1257,15 @@ private fun ChatContent(
                 ChatPhase.Loading -> ChatSkeleton(colors, motion, Modifier.align(Alignment.BottomCenter))
                 ChatPhase.List -> run { LazyColumn(
                     state = list,
-                    modifier = Modifier.fillMaxSize().testTag("chat:list"),
+                    modifier = Modifier.fillMaxSize().testTag("chat:list").pointerInput(Unit) {
+                        // A finger on the list shows a reply's pending text at once (revealed), until it lifts.
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                finger[0] = event.changes.any { it.pressed }
+                            }
+                        }
+                    },
                     verticalArrangement = Arrangement.Bottom,
                     // The Latest pill floats over the bottom padding, never over the last item.
                     contentPadding = PaddingValues(
@@ -1142,10 +1292,10 @@ private fun ChatContent(
                         item(key = "new_session") { NewSessionDivider(colors) }
                     }
                     items(lines, key = { it.key }) { line ->
-                        CompositionLocalProvider(LocalChatImages provides images) {
+                        CompositionLocalProvider(LocalChatImages provides images, LocalLiveText provides kept.liveText, LocalRevealSnap provides revealSnap) {
                             // A new line fades in and the rest glide up to make room; nothing moves with motion off. The
                             // user's own message that replaced its pale bubble is already there: it does not fade in again.
-                            Column((if (motion) Modifier.animateItem(fadeInSpec = if (returning || line.key in kept.handedOff) null else tween(220, easing = EmphasizedDecelerate), placementSpec = if (returning) null else glide(), fadeOutSpec = null) else Modifier).padding(top = line.gap.dp())) {
+                            Column((if (motion) Modifier.animateItem(fadeInSpec = if (returning || line.key in kept.handedOff) null else tween(220, easing = EmphasizedDecelerate), placementSpec = if (returning) null else glide(), fadeOutSpec = null) else Modifier).padding(top = line.gap.dp()).freshInk(land.landedAt.takeIf { line.key == land.landed }, colors.accent)) {
                                 when (line) {
                                     is ChatLine.Single -> {
                                         if (line.labelled) AgentLabel(colors, tabTitle.takeIf { line.key == titled }, identity?.agent ?: view?.agentIn(pane)?.agent.orEmpty())
@@ -1159,20 +1309,30 @@ private fun ChatContent(
                                 // A finished turn ends on Copy, its reply as written; the turn still being written or waiting on an answer has none yet,
                                 // and the short window over the keyboard ([dense]) keeps its rows for the reply itself.
                                 replies[line.key]?.takeIf { !dense && (line.key != lines.last().key || (status != AgentStatus.Working && status != AgentStatus.Blocked)) }?.let { reply ->
-                                    // Under an editor the status line carries model and cost; read-only Chat has none, so the reply does.
-                                    CopyReply(reply, colors, footer.takeIf { line.key == lastReply && !footerByEditor }, onQuote = prefill, metrics = metricLines[line.key], details = metricDetails[line.key])
+                                    // The reply landing now eases its row in, so the end the list follows moves frame by frame, never 48 dp at once.
+                                    val fresh = motion && line.key == lastReply && land.landing(line.key)
+                                    val entering = remember { androidx.compose.animation.core.MutableTransitionState(!fresh).apply { targetState = true } }
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        entering,
+                                        enter = androidx.compose.animation.expandVertically(glide(), expandFrom = Alignment.Top) + androidx.compose.animation.fadeIn(tween(200, easing = EmphasizedDecelerate)),
+                                    ) {
+                                        // Under an editor the status line carries model and cost; read-only Chat has none, so the reply does.
+                                        CopyReply(reply, colors, footer.takeIf { line.key == lastReply && !footerByEditor }, onQuote = prefill, metrics = metricLines[line.key], details = metricDetails[line.key])
+                                    }
                                 }
                             }
                         }
                     }
                     items(drawnOutbox, key = { "out:" + it.id }) { out ->
-                        val shift = if (motion) Modifier.animateItem(fadeInSpec = tween(160, easing = EmphasizedDecelerate), placementSpec = glide(), fadeOutSpec = null) else Modifier
-                        OutgoingBubble(out, colors, dense, shift.padding(top = ChatSpace.turn))
+                        val shift = if (motion) Modifier.animateItem(fadeInSpec = tween(120, easing = EmphasizedDecelerate), placementSpec = glide(), fadeOutSpec = null) else Modifier
+                        // A new send rises from the composer into its place (S5); one already in the list when Chat opens stays put.
+                        val rise = Modifier.riseIn(32.dp, fresh = System.currentTimeMillis() - out.at < OUTGOING_RISE_MS, scaleFrom = 0.96f, origin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f))
+                        OutgoingBubble(out, colors, dense, shift.then(rise).padding(top = ChatSpace.turn))
                     }
                     // A Stop on its way takes the waiting card with it: drawn again only if the Stop did nothing.
                     (if (!stopping && tspCards.isEmpty() && askDialogs.isEmpty()) dialogs else emptyList()).forEach { dialog ->
                         item(key = "dialog:" + dialog.id) {
-                            LiveGap {
+                            RisingGap {
                                 ChatFormCard(
                                     dialog, colors,
                                     submitting = submittingDialog == dialog.id || uncertainDialogs[dialog.id] == true,
@@ -1190,15 +1350,15 @@ private fun ChatContent(
                     }
                     settledDialogs.values.forEach { (dialog, outcome) ->
                         item(key = "dialog:" + dialog.id) {
-                            LiveGap { ChatFormCard(dialog, colors, submitting = false, submitError = null, onSubmit = { _, _ -> }, settled = outcome) }
+                            RisingGap { ChatFormCard(dialog, colors, submitting = false, submitError = null, onSubmit = { _, _ -> }, settled = outcome) }
                         }
                     }
                     // omp-native's own live cards (an ask), answered through the host's own protocol.
                     if (!stopping) tspCards.forEach { card ->
-                        item(key = "tsp:" + card.id) { LiveGap { TspCardView(card, tspColors, tsp, tspView.focus) } }
+                        item(key = "tsp:" + card.id) { RisingGap { TspCardView(card, tspColors, tsp, tspView.focus) } }
                     }
                     if (!stopping) askDialogs.forEach { ask ->
-                        item(key = "ask:" + ask.id) { LiveGap { OmpAskCard(ask, control, tspColors) } }
+                        item(key = "ask:" + ask.id) { RisingGap { OmpAskCard(ask, control, tspColors) } }
                     }
                     val children = serverChildren?.takeIf { it.first == identity }?.second
                     if (children != null && children.sessions.isNotEmpty()) {
@@ -1234,12 +1394,12 @@ private fun ChatContent(
                         reconnecting != null && !footerByEditor -> item(key = "reconnecting") {
                             LiveGap { ReconnectingStrip(reconnecting, kept.link.running, colors) }
                         }
-                        turnRuns(status) && !footerByEditor -> item(key = "working") {
+                        working && !footerByEditor -> item(key = "working") {
                             Box((if (motion) Modifier.animateItem(fadeInSpec = tween(200, easing = EmphasizedDecelerate), placementSpec = glide(), fadeOutSpec = tween(150)) else Modifier).padding(top = ChatSpace.tool)) {
                                 WorkingRow(
                                     runActivity, colors,
                                     onStop = if (stopTarget != null && linkLive) ({ stop() }) else null,
-                                    stopping = stopping, stopProblem = stopProblem,
+                                    stopping = stopping, stopProblem = stopProblem, waiting = status == AgentStatus.Blocked,
                                     // Text only, where Stop is not offered: why (§3.5).
                                     stopReason = when {
                                         stopTarget != null && linkLive -> null
@@ -1296,6 +1456,25 @@ private val SERVER_CONTROL_AGENTS = setOf("opencode", "kilo", "codex")
 
 /** How long the Working row may stay after the turn ended while no newer history read has landed. */
 private const val WORKING_TRAIL_MS = 1_500L
+
+/** A send this young when first drawn rises from the composer; an older one is already in place. */
+private const val OUTGOING_RISE_MS = 1_000L
+
+/** The history's last key when the run shown began ([runStopped]); plain, read and written in composition. */
+private class RunBase {
+    var on = false
+    var key: String? = null
+}
+
+/**
+ * Whether the run shown has ended on the history's own line: a stop line other than [base] (the
+ * history's last key when the run began) is last, while Herdr's status may still read Working.
+ * A failed attempt is not an end here: OMP may retry it ([failureHeld] holds that one).
+ */
+internal fun runStopped(items: List<ChatItem>, base: String?): Boolean {
+    val last = items.lastOrNull() as? ChatItem.Marker ?: return false
+    return last.key != base && (last.kind == MarkerKind.Stopped || last.kind == MarkerKind.StoppedByYou)
+}
 
 /** How long a run that ended on a failed attempt must stay ended before its failure line shows. */
 private const val FAILURE_SETTLE_MS = 3_000L
