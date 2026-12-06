@@ -14,7 +14,7 @@
 //! doubt is uncertain and nothing is ever sent twice.
 
 use crate::reply::NoEndpoint;
-use crate::util::sh;
+use crate::util::{lock, sh};
 use crate::{
     Error, Result,
     attach::{self, Attachment, Bound, Kind},
@@ -26,7 +26,9 @@ use crate::{
 use herdr_client::shell_quote;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use std::time::Duration;
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 /// Discovery is a few file checks after the pane report.
 const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(20);
@@ -146,7 +148,7 @@ struct Endpoint {
     caps: Vec<String>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Discovery {
     /// No endpoint for this instance: nothing was or will be sent.
     Absent,
@@ -171,6 +173,87 @@ enum Exchange {
     Answer(Value),
     /// The request may have reached the socket and no answer came.
     NoAnswer,
+    /// The pane's claim no longer held before the exchange: nothing was sent.
+    Unclaimed,
+}
+
+/// The endpoint discovery found for one instance, by the call that asked:
+/// node, session, pane and the exact instance the draft was written for.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct EndpointKey(String, String, String, String);
+
+impl EndpointKey {
+    fn of(request: &Request) -> Self {
+        Self(
+            request.node.clone(),
+            request.session.clone(),
+            request.pane.clone(),
+            serde_json::to_string(&request.instance).unwrap_or_default(),
+        )
+    }
+}
+
+/// How long a discovery stands in for the next calls. Each of them still
+/// checks the pane's claim and the sidecar's very bytes in its own exec,
+/// and the extension the instance the line names; this only bounds how
+/// long nothing new is looked up.
+const ENDPOINT_FRESH: Duration = Duration::from_secs(30);
+
+/// Instances whose endpoints are held at once; more starts over.
+const ENDPOINTS_HELD: usize = 64;
+
+/// The discoveries held for [`ENDPOINT_FRESH`], so a send or steer is one
+/// exec: the pane's claim check and the exchange, in that order.
+struct Endpoints(HashMap<EndpointKey, (Discovery, Instant)>);
+
+impl Endpoints {
+    fn get(&mut self, key: &EndpointKey) -> Option<Discovery> {
+        match self.0.get(key) {
+            Some((discovery, at)) if at.elapsed() < ENDPOINT_FRESH => Some(discovery.clone()),
+            Some(_) => {
+                self.0.remove(key);
+                None
+            }
+            None => None,
+        }
+    }
+
+    fn put(&mut self, key: EndpointKey, discovery: Discovery) {
+        if self.0.len() >= ENDPOINTS_HELD {
+            self.0.clear();
+        }
+        self.0.insert(key, (discovery, Instant::now()));
+    }
+
+    fn forget(&mut self, key: &EndpointKey) {
+        self.0.remove(key);
+    }
+}
+
+fn endpoints() -> MutexGuard<'static, Endpoints> {
+    static HELD: LazyLock<Mutex<Endpoints>> =
+        LazyLock::new(|| Mutex::new(Endpoints(HashMap::new())));
+    lock(&HELD)
+}
+
+/// The pane report that checks the instance's claim in the shell itself
+/// and stops the command when it no longer holds: herdr-core's and Tern's,
+/// and only while that claim is the very instance `expected` the call is
+/// for (else discovery answers why). Herdr's CLI report and a probe are
+/// judged natively, so they keep their discovery exec.
+fn claim_report(
+    source: transcript::BackendSource<'_>,
+    pane: &str,
+    expected: &Identity,
+) -> Option<String> {
+    match source {
+        transcript::BackendSource::Core(core) | transcript::BackendSource::Tern(core)
+            if &core.identity == expected =>
+        {
+            Some(transcript::report_script(source, pane))
+        }
+        _ => None,
+    }
 }
 
 /// Run one ingress call on the host; JSON for Kotlin. A send never fails:
@@ -216,7 +299,20 @@ impl Reply {
 fn run_json(
     exec: &Exec,
     source: transcript::BackendSource<'_>,
+    request: Request,
+) -> Result<String> {
+    run_once(exec, source, request, true)
+}
+
+/// One call; `warm` lets it use the endpoint a discovery found for this
+/// very instance ([`Endpoints`]): one exec that checks the pane's claim and
+/// then exchanges, instead of a discovery exec first. Where that exec sends
+/// nothing (the claim or the endpoint changed), the call starts over cold.
+fn run_once(
+    exec: &Exec,
+    source: transcript::BackendSource<'_>,
     mut request: Request,
+    warm: bool,
 ) -> Result<String> {
     if !valid_id(&request.id) {
         return Err(Error::InvalidRequest("request id"));
@@ -254,7 +350,25 @@ fn run_json(
     let Some(pid) = request.instance.pid else {
         return Ok(absent());
     };
-    let discovery = discover(exec, source, &request.pane, pid, &request.instance);
+    // Only a pane report that fails closed in the shell can stand in front
+    // of the exchange in one exec: herdr-core's and Tern's claim checkers.
+    let claim = claim_report(source, &request.pane, &request.instance);
+    let key = claim.as_ref().map(|_| EndpointKey::of(&request));
+    let cached = key
+        .as_ref()
+        .filter(|_| warm)
+        .and_then(|key| endpoints().get(key));
+    let discovery = match &cached {
+        Some(discovery) => discovery.clone(),
+        None => discover(exec, source, &request.pane, pid, &request.instance),
+    };
+    if let Some(key) = &key
+        && cached.is_none()
+        && matches!(discovery, Discovery::Found(_) | Discovery::Partial(..))
+    {
+        endpoints().put(key.clone(), discovery.clone());
+    }
+    let again = cached.is_some().then(|| request.clone());
     // An OMP without the queue and dialog hooks still takes a basic send, its
     // status and its state, when its sidecar says so: no typing into the pane.
     let mut basic = false;
@@ -324,7 +438,8 @@ fn run_json(
     if line.len() > LINE_MAX {
         return Ok(refused(Refusal::TooLarge));
     }
-    let exchange = match exchange(exec, &endpoint, &line, &request.id) {
+    let checked = claim.as_deref().filter(|_| cached.is_some());
+    let exchange = match exchange(exec, &endpoint, &line, &request.id, checked) {
         Ok(exchange) => exchange,
         Err(error) if send => {
             tracing::warn!(%error, "ingress send not confirmed");
@@ -332,8 +447,26 @@ fn run_json(
         }
         Err(error) => return Err(error),
     };
+    if let Some(request) = again {
+        // The warm exec sent nothing: the claim or the endpoint is not what
+        // the cache holds. Forget it and look again, as a first call does.
+        if matches!(
+            exchange,
+            Exchange::Stale | Exchange::Unreachable | Exchange::Unclaimed
+        ) {
+            if let Some(key) = &key {
+                endpoints().forget(key);
+            }
+            return run_once(exec, source, request, false);
+        }
+        if let (Some(key), Exchange::Answer(answer)) = (&key, &exchange)
+            && answer["reason"] == "instance_changed"
+        {
+            endpoints().forget(key);
+        }
+    }
     match exchange {
-        Exchange::Stale => Ok(unusable("stale")),
+        Exchange::Stale | Exchange::Unclaimed => Ok(unusable("stale")),
         Exchange::Unreachable => Ok(unusable("unreachable")),
         Exchange::NoAnswer if send => Ok(uncertain(&request.id)),
         Exchange::NoAnswer => Err(Error::BadReply),
@@ -812,18 +945,54 @@ fn mime(name: &str) -> &'static str {
 
 /// Send `line` to `endpoint` (see [`exchange_script`]) and parse the
 /// outcome. The line travels on stdin, never in the command: a shell
-/// argument may be at most 128 KiB, a line up to [`LINE_MAX`].
-fn exchange(exec: &Exec, endpoint: &Endpoint, line: &str, id: &str) -> Result<Exchange> {
+/// argument may be at most 128 KiB, a line up to [`LINE_MAX`]. With
+/// `claim`, that pane report runs first in the same exec and, failing,
+/// stops it before the line is sent ([`Exchange::Unclaimed`]).
+fn exchange(
+    exec: &Exec,
+    endpoint: &Endpoint,
+    line: &str,
+    id: &str,
+    claim: Option<&str>,
+) -> Result<Exchange> {
     let mut input = Vec::with_capacity(line.len() + 1);
     input.extend_from_slice(line.as_bytes());
     input.push(b'\n');
-    let output = exec.run_stdin(
-        sh(&exchange_script(endpoint, id)),
-        input,
-        EXCHANGE_TIMEOUT,
-        EXCHANGE_ROOM,
-    )?;
-    Ok(parse_exchange(output.exit_status, &output.tail, id))
+    let script = match claim {
+        Some(report) => claimed_script(report, &exchange_script(endpoint, id), id),
+        None => exchange_script(endpoint, id),
+    };
+    let output = exec.run_stdin(sh(&script), input, EXCHANGE_TIMEOUT, EXCHANGE_ROOM)?;
+    Ok(match claim {
+        Some(_) => parse_claimed(output.exit_status, &output.tail, id),
+        None => parse_exchange(output.exit_status, &output.tail, id),
+    })
+}
+
+/// `report` in a subshell, so its own stop ends only it, then `exchange`
+/// once it held. A claim that fails reads stdin away and says so: nothing
+/// was sent.
+fn claimed_script(report: &str, exchange: &str, id: &str) -> String {
+    format!(
+        "( {report}
+) >/dev/null </dev/null || {{ cat > /dev/null; printf '@@unclaimed {id}\\n'; exit 0; }}
+printf '@@claimed {id}\\n'
+{exchange}"
+    )
+}
+
+/// A [`claimed_script`]'s output: the exchange's, after its claim held.
+/// Only the script's own word that the claim failed means nothing was
+/// sent; any other output without the claim's mark may hide a send.
+fn parse_claimed(exit_status: Option<u32>, bytes: &[u8], id: &str) -> Exchange {
+    if let Some((_, rest)) = split(bytes, format!("@@claimed {id}\n").as_bytes()) {
+        return parse_exchange(exit_status, rest, id);
+    }
+    if exit_status == Some(0) && bytes == format!("@@unclaimed {id}\n").as_bytes() {
+        Exchange::Unclaimed
+    } else {
+        Exchange::NoAnswer
+    }
 }
 
 /// Read the request line from stdin (all of it first, so the sender never

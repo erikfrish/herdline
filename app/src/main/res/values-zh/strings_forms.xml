@@ -49,4 +49,14 @@
     <string name="form_svg_show_source">显示 SVG 源码</string>
     <string name="form_svg_hide_source">隐藏 SVG 源码</string>
     <string name="form_media_alt">描述：%1$s</string>
+    <string name="approval_needed">需要批准</string>
+    <string name="approval_once">批准</string>
+    <string name="approval_once_beside_grants">仅批准一次</string>
+    <string name="approval_session">本次会话内批准</string>
+    <string name="approval_deny">拒绝</string>
+    <string name="approval_approved">已批准</string>
+    <string name="approval_denied">已拒绝</string>
+    <string name="approval_show_all">显示全部</string>
+    <string name="approval_show_less">收起</string>
+    <string name="approval_integration_outdated">此代理启动时加载的是旧版聊天集成，无法在聊天中接受批准。请在终端中回答这一项；代理下次启动时会加载更新后的集成。</string>
 </resources>

@@ -459,6 +459,22 @@ impl Herdr {
         Ok(serde_json::to_string(&response)?)
     }
 
+    /// The link [`crate::watch`] watches this connection's session files over.
+    pub fn watch_exec(&self) -> Result<ssh::Exec> {
+        lock(&self.shared.exec).clone().ok_or(Error::NotReady)
+    }
+
+    /// The session file a read of `expect` in `pane` comes from; see
+    /// [`transcript::watch_path`]. Blocks on the host.
+    pub fn watch_path(&self, pane: &str, expect: &transcript::Identity) -> Result<Option<crate::watch::Target>> {
+        transcript::watch_path(
+            &self.watch_exec()?,
+            transcript::BackendSource::Herdr(&self.shared.session),
+            pane,
+            expect,
+        )
+    }
+
     /// One call to the pane's OMP ingress endpoint, as JSON; see
     /// [`ingress`]. Blocks on the host: call it from a background thread.
     pub fn ingress(&self, request: &str) -> Result<String> {
@@ -923,7 +939,7 @@ impl Herdr {
                     &target.pane,
                     staged.agent.as_deref(),
                     &staged.text,
-                    &phone,
+                    (!staged.chat).then_some(&phone),
                 )
             })
         });
@@ -1131,7 +1147,7 @@ impl Drop for Herdr {
 /// One connection as the Kotlin UI sees it, to whichever backend its
 /// config names.
 #[derive(Debug)]
-pub struct Session(Inner);
+pub struct Session(Inner, crate::watch::Watches);
 
 #[derive(Debug)]
 enum Inner {
@@ -1174,6 +1190,8 @@ macro_rules! connection {
 
 connection! {
     fn transcript(&self, request: &str) -> Result<String>;
+    fn watch_exec(&self) -> Result<ssh::Exec>;
+    fn watch_path(&self, pane: &str, expect: &transcript::Identity) -> Result<Option<crate::watch::Target>>;
     fn ingress(&self, request: &str) -> Result<String>;
     fn omp_control(&self, request: &str) -> Result<String>;
     fn host_files(&self, request: &str) -> Result<String>;
@@ -1214,7 +1232,7 @@ impl Session {
     /// Start connecting. Returns at once; progress and failure arrive as
     /// [`UiEvent`]s.
     pub fn connect(config: Config) -> Result<Self> {
-        Ok(Self(match config.backend {
+        let inner = match config.backend {
             Backend::Herdr => Inner::Herdr(Herdr::connect(config)?),
             Backend::HerdrCore => {
                 let link = LINKS.fetch_add(1, Ordering::Relaxed);
@@ -1228,7 +1246,8 @@ impl Session {
                 });
                 Inner::Closed(receiver)
             }
-        }))
+        };
+        Ok(Self(inner, crate::watch::Watches::default()))
     }
 
     pub fn next_event(&self, timeout: Duration) -> Option<UiEvent> {
@@ -1340,6 +1359,30 @@ impl Session {
 
     pub fn transcript(&self, request: &str) -> Result<String> {
         self.conn()?.transcript(request)
+    }
+
+    /// Waits up to `wait_ms` for the session file of the instance `request`
+    /// shows to change after revision `since` ([`crate::watch`]), answering
+    /// JSON `{"rev","push"}`; with `push` false the caller polls instead.
+    /// Blocks: call it from a background thread.
+    pub fn transcript_watch(&self, request: &str, since: u64, wait_ms: u64) -> Result<String> {
+        let conn = self.conn()?;
+        let request: transcript::Request = serde_json::from_str(request)?;
+        let answer = match &request.expect {
+            None => crate::watch::Answer {
+                rev: since,
+                push: false,
+            },
+            Some(expect) => self.1.poll(
+                &conn.watch_exec()?,
+                &request.pane,
+                &serde_json::to_string(expect)?,
+                since,
+                Duration::from_millis(wait_ms),
+                || conn.watch_path(&request.pane, expect),
+            ),
+        };
+        Ok(serde_json::to_string(&answer)?)
     }
 
     pub fn ingress(&self, request: &str) -> Result<String> {

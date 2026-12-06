@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The QA build installs beside the release one: its own name on the launcher, in Recents and in App info. -->
+<resources>
+    <string name="app_name" translatable="false">Herdline QA</string>
+</resources>

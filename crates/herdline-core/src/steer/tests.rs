@@ -38,6 +38,7 @@ fn steer_request() -> SteerRequest {
         instance: Some(instance()),
         text: TEXT.into(),
         viewport: None,
+        chat: false,
         attachments: Vec::new(),
     }
 }
@@ -80,6 +81,7 @@ fn staged() -> Staged {
         agent: Some("omp".into()),
         instance: instance(),
         text: TEXT.into(),
+        chat: false,
     }
 }
 
@@ -112,7 +114,7 @@ fn enter_gate(status: AgentStatus, screen: &str) -> Result<(), Refusal> {
         "w1:p1",
         steer.agent.as_deref(),
         &steer.text,
-        &enter_phone(Some(&viewport), &steer),
+        Some(&enter_phone(Some(&viewport), &steer)),
     )
 }
 
@@ -160,6 +162,49 @@ fn steer_is_offered_only_while_omp_works_and_send_never_is() {
         admit_steer(&idle, &surface, &steer_request()),
         Err(Refusal::AgentIdle)
     );
+}
+
+#[test]
+fn a_chat_steer_needs_the_host_checks_but_no_phone_draw() {
+    // Chat draws no terminal crop: its steer is gated as Chat's Send is, on the host alone.
+    let empty = frame("w1:p1", EMPTY);
+    let roomy = scroll(false, 40);
+    let surface = Surface {
+        frame: Some(&empty),
+        scroll: Some(&roomy),
+        ..Surface::default()
+    };
+    let working = registry(Some("omp"), Some(AgentStatus::Working));
+    let chat = SteerRequest {
+        chat: true,
+        ..steer_request()
+    };
+    assert!(admit_steer(&working, &surface, &steer_request()).is_err());
+    assert_eq!(admit_steer(&working, &surface, &chat), Ok(()));
+    let idle = registry(Some("omp"), Some(AgentStatus::Idle));
+    assert_eq!(admit_steer(&idle, &surface, &chat), Err(Refusal::AgentIdle));
+
+    // Its Enter still waits for the paste in OMP's own box, read off the pane.
+    let shown = frame("w1:p1", STEER_SHOWN);
+    let at_enter = Surface {
+        frame: Some(&shown),
+        scroll: Some(&roomy),
+        ..Surface::default()
+    };
+    let steer = staged();
+    let enter = |surface: &Surface<'_>| {
+        admit_steer_enter(
+            &working,
+            surface,
+            &steer.boot,
+            "w1:p1",
+            steer.agent.as_deref(),
+            &steer.text,
+            None,
+        )
+    };
+    assert_eq!(enter(&at_enter), Ok(()));
+    assert_eq!(enter(&surface), Err(Refusal::SteerNotShown));
 }
 
 #[test]
@@ -327,7 +372,7 @@ fn a_reconnect_or_new_daemon_run_expires_the_steer() {
         "w1:p1",
         Some("omp"),
         TEXT,
-        &enter_phone(None, &steer),
+        Some(&enter_phone(None, &steer)),
     );
     assert_eq!(gate, Err(Refusal::BootChanged));
     assert_eq!(
@@ -369,7 +414,7 @@ fn enter_goes_only_with_the_whole_box_on_the_phone_at_the_tap() {
             "w1:p1",
             steer.agent.as_deref(),
             &steer.text,
-            &enter_phone(viewport, &steer),
+            Some(&enter_phone(viewport, &steer)),
         )
     };
     assert_eq!(enter(Some(&steer_view(&shown))), Ok(()));
@@ -403,7 +448,7 @@ fn enter_goes_only_with_the_whole_box_on_the_phone_at_the_tap() {
         "w1:p1",
         steer.agent.as_deref(),
         &steer.text,
-        &enter_phone(Some(&steer_view(&shown)), &steer),
+        Some(&enter_phone(Some(&steer_view(&shown)), &steer)),
     );
     assert_eq!(gate, Err(Refusal::Resizing));
 }

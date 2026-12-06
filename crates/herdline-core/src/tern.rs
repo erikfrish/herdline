@@ -626,6 +626,22 @@ impl Core {
         Ok(serde_json::to_string(&response)?)
     }
 
+    /// The link [`crate::watch`] watches this connection's session files over.
+    pub fn watch_exec(&self) -> Result<Exec> {
+        self.exec()
+    }
+
+    /// The session file a read of `expect` in `pane` comes from; see
+    /// [`transcript::watch_path`]. Blocks on the host.
+    pub fn watch_path(
+        &self,
+        pane: &str,
+        expect: &transcript::Identity,
+    ) -> Result<Option<crate::watch::Target>> {
+        let core = self.instance(pane).ok_or(Error::NoTranscript)?;
+        transcript::watch_path(&self.exec()?, transcript::BackendSource::Tern(&core), pane, expect)
+    }
+
     pub fn ingress(&self, request: &str) -> Result<String> {
         chat::ingress(self, serde_json::from_str(request)?)
     }
@@ -773,6 +789,7 @@ impl Core {
             send: gate(send),
             chat_send: gate(send),
             steer: gate(send),
+            chat_steer: gate(send),
             phone: gate(Ok(())),
         };
         Ok(serde_json::to_string(&check)?)

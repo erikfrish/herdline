@@ -205,6 +205,8 @@
     <!-- A Withdraw or Steer tap on a queued request, on its way to the agent: the tap was taken, its answer follows. -->
     <string name="ingress_queue_asking">Asking the agent…</string>
     <string name="restart_older_hook">Restart OMP to send</string>
+    <!-- The same line while the agent works and the pane takes no Steer: a restart now would end the turn. -->
+    <string name="restart_older_hook_working">Steer needs OMP restarted. Restart it after this turn</string>
     <string name="restart_session">Restart session</string>
     <string name="restart_confirm">The agent quits and resumes this same session with the new hook. History is kept.</string>
     <string name="restart_confirm_action">Restart</string>

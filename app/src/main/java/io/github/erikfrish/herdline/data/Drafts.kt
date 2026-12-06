@@ -190,9 +190,12 @@ data class Draft(
     /** Whether this draft may be delivered under [binding], before the native checks. */
     fun mayDeliver(binding: Binding): Boolean = binding == Binding.Bound && !blank && !unsettled
 
-    /** This draft remembering what send [requestId] carried into the agent's queue: its [text] and [files]. */
-    fun queuedWith(requestId: String, text: String, files: List<DraftAttachment>): Draft =
-        copy(queued = (queued - requestId + (requestId to QueuedSend(text, files))).entries.toList().takeLast(QUEUED_FILES_KEPT).associate { it.toPair() })
+    /**
+     * This draft remembering what send [requestId] carried into the agent's queue: its [text] and
+     * [files], and [after], where the session's history ended as it left (null when unread).
+     */
+    fun queuedWith(requestId: String, text: String, files: List<DraftAttachment>, after: Long? = null): Draft =
+        copy(queued = (queued - requestId + (requestId to QueuedSend(text, files, after = after))).entries.toList().takeLast(QUEUED_FILES_KEPT).associate { it.toPair() })
 
     /** This draft with send [requestId] waiting in session [session], as a steer its server lists nowhere (Kilo) took it. */
     fun waitingSteer(requestId: String, session: String): Draft =
@@ -302,6 +305,7 @@ data class Draft(
                 queued.map { (id, send) ->
                     JSONObject().put("id", id).put("text", send.text ?: JSONObject.NULL).put("files", JSONArray(send.files.map { it.toJson() }))
                         .put("waitingIn", send.waitingIn ?: JSONObject.NULL).put("withdrawDoubt", send.withdrawDoubt)
+                        .put("after", send.after ?: JSONObject.NULL)
                 },
             ),
         )
@@ -350,6 +354,7 @@ data class Draft(
                                 (0 until files.length()).mapNotNull { j -> files.optJSONObject(j)?.let(DraftAttachment::fromJson) },
                                 waitingIn = if (entry.has("waitingIn") && !entry.isNull("waitingIn")) entry.getString("waitingIn") else null,
                                 withdrawDoubt = entry.optBoolean("withdrawDoubt"),
+                                after = if (entry.has("after") && !entry.isNull("after")) entry.getLong("after") else null,
                             )
                         }
                     }.toMap()
@@ -367,8 +372,16 @@ const val QUEUED_FILES_KEPT = 16
  * [waitingIn]: the session whose server took it as a steer and lists it nowhere (Kilo), until
  * that server says it waits no more; null for every other send.
  * [withdrawDoubt]: a withdraw of it got no answer, so it may already have been taken back.
+ * [after]: where the session's history ended when it left; only a user message past it can be
+ * this send arriving in the history.
  */
-data class QueuedSend(val text: String?, val files: List<DraftAttachment>, val waitingIn: String? = null, val withdrawDoubt: Boolean = false)
+data class QueuedSend(
+    val text: String?,
+    val files: List<DraftAttachment>,
+    val waitingIn: String? = null,
+    val withdrawDoubt: Boolean = false,
+    val after: Long? = null,
+)
 
 /**
  * The editor's text once a withdrawn request's [withdrawn] text comes back.
@@ -417,19 +430,17 @@ sealed interface InstanceRead {
 }
 
 /**
- * The pane the composer writes to once the user views [viewed]. An empty
- * draft follows the view; a written one stays with [bound] until the user
- * moves it, so text never changes destination on its own. A held one
- * ([boundHeld]: its delivery is uncertain) cannot be edited or sent anyway,
- * so it does not pin the composer: the viewed pane gets its own draft, and
- * the held one waits on its pane, untouched, until it is viewed again. One
- * still in flight is not held: its receipt and steer steps live in the
- * bound pane's editor, so the composer stays there until they settle
- * ([DraftStore.releasesComposer]).
+ * The pane the composer writes to once the user views [viewed]: the viewed
+ * one, each pane with its own draft, so a draft written for one session is
+ * never offered on another and comes back when its pane is viewed again.
+ * Only a delivery still in flight ([boundFlying]) keeps the composer on
+ * [bound]: its receipt and steer steps live in that pane's editor until
+ * they settle ([DraftStore.inFlight]). Nothing viewed, as while
+ * reconnecting, keeps [bound].
  */
-fun composerDestination(bound: String?, viewed: String?, boundHasText: Boolean, boundHeld: Boolean): String? = when {
+fun composerDestination(bound: String?, viewed: String?, boundFlying: Boolean): String? = when {
     bound == null -> viewed
-    boundHasText && !boundHeld -> bound
+    boundFlying -> bound
     else -> viewed ?: bound
 }
 
@@ -470,14 +481,6 @@ class DraftStore internal constructor(private val prefs: SharedPreferences) {
 
     /** Set by [key]'s editor while it waits on a receipt or a steer step, cleared when it settles or goes. */
     fun markInFlight(key: DraftKey, waiting: Boolean) = flying.update { if (waiting) it + key else it - key }
-
-    /**
-     * Whether [key]'s held draft lets the composer follow another pane: its
-     * delivery is unsettled and no editor is still waiting on it (QA HB2). A
-     * delivery in flight pins the composer, so switching panes never drops
-     * its receipt or leaves a steer's paste in the pane without its Enter.
-     */
-    fun releasesComposer(key: DraftKey): Boolean = key !in flying.value && get(key)?.unsettled == true
 
     /** The current generation of [key]; a deferred [put] takes it when it is scheduled. */
     fun generation(key: DraftKey): Long = synchronized(generations) { generations[key] ?: 0L }

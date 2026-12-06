@@ -31,6 +31,8 @@ import io.github.erikfrish.herdline.core.IngressSend
 import io.github.erikfrish.herdline.core.QUEUE_STEERING
 import io.github.erikfrish.herdline.core.REASON_UNSUPPORTED
 import io.github.erikfrish.herdline.core.REASON_UNUSABLE
+import io.github.erikfrish.herdline.core.TranscriptBlock
+import io.github.erikfrish.herdline.core.TranscriptEntry
 import io.github.erikfrish.herdline.core.TranscriptIdentity
 import io.github.erikfrish.herdline.data.Draft
 import io.github.erikfrish.herdline.data.SentRecord
@@ -132,8 +134,13 @@ internal fun ingressChecked(result: Result<IngressSend>): IngressCheck =
         is IngressSend.Uncertain, IngressSend.Absent, null -> IngressCheck.Unknown
     }
 
-/** A probe of the endpoint, and the instance it was taken for. */
-internal data class ProbeRead(val instance: TranscriptIdentity, val probe: IngressProbe)
+/**
+ * A probe of the endpoint, and the instance it was taken for. [askedWorking]: Herdr already read
+ * the pane working when this read was asked, so its idle is OMP's own answer in this state, not a
+ * read from before the turn (an OMP whose turn ended while a background job keeps Herdr's status
+ * working reads idle, and takes a new prompt).
+ */
+internal data class ProbeRead(val instance: TranscriptIdentity, val probe: IngressProbe, val askedWorking: Boolean = false)
 
 /** [read]'s probe only while the draft is still bound to the instance it described. */
 internal fun probeFor(read: ProbeRead?, instance: TranscriptIdentity?): IngressProbe? =
@@ -189,6 +196,23 @@ internal fun queuePanel(probe: IngressProbe?): QueuePanel = when (probe) {
     is IngressProbe.Unsupported -> QueuePanel.Unsupported(probe.missing.joinToString(", "))
     is IngressProbe.Unusable -> QueuePanel.Unusable(probe.reason)
     is IngressProbe.Live -> if (probe.state.queued.isEmpty()) QueuePanel.Hidden else QueuePanel.Queue(probe.state.queued)
+}
+
+/**
+ * [panel] without the sends of [draft] the session's [history] already shows: a user message
+ * with the send's very text past where the history ended as it left ([QueuedSend.after]). The
+ * endpoint lists a steer until it saw that message end, and is read only every few seconds;
+ * the history says it arrived first, so the queue no longer shows it over the reply.
+ */
+internal fun withoutDelivered(panel: QueuePanel, draft: Draft, history: List<TranscriptEntry>?): QueuePanel {
+    if (panel !is QueuePanel.Queue || history.isNullOrEmpty()) return panel
+    val left = panel.entries.filterNot { entry ->
+        val sent = entry.requestId?.let(draft.queued::get) ?: return@filterNot false
+        val after = sent.after ?: return@filterNot false
+        val text = sent.text?.trim()?.takeIf { it.isNotEmpty() } ?: return@filterNot false
+        history.any { it.role == "user" && it.offset >= after && it.blocks.filterIsInstance<TranscriptBlock.Text>().joinToString("\n") { b -> b.text }.trim() == text }
+    }
+    return if (left.isEmpty()) QueuePanel.Hidden else if (left.size == panel.entries.size) panel else QueuePanel.Queue(left)
 }
 
 /**

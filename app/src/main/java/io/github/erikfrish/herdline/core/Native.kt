@@ -146,6 +146,14 @@ object Native {
     external fun transcript(id: Long, requestJson: String): String
 
     /**
+     * Waits up to [waitMs] for the session file of the instance [requestJson]
+     * shows to change after revision [since], as JSON `{"rev","push"}`; with
+     * `push` false nothing watches it and the caller polls. Blocks, so never
+     * call it on the main thread.
+     */
+    external fun transcriptWatch(id: Long, requestJson: String, since: Long, waitMs: Long): String
+
+    /**
      * The live view of an omp-native pane as JSON (`rev`, `available`, `dock`,
      * `layer`, `cards`, …): blocks up to [waitMs] for a revision after [since],
      * so never call it on the main thread. `{"rev":0,"available":false}` when

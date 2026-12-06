@@ -38,7 +38,7 @@ import io.github.erikfrish.herdline.core.Native
 import io.github.erikfrish.herdline.data.Node
 import io.github.erikfrish.herdline.ui.components.Group
 import io.github.erikfrish.herdline.ui.components.NodeAvatar
-import io.github.erikfrish.herdline.ui.components.Pill
+import io.github.erikfrish.herdline.ui.components.StatusLabel
 import io.github.erikfrish.herdline.ui.components.SectionHeader
 import io.github.erikfrish.herdline.ui.glass.GlassButton
 import io.github.erikfrish.herdline.ui.glass.GlassField
@@ -215,7 +215,7 @@ fun ImportConfigScreen(app: HerdlineApp, onDone: () -> Unit) {
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                     if (entry.proxyJump.isNotEmpty()) {
-                                        Pill(stringResource(R.string.via_jump, entry.proxyJump.joinToString(" → ")), MaterialTheme.colorScheme.tertiary)
+                                        StatusLabel(stringResource(R.string.via_jump, entry.proxyJump.joinToString(" → ")), MaterialTheme.colorScheme.tertiary, dot = false)
                                     }
                                     entry.identityFile?.let {
                                         Text(

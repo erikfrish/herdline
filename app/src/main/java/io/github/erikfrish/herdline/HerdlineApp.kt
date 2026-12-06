@@ -59,9 +59,16 @@ class HerdlineApp : Application() {
     /** The attached hosts, by node ID. */
     val connections: StateFlow<Map<String, Connection>> get() = connectionManager.connections
 
-    /** Whether an activity is showing, so notifications only go out when not. */
+    /**
+     * Whether an activity is showing, so notifications only go out when not. Every connection's terminal
+     * frames are published only while it is ([Connection.showFrames]): a busy pane costs nothing in the background.
+     */
     @Volatile
     var foreground = false
+        set(value) {
+            field = value
+            connectionManager.connections.value.values.forEach { it.showFrames(value) }
+        }
 
     /** The node whose session screen is resumed, if any: its notifications are its banner, not the system's (BN-1). */
     @Volatile
@@ -104,6 +111,8 @@ class HerdlineApp : Application() {
             val current = settings.settings.value
             current.terminalScheme(dark).withCursor(sessionAccent(current.accent, node.color))
         }
+        // A connection made while no activity shows (a reconnect in the background) holds its frames too.
+        scope.launch { connectionManager.connections.collect { all -> all.values.forEach { it.showFrames(foreground) } } }
         scope.launch {
             settings.settings.map { it.iconVariant }.distinctUntilChanged().collect { variant ->
                 withContext(Dispatchers.IO) { IconVariants.apply(this@HerdlineApp, variant) }

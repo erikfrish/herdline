@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.dp
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.TranscriptSubagent
 import io.github.erikfrish.herdline.core.TranscriptSubagentEnd
-import io.github.erikfrish.herdline.ui.components.StatusChip
+import io.github.erikfrish.herdline.ui.components.StatusLabel
 
 /**
  * A subagent a `task` call spawned, as the UI holds it: one row per child
@@ -296,13 +296,14 @@ private fun SubagentRow(child: Subagent, colors: ChatColors, expanded: MutableMa
                 }
             }
             when (child.graphic) {
-                SubagentGraphic.Failed -> StatusChip(stringResource(R.string.chat_subagents_failed_chip), colors.err)
-                SubagentGraphic.Stopped -> StatusChip(
+                SubagentGraphic.Failed -> StatusLabel(stringResource(R.string.chat_subagents_failed_chip), colors.err, compact = true)
+                SubagentGraphic.Stopped -> StatusLabel(
                     stringResource(if (child.status == SubagentStatus.Cancelled) R.string.chat_subagents_cancelled else R.string.chat_subagents_aborted),
                     colors.blocked,
+                    compact = true,
                 )
                 // Pending in words, not by its glyph alone: the ring and the spinner are both small.
-                else -> if (child.status == SubagentStatus.Pending) StatusChip(stringResource(R.string.chat_subagents_pending), colors.dim)
+                else -> if (child.status == SubagentStatus.Pending) StatusLabel(stringResource(R.string.chat_subagents_pending), colors.dim, compact = true)
             }
             DisclosureArrow(open, 16.dp, colors.dim)
         }

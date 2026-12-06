@@ -620,6 +620,36 @@ impl Core {
         Ok(serde_json::to_string(&response)?)
     }
 
+    /// The link [`crate::watch`] watches this connection's session files over.
+    pub fn watch_exec(&self) -> Result<ssh::Exec> {
+        self.exec()
+    }
+
+    /// The session file a read of `expect` in `pane` comes from, through
+    /// the same source [`Self::transcript`] reads it by; see
+    /// [`transcript::watch_path`]. Blocks on the host.
+    pub fn watch_path(
+        &self,
+        pane: &str,
+        expect: &transcript::Identity,
+    ) -> Result<Option<crate::watch::Target>> {
+        let exec = self.exec()?;
+        match self.native_instance(pane) {
+            Some(core) if core.unwritten() => Err(Error::NoTranscript),
+            Some(core) => {
+                transcript::watch_path(&exec, transcript::BackendSource::Core(&core), pane, expect)
+            }
+            None if expect.source == transcript::omp_probe::SOURCE => {
+                let probe = transcript::Probe {
+                    terminal: expect.terminal_id.clone(),
+                    session: self.shared.session.clone(),
+                };
+                transcript::watch_path(&exec, transcript::BackendSource::Probe(&probe), pane, expect)
+            }
+            None => Err(Error::NoTranscript),
+        }
+    }
+
     /// The live view of an omp-native pane's host, as the contract JSON of
     /// [`tsp`], once its revision passes `since` or after `wait_ms`. Opens the
     /// pane's link on first use, and again after it ended or its instance
@@ -1189,6 +1219,7 @@ impl Core {
                 agent: request.agent,
                 instance: expected,
                 text: request.text,
+                chat: request.chat,
             },
         );
         Ok(json!({"outcome": "staged", "receipt": receipt}).to_string())
@@ -1233,7 +1264,7 @@ impl Core {
                     &target.pane,
                     staged.agent.as_deref(),
                     &staged.text,
-                    &phone,
+                    (!staged.chat).then_some(&phone),
                 )
             })
         });

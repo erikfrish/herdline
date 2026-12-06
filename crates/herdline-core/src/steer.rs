@@ -29,6 +29,8 @@ pub struct Staged {
     pub agent: Option<String>,
     pub instance: Identity,
     pub text: String,
+    /// Asked from Chat: its Enter names no phone draw.
+    pub chat: bool,
 }
 
 /// What the Enter step does now.

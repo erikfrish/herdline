@@ -487,7 +487,7 @@ fn steer_enter_refuses_a_dialog_over_the_staged_text() {
             "w1:p1",
             Some("omp"),
             "abc",
-            &unseen()
+            Some(&unseen())
         ),
         Err(Refusal::EditorDialogOpen)
     );
@@ -912,7 +912,7 @@ fn a_scrolled_back_omp_takes_no_text_at_all() {
                 "w1:p1",
                 Some("omp"),
                 "abc",
-                &unseen()
+                Some(&unseen())
             ),
             Err(Refusal::Scrolled)
         );

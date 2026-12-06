@@ -219,6 +219,8 @@ pub(super) struct Pump {
     pub size: (u16, u16),
     pub cell: (u32, u32),
     pub revision: u64,
+    /// The last view published, at revision 0: an equal one is not sent again.
+    pub last_view: String,
     pub dirty_view: bool,
     pub dirty_frame: bool,
     pub dirty_sync: bool,
@@ -323,6 +325,7 @@ pub(super) fn run(
         ),
         cell: (options.cell_width_px, options.cell_height_px),
         revision: 0,
+        last_view: String::new(),
         dirty_view: false,
         dirty_frame: false,
         dirty_sync: false,

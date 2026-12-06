@@ -214,6 +214,9 @@ internal class ComposerController(
     val holdsDraft: Boolean get() = value.text.isNotBlank() || draft.attachments.isNotEmpty()
     val probe: IngressProbe? get() = probeFor(probeRead, draft.instance)
 
+    /** The probe in hand was asked while Herdr already read the pane working ([ProbeRead.askedWorking]). */
+    val probeAskedWorking: Boolean get() = probe != null && probeRead?.askedWorking == true
+
     // An OMP whose endpoint lacks the control hooks is typed into under the native pane checks,
     // as one with no endpoint at all is: no choice to make, the same safety either way.
     val checkedPane: Boolean get() = draft.agent.equals("omp", ignoreCase = true) && probe is IngressProbe.Unsupported
@@ -578,7 +581,8 @@ internal class ComposerController(
         // restart before the answer reads back unconfirmed, with the id Check asks for.
         // The text and files this request carries are kept by its id with it: a
         // withdrawal restores exactly them, never the queue's display text (QA m43 C3).
-        save(left.copy(sent = SentRecord(text, ingressReceipt(id), true, SentState.Queued, System.currentTimeMillis())).queuedWith(id, text, files))
+        val historyEnd = outbox?.of(key.pane)?.history?.end
+        save(left.copy(sent = SentRecord(text, ingressReceipt(id), true, SentState.Queued, System.currentTimeMillis())).queuedWith(id, text, files, after = historyEnd))
         // On disk the text stays in the editor until the answer: a restart before it reads back held there, as before the tap.
         val ahead = if (posted != null && again == null) draft.copy(text = text, selectionStart = text.length, selectionEnd = text.length, attachments = draft.attachments + files) else draft
         scope.launch {
@@ -855,7 +859,7 @@ internal class ComposerController(
                     .getOrNull().let { historyEnd(it, instance) }
             }
             val outcome = afterWriteAhead({ withContext(Dispatchers.IO) { store.writeAhead(key, ahead) } }, Connection.SteerStart.Refused(WRITE_AHEAD_FAILED)) {
-                via.steer(target, text, seen)
+                via.steer(target, text, seen, chat = inputs.reading)
             }
             steerOn(SteerEvent.Started(outcome, steerEpoch))
             if (outcome is Connection.SteerStart.Staged) {
@@ -937,7 +941,8 @@ internal class ComposerController(
                 // written): the draft follows it.
                 val resumed = via.composerInstance(target.pane).getOrNull()
                 draft.afterRestart(inputs.boot, inputs.agent, instance, resumed, fresh = done.getOrDefault(false))?.let(::save)
-                pollProbe(target, instance)
+                // Herdr's status is not read here: a later poll of the editor's answers for it.
+                pollProbe(target, instance, paneWorking = false)
             } else {
                 restart = RestartPhase.Refused(restartReason(done.exceptionOrNull()))
             }
@@ -948,11 +953,14 @@ internal class ComposerController(
         if (restart is RestartPhase.Refused) restart = RestartPhase.Idle
     }
 
-    /** The probe read begun at [epoch] answers, unless a read of the controller's own came after it. */
-    suspend fun pollProbe(target: Connection.ComposerTarget, instance: io.github.erikfrish.herdline.core.TranscriptIdentity) {
+    /**
+     * The probe read begun at [epoch] answers, unless a read of the controller's own came after it.
+     * [paneWorking]: Herdr's status when it was asked, kept with the read.
+     */
+    suspend fun pollProbe(target: Connection.ComposerTarget, instance: io.github.erikfrish.herdline.core.TranscriptIdentity, paneWorking: Boolean) {
         val epoch = probeEpoch
         val read = connection.ingressState(target)
-        if (epoch == probeEpoch && withdrawing == null) probeRead = read.getOrNull()?.let { ProbeRead(instance, it) }
+        if (epoch == probeEpoch && withdrawing == null) probeRead = read.getOrNull()?.let { ProbeRead(instance, it, askedWorking = paneWorking) }
     }
 
     /**

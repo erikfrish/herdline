@@ -879,18 +879,51 @@ fn host_gate(
     step: &str,
     input: Option<Vec<u8>>,
 ) -> Result<String> {
+    let script = gate_script(source, expect, step, input.is_some());
+    let output = match input {
+        // Only the step reads stdin (fd 3); the report and the verifier
+        // never do. One write, then stdin closes.
+        Some(input) => {
+            let upload = exec.upload(sh(&script), CALL_TIMEOUT, ROOM)?;
+            upload.writer().ok_or(Error::SshClosed)?.write(input)?;
+            upload.finish()?
+        }
+        None => exec.run(sh(&script), CALL_TIMEOUT, ROOM)?,
+    };
+    let output = String::from_utf8_lossy(&output.tail);
+    reply_line(&output)
+        .map(str::to_owned)
+        .ok_or(Error::BadReply)
+}
+
+/// The host script for Chat's push on an OpenCode or Kilo pane
+/// ([`crate::watch`]): [`host_gate`]'s gate for exactly `expect`, then the
+/// control script's `events` op, which prints a line as the server's event
+/// stream opens and one for each event naming the session. None for any
+/// other agent, and for a session ref no engine names.
+pub(crate) fn watch_script(source: BackendSource<'_>, expect: &Identity) -> Option<String> {
+    let engine = engine(expect);
+    if !matches!(engine, Engine::OpenCode | Engine::Kilo) || !sendable_session(expect) {
+        return None;
+    }
+    let step = control_step(engine, "events", expect, "{}", false);
+    Some(gate_script(source, expect, &step, false))
+}
+
+/// [`host_gate`]'s one command; `drain` reads the step's leftover stdin.
+fn gate_script(source: BackendSource<'_>, expect: &Identity, step: &str, drain: bool) -> String {
     let pane = expect.pane_id.as_str();
     let mut report = transcript::report_script(source, pane);
     report.push('\n');
     // Whatever the step leaves of its stdin (all of it, when the gate
     // refuses) is read to the end, so the phone's write never fails on a
     // command that ended first and turns a refusal into a doubt.
-    let drain = if input.is_some() {
+    let drain = if drain {
         "trap 'cat >/dev/null' EXIT\n"
     } else {
         ""
     };
-    let script = format!(
+    format!(
         r#"exec 2>/dev/null
 {drain}t=$(mktemp -d) || {{ printf 'local\n'; exit 0; }}
 ( {report} ) < /dev/null > "$t/report"
@@ -973,21 +1006,7 @@ fi"#,
         agent = shell_quote(expect.agent.name()),
         source = shell_quote(&expect.source),
         kind = shell_quote(&expect.kind),
-    );
-    let output = match input {
-        // Only the step reads stdin (fd 3); the report and the verifier
-        // never do. One write, then stdin closes.
-        Some(input) => {
-            let upload = exec.upload(sh(&script), CALL_TIMEOUT, ROOM)?;
-            upload.writer().ok_or(Error::SshClosed)?.write(input)?;
-            upload.finish()?
-        }
-        None => exec.run(sh(&script), CALL_TIMEOUT, ROOM)?,
-    };
-    let output = String::from_utf8_lossy(&output.tail);
-    reply_line(&output)
-        .map(str::to_owned)
-        .ok_or(Error::BadReply)
+    )
 }
 
 /// The gate's one reply line: the last line it printed. Text before it is

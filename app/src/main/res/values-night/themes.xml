@@ -3,6 +3,6 @@
 <!-- values-night-v31/themes.xml repeats this style with the splash items: change both. -->
 <resources>
     <style name="Theme.Herdline" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#FF14161B</item>
+        <item name="android:windowBackground">@color/page_background</item>
     </style>
 </resources>

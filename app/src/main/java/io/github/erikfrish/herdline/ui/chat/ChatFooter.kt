@@ -169,17 +169,18 @@ internal fun UsageSheet(facts: UsageFacts, onDismiss: () -> Unit) {
 @Composable
 internal fun WorkingDots(colors: ChatColors, modifier: Modifier = Modifier) {
     val motion = motionAllowed()
-    val beat = rememberInfiniteTransition(label = "workingDots")
     Row(modifier.testTag("chat:working_dots"), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+        // The transition exists only while it may move: a running one asks for a frame every vsync, read or not.
+        val beat = if (motion) rememberInfiniteTransition(label = "workingDots") else null
         repeat(3) { i ->
-            val lift by beat.animateFloat(
+            val lift = beat?.animateFloat(
                 initialValue = 0.3f, targetValue = 1f,
                 animationSpec = infiniteRepeatable(tween(520, delayMillis = i * 140), RepeatMode.Reverse),
                 label = "dot$i",
             )
-            val shown = if (motion) lift else 1f
             Box(
                 Modifier.size(6.dp).graphicsLayer {
+                    val shown = lift?.value ?: 1f
                     alpha = shown
                     scaleX = 0.7f + 0.3f * shown
                     scaleY = 0.7f + 0.3f * shown

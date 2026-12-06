@@ -278,7 +278,7 @@ pub fn control(
     } else {
         "no_answer"
     };
-    let exchange = match exchange(exec, &endpoint, &line, &request.id) {
+    let exchange = match exchange(exec, &endpoint, &line, &request.id, None) {
         Ok(exchange) => exchange,
         Err(error) => {
             tracing::warn!(%error, op = request.op.name(), "ingress control not answered");
@@ -286,7 +286,7 @@ pub fn control(
         }
     };
     Ok(match exchange {
-        Exchange::Stale | Exchange::Unreachable => failed("unavailable"),
+        Exchange::Stale | Exchange::Unreachable | Exchange::Unclaimed => failed("unavailable"),
         Exchange::NoAnswer => failed(silent),
         Exchange::Answer(answer) => answer_reply(request.op, &answer),
     })

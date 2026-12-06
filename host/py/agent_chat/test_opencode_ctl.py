@@ -45,7 +45,7 @@ class Server:
                 status, value = outer.routes.get((method, self.path), (404, {'name': 'NotFound'}))
                 if callable(value):
                     status, value = value()
-                data = b'' if value is None else json.dumps(value).encode()
+                data = value if isinstance(value, bytes) else b'' if value is None else json.dumps(value).encode()
                 self.send_response(status)
                 if status in (301, 302):
                     self.send_header('Location', value)
@@ -84,6 +84,56 @@ def register(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value))
     path.chmod(0o600)
+
+
+def stream(*events):
+    """A finished Server-Sent Events body of these event objects."""
+    return b''.join(b'data: ' + json.dumps(event).encode() + b'\n\n' for event in events)
+
+
+class Events(unittest.TestCase):
+    """Chat's push: the server's event stream, a line for each event of this session."""
+
+    def test_opencode_prints_a_line_as_it_opens_and_for_each_event_naming_the_session(self):
+        with tempfile.TemporaryDirectory(prefix='herdline-ctl-') as home:
+            service = Server({
+                ('GET', '/api/session/ses_test'): (200, {'data': {'id': 'ses_test'}}),
+                ('GET', '/api/event'): (200, stream(
+                    {'type': 'server.connected', 'data': {}},
+                    {'type': 'session.updated', 'data': {'sessionID': 'ses_test'}},
+                    {'type': 'session.updated', 'data': {'sessionID': 'ses_other'}},
+                    {'type': 'message.part.updated', 'data': {'part': {'sessionID': 'ses_test'}}},
+                )),
+            })
+            try:
+                register(Path(home) / '.local/state/opencode/service.json', {'url': service.url, 'pid': os.getpid(), 'password': 'test-only'})
+                self.assertEqual(run(home, 'opencode', 'events').split('\n'), ['c', 'c', 'c', 'ended'])
+                # Nothing is asked of the server but the session and the stream.
+                self.assertEqual([(m, p) for m, p, _, _ in service.seen], [('GET', '/api/session/ses_test'), ('GET', '/api/event')])
+            finally:
+                service.close()
+
+    def test_kilo_streams_the_sessions_own_directory(self):
+        with tempfile.TemporaryDirectory(prefix='herdline-ctl-') as home:
+            service = Server({
+                ('GET', '/session/ses_test'): (200, {'id': 'ses_test', 'directory': '/work'}),
+                ('GET', '/event?directory=%2Fwork'): (200, stream({'type': 'session.idle', 'properties': {'sessionID': 'ses_test'}})),
+            })
+            try:
+                register(Path(home) / '.local/state/kilo/daemon.json', {'url': service.url, 'pid': os.getpid(), 'username': 'kilo', 'password': 'test-only'})
+                self.assertEqual(run(home, 'kilo', 'events').split('\n'), ['c', 'c', 'ended'])
+            finally:
+                service.close()
+
+    def test_another_pane_s_server_is_never_streamed(self):
+        with tempfile.TemporaryDirectory(prefix='herdline-ctl-') as home:
+            service = Server({('GET', '/api/session/ses_test'): (200, {'data': {'id': 'ses_test'}})})
+            try:
+                register(Path(home) / '.local/state/opencode/service.json', {'url': service.url, 'pid': os.getpid()})
+                self.assertEqual(run(home, 'opencode', 'events', root=1), 'no_server')
+                self.assertEqual(service.seen, [])
+            finally:
+                service.close()
 
 
 class OpenCode(unittest.TestCase):

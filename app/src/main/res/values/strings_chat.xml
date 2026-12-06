@@ -41,9 +41,18 @@
     <!-- HH-4: a stop or a plan item, worded here; the agent's own text follows a plan item. -->
     <string name="chat_marker_stopped_by_you">Stopped by you</string>
     <string name="chat_marker_stopped">Stopped</string>
+    <!-- A run whose attempt ended on an error; its message follows after a dot. -->
+    <string name="chat_marker_failed">Failed</string>
+    <!-- The agent retried and every attempt ended on an error; the last message follows. -->
+    <plurals name="chat_marker_failed_after">
+        <item quantity="one">Failed after %d attempt</item>
+        <item quantity="other">Failed after %d attempts</item>
+    </plurals>
     <string name="chat_marker_done">Done</string>
     <string name="chat_marker_to_do">To do</string>
     <string name="chat_marker_item_spoken">%1$s: %2$s</string>
+    <!-- A harness notice in the history, such as a background job's progress; its own first line follows. -->
+    <string name="chat_note_notice">Notice</string>
     <plurals name="chat_tool_group">
         <item quantity="one">%d tool</item>
         <item quantity="other">%d tools</item>
@@ -175,4 +184,6 @@
     <string name="chat_tool_waiting">waiting</string>
     <string name="chat_waiting_approval">Waiting for approval</string>
     <string name="chat_stop_run">Stop the current run</string>
+    <!-- The working line while the agent waits on the user's answer (an approval, a question). -->
+    <string name="chat_waiting_answer">Waiting for your answer</string>
 </resources>

@@ -97,13 +97,13 @@ class IngressRouteTest {
         // The slot wears Steer, enabled, on the endpoint route; idle it wears Send.
         val gates = slotGates(
             free = true, sendGate = ComposerCheck.Gate(true, null), check = null, paneWorking = true,
-            endpoint = true, endpointSteer = true, probe = IngressProbe.Live(working, steers), bound = true, staged = false, steers = true,
+            endpoint = true, endpointSteer = true, probe = IngressProbe.Live(working, steers), probedWorking = true, bound = true, staged = false, steers = true, paneSteer = null,
         )
         assertTrue(gates.steerRoute)
         assertTrue(gates.steerEnabled)
         val noSteer = slotGates(
             free = true, sendGate = ComposerCheck.Gate(true, null), check = null, paneWorking = true,
-            endpoint = true, endpointSteer = false, probe = IngressProbe.Live(working, sendOnly), bound = true, staged = false, steers = true,
+            endpoint = true, endpointSteer = false, probe = IngressProbe.Live(working, sendOnly), probedWorking = true, bound = true, staged = false, steers = true, paneSteer = null,
         )
         assertFalse(noSteer.steerRoute)
         assertFalse(noSteer.steerEnabled)

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Night splash only ("ember"); the launcher icon keeps its day colours, as Android expects. -->
+<!-- The dark page of the first screen (Herdline dark background), for the starting window
+     and the splash; the launcher icon keeps its day colours, as Android expects. -->
 <resources>
-    <color name="splash_background">#FF1C1310</color>
+    <color name="page_background">#FF0C1017</color>
 </resources>

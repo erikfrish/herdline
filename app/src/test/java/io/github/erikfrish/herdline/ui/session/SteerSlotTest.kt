@@ -80,11 +80,12 @@ class SteerSlotTest {
 
     @Test
     fun `an endpoint probe read before the turn holds the slot on Steer`() {
-        // F1: Herdr reads the pane working; the endpoint was last read idle.
+        // F1: Herdr reads the pane working; the endpoint was last read idle, before that.
         val stale = IngressProbe.Live(IngressState(idle = true, queued = emptyList()))
-        val held = endpointGates(stale, endpointSteer = false)
+        val held = endpointGates(stale, endpointSteer = false, probedWorking = false)
         assertFalse(held.sendEnabled)
         assertFalse(held.steerEnabled)
+        assertTrue(held.rereading)
         assertEquals(Slot(SlotFace.Steer, enabled = false, words = R.string.composer_checking_steer), slot(held, chatCheck))
 
         // The current read answers: Steer goes, and nothing went before it.
@@ -97,6 +98,44 @@ class SteerSlotTest {
         assertEquals(SlotFace.Send, slot(gates, chatCheck).face)
         assertFalse(gates.sendEnabled)
         assertEquals("server_discovery", composerSendGate(reading = true, refused, chatCheck.chatSend)?.reason)
+    }
+
+    @Test
+    fun `an OMP the endpoint reads idle while Herdr reads working takes a plain Send`() {
+        // Owner report: the turn ended, a background job keeps Herdr's status working; OMP takes a new prompt.
+        val idle = IngressProbe.Live(IngressState(idle = true, queued = emptyList()))
+        val gates = endpointGates(idle, endpointSteer = false, probedWorking = true)
+        assertFalse(gates.rereading)
+        assertFalse(gates.steerRoute)
+        assertEquals(Slot(SlotFace.Send, enabled = true, words = null), slot(gates, chatCheck))
+    }
+
+    @Test
+    fun `an OMP the endpoint reads mid-turn steers, whatever the pane's check last read`() {
+        val working = IngressProbe.Live(IngressState(idle = false, queued = emptyList()))
+        val staleCheck = chatCheck.copy(status = AgentStatus.Idle)
+        val gates = endpointGates(working, endpointSteer = true, check = staleCheck)
+        assertEquals(Slot(SlotFace.Steer, enabled = true, words = null), slot(gates, staleCheck, steerGate = null))
+    }
+
+    @Test
+    fun `with no endpoint a busy OMP steers from Chat on the host checks alone`() {
+        // The phone draws no pane in Chat: only Terminal's steer gate names that.
+        val busy = chatCheck.copy(chatSteer = ComposerCheck.Gate(true, null))
+        val chat = paneGates(busy, chat = true)
+        assertEquals(Slot(SlotFace.Steer, enabled = true, words = null), slot(chat, busy, steerGate = busy.chatSteer))
+        val terminal = paneGates(busy, chat = false)
+        assertFalse(terminal.steerRoute || terminal.steerEnabled || terminal.sendEnabled)
+        assertEquals("not_visible", workingSteerRefusal(busy.steer, terminal.steerRoute))
+
+        // Where Chat's steer is refused too, the refusal is the line, not "working".
+        val unread = busy.copy(chatSteer = ComposerCheck.Gate(false, "editor_unrecognized"))
+        val off = paneGates(unread, chat = true)
+        assertFalse(off.steerRoute || off.sendEnabled)
+        assertEquals("editor_unrecognized", workingSteerRefusal(unread.chatSteer, off.steerRoute))
+        // A gate that names only the turn is never offered as the reason.
+        assertEquals(null, workingSteerRefusal(ComposerCheck.Gate(false, "agent_idle"), steerRoute = false))
+        assertEquals(null, workingSteerRefusal(unread.chatSteer, steerRoute = true))
     }
 
     @Test
@@ -138,11 +177,11 @@ class SteerSlotTest {
     private data class Slot(val face: SlotFace, val enabled: Boolean, val words: Int?)
 
     /** The slot as Composer builds it with no other notice shown, for a draft with text. */
-    private fun slot(gates: SlotGates, check: ComposerCheck): Slot {
+    private fun slot(gates: SlotGates, check: ComposerCheck, steerGate: ComposerCheck.Gate? = check.steer): Slot {
         val face = slotFace(gates.steerRoute, queueVerb = false, notice = NoticeRole.None)
         val enabled = if (face == SlotFace.Steer) gates.steerEnabled else gates.sendEnabled
-        val gate = if (face == SlotFace.Steer) check.steer else check.send
-        val resizing = gate.reason in setOf("resizing", "editor_resizing")
+        val gate = if (face == SlotFace.Steer) steerGate else check.send
+        val resizing = gate?.reason in setOf("resizing", "editor_resizing")
         val hold = silentSendHold(enabled, hasText = true, sending = false, unsettled = false, resizing = resizing)
         return Slot(face, enabled, hold?.let { holdRes(it, face) })
     }
@@ -155,30 +194,34 @@ class SteerSlotTest {
         steer = ComposerCheck.Gate(false, "not_visible"),
     )
 
-    private fun endpointGates(probe: IngressProbe, endpointSteer: Boolean) = slotGates(
+    private fun endpointGates(probe: IngressProbe, endpointSteer: Boolean, probedWorking: Boolean = true, check: ComposerCheck = chatCheck) = slotGates(
         free = true,
-        sendGate = composerSendGate(reading = true, probe, chatCheck.chatSend),
-        check = chatCheck,
+        sendGate = composerSendGate(reading = true, probe, check.chatSend),
+        check = check,
         paneWorking = true,
         endpoint = true,
         endpointSteer = endpointSteer,
         probe = probe,
+        probedWorking = probedWorking,
         bound = true,
         staged = false,
         steers = true,
+        paneSteer = paneSteerGate(check, chat = true).takeIf { probe !is IngressProbe.Live },
     )
 
-    private fun paneGates(check: ComposerCheck, paneWorking: Boolean = true, steers: Boolean = true, staged: Boolean = false) = slotGates(
+    private fun paneGates(check: ComposerCheck, paneWorking: Boolean = true, steers: Boolean = true, staged: Boolean = false, chat: Boolean = false) = slotGates(
         free = true,
-        sendGate = composerSendGate(reading = false, null, check.send),
+        sendGate = composerSendGate(reading = chat, null, if (chat) check.chatSend else check.send),
         check = check,
         paneWorking = paneWorking,
         endpoint = false,
         endpointSteer = false,
         probe = null,
+        probedWorking = false,
         bound = true,
         staged = staged,
         steers = steers,
+        paneSteer = paneSteerGate(check, chat),
     )
 
     private fun check(

@@ -1,7 +1,6 @@
 /* Part of Bellterm, Copyright (c) 2026 Terry Wang, Apache-2.0. Modified for Herdline, 2026: Herdline identity and app changes. */
 package io.github.erikfrish.herdline.ui.glass
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -16,12 +15,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -78,16 +75,17 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import io.github.erikfrish.herdline.R
+import io.github.erikfrish.herdline.ui.theme.HerdlineShapes
 import io.github.erikfrish.herdline.ui.components.pressScale
 import io.github.erikfrish.herdline.ui.theme.contrast
 import io.github.erikfrish.herdline.ui.theme.ensureContrast
 import io.github.erikfrish.herdline.ui.theme.onColor
 
 /** M3 `shapes.large`; a val, so it needs no composable context. */
-val GroupShape = RoundedCornerShape(16.dp)
+val GroupShape = HerdlineShapes.large
 
 /** M3 `shapes.extraSmall`, the OutlinedTextField default. */
-val FieldShape = RoundedCornerShape(4.dp)
+val FieldShape = HerdlineShapes.extraSmall
 
 /**
  * A Material 3 screen: a top app bar (large and collapsing when [large]) over
@@ -404,7 +402,7 @@ fun GlassField(
 }
 
 /** Menus share the cards' rounded family rather than M3's 4 dp corner. */
-val MenuShape = RoundedCornerShape(12.dp)
+val MenuShape = HerdlineShapes.medium
 
 /** Popups, drawers and dialogs: surfaceContainer. */
 @Composable
@@ -443,35 +441,6 @@ fun GlassMenuItem(label: String, icon: ImageVector, onClick: () -> Unit, destruc
         leadingIcon = { Icon(icon, null, tint = glyph) },
         onClick = onClick,
     )
-}
-
-/**
- * A small label: a route, a certificate, a status. The text is onSurface;
- * [color] paints only the [dot], so the word carries the meaning.
- */
-@Composable
-fun GlassPill(text: String, color: Color, modifier: Modifier = Modifier, dot: Boolean = false) {
-    Surface(
-        modifier,
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Row(
-            Modifier.heightIn(min = 32.dp).padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (dot) Box(Modifier.size(8.dp).background(color, CircleShape))
-            Text(
-                text,
-                color = MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
 }
 
 /** Space that keeps the last item of a list clear of a bottom bar. */

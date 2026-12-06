@@ -58,9 +58,16 @@ impl Outbox {
         }
     }
 
-    /// Replace the shell view and tell the UI, as for a frame.
+    /// Replace the shell view and tell the UI, as for a frame. The very view the UI already holds is
+    /// not sent again: an unchanged view costs the phone no parse, no recomposition and no frame.
     pub(crate) fn publish_view(&self, view: String) {
-        *lock(&self.view) = Some(view);
+        {
+            let mut held = lock(&self.view);
+            if held.as_deref() == Some(view.as_str()) {
+                return;
+            }
+            *held = Some(view);
+        }
         if !self.view_fresh.swap(true, Ordering::AcqRel) {
             self.emit(UiEvent::Snapshot);
         }
@@ -83,5 +90,25 @@ impl Outbox {
             .as_ref()
             .map(|frame| frame.text(start, end))
             .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use crossbeam_channel::bounded;
+
+    #[test]
+    fn the_view_the_ui_holds_is_not_sent_again() {
+        let (events, received) = bounded(8);
+        let out = Outbox::new(events, Shown::opened(80, 24));
+        out.publish_view("{\"a\":1}".to_owned());
+        assert_eq!(out.take_view().as_deref(), Some("{\"a\":1}"));
+        // A working agent republishing the same view: no event, nothing new to take.
+        out.publish_view("{\"a\":1}".to_owned());
+        out.publish_view("{\"a\":2}".to_owned());
+        assert_eq!(received.try_iter().filter(|e| matches!(e, UiEvent::Snapshot)).count(), 2);
+        assert_eq!(out.take_view().as_deref(), Some("{\"a\":2}"));
     }
 }

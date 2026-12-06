@@ -123,7 +123,7 @@ import io.github.erikfrish.herdline.core.TranscriptSteer
 import io.github.erikfrish.herdline.ui.components.ChatIcon
 import io.github.erikfrish.herdline.ui.components.CopyIcon
 import io.github.erikfrish.herdline.ui.components.QuoteIcon
-import io.github.erikfrish.herdline.ui.components.StatusChip
+import io.github.erikfrish.herdline.ui.components.StatusLabel
 import io.github.erikfrish.herdline.ui.components.rememberTick
 import io.github.erikfrish.herdline.ui.glass.GlassButton
 import kotlinx.coroutines.async
@@ -140,13 +140,17 @@ internal enum class ChatPhase { Nothing, Empty, Unavailable, Loading, List }
  */
 @Composable
 internal fun ChatSkeleton(colors: ChatColors, motion: Boolean, modifier: Modifier) {
-    val beat = androidx.compose.animation.core.rememberInfiniteTransition(label = "skeleton")
-    val glow by beat.animateFloat(
-        0.35f, 0.7f,
-        androidx.compose.animation.core.infiniteRepeatable(tween(900), androidx.compose.animation.core.RepeatMode.Reverse),
-        label = "skeletonGlow",
-    )
-    val shade = colors.border.copy(alpha = if (motion) glow else 0.5f)
+    // The transition exists only while it may move: a running one asks for a frame every vsync, read or not.
+    val glow = if (motion) {
+        androidx.compose.animation.core.rememberInfiniteTransition(label = "skeleton").animateFloat(
+            0.35f, 0.7f,
+            androidx.compose.animation.core.infiniteRepeatable(tween(900), androidx.compose.animation.core.RepeatMode.Reverse),
+            label = "skeletonGlow",
+        ).value
+    } else {
+        0.5f
+    }
+    val shade = colors.border.copy(alpha = glow)
     Column(
         modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp).testTag("chat:loading"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -186,8 +190,10 @@ internal fun workingOn(items: List<ChatItem>): String? {
  */
 @Composable
 internal fun androidx.compose.foundation.lazy.LazyItemScope.LiveGap(content: @Composable () -> Unit) {
+    // No fade on the way out: a removed row fading where it stood is drawn over the rows that glide
+    // into its place at the list's bottom (the settled approval line over its tool row).
     val enter = if (io.github.erikfrish.herdline.ui.components.motionAllowed()) {
-        Modifier.animateItem(fadeInSpec = tween(200, easing = EmphasizedDecelerate), placementSpec = io.github.erikfrish.herdline.ui.components.glide(), fadeOutSpec = tween(150))
+        Modifier.animateItem(fadeInSpec = tween(200, easing = EmphasizedDecelerate), placementSpec = io.github.erikfrish.herdline.ui.components.glide(), fadeOutSpec = null)
     } else Modifier
     Box(enter.padding(top = ChatSpace.turn)) { content() }
 }
@@ -583,7 +589,12 @@ internal fun ChatRow(item: ChatItem, colors: ChatColors, expanded: MutableMap<St
             }
         }
         is ChatItem.Tool -> ToolRow(item, colors, expanded)
-        is ChatItem.Note -> Aside(item.role, item.text.lineSequence().firstOrNull(), colors, open, toggle, italic = false) {
+        // A harness notice reads as one quiet line, its own first line as the hint; it opens to the whole.
+        is ChatItem.Note -> Aside(
+            if (item.role == "custom") stringResource(R.string.chat_note_notice) else item.role,
+            item.text.lineSequence().firstOrNull { it.isNotBlank() },
+            colors, open, toggle, italic = false,
+        ) {
             Markdown(item.text, colors, color = colors.muted, dense = dense)
         }
         is ChatItem.Compaction -> CompactionDivider(colors, open, toggle) {
@@ -651,36 +662,51 @@ private fun CompactionDivider(colors: ChatColors, open: Boolean, onToggle: () ->
 }
 
 /**
- * A stop or one plan item in the app's own words. The glyph is decoration:
- * TalkBack hears the word, then the item, as one line.
+ * A stop, a failed run or one plan item in the app's own words. The glyph is decoration:
+ * TalkBack hears the word, then the item, as one line. A failure is no stop: its own word in
+ * the error colour, muted, then its message after a dot.
  */
 @Composable
 private fun MarkerRow(item: ChatItem.Marker, colors: ChatColors) {
-    val word = stringResource(
-        when (item.kind) {
-            MarkerKind.StoppedByYou -> R.string.chat_marker_stopped_by_you
-            MarkerKind.Stopped -> R.string.chat_marker_stopped
-            MarkerKind.Done -> R.string.chat_marker_done
-            MarkerKind.ToDo -> R.string.chat_marker_to_do
-        },
-    )
+    val word = when (item.kind) {
+        MarkerKind.StoppedByYou -> stringResource(R.string.chat_marker_stopped_by_you)
+        MarkerKind.Stopped -> stringResource(R.string.chat_marker_stopped)
+        MarkerKind.Failed -> if (item.attempts > 1) {
+            pluralStringResource(R.plurals.chat_marker_failed_after, item.attempts, item.attempts)
+        } else {
+            stringResource(R.string.chat_marker_failed)
+        }
+        MarkerKind.Done -> stringResource(R.string.chat_marker_done)
+        MarkerKind.ToDo -> stringResource(R.string.chat_marker_to_do)
+    }
     val glyph = when (item.kind) {
         MarkerKind.Done -> "✓"
         MarkerKind.ToDo -> "○"
-        MarkerKind.StoppedByYou, MarkerKind.Stopped -> null
+        MarkerKind.StoppedByYou, MarkerKind.Stopped, MarkerKind.Failed -> null
     }
     val spoken = if (item.text.isBlank()) word else stringResource(R.string.chat_marker_item_spoken, word, item.text)
+    val failed = item.kind == MarkerKind.Failed
     Row(
         Modifier
             .widthIn(max = LocalProseMaxWidth.current)
             .fillMaxWidth()
             .clearAndSetSemantics { contentDescription = spoken }
-            .testTag("chat:marker"),
+            .testTag(if (failed) "chat:failed" else "chat:marker"),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (glyph != null) Text(glyph, style = ChatType.meta.copy(color = colors.dim))
         Text(
             buildAnnotatedString {
+                if (failed) {
+                    withStyle(ChatType.meta.toSpanStyle().copy(color = colors.err.copy(alpha = FAILED_ALPHA))) {
+                        append(word)
+                        if (item.text.isNotBlank()) {
+                            append(" · ")
+                            append(item.text)
+                        }
+                    }
+                    return@buildAnnotatedString
+                }
                 withStyle(ChatType.meta.toSpanStyle().copy(color = colors.muted)) { append(word) }
                 if (item.text.isNotBlank()) {
                     append("  ")
@@ -691,6 +717,9 @@ private fun MarkerRow(item: ChatItem.Marker, colors: ChatColors) {
         )
     }
 }
+
+/** A failed run's line is the error colour, muted: it says what happened, it alarms no one. */
+private const val FAILED_ALPHA = 0.75f
 
 /**
  * The compaction divider's look with the boundary's own words in its place.
@@ -812,9 +841,9 @@ private fun ToolRow(item: ChatItem.Tool, colors: ChatColors, expanded: MutableMa
                 modifier = Modifier.weight(1f),
             )
             when {
-                state == ToolState.Failed && exit != null -> StatusChip(stringResource(R.string.chat_tool_exit, exit), colors.err)
-                state == ToolState.Failed -> StatusChip(stringResource(R.string.chat_tool_failed), colors.err)
-                state == ToolState.Denied -> StatusChip(stringResource(R.string.chat_tool_denied), colors.blocked)
+                state == ToolState.Failed && exit != null -> StatusLabel(stringResource(R.string.chat_tool_exit, exit), colors.err, compact = true)
+                state == ToolState.Failed -> StatusLabel(stringResource(R.string.chat_tool_failed), colors.err, compact = true)
+                state == ToolState.Denied -> StatusLabel(stringResource(R.string.chat_tool_denied), colors.blocked, compact = true)
                 else -> Unit
             }
             // One glyph turned, not two swapped: the turn shows the change and the
@@ -1254,7 +1283,7 @@ internal fun DialogsMoreRow(colors: ChatColors) {
 }
 
 /** A Stop that may have pressed its key without a confirmation. */
-private const val STOP_UNCONFIRMED = "unconfirmed"
+internal const val STOP_UNCONFIRMED = "unconfirmed"
 
 /** A server Stop whose server had no turn running for the instance. */
 private const val STOP_NONE_RUNNING = "none_running"
@@ -1280,6 +1309,18 @@ internal suspend fun stopOutcome(waitMs: Long, call: suspend () -> Result<Boolea
     if (withTimeoutOrNull(waitMs) { answer.await() } == null) say(STOP_UNCONFIRMED)
     answer.await().also { say(stopProblemOf(it)) }
 }
+
+/** How long a Stop the host took may take to end the turn (a waiting dialog closed, the run unwound). */
+internal const val STOP_SETTLE_MS = 10_000L
+
+/**
+ * After the host took a Stop, "Stopping…" holds until the turn ends: true once [running] reads
+ * false, false when [settleMs] passes with it still running, so the tap never ends in silence.
+ */
+internal suspend fun stopSettles(settleMs: Long, running: () -> Boolean): Boolean =
+    withTimeoutOrNull(settleMs) { while (running()) delay(STOP_SETTLE_POLL_MS) } != null
+
+private const val STOP_SETTLE_POLL_MS = 100L
 
 /** A PTY stop's refusal (`control/pty.rs` `Refusal`) in words; each means no key reached the pane. */
 @StringRes

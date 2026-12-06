@@ -157,30 +157,20 @@ class DraftsTest {
     }
 
     @Test
-    fun onlyAnEmptyDraftFollowsTheViewedPane() {
-        assertEquals("w1:p2", composerDestination(bound = null, viewed = "w1:p2", boundHasText = false, boundHeld = false))
-        assertEquals("w1:p2", composerDestination(bound = "w1:p1", viewed = "w1:p2", boundHasText = false, boundHeld = false))
-        assertEquals("w1:p1", composerDestination(bound = "w1:p1", viewed = "w1:p2", boundHasText = true, boundHeld = false))
-        // Nothing viewed yet, as while reconnecting: keep the pane rather than drop it.
-        assertEquals("w1:p1", composerDestination(bound = "w1:p1", viewed = null, boundHasText = false, boundHeld = false))
-    }
-
-    @Test
-    fun aHeldDraftLetsAnotherPaneHaveTheComposerAndComesBackWithItsPane() {
-        // HB1: text whose delivery is queued or uncertain cannot be edited or sent, so it must not pin.
+    fun eachViewedPaneGetsItsOwnDraftAndTheFirstComesBack() {
+        // Owner report: text typed for one session followed into another with a "Draft for …" offer.
         val store = DraftStore(MemoryPrefs())
         val p1 = DraftKey("n", "s", "w1:p1")
-        val held = Draft(text = "fix it", sent = SentRecord("fix it", "", submit = true, SentState.Uncertain, at = 1))
-        store.put(p1, held)
-        val heldNow = { pane: String -> store.releasesComposer(DraftKey("n", "s", pane)) }
+        store.put(p1, Draft(text = "finish it"))
 
-        val away = composerDestination(bound = p1.pane, viewed = "w1:p2", boundHasText = true, boundHeld = heldNow(p1.pane))
-        assertEquals("w1:p2", away)
-        // Viewing p1 again brings its held draft back, unchanged.
-        assertEquals(p1.pane, composerDestination(bound = away, viewed = p1.pane, boundHasText = false, boundHeld = heldNow(away!!)))
-        assertEquals(held, store.get(p1))
-        // Nothing viewed, as while reconnecting: the held draft keeps its pane.
-        assertEquals(p1.pane, composerDestination(bound = p1.pane, viewed = null, boundHasText = true, boundHeld = true))
+        val away = composerDestination(bound = p1.pane, viewed = "w2:p1", boundFlying = p1 in store.inFlight.value)
+        assertEquals("w2:p1", away)
+        assertEquals(null, store.get(DraftKey("n", "s", away!!)))
+        // Back on p1: its own draft, untouched.
+        assertEquals(p1.pane, composerDestination(bound = away, viewed = p1.pane, boundFlying = false))
+        assertEquals("finish it", store.get(p1)?.text)
+        // Nothing viewed, as while reconnecting: keep the pane rather than drop it.
+        assertEquals("w1:p1", composerDestination(bound = "w1:p1", viewed = null, boundFlying = false))
     }
 
     @Test
@@ -190,7 +180,7 @@ class DraftsTest {
         val p1 = DraftKey("n", "s", "w1:p1")
         store.put(p1, Draft(text = "fix it", sent = SentRecord("fix it", "", submit = true, SentState.Queued, at = 1)))
         store.markInFlight(p1, true)
-        val switched = { composerDestination(bound = p1.pane, viewed = "w1:p2", boundHasText = true, boundHeld = store.releasesComposer(p1)) }
+        val switched = { composerDestination(bound = p1.pane, viewed = "w1:p2", boundFlying = p1 in store.inFlight.value) }
 
         assertEquals(p1.pane, switched())
         // No answer came: the editor records Uncertain and stops waiting, which lets the composer go.

@@ -41,6 +41,7 @@ mod util;
 pub(crate) mod view;
 pub(crate) mod visible;
 pub(crate) mod vt;
+pub(crate) mod watch;
 
 pub use error::{Error, Result};
 pub use screen::Screen;

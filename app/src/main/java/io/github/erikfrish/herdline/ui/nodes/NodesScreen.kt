@@ -114,7 +114,7 @@ import io.github.erikfrish.herdline.ui.components.ConnectionGlyph
 import io.github.erikfrish.herdline.ui.components.StatusGlyph
 import io.github.erikfrish.herdline.ui.components.CopyIcon
 import io.github.erikfrish.herdline.ui.components.NodeAvatar
-import io.github.erikfrish.herdline.ui.components.Pill
+import io.github.erikfrish.herdline.ui.components.StatusLabel
 import io.github.erikfrish.herdline.ui.components.Group
 import io.github.erikfrish.herdline.ui.components.ItemRow
 import io.github.erikfrish.herdline.ui.components.SectionHeader
@@ -193,7 +193,7 @@ fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation, onBack: (() -> Un
         onBack = onBack,
         titleAccessory = if (attached.isNotEmpty()) {
             // Connected is green, as the avatar's dot: amber is Needs input everywhere else.
-            { Pill(stringResource(R.string.attached_count, attached.size), AgentStatus.Done.color(), dot = true) }
+            { StatusLabel(stringResource(R.string.attached_count, attached.size), AgentStatus.Done.color()) }
         } else {
             null
         },
@@ -639,14 +639,14 @@ private fun NodeCard(
                             is Connection.State.Connected -> {
                                 val workspaces = view?.workspaces?.size ?: 0
                                 val agents = view?.agents?.size ?: 0
-                                Pill(pluralStringResource(R.plurals.host_workspace_count, workspaces, workspaces), AgentStatus.Done.color(), dot = true)
-                                Pill(pluralStringResource(R.plurals.host_agent_count, agents, agents), MaterialTheme.colorScheme.tertiary)
+                                StatusLabel(pluralStringResource(R.plurals.host_workspace_count, workspaces, workspaces), AgentStatus.Done.color(), dot = false)
+                                StatusLabel(pluralStringResource(R.plurals.host_agent_count, agents, agents), MaterialTheme.colorScheme.tertiary, dot = false)
                                 // How many are at work right now, as the Tabs strip counts them.
                                 val working = view?.agents?.count { it.status == AgentStatus.Working } ?: 0
-                                if (working > 0) Pill(stringResource(R.string.working_chip, working), AgentStatus.Working.color(), dot = true)
+                                if (working > 0) StatusLabel(stringResource(R.string.working_chip, working), AgentStatus.Working.color())
                             }
-                            is Connection.State.Connecting -> Pill(stringResource(R.string.connecting), MaterialTheme.colorScheme.secondary, dot = true)
-                            is Connection.State.SettingUp -> Pill(stringResource(setupPill(node.backend)), MaterialTheme.colorScheme.secondary, dot = true)
+                            is Connection.State.Connecting -> StatusLabel(stringResource(R.string.connecting), MaterialTheme.colorScheme.secondary)
+                            is Connection.State.SettingUp -> StatusLabel(stringResource(setupPill(node.backend)), MaterialTheme.colorScheme.secondary)
                             null -> {}
                             else -> reason?.let {
                                 val tone = when (it.tone) {
@@ -656,7 +656,7 @@ private fun NodeCard(
                                     HostTone.Neutral -> MaterialTheme.colorScheme.onSurfaceVariant
                                 }
                                 // The text always names it; a plain fact gets no coloured dot.
-                                Pill(stringResource(it.text), tone, dot = it.tone != HostTone.Neutral)
+                                StatusLabel(stringResource(it.text), tone, dot = it.tone != HostTone.Neutral)
                             }
                         }
                         // A-22: panes of one program in one state share a chip with a count; the first two
@@ -664,19 +664,18 @@ private fun NodeCard(
                         val blocked = view?.agents?.filter { it.status == AgentStatus.Blocked }.orEmpty()
                         chipGroups(blocked.map { it.displayName to it.status }).take(2).forEach { (key, count) ->
                             if (count == 1) {
-                                Pill(stringResource(R.string.needs_input_named, key.first), AgentStatus.Blocked.color(), dot = true)
+                                StatusLabel(stringResource(R.string.needs_input_named, key.first), AgentStatus.Blocked.color())
                             } else {
                                 val spoken = pluralStringResource(R.plurals.needs_input_named_spoken, count, key.first, count)
-                                Pill(
+                                StatusLabel(
                                     stringResource(R.string.needs_input_named_count, key.first, count),
                                     AgentStatus.Blocked.color(),
                                     Modifier.clearAndSetSemantics { contentDescription = spoken },
-                                    dot = true,
                                 )
                             }
                         }
-                        jump?.let { Pill(stringResource(R.string.via_jump, it.title), NodeColors.of(it.color)) }
-                        if (hasCertificate) Pill(stringResource(R.string.certificate), MaterialTheme.colorScheme.secondary)
+                        jump?.let { StatusLabel(stringResource(R.string.via_jump, it.title), NodeColors.of(it.color), dot = false) }
+                        if (hasCertificate) StatusLabel(stringResource(R.string.certificate), MaterialTheme.colorScheme.secondary, dot = false)
                     }
                 }
             }
@@ -770,8 +769,8 @@ private fun ReturnCard(connection: Connection, saved: SessionPlace?, onOpen: () 
         when (state) {
             // The title already counts attached hosts; this card only needs to say it opens the session.
             is Connection.State.Connected -> Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            is Connection.State.Connecting -> Pill(stringResource(R.string.connecting), MaterialTheme.colorScheme.secondary, dot = true)
-            is Connection.State.SettingUp -> Pill(stringResource(setupPill(connection.node.backend)), MaterialTheme.colorScheme.secondary, dot = true)
+            is Connection.State.Connecting -> StatusLabel(stringResource(R.string.connecting), MaterialTheme.colorScheme.secondary)
+            is Connection.State.SettingUp -> StatusLabel(stringResource(setupPill(connection.node.backend)), MaterialTheme.colorScheme.secondary)
             else -> {}
         }
     }

@@ -34,7 +34,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
@@ -90,6 +89,7 @@ import androidx.compose.ui.unit.sp
 import io.github.erikfrish.herdline.ui.components.InfoSheet
 import io.github.erikfrish.herdline.HerdlineApp
 import io.github.erikfrish.herdline.R
+import io.github.erikfrish.herdline.ui.theme.HerdlineShapes
 import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.data.AppLanguage
 import io.github.erikfrish.herdline.data.AppLanguages
@@ -101,7 +101,7 @@ import io.github.erikfrish.herdline.ui.components.Group
 import io.github.erikfrish.herdline.ui.components.ItemRow
 import io.github.erikfrish.herdline.ui.components.KeyIcon
 import io.github.erikfrish.herdline.ui.components.PaletteIcon
-import io.github.erikfrish.herdline.ui.components.Pill
+import io.github.erikfrish.herdline.ui.components.StatusLabel
 import io.github.erikfrish.herdline.ui.components.SectionHeader
 import io.github.erikfrish.herdline.ui.components.TerminalIcon
 import io.github.erikfrish.herdline.ui.glass.GlassAlertDialog
@@ -616,7 +616,7 @@ private fun ThemeRow(selected: String, onSelect: (String) -> Unit) {
     }
 }
 
-private val ThemeSampleShape = RoundedCornerShape(12.dp) // = shapes.medium
+private val ThemeSampleShape = HerdlineShapes.medium
 
 /**
  * One theme: page, a surface strip, two text bars, an accent pill and the
@@ -710,7 +710,7 @@ private fun SchemeRow(schemes: List<TerminalScheme>, matched: TerminalScheme, se
     }
 }
 
-private val SchemeShape = RoundedCornerShape(12.dp) // = shapes.medium
+private val SchemeShape = HerdlineShapes.medium
 
 /** A tiny terminal in the scheme's colours, labelled [name]. */
 @Composable
@@ -774,7 +774,7 @@ private fun FontRow(
             // The pill wraps under a long name rather than being cut by the row's button.
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(3.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 Text(choice.name, style = MaterialTheme.typography.bodyLarge)
-                if (choice.nerd) Pill("Nerd Font", MaterialTheme.colorScheme.tertiary)
+                if (choice.nerd) StatusLabel("Nerd Font", MaterialTheme.colorScheme.tertiary, dot = false)
             }
             if (family != null) {
                 Text(if (choice.nerd) PREVIEW else PREVIEW_PLAIN, fontFamily = family, fontSize = 14.sp, maxLines = 1)

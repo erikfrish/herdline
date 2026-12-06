@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertAll
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -116,5 +117,90 @@ class ChatFormInteractionTest {
         compose.onAllNodesWithTag("chat:form:blocked").assertCountEquals(2)
         compose.onAllNodesWithTag("chat:form:submit").assertAll(isNotEnabled())
         compose.onNodeWithTag("chat:form:decline").assertIsNotEnabled()
+    }
+
+    private fun approval(id: String, wire: Boolean = true) = ChatDialog.parse(JSONObject(
+        """{"dialogId":"$id","kind":"approve","source":"ui","submittable":true,"title":"Allow tool: bash","message":"Allow tool: bash\nCommand: ls -la",
+           "options":["once","session","deny"],"grants":[{"scope":"folder","label":"Approve Directory: ~/src","alwaysLabel":"Always Approve Directory: ~/src"}]${if (wire) ",\"approvalWire\":1" else ""}}""",
+    ))
+
+    @Test fun everyApprovalButtonSendsItsOwnAnswerAndSettlesAtOnce() {
+        val expected = listOf(
+            "once" to "once", "session" to "session", "deny" to "deny",
+            "grant:folder" to """{"grant":"folder","always":false}""", "always:folder" to """{"grant":"folder","always":true}""",
+        )
+        var round by mutableStateOf(0)
+        var sent: JSONObject? = null
+        var submitting by mutableStateOf(false)
+        compose.setContent {
+            HerdlineTheme(dark = true) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    ChatFormCard(approval("a$round"), chatColors(Color(0xFF57C6BC)), submitting, null, { answer, _ -> sent = answer; submitting = true })
+                }
+            }
+        }
+        expected.forEachIndexed { at, (tag, want) ->
+            compose.runOnIdle { round = at; submitting = false; sent = null }
+            compose.onNodeWithText("Command: ls -la").assertIsDisplayed()
+            compose.onNodeWithTag("chat:approval:$tag").performScrollTo().performClick()
+            compose.onNodeWithTag("chat:approval:settled").assertIsDisplayed()
+            compose.onNodeWithTag("chat:approval").assertDoesNotExist()
+            compose.runOnIdle { assertEquals(want, sent!!.get("approval").toString()) }
+        }
+    }
+
+    @Test fun aRefusedApprovalComesBackWithItsReasonAndAnUntakenTapComesBackSilently() {
+        var submitting by mutableStateOf(false)
+        var error by mutableStateOf<String?>(null)
+        var taken = true
+        compose.setContent {
+            HerdlineTheme(dark = false) {
+                ChatFormCard(approval("a1"), chatColors(Color(0xFF00696A)), submitting, error, { _, _ -> if (taken) submitting = true })
+            }
+        }
+        compose.onNodeWithTag("chat:approval:once").performClick()
+        compose.onNodeWithTag("chat:approval:settled").assertIsDisplayed()
+        compose.runOnIdle { submitting = false; error = "invalid" }
+        compose.onNodeWithTag("chat:approval").assertIsDisplayed()
+        compose.onNodeWithTag("chat:form:result").assertIsDisplayed()
+        // The screen never takes this tap up (another answer on its way): nothing went, so the choices come back.
+        compose.runOnIdle { error = null; taken = false }
+        compose.onNodeWithTag("chat:approval:deny").performClick()
+        compose.waitUntil(2_000) { compose.onAllNodesWithTag("chat:approval").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("chat:approval:settled").assertDoesNotExist()
+    }
+
+    @Test fun anAgentOnAnOlderIntegrationIsSentToTerminalNotToARefusedAnswer() {
+        var terminal = 0
+        var sent = 0
+        compose.setContent {
+            HerdlineTheme(dark = true) {
+                ChatFormCard(approval("old", wire = false), chatColors(Color(0xFF57C6BC)), false, null, { _, _ -> sent++ }, onTerminal = { terminal++ })
+            }
+        }
+        compose.onNodeWithText("Command: ls -la").assertIsDisplayed()
+        compose.onNodeWithTag("chat:approval:outdated").assertIsDisplayed()
+        compose.onNodeWithTag("chat:approval:once").assertDoesNotExist()
+        compose.onNodeWithTag("chat:approval:deny").assertDoesNotExist()
+        compose.onNodeWithTag("chat:approval:terminal").performClick()
+        compose.runOnIdle { assertEquals(1, terminal); assertEquals(0, sent) }
+    }
+
+    @Test fun aLiveRowLeavesAtOnceSoItIsNeverDrawnOverTheRowsThatTakeItsPlace() {
+        var shown by mutableStateOf(true)
+        compose.setContent {
+            HerdlineTheme(dark = false) {
+                androidx.compose.foundation.lazy.LazyColumn(reverseLayout = true) {
+                    if (shown) item(key = "card") { LiveGap { androidx.compose.material3.Text("Denied · Allow tool: bash", Modifier.testTag("live")) } }
+                    item(key = "tool") { androidx.compose.material3.Text("bash echo deny-me") }
+                }
+            }
+        }
+        compose.onNodeWithTag("live").assertIsDisplayed()
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle { shown = false }
+        // One frame on: a fade-out would still draw it where the tool row glides in.
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithTag("live").assertDoesNotExist()
     }
 }

@@ -524,9 +524,62 @@ fn endpoint(sidecar: &Path, socket: &Path) -> Endpoint {
 }
 
 fn exchange(host: &Host, endpoint: &Endpoint, line: &str) -> Exchange {
+    claimed_exchange(host, endpoint, line, None)
+}
+
+fn claimed_exchange(host: &Host, endpoint: &Endpoint, line: &str, claim: Option<&str>) -> Exchange {
     let exec = Exec::local(host.env());
-    super::exchange(&exec, endpoint, line, ID)
+    super::exchange(&exec, endpoint, line, ID, claim)
         .unwrap_or_else(|error| panic!("exchange ran: {error}"))
+}
+
+#[test]
+fn one_exec_sends_only_after_the_panes_claim_held() {
+    // The warm path: the claim's report and the exchange in one exec.
+    let host = Host::new();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (endpoint, server) = served(&host, move |line, stream| {
+        tx.send(line)
+            .unwrap_or_else(|error| panic!("record request: {error}"));
+        writeln!(
+            stream,
+            r#"{{"id":"{ID}","outcome":"accepted","state":{{"idle":false,"queued":[]}}}}"#
+        )
+        .unwrap_or_else(|error| panic!("answer: {error}"));
+    });
+    let line = json!({"v": 1, "id": ID, "op": "status"}).to_string();
+    // A report that prints, as the claim checkers do, and holds.
+    let held = claimed_exchange(&host, &endpoint, &line, Some("printf '@@pane\\n{}\\n'"));
+    server.join().unwrap_or_else(|_| panic!("server ran"));
+    assert_eq!(rx.recv().ok(), Some(format!("{line}\n")));
+    let Exchange::Answer(answer) = held else {
+        panic!("no answer: {held:?}");
+    };
+    assert_eq!(answer["outcome"], "accepted");
+
+    // A claim that stops the report: nothing reaches the socket, and it says so.
+    let host = Host::new();
+    let (endpoint, _server) = served(&host, |_, _| panic!("a line was sent past a failed claim"));
+    let failed = claimed_exchange(&host, &endpoint, &line, Some("printf '@@pane\\n'; exit 3"));
+    assert_eq!(failed, Exchange::Unclaimed);
+}
+
+#[test]
+fn a_claimed_exec_without_its_marks_is_never_read_as_unsent() {
+    // Only the script's own word says nothing went; anything else may hide a send.
+    assert_eq!(
+        parse_claimed(Some(0), format!("@@unclaimed {ID}\n").as_bytes(), ID),
+        Exchange::Unclaimed
+    );
+    assert_eq!(parse_claimed(None, b"", ID), Exchange::NoAnswer);
+    assert_eq!(
+        parse_claimed(Some(1), format!("@@unclaimed {ID}\n").as_bytes(), ID),
+        Exchange::NoAnswer
+    );
+    assert_eq!(
+        parse_claimed(Some(0), format!("@@claimed {ID}\n@@stale\n").as_bytes(), ID),
+        Exchange::Stale
+    );
 }
 
 #[test]

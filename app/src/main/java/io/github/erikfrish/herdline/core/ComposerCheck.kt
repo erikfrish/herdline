@@ -24,6 +24,8 @@ data class ComposerCheck(
     val steer: Gate,
     /** Host editor admission for Chat, not the hidden Terminal viewport. */
     val chatSend: Gate = send,
+    /** Steer's paste gate for Chat: the host checks alone, as [chatSend]. */
+    val chatSteer: Gate = steer,
 ) {
     data class Gate(val ok: Boolean, val reason: String?)
 
@@ -45,6 +47,7 @@ data class ComposerCheck(
                 send = gate("send"),
                 steer = gate("steer"),
                 chatSend = gate("chat_send"),
+                chatSteer = gate("chat_steer"),
             )
         }
     }

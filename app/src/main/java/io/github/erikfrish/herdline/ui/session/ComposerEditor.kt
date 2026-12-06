@@ -44,6 +44,7 @@ import io.github.erikfrish.herdline.core.ComposerCheck
 import io.github.erikfrish.herdline.core.Connection
 import io.github.erikfrish.herdline.core.Harness
 import io.github.erikfrish.herdline.core.HarnessKey
+import io.github.erikfrish.herdline.core.IngressProbe
 import io.github.erikfrish.herdline.core.REASON_UNSUPPORTED
 import io.github.erikfrish.herdline.core.RenderFrame
 import io.github.erikfrish.herdline.core.ShellView
@@ -328,7 +329,7 @@ internal fun Editor(
         val instance = target.instance ?: return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                controller.pollProbe(target, instance)
+                controller.pollProbe(target, instance, paneWorking)
                 delay(INSTANCE_POLL_MS)
             }
         }
@@ -451,6 +452,13 @@ internal fun Editor(
     )
     val insertEnabled = insertBlocked == null
     val endpoint = endpointRoute(reading, draft.instance, submit = true, checkedPane = checkedPane)
+    // The pane's steer gate where the pane route steers: a live endpoint answers for OMP itself,
+    // and herdr-core types only on a pane this phone holds.
+    val paneSteer = when {
+        endpoint && probe is IngressProbe.Live -> null
+        coreNeedsControl -> ComposerCheck.Gate(false, "takes_size")
+        else -> paneSteerGate(check, reading)
+    }
     val gates = slotGates(
         free = (!busy && draft.mayDeliver(binding) || detached && binding == Binding.Bound && holdsDraft) && attachReady && !mismatched,
         sendGate = sendGate,
@@ -459,10 +467,12 @@ internal fun Editor(
         endpoint = endpoint,
         endpointSteer = endpointSteer,
         probe = probe,
+        probedWorking = controller.probeAskedWorking,
         bound = draft.instance != null,
         staged = draft.attachments.isNotEmpty(),
         // The endpoint's steer where the program has one; the pane's paste is OMP's alone.
         steers = if (endpoint) agentNamed(draft.agent, Harness.steerAgents) else check?.program == "omp",
+        paneSteer = paneSteer,
     )
     val sendEnabled = gates.sendEnabled
     val steerEnabled = gates.steerEnabled
@@ -470,7 +480,7 @@ internal fun Editor(
     // never from the text, so the slot's face does not flip while typing.
     val steerRoute = gates.steerRoute
     // Why Steer is off with text in the field, in Steer's own words: a disabled slot is never silent.
-    val steerHold = silentSendHold(steerEnabled, holdsDraft, controller.sending, draft.unsettled, resizingReason(check?.steer?.takeIf { !it.ok }?.reason))
+    val steerHold = silentSendHold(steerEnabled, holdsDraft, controller.sending, draft.unsettled, resizingReason(paneSteer?.takeIf { !it.ok }?.reason))
     val rebind = NoticeAction(stringResource(R.string.composer_rebind)) { controller.rebind() }
     // Move here: offered where moveHere would go through; for unlocked text,
     // which may already be in its pane, only after a confirmation (R5); onto a
@@ -492,7 +502,9 @@ internal fun Editor(
     val openTerminal = NoticeAction(stringResource(R.string.composer_open_terminal), onClick = onOpenTerminal)
     val insertNoEnter = NoticeAction(stringResource(R.string.composer_insert_no_enter), tag = "composer:insert_no_enter") { controller.deliver(submit = false) }.takeIf { insertEnabled }
 
-    val panel = if (checkedPane) QueuePanel.Hidden else if (unlistedSteers) unlistedQueuePanel(probe, draft, draft.instance?.path) else queuePanel(probe)
+    // A steer the history already shows leaves the queue at once, not at the endpoint's next read.
+    val panel = if (checkedPane) QueuePanel.Hidden else if (unlistedSteers) unlistedQueuePanel(probe, draft, draft.instance?.path) else
+        withoutDelivered(queuePanel(probe), draft, outbox?.takeIf { reading }?.of(key.pane)?.history?.entries)
     // Which single notice the slot shows, highest priority first (composerNotice).
     val model = composerNotice(
         NoticeFacts(
@@ -518,7 +530,7 @@ internal fun Editor(
             remoteDraftConfirmed = remoteDraftConfirmed(check),
             // Chat shows a confirmed message as its own bubble: no notice repeats it.
             sentShown = sentNoticeShown(draft.sent, value.text, noticeLive) && !(reading && draft.sent?.state == SentState.Confirmed),
-            olderHook = olderHookOffer(reading, draft.agent, probe, view?.agentIn(key.pane)?.status),
+            olderHook = olderHookOffer(reading, draft.agent, probe, view?.agentIn(key.pane)?.status, steerRoute),
             restart = controller.restart,
         ),
     )
@@ -624,9 +636,15 @@ internal fun Editor(
                 // no Steer, ahead of any other reason. Else, where there is no Steer, the reason the
                 // card gives for it (§3.5), else the plain one.
                 val noControl = draft.attachments.isNotEmpty() && ompControlMissing(draft.agent, probe)
-                val working = if (noControl) stringResource(R.string.omp_no_control) else
-                    controlReason(draft.agent, HarnessKey.SteerQueue, R.string.control_steer_unavailable)
+                // Where the pane route has no Steer now, its own refusal says why, in one line.
+                val steerRefusal = workingSteerRefusal(paneSteer, steerRoute)
+                val working = when {
+                    noControl -> stringResource(R.string.omp_no_control)
+                    steerRefusal == "takes_size" -> stringResource(R.string.hc_reason_takes_size)
+                    steerRefusal != null -> stringResource(reasonRes(steerRefusal))
+                    else -> controlReason(draft.agent, HarnessKey.SteerQueue, R.string.control_steer_unavailable)
                         ?: stringResource(R.string.reason_agent_working)
+                }
                 val steering = stringResource(if (endpointSteer) R.string.steer_help_endpoint else R.string.steer_help_short)
                 Notice(
                     text = if (!steerRoute) working else steerHold?.let { stringResource(holdRes(it, SlotFace.Steer)) } ?: steering,
@@ -704,7 +722,10 @@ internal fun Editor(
             "popup_open", "not_visible", "scrolled" -> Notice(reasonText(code), openTerminal)
             else -> Notice(stringResource(causeRes(code, panel), (panel as? QueuePanel.Unusable)?.reason.orEmpty()), cause = code)
         }
-        ComposerNotice.OlderHook -> Notice(
+        // Working, a restart would end the turn: the same line says when, without the action.
+        ComposerNotice.OlderHook -> if (paneWorking) {
+            Notice(stringResource(R.string.restart_older_hook_working), warning = false)
+        } else Notice(
             stringResource(R.string.restart_older_hook),
             NoticeAction(stringResource(R.string.restart_confirm_action), tag = "composer:restart_session") { restartAsk = true },
             warning = false,
@@ -728,7 +749,7 @@ internal fun Editor(
     // The slot's verb: Steer only where the shown notice leaves Queue in reach.
     val face = slotFace(steerRoute, queueVerb, primary?.role ?: NoticeRole.None)
     val slotEnabled = if (face == SlotFace.Steer) steerEnabled else sendEnabled
-    val slotGate = if (face == SlotFace.Steer) check?.steer else check?.send
+    val slotGate = if (face == SlotFace.Steer) paneSteer else check?.send
     val notice = primary ?: when (val hold = silentSendHold(slotEnabled, holdsDraft, controller.sending, draft.unsettled, resizingReason(slotGate?.takeIf { !it.ok }?.reason)).takeUnless {
         !silentHoldAllowed(model) || reading && !mismatched && panel is QueuePanel.Unsupported
     }) {
@@ -743,7 +764,7 @@ internal fun Editor(
             // stays quiet rather than claim a check that is not running.
             val refused = slotGate?.takeIf { !it.ok }?.reason?.takeIf { it.isNotEmpty() && !resizingReason(it) }
             when {
-                controller.sending || slotGate == null || resizingReason(slotGate.reason) ->
+                controller.sending || gates.rereading || slotGate == null || resizingReason(slotGate.reason) ->
                     Notice(stringResource(holdRes(hold, face)), warning = false, role = if (face == SlotFace.Steer) NoticeRole.Working else NoticeRole.Other)
                 refused == "pane_sized_elsewhere" -> {
                     // The Steer gate alone can refuse for the size (no primary notice names it): offer the same Fit.

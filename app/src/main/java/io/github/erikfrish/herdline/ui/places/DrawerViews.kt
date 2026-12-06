@@ -27,7 +27,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -257,7 +256,7 @@ fun UpdateOrderPill(changed: Int, modifier: Modifier = Modifier, onClick: () -> 
     Surface(
         onClick = onClick,
         modifier = modifier.heightIn(min = 48.dp).testTag("drawer:update-order"),
-        shape = RoundedCornerShape(24.dp),
+        shape = CircleShape,
         color = MaterialTheme.colorScheme.inverseSurface,
         contentColor = MaterialTheme.colorScheme.inverseOnSurface,
         shadowElevation = 6.dp,
@@ -286,7 +285,7 @@ private fun PaneMap(tab: PlaceTab, hereId: String?, modifier: Modifier = Modifie
     val cells = remember(tab.layout, tab.panes) { miniMap(tab.layout, tab.panes.map { it.id }) }
     val byId = remember(tab.panes) { tab.panes.associateBy { it.id } }
     val scheme = MaterialTheme.colorScheme
-    BoxWithConstraints(modifier.clip(RoundedCornerShape(8.dp)).background(scheme.surfaceContainerHighest).clearAndSetSemantics { }) {
+    BoxWithConstraints(modifier.clip(MaterialTheme.shapes.small).background(scheme.surfaceContainerHighest).clearAndSetSemantics { }) {
         val gap = 2.dp
         for (cell in cells) {
             val pane = byId[cell.pane] ?: continue
@@ -296,7 +295,7 @@ private fun PaneMap(tab: PlaceTab, hereId: String?, modifier: Modifier = Modifie
                     .offset(maxWidth * cell.x, maxHeight * cell.y)
                     .size(maxWidth * cell.w, maxHeight * cell.h)
                     .padding(gap)
-                    .border(if (here) 2.dp else 1.dp, if (here) scheme.primary else scheme.outline.copy(alpha = 0.5f), RoundedCornerShape(4.dp)),
+                    .border(if (here) 2.dp else 1.dp, if (here) scheme.primary else scheme.outline.copy(alpha = 0.5f), MaterialTheme.shapes.extraSmall),
                 contentAlignment = Alignment.Center,
             ) {
                 when {

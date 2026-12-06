@@ -109,6 +109,7 @@ import io.github.erikfrish.herdline.ui.components.ConfirmDialog
 import io.github.erikfrish.herdline.ui.components.Group
 import io.github.erikfrish.herdline.ui.components.ItemRow
 import io.github.erikfrish.herdline.ui.components.SectionHeader
+import io.github.erikfrish.herdline.ui.components.StatusLabel
 import io.github.erikfrish.herdline.ui.glass.GlassButton
 import io.github.erikfrish.herdline.ui.glass.GlassDivider
 import io.github.erikfrish.herdline.ui.glass.GlassSegmented
@@ -626,14 +627,15 @@ private fun PreviewSample(tall: Boolean) {
             maxLines = 1,
             modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(chat.codeBg).padding(horizontal = 10.dp, vertical = 4.dp),
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // The labels the chat's tool and subagent heads wear, in this palette's status colours.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(
                 AgentStatus.Idle to R.string.status_idle,
                 AgentStatus.Working to R.string.status_working,
                 AgentStatus.Done to R.string.status_done,
                 AgentStatus.Blocked to R.string.status_blocked,
-            ).forEach { (status, label) -> StatusChip(stringResource(label), tokens.status.of(status), tokens.statusText.of(status)) }
-            StatusChip(stringResource(R.string.status_error), colors.error, colors.error)
+            ).forEach { (status, label) -> StatusLabel(stringResource(label), tokens.status.of(status), compact = true) }
+            StatusLabel(stringResource(R.string.status_error), colors.error, compact = true)
         }
     }
     if (tall) {
@@ -667,19 +669,6 @@ private fun PreviewSample(tall: Boolean) {
                 modifier = Modifier.clip(pill).background(colors.surfaceContainerHighest).padding(horizontal = 12.dp, vertical = 6.dp),
             )
         }
-    }
-}
-
-/** A status word with its dot, the dot never the only cue. */
-@Composable
-private fun StatusChip(label: String, dot: Color, text: Color) {
-    Row(
-        Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = 8.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Box(Modifier.size(6.dp).clip(CircleShape).background(dot))
-        Text(label, style = MaterialTheme.typography.labelSmall, color = text, maxLines = 1)
     }
 }
 

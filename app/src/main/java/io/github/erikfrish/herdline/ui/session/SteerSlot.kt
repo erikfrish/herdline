@@ -43,21 +43,34 @@ internal fun slotFace(steerRoute: Boolean, queueVerb: Boolean, notice: NoticeRol
 internal fun queueReachable(face: SlotFace, queueVerb: Boolean, notice: NoticeRole): Boolean =
     !queueVerb || face == SlotFace.Queue || notice == NoticeRole.WorkingQueue
 
-/** Which verb the slot wears and whether each of its taps may go. */
-internal data class SlotGates(val steerRoute: Boolean, val sendEnabled: Boolean, val steerEnabled: Boolean)
+/**
+ * Which verb the slot wears and whether each of its taps may go. [rereading]: the slot waits for
+ * one read made in the current state (F1 below); it says so, never stays silently grey.
+ */
+internal data class SlotGates(val steerRoute: Boolean, val sendEnabled: Boolean, val steerEnabled: Boolean, val rereading: Boolean = false)
 
 /**
  * The slot's gates from the reads in hand. [free]: nothing else holds the
  * draft back (a delivery, its binding, uploads, another pane). [endpoint]:
  * Send goes through the program's endpoint; [steers]: the program takes a
  * steer on that route. [bound]: the draft names its agent instance.
+ * [paneSteer]: the pane route's steer gate for this editor ([paneSteerGate];
+ * Chat's on the host alone, as its Send is).
+ *
+ * A live endpoint is OMP's own word on its turn: read working, the slot
+ * steers through it; read idle, it is a plain Send, which OMP takes as a
+ * new prompt, even while Herdr still reads the pane working (a turn that
+ * ended while a background job runs). The pane's steer gate never decides
+ * where that endpoint answers.
  *
  * F1: once Herdr reads the pane working ([paneWorking]), a read made before
- * the turn began permits nothing: a check naming another status, or on the
- * endpoint route a probe still reading the session idle (it is polled; the
- * status is pushed). The slot then wears Steer where the program steers,
- * disabled, until a read made in the current state answers. Nothing goes
- * meanwhile, and nothing goes by itself when that read comes.
+ * the turn began permits nothing: the pane's check naming another status
+ * where no endpoint answers, or a probe reading the session idle that was
+ * asked before Herdr's status turned ([probedWorking] false; it is polled,
+ * the status is pushed, and the turn re-reads it at once). The slot then
+ * wears Steer where the program steers, disabled and [SlotGates.rereading],
+ * until a read made in the current state answers. Nothing goes meanwhile,
+ * and nothing goes by itself when that read comes.
  */
 internal fun slotGates(
     free: Boolean,
@@ -67,24 +80,37 @@ internal fun slotGates(
     endpoint: Boolean,
     endpointSteer: Boolean,
     probe: IngressProbe?,
+    probedWorking: Boolean,
     bound: Boolean,
     staged: Boolean,
     steers: Boolean,
+    paneSteer: ComposerCheck.Gate?,
 ): SlotGates {
-    val checkedBefore = check?.status.let { it != null && it != AgentStatus.Working }
-    val probedBefore = endpoint && probe is IngressProbe.Live && probe.state.idle
+    val live = (probe as? IngressProbe.Live)?.takeIf { endpoint }
+    val checkedBefore = live == null && check?.status.let { it != null && it != AgentStatus.Working }
+    val probedBefore = live != null && live.state.idle && !probedWorking
     if (paneWorking && (checkedBefore || probedBefore)) {
         // PTY steering is text-only: staged files keep it Send there.
-        return SlotGates(steerRoute = steers && (endpoint || !staged), sendEnabled = false, steerEnabled = false)
+        return SlotGates(steerRoute = steers && (endpoint || !staged), sendEnabled = false, steerEnabled = false, rereading = true)
     }
     // Endpoint steering accepts ready attachments; PTY steering stays text-only.
-    val paneSteer = !staged && check?.steer?.ok == true
+    val paneSteers = live == null && !staged && paneSteer?.ok == true
     return SlotGates(
-        steerRoute = endpointSteer || paneWorking && paneSteer,
+        steerRoute = endpointSteer || paneWorking && paneSteers,
         sendEnabled = free && sendGate?.ok == true,
-        steerEnabled = free && bound && (endpointSteer || paneSteer),
+        steerEnabled = free && bound && (endpointSteer || paneSteers),
     )
 }
+
+/** The pane's steer gate for this editor: Chat's on the host alone, Terminal's with the phone's draw. */
+internal fun paneSteerGate(check: ComposerCheck?, chat: Boolean): ComposerCheck.Gate? = if (chat) check?.chatSteer else check?.steer
+
+/**
+ * Why a working pane has no Steer, in its route's own refusal: null where Steer is the slot's
+ * verb, or the gate names only the turn itself (never a reason Steer is missing while it works).
+ */
+internal fun workingSteerRefusal(paneSteer: ComposerCheck.Gate?, steerRoute: Boolean): String? =
+    paneSteer?.reason?.takeIf { !steerRoute && it !in setOf("agent_working", "agent_idle") }
 
 /** A [hold]'s words for the slot's [face]: the verb shown is the verb named. */
 @StringRes

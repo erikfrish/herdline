@@ -10,8 +10,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
@@ -52,7 +52,7 @@ fun AgentChoiceRow(
     trailing: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = MaterialTheme.shapes.medium
     val tint = if (selected) colors.accent.copy(alpha = 0.12f) else Color.Transparent
     val base = modifier.fillMaxWidth().clip(shape).background(tint).let {
         if (multi) it.toggleable(selected, enabled = enabled, role = Role.Checkbox) { onClick() }
@@ -73,7 +73,7 @@ fun AgentChoiceRow(
                 if (recommended) {
                     Text(
                         stringResource(R.string.ask_recommended),
-                        Modifier.border(1.dp, colors.accent, RoundedCornerShape(9.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
+                        Modifier.border(1.dp, colors.accent, MaterialTheme.shapes.small).padding(horizontal = 6.dp, vertical = 1.dp),
                         color = colors.accent, fontSize = 10.5.sp, lineHeight = 14.sp, maxLines = 1,
                     )
                 }

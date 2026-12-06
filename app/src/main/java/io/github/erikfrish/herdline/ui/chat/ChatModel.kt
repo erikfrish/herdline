@@ -197,8 +197,12 @@ sealed interface ChatItem {
     data class Boundary(override val key: String, override val timestamp: Long? = null) : ChatItem
     /** An image of an agent's message. */
     data class Image(override val key: String, val image: TranscriptImage, override val timestamp: Long? = null) : ChatItem
-    /** A stop or one plan item, worded by [kind]; [text] is the item's own, empty for a stop. */
-    data class Marker(override val key: String, val kind: MarkerKind, val text: String, override val timestamp: Long? = null) : ChatItem
+    /**
+     * A stop or one plan item, worded by [kind]; [text] is the item's own, empty for a stop, a
+     * failure's message for [MarkerKind.Failed]. [attempts]: how many failed attempts in a row it
+     * stands for, as OMP retried them.
+     */
+    data class Marker(override val key: String, val kind: MarkerKind, val text: String, override val timestamp: Long? = null, val attempts: Int = 1) : ChatItem
 }
 
 /** A row of the user's turn: their message, with the images it carried. */
@@ -259,6 +263,7 @@ fun chatItems(entries: List<TranscriptEntry>): List<ChatItem> {
                         is TranscriptBlock.Text -> items += when (entry.role) {
                             "user" -> ChatItem.User(key, if (userImages.isEmpty()) block.text else stripImageTokens(block.text), at, entry.steer)
                             "assistant" -> ChatItem.Assistant(key, block.text, block.truncated, at)
+                            "custom" -> ChatItem.Note(key, "custom", noticeText(block.text), at)
                             else -> ChatItem.Note(key, entry.role.orEmpty(), block.text, at)
                         }
                         is TranscriptBlock.Thinking -> if (block.text.isNotBlank()) items += ChatItem.Thinking(key, block.text, at)
@@ -278,7 +283,7 @@ fun chatItems(entries: List<TranscriptEntry>): List<ChatItem> {
                             }
                         }
                         is TranscriptBlock.Image -> if (userImages.isEmpty()) items += ChatItem.Image(key, block.at(entry), at)
-                        is TranscriptBlock.Marker -> items += ChatItem.Marker(key, block.kind, block.text, at)
+                        is TranscriptBlock.Marker -> items += ChatItem.Marker(key, block.kind, if (block.truncated) block.text + "…" else block.text, at)
                     }
                 }
                 if (userImages.isNotEmpty()) {
@@ -297,7 +302,45 @@ fun chatItems(entries: List<TranscriptEntry>): List<ChatItem> {
             if (tool.subagents.isNotEmpty()) items[at] = tool.copy(subagents = mergeSubagents(tool.subagents, emptyList(), ends))
         }
     }
-    return items.filterNot { it is ChatItem.User && it.text.isBlank() && it.images.isEmpty() || it is ChatItem.Assistant && it.text.isBlank() }
+    return finalFailures(items.filterNot { it is ChatItem.User && it.text.isBlank() && it.images.isEmpty() || it is ChatItem.Assistant && it.text.isBlank() || it is ChatItem.Note && it.text.isBlank() })
+}
+
+private val NOTICE_WRAPPER = Regex("""^\s*<([A-Za-z][\w-]*)>\s*([\s\S]*?)\s*</\1>\s*$""")
+
+/**
+ * A harness notice's own words: OMP wraps an extension's notice (a background job's progress or
+ * result) in a tag such as `<system-notice>` meant for the model; Chat shows what is inside.
+ * One wrapping nothing is no notice at all, and the row goes.
+ */
+internal fun noticeText(text: String): String = NOTICE_WRAPPER.matchEntire(text)?.groupValues?.get(2) ?: text.trim()
+
+/**
+ * One line for how a run's failed attempts ended: OMP retries a failed attempt within the same
+ * turn, each recording its own error. Where a reply follows the last of them, the run succeeded
+ * and none is shown; else the last stands for all of them, with how many there were.
+ */
+internal fun finalFailures(items: List<ChatItem>): List<ChatItem> {
+    if (items.none { it is ChatItem.Marker && it.kind == MarkerKind.Failed }) return items
+    val out = ArrayList<ChatItem>(items.size)
+    var turn = ArrayList<ChatItem>()
+    fun close() {
+        val failed = turn.filter { it is ChatItem.Marker && it.kind == MarkerKind.Failed }
+        val last = failed.lastOrNull() as ChatItem.Marker?
+        val recovered = last != null && turn.subList(turn.indexOf(last) + 1, turn.size).any { it is ChatItem.Assistant }
+        turn.forEach { item ->
+            when {
+                item !in failed -> out += item
+                item === last && !recovered -> out += last.copy(attempts = failed.size)
+            }
+        }
+        turn = ArrayList()
+    }
+    for (item in items) {
+        if (item is ChatItem.User) close()
+        turn += item
+    }
+    close()
+    return out
 }
 
 /**

@@ -116,7 +116,7 @@ MAX_CHILDREN = 50
 MAX_CHILD_TITLE = 200
 # Small pages keep each reply far inside LIMIT.
 CHILD_PAGE = 10
-KILO_OPS = ('dialogs', 'submit', 'cancel', 'abort', 'models', 'set_model', 'set_thinking', 'context')
+KILO_OPS = ('dialogs', 'submit', 'cancel', 'abort', 'models', 'set_model', 'set_thinking', 'context', 'events')
 # Model lists and message pages are far larger than any reply: read whole
 # with this cap, then cut to what one reply holds.
 BIG = 8 * 1024 * 1024
@@ -902,6 +902,30 @@ def context_of(base, headers, directory):
     return result
 
 
+def events(base, headers, directory):
+    """Chat's push for this session (crates/herdline-core/src/watch.rs): the
+    server's event stream, one 'c' line as it opens and one for each event
+    that names the session, so the phone reads it at once. OpenCode: GET
+    /api/event, Server-Sent Events of every location (protocol
+    groups/event.ts, event.subscribe); Kilo's v1 server: GET /event of the
+    session's own directory. Nothing is asked of the server but the stream;
+    it runs until the stream ends or the watcher stops it."""
+    path = '/api/event' if flavor == 'opencode' else '/event?directory=' + quoted(directory)
+    request = urllib.request.Request(base + path, headers=dict(headers, Accept='text/event-stream'), method='GET')
+    named = json.dumps(session).encode()
+    out = sys.stdout
+    with transport.open(request, timeout=None) as stream:
+        out.write('c\n')
+        out.flush()
+        for line in stream:
+            if len(line) > BIG:
+                break
+            if line.startswith(b'data:') and named in line:
+                out.write('c\n')
+                out.flush()
+    return 'ended'
+
+
 def main():
     if flavor == 'kilo' and op not in KILO_OPS:
         # Kilo's v1 server has no such route here: nothing is asked of it.
@@ -917,6 +941,8 @@ def main():
         return 'discovery'
     try:
         directory = verified(base, headers)
+        if op == 'events':
+            return events(base, headers, directory)
         if op == 'models':
             return models_word(base, headers, directory)
         if op == 'context':

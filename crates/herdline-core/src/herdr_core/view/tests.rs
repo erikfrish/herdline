@@ -32,3 +32,12 @@ fn a_pane_says_whether_its_program_runs_waits_or_ended() {
     assert_eq!(unsupported("terminal", None), Some("terminal_lost"));
     assert_eq!(unsupported("mod", Some(&running)), Some("mod_panel"));
 }
+
+#[test]
+fn a_working_agents_spinner_frames_leave_its_title() {
+    // OMP's title while it works: "π", a Braille spinner frame, the session.
+    let frames: Vec<_> = ["π ⠼ work", "π ⠇ work", "π ✻ work", "π ◐ work"].iter().map(|t| still_title(t)).collect();
+    assert!(frames.windows(2).all(|pair| pair[0] == pair[1]), "{frames:?}");
+    // A title without one is passed on as it is, its marks and text kept.
+    assert!(matches!(still_title("π ! work"), Cow::Borrowed("π ! work")));
+}

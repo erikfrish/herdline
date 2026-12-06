@@ -1,5 +1,6 @@
 package io.github.erikfrish.herdline.ui.theme
 
+import android.app.UiModeManager
 import io.github.erikfrish.herdline.data.TerminalScheme
 import android.os.Build
 import io.github.erikfrish.herdline.data.Settings
@@ -10,6 +11,16 @@ fun ThemeMode.isDark(systemDark: Boolean): Boolean = when (this) {
     ThemeMode.System -> systemDark
     ThemeMode.Light -> false
     ThemeMode.Dark -> true
+}
+
+/**
+ * The night mode the system keeps for this app ([UiModeManager.setApplicationNightMode],
+ * API 31), so the starting window and the splash wear the in-app choice on the next cold start.
+ */
+val ThemeMode.uiNightMode: Int get() = when (this) {
+    ThemeMode.System -> UiModeManager.MODE_NIGHT_AUTO
+    ThemeMode.Light -> UiModeManager.MODE_NIGHT_NO
+    ThemeMode.Dark -> UiModeManager.MODE_NIGHT_YES
 }
 
 /** The chosen app theme; an unknown id is Herdline. */

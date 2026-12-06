@@ -102,11 +102,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
-/** How often chat rereads the transcript while the agent is busy or waiting, and otherwise. */
-private const val BUSY_POLL_MS = 1_500L
-private const val IDLE_POLL_MS = 4_000L
-private const val ERROR_POLL_MS = 5_000L
-
 /**
  * The widest a line of prose grows in landscape and on a tablet: about 80
  * characters of body text. Prose and the user bubble's row take it, so both
@@ -437,6 +432,11 @@ private fun ChatContent(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     // Retry cuts the wait before the next read short.
     val wake = remember { Channel<Unit>(Channel.CONFLATED) }
+    // A change the host pushed also reads the dialogs and the asks at once (their own loops).
+    val dialogWake = remember { Channel<Unit>(Channel.CONFLATED) }
+    val askWake = remember { Channel<Unit>(Channel.CONFLATED) }
+    // The host watches the session file shown: polls are only a fallback then.
+    var push by remember { mutableStateOf(false) }
     val colors = chatColors(accent)
     // What the agent does now: the live view's agent in this pane, never the last poll's answer,
     // and the agent's own server where it has one, for exactly the instance shown.
@@ -501,7 +501,7 @@ private fun ChatContent(
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 control.refreshDialogs()
-                delay(ASK_POLL_MS)
+                withTimeoutOrNull(ASK_POLL_MS) { askWake.receive() }
             }
         }
     }
@@ -513,6 +513,19 @@ private fun ChatContent(
         }
         wasBusy = busy
     }
+    // The agent changed state: what it wrote with it is read now, never on the next poll.
+    var lastStatus by remember { mutableStateOf(status) }
+    LaunchedEffect(status) {
+        if (status != lastStatus) {
+            wake.trySend(Unit)
+            dialogWake.trySend(Unit)
+            askWake.trySend(Unit)
+        }
+        lastStatus = status
+    }
+    // The working clock counts from the run's start, held for the whole run (runStart).
+    var runSince by remember(pane) { mutableStateOf<Long?>(null) }
+    var sawIdle by remember(pane) { mutableStateOf(false) }
 
     // Whether this Chat has read the pane itself yet: until then a failure kept from an earlier one
     // (another pane read, or Chat closed meanwhile) says nothing about the pane now.
@@ -532,13 +545,28 @@ private fun ChatContent(
                 }
                 val ok = kept.readNext(connection::transcript, pane)
                 readHere = true
-                withTimeoutOrNull(
-                    when {
-                        !ok -> ERROR_POLL_MS
-                        busy -> BUSY_POLL_MS
-                        else -> IDLE_POLL_MS
+                withTimeoutOrNull(readInterval(ok, push, busy)) { wake.receive() }
+            }
+        }
+    }
+    // The host's watch of the file shown: each change reads it at once.
+    val watched = history?.identity
+    LaunchedEffect(linkLive, watched) {
+        push = false
+        if (!linkLive || watched == null) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            try {
+                followTranscript(
+                    watch = { since -> connection.transcriptWatch(transcriptRequest(pane, watched, TranscriptRead.Tail), since, WATCH_WAIT_MS) },
+                    pushed = { push = it },
+                    changed = {
+                        wake.trySend(Unit)
+                        dialogWake.trySend(Unit)
+                        askWake.trySend(Unit)
                     },
-                ) { wake.receive() }
+                )
+            } finally {
+                push = false
             }
         }
     }
@@ -547,6 +575,14 @@ private fun ChatContent(
     // A refresh that fails after a transcript loaded. A lost link is the session's strip, not this one.
     val outage by rememberOutage(if (shown == null) null else problem == null, state = kept.read.outage)
     val persistedItems = remember(shown?.entries) { shown?.let { chatItems(it.entries) }.orEmpty() }
+    LaunchedEffect(status, persistedItems) {
+        when (status) {
+            AgentStatus.Idle, AgentStatus.Done -> sawIdle = true
+            AgentStatus.Unknown -> sawIdle = false
+            else -> Unit
+        }
+        runSince = runStart(runSince, status, sawIdle, persistedItems, System.currentTimeMillis())
+    }
     val identity = shown?.identity
     val footer = remember(shown?.entries) { chatFooterData(shown?.entries.orEmpty()) }
     val images = remember(identity) {
@@ -570,11 +606,12 @@ private fun ChatContent(
         val boot = view?.boot
         if (boot == null || identity == null || readOnlyProbe || Harness.of(identity.agent).stop == StopRoute.None) null else Connection.ComposerTarget(connection.node.id, connection.node.session, boot, pane, identity.agent, identity)
     }
-    // OpenCode's server says which of its sessions it runs (GET /api/session/active); a read that
-    // fails or isn't Live says nothing, so the pane's own status stands.
+    // The turn as the program itself reads it: OpenCode's server (GET /api/session/active), and
+    // OMP's own endpoint, whose idle stands against Herdr's "working" that a background job keeps
+    // up after the turn ended. A read that fails or isn't Live says nothing: the pane's status stands.
     val stateTarget = remember(connection, view?.boot, identity, pane) {
         val boot = view?.boot
-        if (boot == null || identity == null || !serverAgent) null else Connection.ComposerTarget(connection.node.id, connection.node.session, boot, pane, identity.agent, identity)
+        if (boot == null || identity == null || !turnFromProgram(identity.agent, readOnlyProbe)) null else Connection.ComposerTarget(connection.node.id, connection.node.session, boot, pane, identity.agent, identity)
     }
     LaunchedEffect(stateTarget, linkLive) {
         serverRunning = null
@@ -598,6 +635,7 @@ private fun ChatContent(
     var stopping by remember(pane) { mutableStateOf(false) }
     // Why the last Stop did nothing: a refusal's code (no key went), [STOP_NONE_RUNNING] or [STOP_UNCONFIRMED].
     var stopProblem by remember(pane) { mutableStateOf<String?>(null) }
+    val runningNow by rememberUpdatedState(turnRuns(status))
     fun stop() {
         val target = stopTarget ?: return
         // One call at a time: a second tap while the first runs does nothing (Stop is greyed, "Stopping…").
@@ -607,7 +645,11 @@ private fun ChatContent(
         scope.launch {
             try {
                 val result = stopOutcome(STOP_ANSWER_MS, { connection.ingressAbort(target) }) { stopProblem = it }
-                if (result.getOrNull() == true) wake.trySend(Unit)
+                if (result.getOrNull() == true) {
+                    wake.trySend(Unit)
+                    // Taken: "Stopping…" holds until the turn ends (a waiting dialog closes first), or says it did not.
+                    if (!stopSettles(STOP_SETTLE_MS) { runningNow }) stopProblem = STOP_UNCONFIRMED
+                }
             } finally {
                 stopping = false
             }
@@ -615,13 +657,38 @@ private fun ChatContent(
     }
     val latestStop by rememberUpdatedState({ stop() })
     val footerStop = remember(pane) { { latestStop() } }
-    val footerWorking = if (footerByEditor && !dense && status == AgentStatus.Working) WorkingFooterState(
-        if (stopTarget != null && linkLive) footerStop else null,
+    // Herdr's status leaves Working a moment before the history read shows the reply: the row stays
+    // over the history it was shown with until a newer read lands (or a short while passes), so
+    // nothing blinks out between the two.
+    // A turn waiting on the user's answer still runs: its row, clock and Stop stay (turnRuns).
+    val working = turnRuns(status)
+    val runActivity = if (status == AgentStatus.Blocked) stringResource(R.string.chat_waiting_answer) else workingOn(persistedItems)
+    var workedOver by remember(pane) { mutableStateOf<List<ChatItem>?>(null) }
+    var workedSince by remember(pane) { mutableStateOf<Long?>(null) }
+    if (working) {
+        androidx.compose.runtime.SideEffect {
+            workedOver = persistedItems
+            workedSince = runSince
+        }
+    }
+    var trailOver by remember(pane) { mutableStateOf(false) }
+    val trailing = workingTrails(status, workedOver, persistedItems, trailOver)
+    LaunchedEffect(working, persistedItems) {
+        if (working) {
+            trailOver = false
+            return@LaunchedEffect
+        }
+        delay(WORKING_TRAIL_MS)
+        trailOver = true
+    }
+    val footerWorking = if (footerByEditor && !dense && (working || trailing)) WorkingFooterState(
+        // The trailing row offers no Stop: the turn already ended.
+        if (working && stopTarget != null && linkLive) footerStop else null,
         stopping, stopProblem,
         if (stopTarget == null) controlReason(identity?.agent, HarnessKey.Stop, R.string.control_stop_unavailable) else null,
-        activity = workingOn(persistedItems),
-        // The turn runs from the user's newest message; none read yet, no clock.
-        since = persistedItems.lastOrNull { it is ChatItem.User }?.timestamp,
+        activity = runActivity,
+        // The run's start, never the newest message: a steer or a send not read yet never moves it.
+        since = if (working) runSince else workedSince,
     ) else null
     androidx.compose.runtime.SideEffect { kept.workingFooter = footerWorking }
     androidx.compose.runtime.DisposableEffect(kept) {
@@ -688,7 +755,7 @@ private fun ChatContent(
                         liveSubagents = (probe as? IngressProbe.Live)?.state?.subagents.orEmpty()
                     }
                 }
-                delay(BUSY_POLL_MS)
+                withTimeoutOrNull(if (push && !busy) PUSH_FALLBACK_MS else BUSY_POLL_MS) { dialogWake.receive() }
             }
         }
     }
@@ -1035,6 +1102,7 @@ private fun ChatContent(
                                     onSubmit = { answer, summary -> submitDialog(dialog, answer, summary) },
                                     onCancel = if (dialog.cancellable) ({ cancelDialog(dialog) }) else null,
                                     blocked = if (!linkLive) stringResource(R.string.form_blocked_offline) else dialogProblem?.let { stringResource(hostErrorRes(it)) },
+                                    onTerminal = onTerminal,
                                 )
                             }
                         }
@@ -1083,10 +1151,10 @@ private fun ChatContent(
                             }
                             LiveGap { NeedsInputRow(asking, colors, onTerminal, dialogProblem.takeUnless { noControl || readOnlyProbe }?.let { stringResource(hostErrorRes(it)) }, answerReason) }
                         }
-                        status == AgentStatus.Working && !footerByEditor -> item(key = "working") {
+                        turnRuns(status) && !footerByEditor -> item(key = "working") {
                             Box((if (motion) Modifier.animateItem(fadeInSpec = tween(200, easing = EmphasizedDecelerate), placementSpec = glide(), fadeOutSpec = tween(150)) else Modifier).padding(top = ChatSpace.tool)) {
                                 WorkingRow(
-                                    workingOn(items), colors,
+                                    runActivity, colors,
                                     onStop = if (stopTarget != null && linkLive) ({ stop() }) else null,
                                     stopping = stopping, stopProblem = stopProblem,
                                     // Text only, where Stop is not offered: why (§3.5).
@@ -1142,3 +1210,25 @@ private val ENDPOINT_AGENTS = setOf("omp", "pi")
 
 /** Agents whose own server answers models, effort and context (opencode_ctl.py, codex_ctl.py). */
 private val SERVER_CONTROL_AGENTS = setOf("opencode", "kilo", "codex")
+
+/** How long the Working row may stay after the turn ended while no newer history read has landed. */
+private const val WORKING_TRAIL_MS = 1_500L
+
+/**
+ * Whether the Working row stays although [status] no longer reads Working: the turn ended, and
+ * the history in hand is still the very read [workedOver] the row last showed over, which does
+ * not end on the turn's reply or stop line yet, and the short trail has not run out ([expired]).
+ */
+internal fun workingTrails(status: AgentStatus?, workedOver: List<ChatItem>?, items: List<ChatItem>, expired: Boolean): Boolean =
+    (status == AgentStatus.Idle || status == AgentStatus.Done) && !expired && workedOver != null && workedOver === items &&
+        items.lastOrNull().let { it !is ChatItem.Assistant && it !is ChatItem.Marker }
+
+/**
+ * Whether a turn runs at [status]: working, or waiting on the user's answer to an approval or a
+ * question. Both keep the working row and its Stop, so a wait is never a dead end in Chat.
+ */
+internal fun turnRuns(status: AgentStatus?): Boolean = status == AgentStatus.Working || status == AgentStatus.Blocked
+
+/** Whether the program's own endpoint says when its turn runs ([chatStatus]'s `running`): servers, and OMP's ingress. */
+internal fun turnFromProgram(agent: String?, readOnlyProbe: Boolean): Boolean =
+    agent == "opencode" || agent == "kilo" || agent == "codex" || agent == "omp" && !readOnlyProbe

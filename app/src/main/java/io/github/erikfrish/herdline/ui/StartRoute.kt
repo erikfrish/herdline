@@ -18,3 +18,21 @@ internal fun startRoute(nodes: List<Node>, last: LastViewed?): Start {
     last?.let { l -> if (nodes.any { it.id == l.nodeId }) return Start.Session(l.nodeId, l.pane) }
     return Start.Session(nodes.maxBy { it.lastUsed }.id, null)
 }
+
+/**
+ * The host a cold start connects before its first frame: the one a launching notification names, else the session
+ * [start] opens; none for the onboarding. Root shows the same host, so its own launch connect then finds it attached.
+ */
+internal fun coldStartHost(openedNode: String?, start: Start): String? = openedNode ?: (start as? Start.Session)?.nodeId
+
+/**
+ * What Back does at the root of the navigation [stack] when no screen of its own took it: a pushed page pops;
+ * the session shown goes to the Hosts list, which becomes the root; on that root (or the onboarding) Back is the
+ * system's and leaves the app (null). An open drawer is closed by its own handler first.
+ */
+internal fun rootBack(stack: List<String>, sessionShown: Boolean, drawerOpen: Boolean): List<String>? = when {
+    drawerOpen -> null
+    stack.size > 1 -> stack.dropLast(1)
+    sessionShown && stack.single() == MAIN -> listOf(HOSTS)
+    else -> null
+}

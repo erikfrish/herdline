@@ -493,7 +493,7 @@ pub enum Block {
     /// A turn's stop, or one plan item, which the app words in its own language.
     Marker {
         marker: Marker,
-        /// The plan item's text; empty for a stop.
+        /// The plan item's text; for a stop, a failed turn's own message, else empty.
         text: String,
         truncated: bool,
     },
@@ -506,6 +506,8 @@ pub enum Marker {
     StoppedByYou,
     /// The turn was stopped, no one says by whom.
     Stopped,
+    /// The turn's attempt ended on an error, its message in the marker's text.
+    Failed,
     Done,
     ToDo,
 }
@@ -1159,6 +1161,9 @@ enum Fetch<'a> {
         /// The blob's hash, checked as canonical, and the OMP process.
         blob: Option<(&'a str, u32)>,
     },
+    /// Only where the session file resolves, for [`watch_path`]: nothing of
+    /// it is read.
+    Watch { path: &'a str },
 }
 
 /// Exit statuses the script uses for refusals.
@@ -1289,7 +1294,7 @@ printf '@@pane\n'
             let address = shell_quote(&probe.terminal);
             let wanted = match fetch {
                 Some(Fetch::Lines(target)) => Some(target.path),
-                Some(Fetch::Image { path, .. }) => Some(path),
+                Some(Fetch::Image { path, .. } | Fetch::Watch { path }) => Some(path),
                 None => None,
             };
             let report = format!(
@@ -1315,15 +1320,16 @@ printf '@@pane\n'
     };
     let (path, range, blob) = match fetch {
         None => return script,
+        Some(Fetch::Watch { path }) => (path, None, None),
         Some(Fetch::Image {
             path,
             offset,
             len,
             blob,
-        }) => (path, format!("start={offset}\nlen={len}"), Some(blob)),
+        }) => (path, Some(format!("start={offset}\nlen={len}")), Some(blob)),
         Some(Fetch::Lines(target)) => (
             target.path,
-            match target.read {
+            Some(match target.read {
                 Read::Tail => format!(
                     "start=$(( size > {w} ? size - {w} : 0 ))\nlen={w}",
                     w = target.window
@@ -1338,7 +1344,7 @@ printf '@@pane\n'
                     let start = offset.saturating_sub(target.window);
                     format!("start={start}\nlen={}", offset - start)
                 }
-            },
+            }),
             None,
         ),
     };
@@ -1369,21 +1375,36 @@ printf '@@pane\n'
             id = shell_quote(omp_probe::session_of(path).unwrap_or_default()),
         ),
     };
+    // A file OMP has not written yet (the resolver confined its path and found
+    // its folder) is an empty page to a read, and to a watch the path itself:
+    // the change that tells Chat is the file appearing.
+    let unwritten = if range.is_some() {
+        r"printf '\n@@file 0 0\n@@data\n'; exit 0".to_owned()
+    } else {
+        format!(r"printf '\n@@watch\n%s' {}; exit 0", shell_quote(path))
+    };
     script.push_str(&format!(
         r#"home=$(realpath -- "$HOME") || exit {EXIT_UNCONFINED}
 hl_resolver=$(cat <<'HERDLINE_RESOLVE'
 {resolver}
 HERDLINE_RESOLVE
 )
-real=$(printf '%s\n' "$hl_resolver" | {resolve}) || {{ status=$?; if [ "$status" -eq 12 ]; then printf '\n@@file 0 0\n@@data\n'; exit 0; fi; [ "$status" -eq {EXIT_OUTSIDE_HOME} ] && exit {EXIT_OUTSIDE_HOME}; exit {EXIT_UNCONFINED}; }}
+real=$(printf '%s\n' "$hl_resolver" | {resolve}) || {{ status=$?; if [ "$status" -eq 12 ]; then {unwritten}; fi; [ "$status" -eq {EXIT_OUTSIDE_HOME} ] && exit {EXIT_OUTSIDE_HOME}; exit {EXIT_UNCONFINED}; }}
 [ -f "$real" ] || exit {EXIT_NO_FILE}
-size=$(wc -c < "$real") || exit {EXIT_NO_FILE}
+"#,
+        resolver = RESOLVER,
+    ));
+    let Some(range) = range else {
+        script.push_str("printf '\\n@@watch\\n%s' \"$real\"\n");
+        return script;
+    };
+    script.push_str(&format!(
+        r#"size=$(wc -c < "$real") || exit {EXIT_NO_FILE}
 size=$((size))
 {range}
 printf '\n@@file %s %s\n@@data\n' "$size" "$start"
 tail -c +$((start + 1)) "$real" | head -c "$len"
 "#,
-        resolver = RESOLVER,
     ));
     let Some(blob) = blob else {
         return script;
@@ -1484,6 +1505,33 @@ pub(crate) fn tern_instance(exec: &Exec, core: &Core) -> Result<Option<Identity>
         HEADER_ROOM,
     )?;
     parse_instance(output.exit_status, &output.tail)
+}
+
+/// What tells a read of `expect` that there is more: the session file that
+/// read comes from, resolved and confined on the host exactly as it is (one
+/// short command, nothing of the file read), or for OpenCode and Kilo,
+/// which keep history in their own server, that server's event stream
+/// behind the same instance gate their controls use. None for any other
+/// agent with a store of its own: nothing tells it. A pane that holds
+/// another instance now is an error, never its file.
+pub(crate) fn watch_path(
+    exec: &Exec,
+    source: BackendSource<'_>,
+    pane: &str,
+    expect: &Identity,
+) -> Result<Option<crate::watch::Target>> {
+    if matches!(expect.agent.reader(), Reader::Store(_)) {
+        return Ok(crate::agent_chat::watch_script(source, expect).map(crate::watch::Target::Script));
+    }
+    let script = script(source, pane, Some(Fetch::Watch { path: &expect.path }));
+    let output = exec.run(sh(&script), TIMEOUT, HEADER_ROOM + PATH_LIMIT)?;
+    let (report, path) = split(&output.tail, b"\n@@watch\n").ok_or(Error::NoTranscript)?;
+    let reply = parse_reply(output.exit_status, report)?;
+    let (current, _) = reported(source, pane, &reply.pane, &reply.process)?;
+    if current != *expect || path.is_empty() || path.len() > PATH_LIMIT {
+        return Err(Error::NoTranscript);
+    }
+    Ok(Some(crate::watch::Target::File(path.to_vec())))
 }
 
 /// Sets `$store`: the blob store OMP process `pid` writes to, resolved by
@@ -1927,7 +1975,7 @@ fn message_key(agent: Agent, value: &Value) -> Option<String> {
 pub(super) fn entry(value: &Value, offset: u64, end: u64) -> Entry {
     let id = value["id"].as_str().map(str::to_owned);
     let parent_id = value["parentId"].as_str().map(str::to_owned);
-    let (kind, role, blocks) = match value["type"].as_str() {
+    let (kind, role, mut blocks) = match value["type"].as_str() {
         Some("message") => message(&value["message"]),
         Some("compaction") => (
             Kind::Compaction,
@@ -1962,6 +2010,9 @@ pub(super) fn entry(value: &Value, offset: u64, end: u64) -> Entry {
     } else {
         None
     };
+    if let Some(stop) = turn_stop(message) {
+        blocks.push(stop);
+    }
     Entry {
         id,
         parent_id,
@@ -1985,6 +2036,35 @@ pub(super) fn entry(value: &Value, offset: u64, end: u64) -> Entry {
         provider: recorded_metadata(message, "provider"),
     }
 }
+
+/// The quiet line under a turn OMP ended without finishing it: a stop
+/// (`aborted`, as Esc or a Stop leaves it), or a failed attempt with its
+/// own message, cut short.
+fn turn_stop(message: &Value) -> Option<Block> {
+    if message["role"] != "assistant" {
+        return None;
+    }
+    let (marker, text) = match message["stopReason"].as_str()? {
+        "aborted" => (Marker::Stopped, String::new()),
+        "error" => (
+            Marker::Failed,
+            message["errorMessage"]
+                .as_str()
+                .map(|error| error.split_whitespace().collect::<Vec<_>>().join(" "))
+                .unwrap_or_default(),
+        ),
+        _ => return None,
+    };
+    let (text, truncated) = cap(&text, STOP_MESSAGE_BYTES);
+    Some(Block::Marker {
+        marker,
+        text,
+        truncated,
+    })
+}
+
+/// How much of a failed turn's message its stop line carries.
+const STOP_MESSAGE_BYTES: usize = 160;
 
 /// No provider inference or live settings lookup: only an assistant's own recorded field.
 fn recorded_metadata(message: &Value, field: &str) -> Option<String> {

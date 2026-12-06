@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The crook's hook and prompt cropped to the status bar's 24dp; the system tints it. -->
+<!-- The launcher crook and prompt cropped to the status bar's 24dp (viewport centred on the
+     mark, x 38.5-74.5, y 28.5-83.5); the system tints it. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
-    android:viewportWidth="52" android:viewportHeight="52">
-    <group android:translateX="-27.19" android:translateY="-19.8">
-        <path android:fillColor="@android:color/white" android:pathData="@string/launcher_crook_mono_strand" />
-        <path android:fillColor="@android:color/white" android:pathData="@string/launcher_crook_mono_hook" />
-        <path android:fillColor="@android:color/white" android:pathData="@string/launcher_crook_mono_ink" />
+    android:viewportWidth="56" android:viewportHeight="56">
+    <group android:translateX="-28.5" android:translateY="-28">
+        <path android:pathData="@string/launcher_crook" android:strokeColor="@android:color/white" android:strokeWidth="7"
+            android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="@string/launcher_prompt" android:strokeColor="@android:color/white" android:strokeWidth="5"
+            android:strokeLineCap="round" android:strokeLineJoin="round" />
     </group>
 </vector>

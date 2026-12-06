@@ -35,6 +35,7 @@ internal interface NativeLink {
     fun composerSteerCancel(targetJson: String)
 
     fun transcript(session: Long, requestJson: String): String
+    fun transcriptWatch(session: Long, requestJson: String, since: Long, waitMs: Long): String
     fun tspPoll(session: Long, pane: String, since: Long, waitMs: Long): String
     fun tspSend(session: Long, pane: String, messageJson: String): Boolean
     fun tspClose(session: Long, pane: String)
@@ -85,6 +86,8 @@ internal interface NativeLink {
         override fun composerSteerCancel(targetJson: String) = Native.composerSteerCancel(targetJson)
 
         override fun transcript(session: Long, requestJson: String) = Native.transcript(session, requestJson)
+        override fun transcriptWatch(session: Long, requestJson: String, since: Long, waitMs: Long) =
+            Native.transcriptWatch(session, requestJson, since, waitMs)
         override fun tspPoll(session: Long, pane: String, since: Long, waitMs: Long) = Native.tspPoll(session, pane, since, waitMs)
         override fun tspSend(session: Long, pane: String, messageJson: String) = Native.tspSend(session, pane, messageJson)
         override fun tspClose(session: Long, pane: String) = Native.tspClose(session, pane)

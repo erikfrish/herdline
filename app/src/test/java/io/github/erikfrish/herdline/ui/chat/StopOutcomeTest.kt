@@ -31,4 +31,13 @@ class StopOutcomeTest {
         assertEquals(listOf<String?>("none_running"), said(5_000) { Result.success(false) })
         assertEquals(listOf<String?>("unconfirmed"), said(5_000) { Result.failure(IOException("no answer")) })
     }
+
+    @Test
+    fun a_taken_stop_keeps_stopping_until_the_turn_ends_and_says_so_when_it_never_does() {
+        // The turn ends a moment after the host took the stop (its waiting approval denied, the run unwound).
+        val endsAt = System.nanoTime() + 250_000_000L
+        assertEquals(true, runBlocking { stopSettles(5_000) { System.nanoTime() < endsAt } })
+        // A turn that still runs when the wait ends: not confirmed, never silent.
+        assertEquals(false, runBlocking { stopSettles(300) { true } })
+    }
 }

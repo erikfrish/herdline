@@ -485,8 +485,8 @@ fun SessionScreen(
     // A loss of a live screen: the strip, not the card, which keeps the states that need a decision.
     val lostLive = state is Connection.State.Disconnected && outage.wasLive
 
-    // The composer writes to the viewed pane while its draft is empty; written
-    // text stays with its pane until the user moves it (see composerPane).
+    // The composer writes to the viewed pane, each with its own draft; only a
+    // delivery in flight keeps it on its pane (see composerPane).
     val drafts = remember { DraftStore.get(context) }
     var composerText by remember(composerPane) {
         mutableStateOf(composerPane?.let { drafts.get(DraftKey(node.id, node.session, it)) }?.blank == false)
@@ -669,12 +669,12 @@ fun SessionScreen(
             }
         }
     }
-    // A delivery in flight keeps the composer on its pane until it settles (HB2).
+    // Each viewed pane has its own draft; a delivery in flight keeps the composer on its pane until it settles (HB2).
     val flying by drafts.inFlight.collectAsState()
     val unconfirmed by drafts.unconfirmed.collectAsState()
-    LaunchedEffect(ready, viewedPane, composerText, flying, unconfirmed) {
+    LaunchedEffect(ready, viewedPane, flying) {
         if (!ready) return@LaunchedEffect
-        composerPane = composerDestination(composerPane, viewedPane, composerText, boundHeld = composerPane?.let { drafts.releasesComposer(DraftKey(node.id, node.session, it)) } == true)
+        composerPane = composerDestination(composerPane, viewedPane, boundFlying = composerPane?.let { DraftKey(node.id, node.session, it) in flying } == true)
     }
     // Panes whose delivery is unconfirmed: their tabs carry the lock (M5).
     val held = remember(unconfirmed, node.id, node.session) { drafts.held(node.id, node.session) }
@@ -1380,8 +1380,9 @@ fun SessionScreen(
                     // Nothing in Chat or Terminal draws above this box, under the
                     // tab row and its accent line: overscroll stretch and bubble
                     // shadows would otherwise spill up (lab.7 L3).
-                    // A pane with no terminal (lost, ended) draws a card, not a TerminalView: the card takes the tab swipe.
-                    val cardSwipes = if (!chatMode && (paneUnsupported == ReasonCode.TERMINAL_LOST || paneUnsupported == ReasonCode.TERMINAL_FINISHED)) chatSwipes else Modifier
+                    // A pane the phone draws a card for (a desktop mod panel, a lost, ended or starting terminal) has no
+                    // TerminalView taking touches: the card takes the tab swipe, so no tab is a dead end (paneCardSwipes).
+                    val cardSwipes = if (paneCardSwipes(paneUnsupported)) chatSwipes else Modifier
                     Box(Modifier.layoutId(ContentSlot).fillMaxSize().clipToBounds().then(cardSwipes).onSizeChanged { contentPx = it.height }) {
                         var historyBounds by remember(connection, view?.boot, chatPane, chatWanted) { mutableStateOf<Rect?>(null) }
                         // QF-6c, QF9-N: Terminal on a pane Herdr leaves no row of its own, keyboard up or down;

@@ -427,6 +427,48 @@ fn entries_keep_the_branch_links_and_cap_untrusted_text() {
 }
 
 #[test]
+fn a_turn_stopped_or_failed_ends_with_its_stop_line() {
+    let long = "x ".repeat(200);
+    let lines = [
+        r#"{"type":"message","id":"s","message":{"role":"assistant","content":[],"stopReason":"aborted","errorMessage":"Interrupted by user"}}"#.to_owned(),
+        r#"{"type":"message","id":"e","message":{"role":"assistant","content":[{"type":"text","text":"partial"}],"stopReason":"error","errorMessage":"Connection\n reset"}}"#.to_owned(),
+        format!(r#"{{"type":"message","id":"l","message":{{"role":"assistant","content":[],"stopReason":"error","errorMessage":"{long}"}}}}"#),
+        r#"{"type":"message","id":"d","message":{"role":"assistant","content":[],"stopReason":"stop"}}"#.to_owned(),
+        // Only an assistant's turn has a stop.
+        r#"{"type":"message","id":"u","message":{"role":"user","content":"hi","stopReason":"aborted"}}"#.to_owned(),
+    ];
+    let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
+    let entries = entries(Agent::Omp, text.as_bytes(), 0);
+    let stop = |entry: &Entry| match entry.blocks.last() {
+        Some(Block::Marker {
+            marker,
+            text,
+            truncated,
+        }) => Some((*marker, text.clone(), *truncated)),
+        _ => None,
+    };
+
+    // A stop says no more than that: OMP's "Interrupted by user" is the stop itself.
+    assert_eq!(
+        stop(&entries[0]),
+        Some((Marker::Stopped, String::new(), false))
+    );
+    // A failure is no stop: it keeps its reply and adds its message, on one line.
+    assert!(matches!(
+        entries[1].blocks.first(),
+        Some(Block::Text { .. })
+    ));
+    assert_eq!(
+        stop(&entries[1]),
+        Some((Marker::Failed, "Connection reset".to_owned(), false))
+    );
+    let (_, cut, truncated) = stop(&entries[2]).unwrap();
+    assert!(truncated && cut.len() <= 160);
+    assert_eq!(stop(&entries[3]), None);
+    assert_eq!(stop(&entries[4]), None);
+}
+
+#[test]
 fn messages_keep_their_time_usage_stop_reason_and_exit_code() {
     let lines = [
         r#"{"type":"message","id":"u","timestamp":"2026-11-09T13:23:53.579Z","message":{"role":"user","content":"hi","timestamp":1794230633466,"model":"untrusted-user-model","provider":"untrusted-user-provider"}}"#,

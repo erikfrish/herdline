@@ -195,6 +195,14 @@ impl Exec {
         self.stream(Forward::Relay(command))
     }
 
+    /// `command` on its own exec channel, its stdin and stdout this blocking
+    /// stream, for a host command that lives as long as the caller needs it
+    /// (Chat's file watch). It takes none of the command slots: a caller holds
+    /// at most one such channel per connection. Ends when either side closes.
+    pub fn command_stream(&self, command: String) -> Result<UnixStream> {
+        self.stream(Forward::Relay(command))
+    }
+
     /// A connection from the last host to the Unix socket at `path`, as a
     /// blocking stream: a `direct-streamlocal` channel, or, where the host
     /// refuses that (`AllowStreamLocalForwarding no`), a `python3` relay on

@@ -46,7 +46,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.ui.glass.GlassGroup
-import io.github.erikfrish.herdline.ui.glass.GlassPill
 import io.github.erikfrish.herdline.ui.glass.GlassSectionHeader
 import io.github.erikfrish.herdline.ui.theme.NodeColors
 
@@ -73,10 +72,6 @@ fun NodeAvatar(name: String, color: Int, size: Dp = 46.dp) {
         )
     }
 }
-
-/** A small label: a route, a certificate, a status. */
-@Composable
-fun Pill(text: String, color: Color, modifier: Modifier = Modifier, dot: Boolean = false) = GlassPill(text, color, modifier, dot)
 
 @Composable
 fun SectionHeader(text: String, modifier: Modifier = Modifier) = GlassSectionHeader(text, modifier)

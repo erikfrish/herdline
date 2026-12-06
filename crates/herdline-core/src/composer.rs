@@ -259,6 +259,11 @@ pub struct Check {
     pub chat_send: Gate,
     /// The first step of a steer: its paste.
     pub steer: Gate,
+    /// A steer from Chat, on the host alone as `chat_send` is: OMP working,
+    /// its empty box whole at the live bottom, but no phone draw, since
+    /// Chat is not a terminal crop. Its Enter still reads the paste off the
+    /// pane's own rows first.
+    pub chat_steer: Gate,
     /// Whether the target is wholly on the phone; folded into the gates
     /// above after every host check.
     pub phone: Gate,
@@ -482,6 +487,7 @@ pub fn check(registry: &Registry, surface: &Surface<'_>, pane: &str, phone: &Pho
         send: Gate::from(send.and(on_phone)),
         chat_send: Gate::from(send),
         steer: Gate::from(steer.and(on_phone)),
+        chat_steer: Gate::from(steer),
         phone: Gate::from(on_phone),
     }
 }
@@ -742,9 +748,12 @@ pub struct SteerRequest {
     #[serde(default)]
     pub instance: Option<Identity>,
     pub text: String,
-    /// What the phone drew at the tap; `None` is refused.
+    /// What the phone drew at the tap; `None` is refused, except from Chat.
     #[serde(default)]
     pub viewport: Option<Viewport>,
+    /// From Chat's editor: the host checks alone ([`Check::chat_steer`]).
+    #[serde(default)]
+    pub chat: bool,
     /// Never carries attachments: a steer that names any is refused.
     #[serde(default)]
     pub attachments: Vec<attach::Attachment>,
@@ -786,7 +795,12 @@ pub fn admit_steer(
     admit_text(&request.text, false)?;
     same_boot(registry, &request.boot)?;
     let check = check(registry, surface, &request.pane, &request.phone());
-    if let Some(reason) = check.steer.reason {
+    let gate = if request.chat {
+        &check.chat_steer
+    } else {
+        &check.steer
+    };
+    if let Some(reason) = gate.reason {
         return Err(reason);
     }
     same_agent(request.agent.as_deref(), check.agent.as_deref())
@@ -794,7 +808,8 @@ pub fn admit_steer(
 
 /// The second step: Enter for a staged paste, only while the same OMP still
 /// works, its box, whole on screen, shows exactly the staged text, and the
-/// phone drew all of it at the Enter tap (`phone`, checked last).
+/// phone drew all of it at the Enter tap (`phone`, checked last; `None` for
+/// a steer from Chat, which names no phone draw).
 pub fn admit_steer_enter(
     registry: &Registry,
     surface: &Surface<'_>,
@@ -802,7 +817,7 @@ pub fn admit_steer_enter(
     pane: &str,
     agent: Option<&str>,
     text: &str,
-    phone: &Phone<'_>,
+    phone: Option<&Phone<'_>>,
 ) -> Result<(), Refusal> {
     same_boot(registry, boot)?;
     let facts = registry.panes.get(pane);
@@ -832,7 +847,9 @@ pub fn admit_steer_enter(
     let span = surface
         .frame
         .and_then(|frame| editor_span(Program::Omp, frame, pane, &rows));
-    phone_gate(surface, pane, Program::Omp, span, phone)
+    phone.map_or(Ok(()), |phone| {
+        phone_gate(surface, pane, Program::Omp, span, phone)
+    })
 }
 
 /// Text as OMP's box shows it once wrapped: its words, one space apart.

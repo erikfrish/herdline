@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- QA build: main's ic_launcher_pasture with the QA badge on its foreground, so it never passes for the release app. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/launcher_pasture_background" />
+    <foreground>
+        <layer-list>
+            <item android:drawable="@drawable/ic_launcher_glyph_pasture" />
+            <item android:drawable="@drawable/ic_qa_badge" />
+        </layer-list>
+    </foreground>
+    <monochrome android:drawable="@drawable/ic_launcher_glyph_light" />
+</adaptive-icon>

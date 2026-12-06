@@ -70,7 +70,7 @@ import io.github.erikfrish.herdline.data.Keychain
 import io.github.erikfrish.herdline.ui.components.ConfirmDialog
 import io.github.erikfrish.herdline.ui.components.Group
 import io.github.erikfrish.herdline.ui.components.KeyIcon
-import io.github.erikfrish.herdline.ui.components.Pill
+import io.github.erikfrish.herdline.ui.components.StatusLabel
 import io.github.erikfrish.herdline.ui.components.SectionHeader
 import io.github.erikfrish.herdline.ui.components.TextDialog
 import io.github.erikfrish.herdline.ui.glass.GlassAlertDialog
@@ -263,13 +263,12 @@ private fun KeyCard(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 // Only a renamed device key needs the badge; otherwise its name already says it.
                 val deviceName = stringResource(R.string.device_key_name)
-                if (identity.isDevice && identity.name != deviceName) Pill(deviceName, MaterialTheme.colorScheme.primary)
-                if (users > 0) Pill(pluralStringResource(R.plurals.used_by_nodes, users, users), MaterialTheme.colorScheme.tertiary)
+                if (identity.isDevice && identity.name != deviceName) StatusLabel(deviceName, MaterialTheme.colorScheme.primary, dot = false)
+                if (users > 0) StatusLabel(pluralStringResource(R.plurals.used_by_nodes, users, users), MaterialTheme.colorScheme.tertiary, dot = false)
                 certificate?.let {
-                    Pill(
+                    StatusLabel(
                         if (it.current && it.matches) stringResource(R.string.certificate_valid) else stringResource(R.string.certificate_invalid),
                         if (it.current && it.matches) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
-                        dot = true,
                     )
                 }
             }

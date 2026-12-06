@@ -166,6 +166,38 @@ class Connection internal constructor(
     val view: StateFlow<ShellView?> = _view
     private val _frame = MutableStateFlow<RenderFrame?>(null)
     val frame: StateFlow<RenderFrame?> = _frame
+
+    /** Whether an activity shows this app ([showFrames]); frames are parsed and published only then. */
+    private var framesShown = true
+    /** The newest frame that came while nothing showed: parsed once the app shows again. */
+    private var heldFrame: ByteArray? = null
+    /** Orders [frameIn] and [showFrames], so a held frame never lands over a newer one. */
+    private val frames = Any()
+
+    /**
+     * Whether the app is on screen. Off screen the terminal's frames are taken from the core (so it never
+     * queues them) but neither parsed nor published, so a busy pane costs no CPU and no recomposition in the
+     * background; the newest one is published when the app shows again.
+     */
+    fun showFrames(shown: Boolean) {
+        synchronized(frames) {
+            framesShown = shown
+            val held = heldFrame.takeIf { shown } ?: return
+            heldFrame = null
+            RenderFrame.parse(held)?.let { _frame.value = it }
+        }
+    }
+
+    private fun frameIn(bytes: ByteArray) {
+        synchronized(frames) {
+            if (!framesShown) {
+                heldFrame = bytes
+                return
+            }
+            RenderFrame.parse(bytes)?.let { _frame.value = it }
+        }
+    }
+
     private val _events = MutableSharedFlow<Event>(extraBufferCapacity = 32)
     val events: SharedFlow<Event> = _events
     private val _deliveries = MutableSharedFlow<DeliveryUpdate>(extraBufferCapacity = 16)
@@ -265,7 +297,7 @@ class Connection internal constructor(
     private fun handle(session: Long, json: String): Boolean {
         val event = JSONObject(json)
         when (event.optString("type")) {
-            "frame" -> link.takeFrame(session)?.let { RenderFrame.parse(it) }?.let { _frame.value = it }
+            "frame" -> link.takeFrame(session)?.let(::frameIn)
             "snapshot" -> link.takeView(session)?.let {
                 val first = _view.value == null
                 _view.value = ShellView.parse(it)
@@ -557,6 +589,17 @@ class Connection internal constructor(
     }
 
     /**
+     * Waits up to [waitMs] for the session file [request]'s instance reads
+     * from to change after revision [since] (`watch.rs`): the push Chat reads
+     * on. A lost link is a failure.
+     */
+    suspend fun transcriptWatch(request: JSONObject, since: Long, waitMs: Long): Result<TranscriptWatch> = withContext(io) {
+        val session = live()
+        if (session == 0L) return@withContext Result.failure(notConnected())
+        hostCall { TranscriptWatch.parse(link.transcriptWatch(session, request.toString(), since, waitMs)) }
+    }
+
+    /**
      * One image of a pane's transcript ([mediaRequest]). A refusal is a
      * success; a lost link or a bad reply is a failure.
      */
@@ -617,10 +660,11 @@ class Connection internal constructor(
     /**
      * A steer's first step: [text] to exactly [target]'s pane and agent
      * instance as one paste, alone; Enter waits for [steerEnter]. Never
-     * retried. Gated on [viewport] as [deliver] is.
+     * retried. Gated on [viewport] as [deliver] is; from [chat] on the
+     * host's checks alone, as Chat's Send is.
      */
-    suspend fun steer(target: ComposerTarget, text: String, viewport: Viewport?): SteerStart =
-        composer.steer(target, text, viewport)
+    suspend fun steer(target: ComposerTarget, text: String, viewport: Viewport?, chat: Boolean): SteerStart =
+        composer.steer(target, text, viewport, chat)
 
     /**
      * The one Enter of the steer staged on [target] whose paste receipt

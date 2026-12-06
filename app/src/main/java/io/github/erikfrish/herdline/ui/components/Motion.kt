@@ -70,17 +70,22 @@ internal fun pressThreshold(pressed: Float): Float = (1f - pressed).coerceAtLeas
 
 /**
  * Whether decorative motion may run: false while the system animator duration
- * scale is 0 ("Remove animations", or a test rig). Asked explicitly because
- * Compose's own handling is not a contract: an infinite transition at scale 0
- * holds its end value, which says nothing about the state it stood for. Every
- * moving signal needs a still form that says the same.
+ * scale is 0 ("Remove animations", or a test rig), and under a surface that is
+ * composed but not on screen ([LocalShown]: the closed drawer). Asked explicitly
+ * because Compose's own handling is not a contract: an infinite transition at
+ * scale 0 holds its end value, which says nothing about the state it stood for.
+ * Every moving signal needs a still form that says the same, so a hidden one
+ * stands still and draws no frames.
  */
 @Composable
 fun motionAllowed(): Boolean {
     val context = LocalContext.current
     remember(Unit) { AnimatorScale.watch(context.applicationContext) }
-    return AnimatorScale.allowed.value
+    return AnimatorScale.allowed.value && LocalShown.current
 }
+
+/** False under content that stays composed while off screen (the closed drawer's sheet): nothing there moves. */
+val LocalShown = androidx.compose.runtime.compositionLocalOf { true }
 
 /** One observer for the whole process, however many glyphs ask; composition and its callbacks run on the main thread. */
 private object AnimatorScale {

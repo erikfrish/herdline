@@ -12,6 +12,7 @@ class TranscriptMarkerTest {
     fun each_marker_kind_reads_with_its_item_text() {
         assertEquals(TranscriptBlock.Marker(MarkerKind.StoppedByYou, "", false), parse("""{"type":"marker","marker":"stopped_by_you","text":"","truncated":false}"""))
         assertEquals(TranscriptBlock.Marker(MarkerKind.Stopped, "", false), parse("""{"type":"marker","marker":"stopped","text":"","truncated":false}"""))
+        assertEquals(TranscriptBlock.Marker(MarkerKind.Failed, "provider error 400", false), parse("""{"type":"marker","marker":"failed","text":"provider error 400","truncated":false}"""))
         assertEquals(TranscriptBlock.Marker(MarkerKind.Done, "read the log", false), parse("""{"type":"marker","marker":"done","text":"read the log","truncated":false}"""))
         assertEquals(TranscriptBlock.Marker(MarkerKind.ToDo, "ship", true), parse("""{"type":"marker","marker":"to_do","text":"ship","truncated":true}"""))
     }

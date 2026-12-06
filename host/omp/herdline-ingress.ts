@@ -244,7 +244,7 @@ export class Ingress {
 		if (line.op === "withdraw") {
 			return { id, withdrawn: ctx.withdrawQueuedMessage(id), state: sender.state(ctx, "FULL") };
 		}
-		if (line.op === "dialogs") return { id, dialogs: ctx.ui.getOpenDialogs() };
+		if (line.op === "dialogs") return { id, dialogs: openDialogs(ctx) };
 		if (line.op === "dialog_submit") {
 			// Only the dialog the user answered, by its exact id; OMP says whether it still was open.
 			// An unusable request answers nothing: Herdline then knows it failed, never that it went.
@@ -253,7 +253,7 @@ export class Ingress {
 			if (typeof dialogId !== "string" || dialogId === "" || typeof answer !== "object" || answer === null) {
 				return undefined;
 			}
-			return { id, dialogId, result: await ctx.ui.submitDialog(dialogId, answer) };
+			return { id, dialogId, result: await ctx.ui.submitDialog(dialogId, dialogAnswer(ctx, dialogId, answer)) };
 		}
 		if (line.op !== undefined) return { id, outcome: "uncertain", state: sender.state(ctx, "FULL") };
 		return sender.send(published, id, line, "FULL");
@@ -262,13 +262,25 @@ export class Ingress {
 	/**
 	 * Stops the running turn through OMP's own abort, for exactly this instance:
 	 * `aborted` says whether a turn was running. Another instance gets no answer,
-	 * so Herdline never takes it for a stop.
+	 * so Herdline never takes it for a stop. OMP's abort leaves a waiting dialog
+	 * open (a tool approval listens to no signal), so the turn would wait on it
+	 * forever: each is closed first as its own Esc would, an approval denied and
+	 * an intercepted question cancelled.
 	 */
 	#abort(published: Published, id: string, line: Line): object | undefined {
 		const ctx = published.ctx;
 		if (!this.#same(published, line.instance) || typeof ctx.abort !== "function") return undefined;
 		const state = () => this.#sender.state(ctx, missingHooks(ctx).length > 0 ? "BASIC" : "FULL");
 		if (ctx.isIdle()) return { id, aborted: false, state: state() };
+		if (typeof ctx.ui.getOpenDialogs === "function") {
+			for (const dialog of ctx.ui.getOpenDialogs()) {
+				if (dialog.kind === "approve" && dialog.submittable) ctx.ui.submitDialog(dialog.dialogId, "deny");
+			}
+		}
+		for (const dialog of [...this.#book.dialogs.values()]) {
+			dialog.cancel();
+			this.#book.dialogs.delete(dialog.id);
+		}
 		ctx.abort();
 		return { id, aborted: true, state: state() };
 	}
@@ -290,7 +302,7 @@ export class Ingress {
 	/** A dialog opened or closed: every client gets OMP's whole open-dialog snapshot. */
 	dialogsChanged(ctx: ExtensionContext): void {
 		if (!this.#published || typeof ctx.ui.getOpenDialogs !== "function") return;
-		this.#published.endpoint.push({ dialogs: ctx.ui.getOpenDialogs() });
+		this.#published.endpoint.push({ dialogs: openDialogs(ctx) });
 	}
 
 	/** A user message reached message_end: the one Herdline sent with this id is in the session. */
@@ -302,6 +314,26 @@ export class Ingress {
 	userMessageEnded(text: string): void {
 		this.#sender.userMessageEnded(text);
 	}
+}
+
+/**
+ * The value OMP's `submitDialog` takes for Herdline's `answer`. The wire carries an object, so a tool
+ * approval's answer (`"once"`, `"session"`, `"deny"` or a grant) travels as `{approval}` and is handed
+ * over bare, only to an open `approve` dialog; every other answer passes as it came.
+ */
+function dialogAnswer(ctx: ExtensionContext, dialogId: string, answer: object): unknown {
+	if (!("approval" in answer)) return answer;
+	const open = ctx.ui.getOpenDialogs().find(dialog => dialog.dialogId === dialogId);
+	return open?.kind === "approve" ? answer.approval : answer;
+}
+
+/**
+ * OMP's open dialogs, each tool approval marked `approvalWire: 1`: this copy hands `{approval}` answers
+ * over bare ([dialogAnswer]). Herdline answers an approval only where it sees the mark; an agent that
+ * loaded an older copy has none, and its card sends the user to Terminal instead of a refused answer.
+ */
+function openDialogs(ctx: ExtensionContext): unknown[] {
+	return ctx.ui.getOpenDialogs().map(dialog => (dialog.kind === "approve" ? { ...dialog, approvalWire: 1 } : dialog));
 }
 
 /** Registers the endpoint's lifecycle and events on [pi]. */

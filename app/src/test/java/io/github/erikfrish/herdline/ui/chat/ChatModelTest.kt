@@ -3,6 +3,7 @@ package io.github.erikfrish.herdline.ui.chat
 import io.github.erikfrish.herdline.core.Agent
 import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.core.ImageSource
+import io.github.erikfrish.herdline.core.MarkerKind
 import io.github.erikfrish.herdline.core.TranscriptBlock
 import io.github.erikfrish.herdline.core.TranscriptEntry
 import io.github.erikfrish.herdline.core.TranscriptIdentity
@@ -35,6 +36,54 @@ class ChatModelTest {
             is ChatItem.Assistant -> "a:${it.text}"
             else -> it.toString()
         }
+    }
+
+    @Test
+    fun a_stopped_or_failed_turn_leaves_its_stop_line_under_the_turn() {
+        // As the native core gives OMP's {stopReason:"aborted", content:[]} and a failure with its message.
+        val items = chatItems(listOf(
+            text("1", null, 0, "user", "do it"),
+            wire("""{"id":"2","parent_id":"1","offset":10,"end":20,"kind":"message","role":"assistant","stop_reason":"aborted","blocks":[{"type":"marker","marker":"stopped","text":"","truncated":false}]}"""),
+            wire("""{"id":"3","parent_id":"2","offset":20,"end":30,"kind":"message","role":"assistant","stop_reason":"error","blocks":[{"type":"marker","marker":"failed","text":"Connection reset by the provider","truncated":true}]}"""),
+        ))
+        assertEquals("u:do it", (items[0] as ChatItem.User).let { "u:${it.text}" })
+        val stopped = items[1] as ChatItem.Marker
+        assertEquals(MarkerKind.Stopped to "", stopped.kind to stopped.text)
+        // A failure is its own line, and a cut message says it was cut.
+        val failed = items[2] as ChatItem.Marker
+        assertEquals(MarkerKind.Failed to "Connection reset by the provider…", failed.kind to failed.text)
+    }
+
+    private fun failure(key: String, text: String) = ChatItem.Marker(key, MarkerKind.Failed, text)
+
+    @Test
+    fun retried_failures_show_once_as_the_runs_final_outcome() {
+        val ask = ChatItem.User("u", "do it")
+        // Every attempt failed: one line, with how many and the last message.
+        val failedRun = finalFailures(listOf(ask, failure("f1", "error 400"), failure("f2", "error 400"), failure("f3", "error 502")))
+        assertEquals(listOf(ask, ChatItem.Marker("f3", MarkerKind.Failed, "error 502", attempts = 3)), failedRun)
+        // A retry that then replied: the run succeeded, its failed attempts say nothing.
+        val reply = ChatItem.Assistant("a", "done", truncated = false)
+        assertEquals(listOf(ask, reply), finalFailures(listOf(ask, failure("f1", "error 400"), reply)))
+        // Each turn speaks for itself: an earlier turn's failure stays under that turn.
+        val next = ChatItem.User("u2", "again")
+        assertEquals(
+            listOf(ask, failure("f1", "error 400"), next, reply),
+            finalFailures(listOf(ask, failure("f1", "error 400"), next, reply)),
+        )
+    }
+
+    @Test
+    fun a_harness_notice_shows_its_own_words_and_an_empty_one_goes() {
+        val notice = "<system-notice>\nBackground job ud-iq3 is still running.\nCHECK 0mV\n</system-notice>"
+        assertEquals("Background job ud-iq3 is still running.\nCHECK 0mV", noticeText(notice))
+        // Not one wrapper: kept as written.
+        assertEquals("<a>x</a> and <b>y</b>", noticeText("<a>x</a> and <b>y</b>"))
+        val items = chatItems(listOf(
+            text("1", null, 0, "custom", notice),
+            text("2", "1", 10, "custom", "<system-notice>\n</system-notice>"),
+        ))
+        assertEquals(listOf(ChatItem.Note("1:0", "custom", "Background job ud-iq3 is still running.\nCHECK 0mV")), items)
     }
 
     @Test

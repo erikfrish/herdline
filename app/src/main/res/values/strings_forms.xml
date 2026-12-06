@@ -57,4 +57,17 @@
     <string name="form_svg_hide_source">Hide SVG source</string>
     <!-- %1$s: the picture's description from the form. -->
     <string name="form_media_alt">Description: %1$s</string>
+    <!-- An OMP tool approval in Chat: the card's label, OMP's answers as buttons, and the line it settles into. -->
+    <string name="approval_needed">Approval needed</string>
+    <string name="approval_once">Approve</string>
+    <!-- Beside remembered-approval choices, as OMP labels it there. -->
+    <string name="approval_once_beside_grants">Approve once</string>
+    <string name="approval_session">Approve for this session</string>
+    <string name="approval_deny">Deny</string>
+    <string name="approval_approved">Approved</string>
+    <string name="approval_denied">Denied</string>
+    <string name="approval_show_all">Show all</string>
+    <string name="approval_show_less">Show less</string>
+    <!-- The agent was started with a Chat integration older than this app's approval answers. -->
+    <string name="approval_integration_outdated">This agent started with an older Chat integration, which can\'t take approvals from Chat. Answer this one in Terminal; the agent loads the updated integration when it next starts.</string>
 </resources>

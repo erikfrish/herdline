@@ -171,7 +171,6 @@ impl Pump {
     /// The shell view and the composer registry, from the document, the
     /// records and this phone's focus.
     pub(super) fn publish_view(&mut self) {
-        self.revision += 1;
         let focused_space = self.space().map(doc::id);
         let focused_tab = self.tab().map(doc::id);
         let placed = self.placed();
@@ -286,7 +285,7 @@ impl Pump {
                             tab: tab_id,
                             name: field("name").filter(|_| !host),
                             agent: agent_name,
-                            title: field("title"),
+                            title: field("title").map(view::still_title),
                             status,
                             state_seq: record.and_then(|record| record["status_ms"].as_u64()),
                             focused,
@@ -345,7 +344,7 @@ impl Pump {
             });
         }
         let shell = ShellView {
-            revision: self.revision,
+            revision: 0,
             boot: &self.boot,
             focused_workspace: focused_space,
             focused_tab,
@@ -356,7 +355,9 @@ impl Pump {
             panes,
             agents,
         };
-        let encoded = serde_json::to_string(&shell);
+        // A view the phone already has (the same document, records and focus once a spinner frame is
+        // dropped) is not published again: no event, no parse, no recomposition, no frame.
+        let body = serde_json::to_string(&shell);
         drop(shell);
         lock(&self.shared.registry).panes = registry;
         {
@@ -365,10 +366,20 @@ impl Pump {
             index.waiting = waiting;
             index.terminals = terminals;
         }
-        match encoded {
-            Ok(json) => {
-                self.shared.out.publish_view(json);
+        match body {
+            Ok(body) if body != self.last_view => {
+                self.revision += 1;
+                // `revision` is the first field: the body as it is, with this revision in it.
+                let json = body
+                    .strip_prefix(UNREVISED)
+                    .map(|rest| format!("{{\"revision\":{}{rest}", self.revision));
+                self.last_view = body;
+                match json {
+                    Some(json) => self.shared.out.publish_view(json),
+                    None => tracing::warn!("shell view not encoded as expected"),
+                }
             }
+            Ok(_) => {}
             Err(error) => tracing::warn!(%error, "shell view not encoded"),
         }
     }
@@ -643,6 +654,8 @@ impl Pump {
 /// the foreground without Herdline's hook labels. Whether that OMP is bound
 /// to a session is proved on the host at each read, never here.
 const HOOKLESS_OMP: &str = "hookless_omp";
+/// How a view with `revision: 0` starts: its serialized body, before the revision it is published under.
+const UNREVISED: &str = "{\"revision\":0";
 
 fn hookless_omp(record: &Value) -> bool {
     record["state"] == "live"

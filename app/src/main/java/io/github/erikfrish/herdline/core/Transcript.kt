@@ -66,6 +66,19 @@ fun transcriptRequest(pane: String, expect: TranscriptIdentity?, read: Transcrip
     .put("expect", expect?.toJson() ?: JSONObject.NULL)
     .put("read", read.toJson())
 
+/**
+ * One answer of the session-file watch ([Connection.transcriptWatch]): the
+ * revision now, and whether the host watches the file ([push]); without it
+ * the caller polls.
+ */
+data class TranscriptWatch(val rev: Long, val push: Boolean) {
+    companion object {
+        fun parse(json: String): TranscriptWatch = JSONObject(json).let {
+            TranscriptWatch(it.getLong("rev"), it.getBoolean("push"))
+        }
+    }
+}
+
 /** Where an image's bytes are; the bytes themselves stay on the host until a media read. */
 sealed interface ImageSource {
     /** Base64 in the line; [bytes] is the decoded size its length claims. */
@@ -156,6 +169,8 @@ sealed interface TranscriptBlock {
 enum class MarkerKind(val wire: String) {
     StoppedByYou("stopped_by_you"),
     Stopped("stopped"),
+    /** An attempt that ended on an error; the text is its message. */
+    Failed("failed"),
     Done("done"),
     ToDo("to_do"),
 }

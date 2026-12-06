@@ -3,6 +3,8 @@ package io.github.erikfrish.herdline.ui
 
 import androidx.compose.runtime.LaunchedEffect
 import android.Manifest
+import android.app.UiModeManager
+import androidx.annotation.RequiresApi
 import android.content.Context
 import android.app.ActivityManager
 import android.content.Intent
@@ -91,6 +93,7 @@ import io.github.erikfrish.herdline.ui.theme.HerdlineTheme
 import io.github.erikfrish.herdline.ui.theme.NodeColors
 import io.github.erikfrish.herdline.ui.theme.dynamicColor
 import io.github.erikfrish.herdline.ui.theme.isDark
+import io.github.erikfrish.herdline.ui.theme.uiNightMode
 import io.github.erikfrish.herdline.ui.theme.palette
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
@@ -148,8 +151,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) fadeSplash()
         handle(intent)
         val app = application as HerdlineApp
+        // A cold start brings the host it will show up now, before the first frame, so the link opens
+        // while the screen composes instead of after it (Root's launch effect then finds it attached).
+        if (savedInstanceState == null) preconnect(app)
         setContent {
             val settings by app.settings.settings.collectAsState()
             // Recents follows the selected icon: this re-runs on every variant
@@ -162,6 +169,10 @@ class MainActivity : ComponentActivity() {
                 }
                 setTaskDescription(task)
                 onDispose {}
+            }
+            // The system keeps the in-app Light/Dark for the starting window and splash of the next cold start.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                LaunchedEffect(settings.themeMode) { getSystemService(UiModeManager::class.java).setApplicationNightMode(settings.themeMode.uiNightMode) }
             }
             val dark = settings.themeMode.isDark(isSystemInDarkTheme())
             // System bar icons follow the app's theme, not the system's, so a
@@ -184,6 +195,23 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun preconnect(app: HerdlineApp) {
+        val start = startRoute(app.nodes.nodes.value, app.targets.last.value)
+        val node = coldStartHost(opened.value?.node, start)?.let(app.nodes::get) ?: return
+        if (app.connection(node.id) != null || app.passwordsToAsk(node).isNotEmpty()) return
+        val systemDark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        app.connect(node, emptyMap(), app.settings.settings.value.themeMode.isDark(systemDark))
+    }
+
+    /**
+     * The splash already wears the first screen's page, so it goes at once when the first frame is up:
+     * no fading mark between the splash and the screen, whose own skeleton is the one transition.
+     */
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun fadeSplash() = splashScreen.setOnExitAnimationListener { view ->
+        view.remove()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -274,7 +302,10 @@ internal fun formsLeaving(old: List<String>, next: List<String>): Set<String> =
     old.filter { isForm(it) && it !in next }.toSet()
 
 /** The root route: the session (or the add-host onboarding while there is no host). Every other route is a page pushed on it. */
-private const val MAIN = "main"
+internal const val MAIN = "main"
+
+/** The Hosts list: a page pushed on the session, or the root once Back left the session. */
+internal const val HOSTS = "hosts"
 
 /**
  * The navigation shell: the session is the one main screen, and a modal drawer is the switcher for hosts, workspaces,
@@ -414,7 +445,7 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
                 if (current == node.id || here == node.id) current = app.connections.value.keys.firstOrNull() ?: node.id
             },
             edit = { node -> closeDrawer(); push("edit:${node.id}") },
-            hosts = { closeDrawer(); push("hosts") },
+            hosts = { closeDrawer(); push(HOSTS) },
             addHost = { closeDrawer(); push("edit:") },
             settings = { closeDrawer(); push("settings") },
         )
@@ -423,16 +454,19 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
     val actions: DrawerActions = remember(app) { DrawerActions.following { latestActions.value } }
 
     val route = stack.last()
-    if (stack.size > 1) BackHandler { pop() }
-    BackHandler(enabled = drawer.currentValue == DrawerValue.Open) { closeDrawer() }
     val onMain = route == MAIN
     val showSession = onMain && here != null
+    // Back pops a page; on the session it goes to the Hosts list, then the root, where Back leaves the app (rootBack).
+    // Declared before the drawer's own, which so takes Back first while the drawer is open; a screen's own handlers outrank both.
+    val back = rootBack(stack, showSession, drawerOpen = drawer.currentValue == DrawerValue.Open)
+    BackHandler(enabled = back != null) { back?.let(::replace) }
+    BackHandler(enabled = drawer.currentValue == DrawerValue.Open) { closeDrawer() }
 
     @Composable
     fun Screen(target: String) {
         when {
             target == "settings" -> SettingsScreen(app, onBack = { pop() })
-            target == "hosts" -> NodesScreen(app, navigation, onBack = { pop() })
+            target == HOSTS -> NodesScreen(app, navigation, onBack = if (stack.size > 1) ({ pop() }) else null)
             target == "import" -> ImportConfigScreen(app, onDone = { pop() })
             target.startsWith("edit:") -> NodeEditor(app, app.nodes.get(target.removePrefix("edit:").ifEmpty { null }), onDone = { pop() })
             here == null -> NodesScreen(app, navigation)
@@ -484,6 +518,12 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
     val systemEdge = with(density) { WindowInsets.systemGestures.getLeft(this, direction).toDp() }
     val edgeTop = with(density) { WindowInsets.statusBars.getTop(this).toDp() } + EDGE_TOP_DP.dp
     val edgeActive by rememberUpdatedState(showSession && drawer.currentValue == DrawerValue.Closed && direction == LayoutDirection.Ltr)
+    // The sheet stays composed while closed: its working glyphs stand still there and ask for no frames (LocalShown).
+    val drawerShown by remember(drawer) {
+        androidx.compose.runtime.derivedStateOf {
+            drawer.currentValue == DrawerValue.Open || DrawerDrag.of(drawer).progress(DrawerValue.Closed, DrawerValue.Open) > 0f
+        }
+    }
     ModalNavigationDrawer(
         drawerState = drawer,
         // Closed, the drawer is opened by the edge swipe alone, never from mid-screen.
@@ -494,14 +534,16 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
                 drawerContainerColor = menuColor(),
                 windowInsets = WindowInsets(0),
             ) {
-                DrawerContent(
-                    app = app,
-                    places = places.value,
-                    here = here?.let { id -> last?.takeIf { it.nodeId == id }?.pane?.let { Here(id, it) } },
-                    openSeq = drawerSeq,
-                    scrollHost = drawerHost,
-                    actions = actions,
-                )
+                androidx.compose.runtime.CompositionLocalProvider(io.github.erikfrish.herdline.ui.components.LocalShown provides drawerShown) {
+                    DrawerContent(
+                        app = app,
+                        places = places.value,
+                        here = here?.let { id -> last?.takeIf { it.nodeId == id }?.pane?.let { Here(id, it) } },
+                        openSeq = drawerSeq,
+                        scrollHost = drawerHost,
+                        actions = actions,
+                    )
+                }
             }
         },
     ) {

@@ -169,6 +169,7 @@ pub fn stage_steer(
                         agent: request.agent,
                         instance,
                         text: request.text,
+                        chat: request.chat,
                     },
                 );
                 staged

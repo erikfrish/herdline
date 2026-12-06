@@ -27,22 +27,26 @@ class OlderHookRestartTest {
     }
 
     @Test
-    fun offeredOnlyForAnIdleOmpWithTheOlderHookInChat() {
-        assertTrue(olderHookOffer(true, "omp", unsupported, AgentStatus.Idle))
-        assertTrue(olderHookOffer(true, "omp", unsupported, AgentStatus.Done))
-        assertFalse(olderHookOffer(true, "omp", unsupported, AgentStatus.Working))
-        assertFalse(olderHookOffer(true, "omp", unsupported, AgentStatus.Blocked))
-        assertFalse(olderHookOffer(true, "omp", unsupported, null))
-        assertFalse(olderHookOffer(false, "omp", unsupported, AgentStatus.Idle))
-        assertTrue(olderHookOffer(true, "pi", unsupported, AgentStatus.Idle))
-        assertFalse(olderHookOffer(true, "claude", unsupported, AgentStatus.Idle))
+    fun offeredForAnOmpWithTheOlderHookInChatWhereNothingElseDelivers() {
+        assertTrue(olderHookOffer(true, "omp", unsupported, AgentStatus.Idle, steerRoute = false))
+        assertTrue(olderHookOffer(true, "omp", unsupported, AgentStatus.Done, steerRoute = false))
+        // Working with no Steer on the pane either: the same line says why (LiveQA 1b), instead of a pane-size offer.
+        assertTrue(olderHookOffer(true, "omp", unsupported, AgentStatus.Working, steerRoute = false))
+        // Working where the pane steers: Steer is the slot's verb, no restart line covers it.
+        assertFalse(olderHookOffer(true, "omp", unsupported, AgentStatus.Working, steerRoute = true))
+        assertFalse(olderHookOffer(true, "omp", unsupported, AgentStatus.Blocked, steerRoute = false))
+        assertFalse(olderHookOffer(true, "omp", unsupported, null, steerRoute = false))
+        assertFalse(olderHookOffer(false, "omp", unsupported, AgentStatus.Idle, steerRoute = false))
+        assertTrue(olderHookOffer(true, "pi", unsupported, AgentStatus.Idle, steerRoute = false))
+        assertFalse(olderHookOffer(true, "claude", unsupported, AgentStatus.Idle, steerRoute = false))
         // No endpoint at all (an OMP started without Herdline's hook, which Tern still reads): a restart loads it.
-        assertTrue(olderHookOffer(true, "omp", IngressProbe.Absent, AgentStatus.Idle))
-        assertFalse(olderHookOffer(true, "omp", IngressProbe.Absent, AgentStatus.Working))
-        assertFalse(olderHookOffer(true, "omp", null, AgentStatus.Idle))
+        assertTrue(olderHookOffer(true, "omp", IngressProbe.Absent, AgentStatus.Idle, steerRoute = false))
+        assertTrue(olderHookOffer(true, "omp", IngressProbe.Absent, AgentStatus.Working, steerRoute = false))
+        assertFalse(olderHookOffer(true, "omp", IngressProbe.Absent, AgentStatus.Working, steerRoute = true))
+        assertFalse(olderHookOffer(true, "omp", null, AgentStatus.Idle, steerRoute = false))
         // A hook left on the session OMP rolled out of: offered even mid-turn, the restart itself refuses a busy OMP.
-        assertTrue(olderHookOffer(true, "omp", IngressProbe.Unusable(SESSION_MOVED), AgentStatus.Working))
-        assertFalse(olderHookOffer(true, "omp", IngressProbe.Unusable("many"), AgentStatus.Idle))
+        assertTrue(olderHookOffer(true, "omp", IngressProbe.Unusable(SESSION_MOVED), AgentStatus.Working, steerRoute = false))
+        assertFalse(olderHookOffer(true, "omp", IngressProbe.Unusable("many"), AgentStatus.Idle, steerRoute = false))
     }
 
     @Test

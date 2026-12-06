@@ -72,6 +72,11 @@ pub(crate) const TRANSCRIPT_CORE_GET: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../host/py/transcript/core_get.py"
 ));
+/// Chat's file watch: one per connection, told on stdin which session files to watch.
+pub(crate) const TRANSCRIPT_WATCH: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../host/py/transcript/watch.py"
+));
 /// The agent resolver, then the checker that reports a core terminal as
 /// Herdr would: one script, so a read re-proves the session it reports.
 pub(crate) const TRANSCRIPT_CORE_REPORT: &str = concat!(

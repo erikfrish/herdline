@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -52,6 +53,9 @@ import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -248,7 +252,12 @@ fun ChatFormCard(
     onCancel: (() -> Unit)? = null,
     blocked: String? = null,
     settled: DialogSettled? = null,
+    onTerminal: (() -> Unit)? = null,
 ) {
+    approvalPrompt(dialog)?.takeIf { settled == null }?.let { prompt ->
+        ApprovalCard(dialog.id, prompt, colors, submitting, submitError, onSubmit, blocked, onTerminal, modifier)
+        return
+    }
     FormFrame(colors, modifier.testTag("chat:form")) {
         Text(
             stringResource(R.string.form_from_agent),
@@ -370,6 +379,137 @@ private fun DeclineButton(colors: ChatColors, enabled: Boolean, onCancel: () -> 
     }
 }
 
+/**
+ * An OMP tool approval: what the tool would run, as OMP wrote it, and OMP's own answers as buttons,
+ * Deny first and Approve last, none focused first. A tap settles the card at once into one quiet
+ * line; a refusal from the host brings the choices back with its reason. A tap the screen never
+ * took up (another answer still on its way) goes back to the choices too: nothing was sent.
+ */
+@Composable
+private fun ApprovalCard(
+    id: String,
+    prompt: ApprovalPrompt,
+    colors: ChatColors,
+    submitting: Boolean,
+    submitError: String?,
+    onSubmit: (JSONObject, String) -> Unit,
+    blocked: String?,
+    onTerminal: (() -> Unit)?,
+    modifier: Modifier,
+) {
+    var chosen by remember(id) { mutableStateOf<ApprovalChoice?>(null) }
+    val nowSubmitting by rememberUpdatedState(submitting)
+    val nowError by rememberUpdatedState(submitError)
+    LaunchedEffect(chosen) {
+        if (chosen == null) return@LaunchedEffect
+        // The submit starts in the tap itself; two frames on, a tap that went out is submitting or answered.
+        withFrameNanos {}
+        withFrameNanos {}
+        if (!nowSubmitting && nowError == null) chosen = null
+    }
+    // A refusal ends that answer: the choices stay back even once the error is cleared.
+    LaunchedEffect(submitError) { if (submitError != null) chosen = null }
+    val approved = stringResource(R.string.approval_approved)
+    val denied = stringResource(R.string.approval_denied)
+    when (val face = approvalFace(chosen, submitError)) {
+        is ApprovalFace.Settled -> Row(
+            modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = 4.dp).testTag("chat:approval:settled"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val yes = face.choice.approves
+            Icon(if (yes) Icons.Filled.CheckCircle else Icons.Filled.Close, null, tint = if (yes) colors.done else colors.muted, modifier = Modifier.size(18.dp))
+            Text(
+                listOf(if (yes) approved else denied, prompt.title).filter(String::isNotBlank).joinToString(" · "),
+                style = ChatType.meta.copy(color = colors.muted),
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+        }
+        is ApprovalFace.Choosing -> FormFrame(colors, modifier.testTag("chat:approval")) {
+            Text(stringResource(R.string.approval_needed), style = ChatType.label.copy(color = colors.blocked))
+            Text(prompt.title.ifBlank { stringResource(R.string.form_untitled) }, style = ChatType.heading2.copy(color = colors.text), modifier = Modifier.semantics { heading() })
+            if (prompt.details.isNotBlank()) ApprovalDetails(id, prompt.details, colors)
+            face.refusal?.let { Notice(submitErrorText(it), colors, warn = it == FORM_NOT_OPEN, modifier = Modifier.testTag("chat:form:result")) }
+            if (!prompt.answerable) {
+                // The agent runs an older Chat integration: every answer would be refused, so none is offered.
+                Notice(stringResource(R.string.approval_integration_outdated), colors, warn = true, modifier = Modifier.testTag("chat:approval:outdated"))
+                if (onTerminal != null) {
+                    ChatActions {
+                        ChatButton(onTerminal, colors, Modifier.testTag("chat:approval:terminal"), ChatButtonKind.Primary) {
+                            ChatButtonText(stringResource(R.string.chat_answer_in_terminal))
+                        }
+                    }
+                }
+            } else if (face.refusal != FORM_NOT_OPEN) {
+                val enabled = !submitting && blocked == null
+                val once = stringResource(if (prompt.onceBesideGrants) R.string.approval_once_beside_grants else R.string.approval_once)
+                val session = stringResource(R.string.approval_session)
+                val deny = stringResource(R.string.approval_deny)
+                ChatActions {
+                    // Deny first, the plain approval last, the remembered ones between, in OMP's order.
+                    prompt.choices.sortedBy { if (it == ApprovalChoice.Deny) 0 else if (it == ApprovalChoice.Once) 2 else 1 }.forEach { choice ->
+                        val (label, tag) = when (choice) {
+                            ApprovalChoice.Once -> once to "once"
+                            ApprovalChoice.Session -> session to "session"
+                            is ApprovalChoice.Grant -> (if (choice.always) choice.grant.alwaysLabel else choice.grant.label) to (if (choice.always) "always:" else "grant:") + choice.grant.scope
+                            ApprovalChoice.Deny -> deny to "deny"
+                        }
+                        ChatButton(
+                            onClick = {
+                                chosen = choice
+                                onSubmit(approvalAnswer(choice), if (choice.approves) approved else denied)
+                            },
+                            colors = colors,
+                            modifier = Modifier.testTag("chat:approval:$tag"),
+                            kind = when (choice) {
+                                ApprovalChoice.Once -> ChatButtonKind.Primary
+                                ApprovalChoice.Deny -> ChatButtonKind.Danger
+                                else -> ChatButtonKind.Secondary
+                            },
+                            enabled = enabled,
+                        ) { ChatButtonText(label) }
+                    }
+                }
+                if (!submitting && blocked != null) Blocked(blocked, colors)
+            }
+        }
+    }
+}
+
+/** The call OMP asks about, monospace as it wrote it; a long one starts folded to its head. */
+@Composable
+private fun ApprovalDetails(id: String, details: String, colors: ChatColors) {
+    val folds = approvalFolds(details)
+    var open by rememberSaveable(id) { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            if (folds && !open) approvalHead(details) else details,
+            style = ChatType.code.copy(color = colors.text),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.small)
+                .background(colors.codeBg)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .testTag("chat:approval:details"),
+        )
+        if (folds) {
+            ChatButton({ open = !open }, colors, Modifier.testTag("chat:approval:fold"), ChatButtonKind.Quiet) {
+                ChatButtonText(stringResource(if (open) R.string.approval_show_less else R.string.approval_show_all))
+            }
+        }
+    }
+}
+
+/** The host's word for an answer it did not take, as the card says it. */
+@Composable
+private fun submitErrorText(code: String): String = when (code) {
+    FORM_NOT_OPEN -> stringResource(R.string.form_result_not_open)
+    FORM_INVALID -> stringResource(R.string.form_result_invalid)
+    FORM_KIND_MISMATCH -> stringResource(R.string.form_result_kind_mismatch)
+    else -> stringResource(R.string.form_result_failed, code)
+}
+
 @Composable
 private fun Progress(text: Int, colors: ChatColors) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -417,13 +557,7 @@ private fun FormEditor(
         if (change.name !in touched) touched = touched + change.name
     }
     if (submitError != null) {
-        val text = when (submitError) {
-            FORM_NOT_OPEN -> stringResource(R.string.form_result_not_open)
-            FORM_INVALID -> stringResource(R.string.form_result_invalid)
-            FORM_KIND_MISMATCH -> stringResource(R.string.form_result_kind_mismatch)
-            else -> stringResource(R.string.form_result_failed, submitError)
-        }
-        Notice(text, colors, warn = closed, modifier = Modifier.testTag("chat:form:result"))
+        Notice(submitErrorText(submitError), colors, warn = closed, modifier = Modifier.testTag("chat:form:result"))
     }
     if (tried && errors.isNotEmpty() && editable) {
         Text(

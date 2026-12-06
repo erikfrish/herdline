@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The QA build's mark over every launcher foreground: a coral dot ringed in white, top right,
+     inside the 66dp keyline (centre 71,37, r 6 + ring 1.5: 31.5 from the grid centre). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M71,29.5a7.5,7.5 0 1,0 0.01,0z" />
+    <path android:fillColor="#FFE5674F" android:pathData="M71,31a6,6 0 1,0 0.01,0z" />
+</vector>

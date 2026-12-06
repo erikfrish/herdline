@@ -752,6 +752,27 @@ pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_transcript<
     .resolve::<ThrowIo>()
 }
 
+/// Waits for the shown session file to change after `since`, or for
+/// `wait_ms`. Blocks: Kotlin calls it off the main thread.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_transcriptWatch<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+    request: JString<'local>,
+    since: jlong,
+    wait_ms: jlong,
+) -> JString<'local> {
+    env.with_env(|env| -> Result<_> {
+        let request = string(env, &request)?;
+        let since = u64::try_from(since).unwrap_or(0);
+        let wait_ms = u64::try_from(wait_ms).unwrap_or(0);
+        let answer = session(id)?.transcript_watch(&request, since, wait_ms)?;
+        Ok(env.new_string(answer)?)
+    })
+    .resolve::<ThrowIo>()
+}
+
 /// The live view of an omp-native pane's host once its revision passes
 /// `since`, or after `wait_ms`. Blocks: Kotlin calls it off the main thread.
 #[unsafe(no_mangle)]

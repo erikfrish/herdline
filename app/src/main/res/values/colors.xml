@@ -1,13 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Part of Bellterm, Copyright (c) 2026 Terry Wang, Apache-2.0. Modified for Herdline, 2026: Herdline launcher colours. -->
+<!-- Part of Bellterm, Copyright (c) 2026 Terry Wang, Apache-2.0. Modified for Herdline, 2026: Herdline launcher and splash colours. -->
 <resources>
-    <!-- Herdline crook, "wood": terracotta hook, sand and brown strands on warm off-white. -->
-    <color name="launcher_background">#FFF6F1E7</color>
-    <color name="launcher_hook">#FFD05A2A</color>
-    <color name="launcher_strand">#FFE9B46D</color>
-    <color name="launcher_ink">#FF6A361D</color>
-    <color name="launcher_mono_paper">#FFF6F1E7</color>
-    <color name="launcher_mono_ink">#FF2A1A12</color>
-    <!-- Android 12+ splash; values-night has the "ember" night tile. -->
-    <color name="splash_background">#FFF6F1E7</color>
+    <!-- Default icon: TealLight crook and BrassLight prompt on the Slate tile (the dark app's
+         primary, tertiary and surfaceContainer). -->
+    <color name="launcher_background">#FF1B2230</color>
+    <color name="launcher_hook">#FF7FD6D2</color>
+    <color name="launcher_ink">#FFF2B84B</color>
+    <!-- Mono icon, also the app icon of App info and notifications: the light app's page,
+         primary and tertiary. -->
+    <color name="launcher_mono_paper">#FFF2F4F7</color>
+    <color name="launcher_mono_ink">#FF00696A</color>
+    <color name="launcher_mono_prompt">#FF8A5A00</color>
+    <!-- The starting window and the Android 12+ splash wear the page of the first screen
+         (Herdline background); values-night has the dark page. The splash icon keeps the
+         Slate tile in both modes. -->
+    <color name="page_background">#FFF2F4F7</color>
+    <color name="splash_icon_background">#FF1B2230</color>
 </resources>

@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Part of Bellterm, Copyright (c) 2026 Terry Wang, Apache-2.0. Modified for Herdline, 2026: renamed to the Herdline package and identity. -->
-<!-- values-v31/themes.xml repeats this style with the splash items: change both. -->
+<!-- values-v31/themes.xml repeats this style with the splash items: change both. The window
+     wears the first screen's page, so a cold start hands over with no colour step. -->
 <resources>
     <style name="Theme.Herdline" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#FFF2F4F7</item>
+        <item name="android:windowBackground">@color/page_background</item>
     </style>
 </resources>

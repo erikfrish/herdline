@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -70,6 +69,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.erikfrish.herdline.R
+import io.github.erikfrish.herdline.ui.theme.HerdlineShapes
 import io.github.erikfrish.herdline.data.DEFAULT_EXTRA_KEY_IDS
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -282,7 +282,7 @@ internal fun labelFor(full: String, short: Set<LabelGroup>, hasGlyph: (String) -
 // The panel
 // ---------------------------------------------------------------------------------------------
 
-private val KeyShape = RoundedCornerShape(12.dp) // = shapes.medium
+private val KeyShape = HerdlineShapes.medium
 
 /**
  * A cap label's style, drawn and measured alike. It sets the whole style, so

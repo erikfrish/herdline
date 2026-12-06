@@ -69,11 +69,11 @@ internal class ComposerChannel(private val c: Connection) {
         outcome
     }
 
-    suspend fun steer(target: Connection.ComposerTarget, text: String, viewport: Viewport?): Connection.SteerStart =
+    suspend fun steer(target: Connection.ComposerTarget, text: String, viewport: Viewport?, chat: Boolean): Connection.SteerStart =
         withContext(c.io) {
             val session = c.liveFor(target) ?: return@withContext Connection.SteerStart.Refused(NOT_CONNECTED)
             if (target.instance == null) return@withContext Connection.SteerStart.Refused("instance_unknown")
-            val outcome = steerStartOutcome { c.link.composerSteer(session, requestJson(target, text, viewport).toString()) }
+            val outcome = steerStartOutcome { c.link.composerSteer(session, requestJson(target, text, viewport).put("chat", chat).toString()) }
             if (outcome is Connection.SteerStart.Staged) c.receipts.track(outcome.receipt) { c.live() == session }
             outcome
         }

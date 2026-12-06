@@ -4,6 +4,34 @@
 //! phone's own; the document carries neither.
 
 use serde::Serialize;
+use std::borrow::Cow;
+
+/// `title` without the spinner frames agents animate in it while they work (Braille dots, the
+/// star and circle spinners): every title the phone shows drops them (Kotlin `readableTitle`),
+/// and with them gone a working agent's title no longer changes the view many times a second,
+/// so an idle screen draws no frames for it.
+pub fn still_title(title: &str) -> Cow<'_, str> {
+    if title.chars().any(spinner) {
+        Cow::Owned(title.chars().filter(|&c| !spinner(c)).collect())
+    } else {
+        Cow::Borrowed(title)
+    }
+}
+
+/// The spinner frames `readableTitle` drops (`ReadableTitle.kt` BRAILLE and SPINNERS).
+fn spinner(c: char) -> bool {
+    matches!(
+        u32::from(c),
+        0x2800..=0x28FF
+            | 0x2722
+            | 0x2733
+            | 0x2736
+            | 0x273B
+            | 0x273D
+            | 0x25D0..=0x25D3
+            | 0x25F4..=0x25F7
+    )
+}
 
 #[derive(Debug, Serialize)]
 pub struct ShellView<'a> {
@@ -72,7 +100,7 @@ pub struct Agent<'a> {
     pub tab: &'a str,
     pub name: Option<&'a str>,
     pub agent: Option<&'a str>,
-    pub title: Option<&'a str>,
+    pub title: Option<Cow<'a, str>>,
     pub status: &'static str,
     pub state_seq: Option<u64>,
     pub focused: bool,

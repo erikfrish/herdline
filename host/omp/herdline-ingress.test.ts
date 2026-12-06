@@ -89,6 +89,23 @@ describe("stop", () => {
 		expect(s.log.filter(entry => entry === "abort")).toHaveLength(1);
 	});
 
+	test("a stop while a tool approval waits denies it first, so the turn is not left waiting on it", async () => {
+		const s = await setup();
+		s.omp.dialogs = [
+			{ dialogId: "a1", kind: "approve", source: "ui", options: ["once", "deny"], submittable: true, createdAt: 1 },
+			{ dialogId: "w1", kind: "wait", source: "session", submittable: false, createdAt: 2 },
+		];
+		s.ui.submitDialog = (dialogId: string, answer: unknown) => {
+			s.omp.submits.push({ dialogId, answer });
+			s.log.push(`submit:${dialogId}`);
+			return "submitted";
+		};
+		expect(await s.ingress.handle({ v: 1, id: ID, op: "abort", instance: s.instance })).toMatchObject({ aborted: true });
+		// Only the approval is answered, with OMP's own "deny", and before the abort.
+		expect(s.omp.submits).toEqual([{ dialogId: "a1", answer: "deny" }]);
+		expect(s.log.filter(entry => entry === "submit:a1" || entry === "abort")).toEqual(["submit:a1", "abort"]);
+	});
+
 	test("an OMP without the endpoint's hooks offers no abort", async () => {
 		const s = await setup({ hooks: false });
 		expect(s.sidecar.ops).toBeUndefined();
@@ -245,6 +262,26 @@ describe("dialogs", () => {
 			{ dialogId: "d2", answer },
 		]);
 		expect(s.sent).toHaveLength(0);
+	});
+
+	test("a tool approval's answer reaches OMP bare; the same wrapper on any other dialog passes untouched", async () => {
+		const s = await setup();
+		s.omp.dialogs = [
+			{ dialogId: "a1", kind: "approve", source: "ui", options: ["once", "session", "deny"], createdAt: 1 },
+			{ dialogId: "f1", kind: "formDialog", source: "ui", createdAt: 2 },
+		];
+		// The snapshot marks the approval this copy answers; Herdline offers its buttons only where it sees that.
+		const listed = (await s.ingress.handle({ v: 1, id: ID, op: "dialogs" })) as { dialogs: { [key: string]: unknown }[] };
+		expect(listed.dialogs.map(dialog => dialog.approvalWire)).toEqual([1, undefined]);
+		const grant = { grant: "folder", always: true };
+		await s.ingress.handle({ v: 1, id: ID, op: "dialog_submit", dialogId: "a1", answer: { approval: "session" } });
+		await s.ingress.handle({ v: 1, id: ID, op: "dialog_submit", dialogId: "a1", answer: { approval: grant } });
+		await s.ingress.handle({ v: 1, id: ID, op: "dialog_submit", dialogId: "f1", answer: { approval: "deny" } });
+		expect(s.omp.submits).toEqual([
+			{ dialogId: "a1", answer: "session" },
+			{ dialogId: "a1", answer: grant },
+			{ dialogId: "f1", answer: { approval: "deny" } },
+		]);
 	});
 });
 
@@ -686,7 +723,7 @@ test("over the socket: an answer line per request, and queue and dialog pushes",
 	await dialogPushed;
 	expect(lines).toContainEqual({ queue: [{ requestId: ID, text: "hi", queue: "steering" }], liveSteered: 0 });
 	expect(lines.find(line => line.id === ID)).toMatchObject({ outcome: "accepted" });
-	expect(lines).toContainEqual({ dialogs: s.omp.dialogs });
+	expect(lines).toContainEqual({ dialogs: [{ ...s.omp.dialogs[0], approvalWire: 1 }] });
 });
 
 test("live children keep exact call identity and close only from lifecycle, then clear on session publication", async () => {

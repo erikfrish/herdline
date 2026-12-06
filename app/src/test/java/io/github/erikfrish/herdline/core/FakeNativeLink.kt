@@ -27,6 +27,7 @@ internal open class FakeNativeLink : NativeLink {
     override fun composerSteerEnter(session: Long, targetJson: String, receipt: String, viewportJson: String?) = "{}"
     override fun composerSteerCancel(targetJson: String) {}
     override fun transcript(session: Long, requestJson: String) = "{}"
+    override fun transcriptWatch(session: Long, requestJson: String, since: Long, waitMs: Long) = """{"rev":$since,"push":false}"""
     override fun tspPoll(session: Long, pane: String, since: Long, waitMs: Long) = "{}"
     override fun tspSend(session: Long, pane: String, messageJson: String) = false
     override fun tspClose(session: Long, pane: String) {}

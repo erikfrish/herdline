@@ -83,6 +83,7 @@ fn steer_request() -> SteerRequest {
         instance: Some(instance()),
         text: "also this".into(),
         viewport: None,
+        chat: false,
         attachments: Vec::new(),
     }
 }
@@ -105,6 +106,7 @@ fn staged() -> Staged {
         agent: Some("omp".into()),
         instance: instance(),
         text: "also this".into(),
+        chat: false,
     }
 }
 
