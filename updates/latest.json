@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10241,
-    "versionName": "0.6.187",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.187/herdline-0.6.187.apk",
-    "sha256": "90516d4df8ff37222c4fe16a535f88e8a8a88feac6ba7e82a331aae2f6733b22",
-    "size": 30452094,
+    "versionCode": 10242,
+    "versionName": "0.6.188",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.188/herdline-0.6.188.apk",
+    "sha256": "07562fd553fac959a6d516342516c3be38054a27d9c13a15429a099339f98902",
+    "size": 30554398,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against a sandboxed and the owner's idle Tern daemon, a sandboxed herdr-core and a mock agent; no live-host QA of the owner's sessions"
+      "reason": "Emulator-checked against a sandboxed herdr-core and a mock agent; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- Native omp (an omp drawing its own UI in Tern, or herdr-core's omp-native tab) opens as Chat only: no more empty Terminal view showing just \"omp\".\n- New tab → omp on a Tern host starts native omp; on herdr-core \"omp\" is the native one and \"omp (terminal)\" the classic one.\n- Each host in the side panel can have its own view: open the host's ⋮ menu → View. Hosts without their own view follow the default.",
-      "zh": "- 原生 omp（在 Tern 中自行绘制界面的 omp，或 herdr-core 的 omp-native 标签页）只以聊天方式打开，不再出现只显示“omp”的空终端视图。\n- 在 Tern 主机上新建标签页 → omp 会启动原生 omp；在 herdr-core 上“omp”为原生版本，“omp (terminal)”为经典版本。\n- 侧边栏中的每台主机都可以有自己的视图：打开主机的 ⋮ 菜单 → 视图。没有单独视图的主机沿用默认视图。"
+      "en": "- Chat sends are instant: your message appears at once, the field clears and the keyboard stays; it then shows Sent, or Not sent with Retry and Edit.\n- Smoother Chat while a reply streams; questions, approvals and tool rows animate in.\n- Hosts keep the order you set: drag a card (or its handle), or use Move up / Move down in its menu.\n- Claude: an approval on one pane is no longer held because the phone watches another (reinstall the Claude hook).\n- More reliable SSH: hung commands free their session, Stop and answers never wait behind a slow command, Tern disconnects cleanly.\n- Long messages with many quotes reach OpenCode, Kilo and Codex whole.\n- Herdr's config.toml is written safely and never over your own edit.\n- Typing is never half-delivered when the link is busy; the terminal tells you once.\n- Start Tern works behind a password hop; Try again retries the start.\n- Fixes for the drawer edge drag, omp full-screen modes after a reattach, and a crash on a broken event stream.",
+      "zh": "- 聊天发送即时生效:消息立即出现,输入框清空,键盘保留;随后显示\"已发送\",或\"未发送\"并可重试、编辑。\n- 回复流式输出时聊天更流畅;提问、审批和工具行带有动画。\n- 主机按你设定的顺序排列:拖动卡片(或其手柄),或在菜单中选择上移 / 下移。\n- Claude:手机查看一个窗格时,其他窗格的审批不再被扣留(请重新安装 Claude 钩子)。\n- SSH 更可靠:卡住的命令会释放会话,停止和回答不再等待慢命令,Tern 断开更干净。\n- 含大量引号的长消息可完整送达 OpenCode、Kilo 和 Codex。\n- Herdr 的 config.toml 安全写入,绝不覆盖你自己的修改。\n- 连接繁忙时输入不会只送达一半;终端只提示一次。\n- 需要密码跳转时也能启动 Tern;\"重试\"会重新启动。\n- 修复侧边栏边缘拖动、重新连接后 omp 全屏模式,以及事件流损坏导致的崩溃。"
     }
   }
 }
