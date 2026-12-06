@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10242,
-    "versionName": "0.6.188",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.188/herdline-0.6.188.apk",
-    "sha256": "07562fd553fac959a6d516342516c3be38054a27d9c13a15429a099339f98902",
-    "size": 30554398,
+    "versionCode": 10243,
+    "versionName": "0.6.189",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.189/herdline-0.6.189.apk",
+    "sha256": "f0c84b422f5d2533bbc783c839fbd883aa32cb4033b35330da80023de746c834",
+    "size": 30673866,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Chat sends are instant: your message appears at once, the field clears and the keyboard stays; it then shows Sent, or Not sent with Retry and Edit.\n- Smoother Chat while a reply streams; questions, approvals and tool rows animate in.\n- Hosts keep the order you set: drag a card (or its handle), or use Move up / Move down in its menu.\n- Claude: an approval on one pane is no longer held because the phone watches another (reinstall the Claude hook).\n- More reliable SSH: hung commands free their session, Stop and answers never wait behind a slow command, Tern disconnects cleanly.\n- Long messages with many quotes reach OpenCode, Kilo and Codex whole.\n- Herdr's config.toml is written safely and never over your own edit.\n- Typing is never half-delivered when the link is busy; the terminal tells you once.\n- Start Tern works behind a password hop; Try again retries the start.\n- Fixes for the drawer edge drag, omp full-screen modes after a reattach, and a crash on a broken event stream.",
-      "zh": "- 聊天发送即时生效:消息立即出现,输入框清空,键盘保留;随后显示\"已发送\",或\"未发送\"并可重试、编辑。\n- 回复流式输出时聊天更流畅;提问、审批和工具行带有动画。\n- 主机按你设定的顺序排列:拖动卡片(或其手柄),或在菜单中选择上移 / 下移。\n- Claude:手机查看一个窗格时,其他窗格的审批不再被扣留(请重新安装 Claude 钩子)。\n- SSH 更可靠:卡住的命令会释放会话,停止和回答不再等待慢命令,Tern 断开更干净。\n- 含大量引号的长消息可完整送达 OpenCode、Kilo 和 Codex。\n- Herdr 的 config.toml 安全写入,绝不覆盖你自己的修改。\n- 连接繁忙时输入不会只送达一半;终端只提示一次。\n- 需要密码跳转时也能启动 Tern;\"重试\"会重新启动。\n- 修复侧边栏边缘拖动、重新连接后 omp 全屏模式,以及事件流损坏导致的崩溃。"
+      "en": "- Chat is live: replies, tool rows and questions arrive in about 0.2 s instead of up to 4 s.\n- Steer works when omp's turn has ended but a background job keeps the pane busy; without the Chat hook, one line says why and offers Restart.\n- Each session keeps its own draft; no more \"Draft for … Open\" in other chats.\n- Approve or deny omp's tool approvals right in Chat; Stop while an approval waits denies it and ends the turn.\n- A stopped turn says \"Stopped\"; provider errors say \"Failed\", with retries folded into one line.\n- Background-job notices show as readable Notice rows.\n- Much lighter on battery: no redraws while idle and ~0% CPU in the background.\n- Faster start; Back on a session goes to Hosts.\n- New icon and a splash that matches the app.",
+      "zh": "- 聊天实时更新:回复、工具行和提问约 0.2 秒到达,而不是最多 4 秒。\n- 当 omp 的回合已结束但后台任务让窗格保持忙碌时,Steer 也能使用;未安装聊天钩子时,只显示一行原因并提供\"重启\"。\n- 每个会话保留自己的草稿;其他聊天中不再出现\"Draft for … Open\"。\n- 直接在聊天中批准或拒绝 omp 的工具审批;审批等待时按停止会拒绝它并结束回合。\n- 被停止的回合显示\"已停止\";提供方错误显示\"失败\",重试合并为一行。\n- 后台任务通知显示为可读的\"通知\"行。\n- 更省电:空闲时不再重绘,后台 CPU 约为 0%。\n- 启动更快;在会话中按返回会回到主机列表。\n- 新图标,启动画面与应用一致。"
     }
   }
 }
