@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10248,
-    "versionName": "0.6.194",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.194/herdline-0.6.194.apk",
-    "sha256": "8e72c77c8fdbccb0e05c50d82dcbac76d2ed3ccf09d691934e2571c331880d28",
-    "size": 31236394,
+    "versionCode": 10249,
+    "versionName": "0.6.195",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.195/herdline-0.6.195.apk",
+    "sha256": "5b49c82f8495abd040f9b7d4747c00ef41f816fee6899c92f230f4987e9d3306",
+    "size": 31245518,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Steadier host side: large pastes over Tern arrive whole, Tern capture can't be spoofed by screen text, BSD-style hosts work with Chat.\n- Start Tern explains why it can't start instead of guessing a socket path; agent start refusals name the reason.\n- Old attachments are cleaned up on every connect; uploads stop with their connection.\n- Login-shell banners no longer break restarts.\n- Internal cleanup of the session screen; a cancelled agent start no longer leaves typing locked.",
-      "zh": "- 主机端更稳定:通过 Tern 的大段粘贴完整送达,屏幕文字无法伪造 Tern 捕获,BSD 风格的主机也能使用聊天。\n- \"启动 Tern\"无法启动时会说明原因,而不是猜测套接字路径;代理启动被拒绝时会给出原因。\n- 每次连接时清理旧附件;上传随其连接一同停止。\n- 登录 shell 的欢迎信息不再导致重启失败。\n- 会话界面内部整理;取消代理启动后不再锁定输入。"
+      "en": "- One shared core for Herdr, herdr-core and Tern: fixes now land on all three at once.\n- Classic Herdr: typing is never half-delivered when the link is busy.\n- Restart checks for unsent text in the agent's box first on every host type.\n- When Herdline changes Herdr's config.toml it now says so, with Undo; \"Leave Herdr's config alone\" shows the lines to add instead.",
+      "zh": "- Herdr、herdr-core 和 Tern 共用同一核心:修复会同时作用于三者。\n- 经典 Herdr:连接繁忙时输入不会只送达一半。\n- 在所有主机类型上,重启前都会先检查代理输入框中未发送的文本。\n- Herdline 修改 Herdr 的 config.toml 时会提示并提供\"撤销\";\"不修改 Herdr 配置\"会改为显示需要添加的行。"
     }
   }
 }
