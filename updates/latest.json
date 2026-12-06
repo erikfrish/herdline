@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10249,
-    "versionName": "0.6.195",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.195/herdline-0.6.195.apk",
-    "sha256": "5b49c82f8495abd040f9b7d4747c00ef41f816fee6899c92f230f4987e9d3306",
-    "size": 31245518,
+    "versionCode": 10250,
+    "versionName": "0.6.196",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.196/herdline-0.6.196.apk",
+    "sha256": "a4cabdb5198ab22f6de71b195155398c822a85f78325cba2bddbe4d6a27adf42",
+    "size": 31273838,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- One shared core for Herdr, herdr-core and Tern: fixes now land on all three at once.\n- Classic Herdr: typing is never half-delivered when the link is busy.\n- Restart checks for unsent text in the agent's box first on every host type.\n- When Herdline changes Herdr's config.toml it now says so, with Undo; \"Leave Herdr's config alone\" shows the lines to add instead.",
-      "zh": "- Herdr、herdr-core 和 Tern 共用同一核心:修复会同时作用于三者。\n- 经典 Herdr:连接繁忙时输入不会只送达一半。\n- 在所有主机类型上,重启前都会先检查代理输入框中未发送的文本。\n- Herdline 修改 Herdr 的 config.toml 时会提示并提供\"撤销\";\"不修改 Herdr 配置\"会改为显示需要添加的行。"
+      "en": "- Restart OMP for Chat now installs the current hook first and resumes the same session with it, on classic Herdr too; it can no longer loop.\n- Terminal: capitals and shifted symbols from hardware keyboards are no longer dropped.\n- Fixed a crash when switching away from a focused terminal.\n- The config.toml notice shows even when Herdline edits it on start-up; the \"lines to add\" notice goes away once you add them.\n- Classic Herdr: tabs you named keep their name; a draft typed before Herdr knew the session no longer stays held.",
+      "zh": "- 为 Chat 重启 OMP 现在会先安装当前钩子,并带着它恢复同一会话,经典 Herdr 也是如此;不会再陷入循环。\n- 终端:硬件键盘输入的大写字母和需要 Shift 的符号不再丢失。\n- 修复了从聚焦的终端切走时的崩溃。\n- Herdline 在启动时修改 config.toml 也会提示;添加所需行后,\"需要添加的行\"提示会消失。\n- 经典 Herdr:你命名的标签页保留名称;在 Herdr 识别会话前输入的草稿不再被挂起。"
     }
   }
 }
