@@ -1,5 +1,6 @@
 package io.github.erikfrish.herdline.data
 
+import io.github.erikfrish.herdline.core.AttachmentKind
 import io.github.erikfrish.herdline.core.TranscriptIdentity
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -265,5 +266,24 @@ class DraftsTest {
         assertNull(forAlice.afterRestart("boot-1", "omp", alice, alice))
         val inFlight = forAlice.copy(sent = SentRecord("fix the build", "r1", true, SentState.Uncertain, 1L))
         assertNull(inFlight.afterRestart("boot-1", "omp", alice, back))
+    }
+
+    @Test
+    fun aSendNotConfirmedDeliveredOutlivesTheProcessWithItsDraft() {
+        // The editor emptied into the bubble; the process dies before any answer.
+        val store = DraftStore(MemoryPrefs())
+        val key = DraftKey("n", "s", "w1:p1")
+        val photo = DraftAttachment("a1", "content://x/1", AttachmentKind.IMAGE, "qa-photo.png", 10)
+        val onItsWay = PendingSend("r1", "fix the build", listOf(photo), 7, PendingState.Sending)
+        store.put(key, Draft().withPending(onItsWay))
+        // Only a pending send left: the draft is kept, not dropped as empty.
+        val back = store.get(key)!!
+        // Read back after the process went, its answer can never come here: not confirmed.
+        assertEquals(listOf(onItsWay.copy(state = PendingState.Unconfirmed)), back.pending)
+        // A failed one stays failed; one the history showed leaves.
+        assertEquals(PendingState.Failed, back.pendingAt("r1", PendingState.Failed).pending.single().state)
+        assertEquals(emptyList<PendingSend>(), back.withoutPending(listOf("r1")).pending)
+        store.put(key, back.withoutPending(listOf("r1")))
+        assertNull(store.get(key))
     }
 }

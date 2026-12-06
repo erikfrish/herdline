@@ -39,6 +39,7 @@ import io.github.erikfrish.herdline.ui.components.NOTICE_LINES
 import io.github.erikfrish.herdline.ui.components.NOTICE_PAD_TOP
 import io.github.erikfrish.herdline.ui.components.NOTICE_PAD_UNDER_ACTIONS
 import kotlin.math.ceil
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 
 /**
@@ -645,6 +646,65 @@ internal fun insertBlockRes(block: InsertBlock): Int = when (block) {
 }
 
 /**
+ * The refusal code a delivery under [binding] meets before anything is sent: the same rule a fresh
+ * Send follows (a replaced agent, a daemon restart, an unread instance); null where it is bound.
+ */
+internal fun bindingRefusal(binding: Binding): String? = when (binding) {
+    Binding.Bound -> null
+    Binding.Offline -> "not_connected"
+    Binding.BootChanged -> "boot_changed"
+    Binding.AgentChanged -> "agent_changed"
+    Binding.AgentRestarted -> "agent_restarted"
+    Binding.InstanceUnknown -> "instance_unknown"
+}
+
+/** What a Retry tap does once the pane's agent was read anew. */
+internal enum class RetryRoute {
+    /** Bound to the instance the pane runs: it goes. */
+    Send,
+
+    /** The same session, resumed by a new process: bound to it without a question, then it goes. */
+    Rebind,
+
+    /** Another session runs in the pane: one action binds to it and sends, in the same tap. */
+    AskNewSession,
+
+    /** Nothing it could go to now: the reason is said, nothing goes. */
+    Refuse,
+}
+
+/**
+ * The route of a Retry under [binding], for a draft written for [bound] while the pane now runs
+ * [now]: a restart or resume of that very chat (same agent, same session file) is no question.
+ */
+internal fun retryRoute(binding: Binding, bound: io.github.erikfrish.herdline.core.TranscriptIdentity?, now: io.github.erikfrish.herdline.core.TranscriptIdentity?): RetryRoute = when {
+    binding == Binding.Bound -> RetryRoute.Send
+    binding != Binding.AgentRestarted || now == null -> RetryRoute.Refuse
+    bound != null && bound.agent.equals(now.agent, ignoreCase = true) && bound.path == now.path -> RetryRoute.Rebind
+    else -> RetryRoute.AskNewSession
+}
+
+/**
+ * This draft's pending send [id] once its answer took [step]: gone once the agent took it (Sent, or
+ * shown in its queue) or it went into the pane instead; kept as failed, or as unconfirmed, until the
+ * history shows it or the user takes it back.
+ */
+internal fun io.github.erikfrish.herdline.data.Draft.pendingAfter(id: String, step: BubbleStep): io.github.erikfrish.herdline.data.Draft = when (step) {
+    BubbleStep.Sent, BubbleStep.Unsend, BubbleStep.TypeIn -> withoutPending(listOf(id))
+    BubbleStep.Failed, BubbleStep.FailedNoRetry -> pendingAt(id, io.github.erikfrish.herdline.data.PendingState.Failed)
+    BubbleStep.Doubt -> pendingAt(id, io.github.erikfrish.herdline.data.PendingState.Unconfirmed)
+}
+
+/**
+ * [call]'s answer, or [late] once [deadlineMs] passed with none. [call] runs in this scope, not the
+ * caller's, so the caller goes on at the deadline; an answer after it is dropped.
+ */
+internal suspend fun <T> kotlinx.coroutines.CoroutineScope.answeredWithin(deadlineMs: Long, late: T, call: suspend () -> T): T {
+    val answer = async { call() }
+    return kotlinx.coroutines.withTimeoutOrNull(deadlineMs) { answer.await() } ?: late
+}
+
+/**
  * Which precheck refusal the notice slot shows, fed every recomposition with
  * the current refusal code (null when Send may go) and a monotonic clock.
  * The precheck runs on every frame and can refuse, or change its code, for a
@@ -720,6 +780,8 @@ private const val HANDED_NOTICE_MS = 60_000L
 internal const val PRECHECK_SETTLE_MS = 700L
 internal const val INSTANCE_POLL_MS = 5_000L
 internal const val INSTANCE_SETTLE_MS = 1_500L
+/** How long an endpoint send may go unanswered before it is uncertain (Check asks OMP); never longer. */
+internal const val SEND_DEADLINE_MS = 15_000L
 /** How long an InPane send (P1) is watched for its turn in the history, from the receipt. */
 private const val PTY_TURN_WATCH_MS = 20_000L
 private const val PTY_TURN_POLL_MS = 1_000L

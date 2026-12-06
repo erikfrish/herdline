@@ -475,11 +475,13 @@ fun SessionScreen(
     // the last screen; the recovery from one whose strip was shown says
     // "Reconnected" once, and a new loss takes that back.
     var reconnected by remember { mutableStateOf<Job?>(null) }
+    // Chat says the loss in its own run line, gone the moment the link is back (B4): no "Reconnected" over its reply.
+    val chatOnScreen = remember { mutableStateOf(false) }
     var outage by rememberOutage(
         live = entered && state is Connection.State.Connected,
         onDrop = { reconnected?.cancel() },
         onReconnected = {
-            reconnected = scope.launch { snackbar.showSnackbar(context.getString(R.string.session_reconnected)) }
+            if (!chatOnScreen.value) reconnected = scope.launch { snackbar.showSnackbar(context.getString(R.string.session_reconnected)) }
         },
     )
     // A loss of a live screen: the strip, not the card, which keeps the states that need a decision.
@@ -509,8 +511,10 @@ fun SessionScreen(
     }
     // Each pane read here keeps its own Chat scroll anchor and follow state (CT-1 §3).
     val chatState = rememberSaveableStateHolder()
-    // ...and its own loaded transcript, for this connection and daemon boot (C9: a new boot may reuse pane ids).
-    val chatMemory = remember(connection) { ChatMemories() }.at(view?.boot)
+    // ...and its own loaded transcript and sends on their way, for this host and daemon boot (C9: a new boot may
+    // reuse pane ids). A reconnect to the same boot keeps them: the history stays, read on from where it was,
+    // and a send still on its way keeps its bubble through the outage (B4).
+    val chatMemory = remember(node.id, node.session) { ChatMemories() }.at(view?.boot)
     val closed = readingClosed(reading, view)
     // The agent session the host confirmed in each pane read or shown here, with the run it was read in
     // (ModeChoice.session). Absent: none confirmed now, which keeps a pane's choice (staleChoices).
@@ -608,6 +612,7 @@ fun SessionScreen(
     val retained = presented?.takeIf { saved -> !ready && (view == null || modeRun(saved.view.boot) == modeRun(view?.boot) &&
         view?.panes?.any { pane -> pane.id == saved.pane } == true && (entry == null || entry.id == saved.pane)) }
     val chatMode = retained?.chat ?: if (closed) presented?.chat == true else ready && chatWanted
+    SideEffect { chatOnScreen.value = chatMode }
     // How this session looked when it last settled (TargetStore.looked): the header, mode switch and key row are
     // drawn from the first frame of a launch or a reconnect from it, so nothing is revealed once the link is up.
     val look = checkpoint?.takeIf { it.title != null && (focusPane == null || focusPane == it.pane) }.takeIf { !ready && retained == null }
@@ -1647,7 +1652,19 @@ fun SessionScreen(
                         val stripSince = outage.since
                         val stripLost = state as? Connection.State.Disconnected
                         val restoring = !ready && (state is Connection.State.Connecting || state is Connection.State.Connected)
-                        val stripShown = stripSince != null && outage.strip && (stripLost != null || restoring)
+                        // B4: a restore shows the strip only once it has itself outlasted a blip, or when the strip
+                        // already showed in this outage: a link back within it never flashes the strip on its way in.
+                        var restoringLong by remember { mutableStateOf(false) }
+                        LaunchedEffect(restoring) {
+                            restoringLong = false
+                            if (restoring) {
+                                delay(OUTAGE_SHOW_AFTER_MS)
+                                restoringLong = true
+                            }
+                        }
+                        var stripUp by remember(stripSince) { mutableStateOf(false) }
+                        val stripShown = stripSince != null && outage.strip && (stripLost != null || restoring && (restoringLong || stripUp))
+                        SideEffect { if (stripShown) stripUp = true }
                         val stripNow = if (stripShown && stripSince != null) {
                             OutageWords(
                                 title = if (stripLost != null) {

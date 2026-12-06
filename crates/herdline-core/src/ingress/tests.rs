@@ -529,8 +529,24 @@ fn exchange(host: &Host, endpoint: &Endpoint, line: &str) -> Exchange {
 
 fn claimed_exchange(host: &Host, endpoint: &Endpoint, line: &str, claim: Option<&str>) -> Exchange {
     let exec = Exec::local(host.env());
-    super::exchange(&exec, endpoint, line, ID, claim)
+    super::exchange(&exec, endpoint, line, ID, claim, Wait::Long)
         .unwrap_or_else(|error| panic!("exchange ran: {error}"))
+}
+
+#[test]
+fn a_read_of_a_stuck_endpoint_gives_up_soon_and_frees_its_slot() {
+    // An OMP that takes the connection and never answers (stopped): a poll must not hold an
+    // exec slot for the send's long wait, or a send behind it never leaves.
+    let host = Host::new();
+    let (endpoint, _server) = served(&host, |_, _| thread::sleep(Duration::from_secs(30)));
+    let exec = Exec::local(host.env());
+    let line = json!({"v": 1, "id": ID, "op": "status"}).to_string();
+    let started = Instant::now();
+    let answer = super::exchange(&exec, &endpoint, &line, ID, None, Wait::of(Op::State))
+        .unwrap_or_else(|error| panic!("exchange ran: {error}"));
+    assert_eq!(answer, Exchange::NoAnswer);
+    assert!(started.elapsed() < Duration::from_secs(u64::from(READ_IDLE) + 4));
+    assert_eq!(Wait::of(Op::Send), Wait::Long);
 }
 
 #[test]
@@ -1549,7 +1565,7 @@ fn a_line_over_one_arguments_cap_reaches_the_socket_through_stdin() {
         writeln!(stream, r#"{{"id":"{ID}","outcome":"accepted"}}"#)
             .unwrap_or_else(|error| panic!("answer: {error}"));
     });
-    let script = sh(&exchange_script(&endpoint, ID));
+    let script = sh(&exchange_script(&endpoint, ID, Wait::Long));
     assert!(script.len() < 4096, "the line is never part of the command");
     let answer = exchange(&host, &endpoint, &big);
     server.join().unwrap_or_else(|_| panic!("server"));

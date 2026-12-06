@@ -316,6 +316,10 @@ internal fun Editor(
     // The steer's link and the pane's frames: its Enter is asked again on each new frame while the pane catches up.
     LaunchedEffect(controller.steerEpoch) { controller.onEpoch() }
     LaunchedEffect(frame) { controller.onFrame() }
+    // The draft's unconfirmed sends and Chat's bubbles stay one: shown again in a new memory, gone from the
+    // draft once their bubble went (the history showed it, or the user took it back or let it go).
+    val pendingBubbles = outbox?.takeIf { reading }?.of(key.pane)?.outbox
+    LaunchedEffect(outbox, pendingBubbles?.size) { controller.syncPending() }
     val keyboard = LocalSoftwareKeyboardController.current
 
     // In Chat the endpoint and its queue are read at the instance poll's
@@ -375,9 +379,10 @@ internal fun Editor(
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { controller.attach(it) }
 
     // The draft's target title, for the placeholder, the field's hint and the notices: its tab, as the header says it.
-    // The displayed destination can outlive its transport, but never grants it permission.
-    val titleWhere = presentation?.paneWhere(key.pane) ?: ""
-    val draftTitle = presentation?.composerTitle(key.pane) ?: ""
+    // The displayed destination can outlive its transport, but never grants it permission. Worked out once per
+    // view, not per keystroke: across every tab of a big session it costs more than the keystroke itself (F-B9).
+    val titleWhere = remember(presentation, key.pane) { presentation?.paneWhere(key.pane) ?: "" }
+    val draftTitle = remember(presentation, key.pane) { presentation?.composerTitle(key.pane) ?: "" }
     // The "Draft for …" strip names the destination in Herdr's own terms
     // ("workspace › tab"), never the agent's task title, which changes as
     // the agent works (lab.3 D2).
@@ -486,7 +491,11 @@ internal fun Editor(
     // which may already be in its pane, only after a confirmation (R5); onto a
     // held tab, refused in words, not by a missing button (R6).
     val sourceUnlocked = draft.sent?.state == SentState.Unlocked
-    val moveOffer = moveHereOffer(busy, viewed?.let { store.get(key.copy(pane = it)) }, sourceUnlocked)
+    // Only another pane's draft is read, from disk, once per pane shown, never on each keystroke (F-B9);
+    // the move itself reads it again when tapped.
+    val moveTarget = viewed?.takeIf { it != key.pane }
+    val targetDraft = remember(moveTarget, busy) { moveTarget?.let { store.get(key.copy(pane = it)) } }
+    val moveOffer = moveHereOffer(busy, targetDraft, sourceUnlocked)
     val moveHereAction = when (moveOffer) {
         MoveHereOffer.Offered -> NoticeAction(stringResource(R.string.composer_move_here), tag = "composer:move_here") {
             viewed?.let { controller.moveHere(it) }
@@ -574,9 +583,12 @@ internal fun Editor(
             stringResource(R.string.composer_agent_changed, check?.agent ?: stringResource(R.string.composer_plain_terminal), draft.agent ?: stringResource(R.string.composer_plain_terminal)),
             rebind,
         )
+        // A Retry held for another session in the pane: one tap binds to it and sends.
         ComposerNotice.AgentRestarted -> Notice(
-            stringResource(R.string.composer_agent_restarted, check?.agent ?: draft.agent ?: ""),
-            rebind,
+            stringResource(if (controller.retryHeld != null) R.string.composer_new_session else R.string.composer_agent_restarted, check?.agent ?: draft.agent ?: ""),
+            controller.retryHeld?.let {
+                NoticeAction(stringResource(R.string.composer_send_new_session), tag = "composer:send_new_session", primary = true) { controller.sendToNewSession() }
+            } ?: rebind,
         )
         // Written before this pane's session was read; Rebind binds it to the one read now.
         ComposerNotice.InstanceUnknown -> Notice(

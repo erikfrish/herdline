@@ -52,3 +52,10 @@ internal fun noticeLine(notice: Notice?): NoticeLine? {
     val actions = listOfNotNull(notice.first, notice.second)
     return NoticeLine(notice.text, actions.firstOrNull(), actions.drop(1), notice.warning)
 }
+
+/**
+ * Whether the field draws its caret: not under an open card, and only while something can type
+ * into it, the on-screen keyboard or a hardware one. A hidden caret also stops its blink.
+ */
+internal fun caretShown(cardOpen: Boolean, imeVisible: Boolean, hardKeyboard: Boolean): Boolean =
+    !cardOpen && (imeVisible || hardKeyboard)

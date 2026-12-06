@@ -51,6 +51,9 @@
     <string name="composer_restarted">%1$s was restarted. Draft not sent.</string>
     <string name="composer_agent_changed">The pane now runs %1$s; this draft was written for %2$s.</string>
     <string name="composer_agent_restarted">%1$s restarted in this pane. Draft not sent.</string>
+    <!-- A Retry held: the pane's agent now runs another chat session than the message was written for. -->
+    <string name="composer_new_session">%1$s in this pane is a new session now. Not sent.</string>
+    <string name="composer_send_new_session">Send to the new session</string>
     <string name="composer_instance_unknown">Can\'t confirm this is the same agent session. Draft held.</string>
     <string name="composer_plain_terminal">a plain terminal</string>
     <string name="composer_draft_for">Draft for %1$s</string>

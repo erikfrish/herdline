@@ -72,3 +72,19 @@ internal fun runStart(kept: Long?, status: AgentStatus, sawIdle: Boolean, items:
     sawIdle -> now
     else -> items.lastOrNull { it is ChatItem.User && it.steer == null }?.timestamp?.coerceAtMost(now)
 }
+
+/**
+ * What Chat saw of the link for one pane (B4): the agent's status the last time the link was live, and
+ * since when it has been down. A run that was on screen when the link went stays one calm line,
+ * "Reconnecting" with the time since ([reconnecting]), until the link is back; then it is gone at once.
+ */
+internal data class LinkWatch(val liveStatus: AgentStatus? = null, val lostAt: Long? = null) {
+    fun observe(live: Boolean, status: AgentStatus, now: Long): LinkWatch = when {
+        live -> LinkWatch(status, null)
+        lostAt == null && liveStatus != null -> copy(lostAt = now)
+        else -> this
+    }
+
+    /** When the link went under a running or blocked agent; null while live, or when no run was shown. */
+    val reconnecting: Long? get() = lostAt?.takeIf { liveStatus == AgentStatus.Working || liveStatus == AgentStatus.Blocked }
+}

@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -363,12 +364,18 @@ internal fun ComposerBand(
         if (!fit.twoRow) plus()
         // The field's inner width, which the To-line is fitted to by display columns (U1-1).
         var fieldPx by remember { mutableIntStateOf(0) }
+        // No keyboard to type with, no caret: an unspecified brush also stops its blink and every
+        // frame it costs (a transparent one still blinks unseen).
+        val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+        val hardKeyboard = configuration.hardKeyboardHidden == android.content.res.Configuration.HARDKEYBOARDHIDDEN_NO
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        val imeShown = androidx.compose.foundation.layout.WindowInsets.isImeVisible
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
             readOnly = readOnly,
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-            cursorBrush = SolidColor(if (cardOpen) Color.Transparent else accent),
+            cursorBrush = SolidColor(if (caretShown(cardOpen, imeShown, hardKeyboard)) accent else Color.Unspecified),
             // Enter writes a newline here; only the buttons deliver.
             keyboardOptions = KeyboardOptions(
                 capitalization = KeyboardCapitalization.Sentences,

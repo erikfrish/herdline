@@ -53,4 +53,37 @@ class WorkingTrailTest {
         // Never shown working here: nothing to keep.
         assertFalse(workingTrails(AgentStatus.Idle, null, asked, expired = false))
     }
+
+    @Test
+    fun `a failed attempt waits unshown while OMP may still retry it`() {
+        // Working, or ended but not yet settled: the retry's back-off is still the run.
+        assertTrue(failureHeld("f1", running = true, settled = null))
+        assertTrue(failureHeld("f1", running = false, settled = null))
+        // Ended and stayed ended: the failure says how the run ended.
+        assertFalse(failureHeld("f1", running = false, settled = "f1"))
+        // A newer failure is held again; no failure holds nothing.
+        assertTrue(failureHeld("f2", running = false, settled = "f1"))
+        assertFalse(failureHeld(null, running = true, settled = null))
+    }
+
+    @Test
+    fun `the run clock keeps counting across OMP's retries of the same run`() {
+        val failed = asked + ChatItem.Marker("f1", MarkerKind.Failed, "529")
+        // The run started at 10 s.
+        val (start, turn) = runClock(null, null, AgentStatus.Working, sawIdle = true, asked, now = 10_000L)
+        assertEquals(10_000L to "u", start to turn)
+        // The attempt failed and the back-off reads idle: the clock waits for the retry.
+        val (held, heldTurn) = runClock(start, turn, AgentStatus.Idle, sawIdle = true, failed, now = 40_000L)
+        assertEquals(10_000L to "u", held to heldTurn)
+        // The retry runs: the same clock, not 0:00.
+        assertEquals(10_000L to "u", runClock(held, heldTurn, AgentStatus.Working, sawIdle = true, failed, now = 42_000L))
+        // A steer in the run is still that run.
+        val steered = failed + ChatItem.User("s", "also this", steer = io.github.erikfrish.herdline.core.TranscriptSteer.Steering)
+        assertEquals(10_000L to "u", runClock(held, heldTurn, AgentStatus.Working, sawIdle = true, steered, now = 43_000L))
+        // A new prompt is a new run with its own clock.
+        val next = failed + ChatItem.User("u2", "again")
+        assertEquals(50_000L to "u2", runClock(held, heldTurn, AgentStatus.Working, sawIdle = true, next, now = 50_000L))
+        // A run that ended without a failure keeps no clock.
+        assertEquals(null to null, runClock(start, turn, AgentStatus.Idle, sawIdle = true, asked, now = 60_000L))
+    }
 }

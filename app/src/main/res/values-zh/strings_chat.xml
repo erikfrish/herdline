@@ -62,12 +62,14 @@
     <string name="chat_outgoing_failed">未发送</string>
     <string name="chat_outgoing_retry">重试</string>
     <string name="chat_outgoing_edit">编辑</string>
+    <string name="chat_outgoing_discard">丢弃</string>
     <string name="chat_select_text">选择文字</string>
     <string name="chat_select_done">完成选择</string>
     <string name="chat_context_meter">%1$s · %2$s</string>
     <string name="chat_copy">复制</string>
     <string name="chat_truncated">已为聊天缩短；完整内容在终端中</string>
     <string name="chat_working">工作中</string>
+    <string name="chat_reconnecting">正在重新连接 · 代理仍在主机上运行</string>
     <string name="chat_working_on">工作中 · %1$s</string>
     <string name="chat_children">它启动的会话：%1$d</string>
     <string name="chat_children_more">它启动的会话：超过 %1$d 个</string>
@@ -111,7 +113,6 @@
     <string name="chat_footer_tokens">最近回复的令牌数 — 输入：%1$d · 输出：%2$d · 总计：%3$d</string>
     <string name="tsp_effort_description">思考强度：%1$s。点按切换。</string>
     <string name="chat_tool_waiting">等待中</string>
-    <string name="chat_waiting_approval">等待批准</string>
     <string name="chat_stop_run">停止当前运行</string>
     <string name="chat_waiting_answer">等待你的回答</string>
 </resources>

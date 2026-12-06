@@ -40,6 +40,8 @@ import io.github.erikfrish.herdline.data.DraftKey
 import io.github.erikfrish.herdline.data.DraftStore
 import io.github.erikfrish.herdline.data.InstanceRead
 import io.github.erikfrish.herdline.data.MAX_ATTACHMENTS
+import io.github.erikfrish.herdline.data.PendingSend
+import io.github.erikfrish.herdline.data.PendingState
 import io.github.erikfrish.herdline.data.SentRecord
 import io.github.erikfrish.herdline.data.SentState
 import io.github.erikfrish.herdline.data.attachmentsState
@@ -568,7 +570,7 @@ internal class ComposerController(
         sending = true
         now.onDeliveryStart()
         val outbox = now.outbox?.takeIf { now.reading }
-        val posted = outbox?.post(key.pane, text, files)
+        val posted = outbox?.post(key.pane, text, files, record = id)
         // The bubble holds the send now: the editor empties at once and stays the user's.
         val left = if (posted != null && again == null) {
             value = TextFieldValue("")
@@ -582,12 +584,18 @@ internal class ComposerController(
         // The text and files this request carries are kept by its id with it: a
         // withdrawal restores exactly them, never the queue's display text (QA m43 C3).
         val historyEnd = outbox?.of(key.pane)?.history?.end
-        save(left.copy(sent = SentRecord(text, ingressReceipt(id), true, SentState.Queued, System.currentTimeMillis())).queuedWith(id, text, files, after = historyEnd))
+        val record = SentRecord(text, ingressReceipt(id), true, SentState.Queued, System.currentTimeMillis())
+        // Its bubble is kept with the draft until it is confirmed delivered: a reconnect, a restart
+        // or a dead process shows it again (syncPending), never loses it.
+        val queuedNow = left.copy(sent = record).queuedWith(id, text, files, after = historyEnd)
+        save(if (posted != null) queuedNow.withPending(PendingSend(id, text, files, posted.at, PendingState.Sending)) else queuedNow)
         // On disk the text stays in the editor until the answer: a restart before it reads back held there, as before the tap.
         val ahead = if (posted != null && again == null) draft.copy(text = text, selectionStart = text.length, selectionEnd = text.length, attachments = draft.attachments + files) else draft
         scope.launch {
             val outcome = afterWriteAhead({ withContext(Dispatchers.IO) { store.writeAhead(key, ahead) } }, IngressSend.Refused(WRITE_AHEAD_FAILED)) {
-                via.ingressSend(target, id, text, staged, deliverAs)
+                // Never an endless "Sending…": past the deadline the request may still have gone, so it
+                // is uncertain, with its id for Check; a late answer changes nothing it said.
+                scope.answeredWithin(SEND_DEADLINE_MS, IngressSend.Uncertain(id)) { via.ingressSend(target, id, text, staged, deliverAs) }
             }
             val sent = sentAfterIngress(outcome, before, text, System.currentTimeMillis())
             if (outcome is IngressSend.Accepted) {
@@ -613,7 +621,8 @@ internal class ComposerController(
                 outcome is IngressSend.Refused && outcome.reason == REASON_UNSUPPORTED && agentNamed(target.agent, setOf("omp"))
             // Waiting in the agent's queue, it is shown there (with Withdraw); a pale bubble would say it twice.
             val queuedHere = (outcome as? IngressSend.Accepted)?.state?.queued?.any { it.requestId == id } == true
-            if (posted != null) when (bubbleAfter(outcome, typed, editorFree = !holdsDraft, queuedHere)) {
+            val step = if (posted != null) bubbleAfter(outcome, typed, editorFree = !holdsDraft, queuedHere) else null
+            if (posted != null) when (step) {
                 BubbleStep.Sent -> posted.phase = OutgoingPhase.Sent
                 BubbleStep.Unsend -> outbox.unsend(key.pane, posted)
                 BubbleStep.Failed -> failedBubble(posted, canRetry = true)
@@ -623,9 +632,15 @@ internal class ComposerController(
                     outbox.unsend(key.pane, posted)
                 }
                 BubbleStep.FailedNoRetry -> failedBubble(posted, canRetry = false)
-                // Back where Check and Unlock speak for it, held; the bubble waits for the history.
-                BubbleStep.Doubt -> restore(text, files)
+                // Back where Check and Unlock speak for it, held; the bubble waits for the history, not confirmed.
+                BubbleStep.Doubt -> {
+                    restore(text, files)
+                    posted.phase = OutgoingPhase.Unconfirmed
+                    posted.onDiscard = { outbox.unsend(key.pane, posted) }
+                }
+                null -> {}
             }
+            if (step != null) save(draft.pendingAfter(id, step))
             when {
                 typed -> if (posted == null || value.text == text) typeIn()
                 outcome is IngressSend.Refused -> ComposerRefusal.endpoint(outcome, via, connection)?.let { refusalNotice = it }
@@ -652,12 +667,65 @@ internal class ComposerController(
         out.failed(retry = if (canRetry) ({ retry(out) }) else null, edit = { takeBack(out) })
     }
 
-    /** Retry on a failed bubble: the same text and files, through the endpoint again, whatever the editor holds. */
+    /**
+     * Retry on a failed bubble: the same text and files, through the endpoint again, whatever the editor holds.
+     * It goes as a fresh Send would ([retryRoute]): a new process of the same session takes it without a
+     * question; another session in the pane waits for the one tap that binds to it and sends
+     * ([retryHeld], [sendToNewSession]); anything else refuses in words, the bubble keeping Retry and Edit.
+     */
     fun retry(out: Outgoing) {
-        if (waiting || withdrawing != null || draft.unsettled || binding != Binding.Bound) return
+        if (waiting || withdrawing != null || draft.unsettled) return
+        when (retryRoute(binding, draft.instance, readInstance)) {
+            RetryRoute.Send -> {}
+            RetryRoute.Rebind -> rebind()
+            RetryRoute.AskNewSession -> {
+                retryHeld = out
+                return
+            }
+            RetryRoute.Refuse -> {
+                bindingRefusal(binding)?.let { refusalNotice = ComposerRefusal(it) }
+                return
+            }
+        }
+        retryHeld = null
         if (!endpointRoute(inputs.reading, draft.instance, submit = true, checkedPane = checkedPane)) return takeBack(out)
         inputs.outbox?.unsend(key.pane, out)
         endpointSend(if (queueVerb) "queue" else "auto", { typeIn(submit = true) }, again = out)
+    }
+
+    /** A Retry held because another session runs in the pane now ([RetryRoute.AskNewSession]). */
+    var retryHeld by mutableStateOf<Outgoing?>(null)
+        private set
+
+    /** The held Retry's one tap: bound to the session the pane runs now, and sent there. */
+    fun sendToNewSession() {
+        val out = retryHeld ?: return
+        rebind()
+        retry(out)
+    }
+
+    // The Chat memory this editor last showed the draft's pending sends in: a new one (a reconnect,
+    // a new daemon boot, a restart) gets them all back.
+    private var pendingShownIn: ChatMemory? = null
+
+    /**
+     * The draft's sends not yet confirmed delivered and Chat's bubbles, kept as one: a memory made
+     * anew shows every one again ([ChatMemory.restore]); in the same memory, a bubble gone (the
+     * history showed it, or the user took it back or let it go) leaves the draft too.
+     */
+    fun syncPending() {
+        val memory = inputs.outbox?.takeIf { inputs.reading } ?: return
+        if (pendingShownIn !== memory) {
+            pendingShownIn = memory
+            memory.restore(key.pane, draft.pending).forEach { out ->
+                if (out.phase == OutgoingPhase.Failed) failedBubble(out, canRetry = true) else out.onDiscard = { memory.unsend(key.pane, out) }
+            }
+            return
+        }
+        // A send under way posts its bubble and records it in one step: nothing to settle meanwhile.
+        if (flight != null) return
+        val gone = io.github.erikfrish.herdline.ui.chat.settledPending(memory.of(key.pane).outbox, draft.pending)
+        if (gone.isNotEmpty()) save(draft.withoutPending(gone))
     }
 
     /** Edit on a failed bubble: its text and files back into the editor, after anything typed since. */

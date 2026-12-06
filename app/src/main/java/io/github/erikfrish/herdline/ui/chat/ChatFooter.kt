@@ -191,6 +191,29 @@ internal fun WorkingDots(colors: ChatColors, modifier: Modifier = Modifier) {
 }
 
 /**
+ * The run's one line while the link is down (B4): what the agent does now is not known, so no dots and
+ * no Stop, only that Chat is reconnecting, that the agent keeps running on the host, and for how long.
+ * It is no warning: the composer keeps the draft, and the line goes the moment the link is back.
+ */
+@Composable
+internal fun ReconnectingStrip(since: Long, colors: ChatColors, modifier: Modifier = Modifier) {
+    val now by produceState(System.currentTimeMillis(), since) {
+        while (true) {
+            value = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 36.dp).padding(horizontal = 4.dp).testTag("chat:reconnecting"),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(R.string.chat_reconnecting), style = ChatType.meta.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(turnClock(now - since), style = ChatType.meta.copy(color = colors.dim, fontFeatureSettings = "tnum"), maxLines = 1)
+    }
+}
+
+/**
  * The one line over the editor while a turn runs: breathing dots, what the
  * agent does now (a new step slides in over the old one), and the turn's
  * clock. Stop is the composer's button while the field is empty; with text
@@ -311,6 +334,8 @@ internal fun ChatSessionFooter(connection: Connection, pane: String, memory: Cha
         AnimatedContent(kept.workingFooter, transitionSpec = { fadeIn(tween(if (motion) 200 else 0)) togetherWith fadeOut(tween(if (motion) 150 else 0)) }, contentKey = { it != null }, label = "statusOrWorking") { working ->
             if (working != null) WorkingStrip(working, cached, colors, kept.draftTyped)
         }
+        // B4: the run's line while the link is down; it goes, with no fade, the moment the link is back.
+        if (kept.workingFooter == null) kept.link.reconnecting?.let { ReconnectingStrip(it, colors) }
         if (tspView.available) TspMeterOver(tspView, tsp, tspColors)
     }
 }

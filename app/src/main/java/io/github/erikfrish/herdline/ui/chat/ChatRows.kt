@@ -95,6 +95,7 @@ import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -430,18 +431,19 @@ internal fun LatestPill(count: Int, colors: ChatColors, modifier: Modifier, comp
 }
 
 /**
- * The user's own message: a bubble at the prose's end edge, drawn at [alpha] (pale while it has left the
- * editor but the history doesn't show it yet); [above] says how OMP took it in, [below] where a send
- * still on its way stands.
+ * The user's own message: a bubble at the list's end edge, as chats put it, at most [BubbleMaxWidth]
+ * wide, so in landscape or on a wide window it sits at the edge, never mid-screen (B6); drawn at [alpha]
+ * (pale while it has left the editor but the history doesn't show it yet); [above] says how OMP took it
+ * in, [below] where a send still on its way stands.
  */
 @Composable
 private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifier: Modifier = Modifier, alpha: () -> Float = { 1f }, tag: String = "chat:user", above: String? = null, below: (@Composable () -> Unit)? = null, images: List<TranscriptImage> = emptyList(), actions: (@Composable (selecting: Boolean, toggleSelect: () -> Unit) -> Unit)? = null) {
-    // The row ends on the prose edge, so a bubble never sits far right of the reply.
+    // The row spans the list, so the bubble ends at its end edge; the prose cap applies to replies only.
     var actionsOpen by remember { mutableStateOf(false) }
     var selecting by remember { mutableStateOf(false) }
     val tick = rememberTick()
     val actionsLabel = stringResource(R.string.chat_message_actions)
-    BoxWithConstraints(modifier.widthIn(max = LocalProseMaxWidth.current).fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+    BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
         // The small corner points at the end edge, where the turn sits; it mirrors in RTL.
         val shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomEnd = 6.dp, bottomStart = 18.dp)
         val bubbleWidth = minOf(maxWidth * 0.85f, BubbleMaxWidth)
@@ -490,7 +492,7 @@ internal fun OutgoingBubble(out: Outgoing, colors: ChatColors, dense: Boolean, m
     val alpha = animateFloatAsState(
         when (phase) {
             OutgoingPhase.Sending -> 0.6f
-            OutgoingPhase.Sent -> 0.8f
+            OutgoingPhase.Sent, OutgoingPhase.Unconfirmed -> 0.8f
             OutgoingPhase.Failed -> 1f
         },
         io.github.erikfrish.herdline.ui.components.motionSpec(motion, tween(200, easing = EmphasizedDecelerate)),
@@ -544,6 +546,12 @@ private fun OutgoingStatus(out: Outgoing, phase: OutgoingPhase, colors: ChatColo
                     Icon(Icons.Default.Check, null, Modifier.size(12.dp), tint = colors.muted)
                     Text(stringResource(R.string.chat_outgoing_sent), style = meta)
                 }
+            }
+            // No answer either way: said without a spinner; the composer's notice holds Check. It stays until
+            // the history shows it or the user lets it go.
+            OutgoingPhase.Unconfirmed -> Row(Modifier.testTag("chat:outgoing_unconfirmed"), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.chat_outgoing_unconfirmed), style = meta, modifier = Modifier.padding(end = 4.dp))
+                out.onDiscard?.let { discard -> OutgoingAction(stringResource(R.string.chat_outgoing_discard), colors, "chat:outgoing_discard") { tick(); discard() } }
             }
             OutgoingPhase.Failed -> Row(Modifier.testTag("chat:outgoing_failed"), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.chat_outgoing_failed), style = ChatType.meta.copy(color = colors.err), modifier = Modifier.padding(end = 4.dp))
@@ -690,7 +698,8 @@ private fun MarkerRow(item: ChatItem.Marker, colors: ChatColors) {
         Modifier
             .widthIn(max = LocalProseMaxWidth.current)
             .fillMaxWidth()
-            .clearAndSetSemantics { contentDescription = spoken }
+            // Its words as the node's text too, so tools that read the tree by text find it; TalkBack says [spoken].
+            .clearAndSetSemantics { contentDescription = spoken; text = androidx.compose.ui.text.AnnotatedString(spoken) }
             .testTag(if (failed) "chat:failed" else "chat:marker"),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -802,7 +811,7 @@ private fun ToolRow(item: ChatItem.Tool, colors: ChatColors, expanded: MutableMa
     val exit = remember(result) { result?.let(::exitCode)?.takeIf { it != 0 } }
     val open = expanded[item.key] ?: (state == ToolState.Failed)
     val toggle = { expanded[item.key] = !open }
-    val summary = if (item.name == ASK_TOOL && state == ToolState.Running) stringResource(R.string.chat_waiting_approval) else item.summary()
+    val summary = if (item.name == ASK_TOOL && state == ToolState.Running) stringResource(R.string.chat_waiting_answer) else item.summary()
     val spoken = listOfNotNull(
         // The name and what it worked on read as one phrase: "run_terminal_cmd: ls".
         if (summary.isBlank()) item.name else "${item.name}: $summary",

@@ -85,6 +85,8 @@
     <string name="chat_outgoing_failed">Not sent</string>
     <string name="chat_outgoing_retry">Retry</string>
     <string name="chat_outgoing_edit">Edit</string>
+    <!-- A send no answer confirmed: the user lets it go; nothing is sent. -->
+    <string name="chat_outgoing_discard">Discard</string>
     <string name="chat_select_text">Select text</string>
     <string name="chat_select_done">Done selecting</string>
     <string name="chat_context_meter">%1$s · %2$s</string>
@@ -105,6 +107,8 @@
     <string name="chat_outgoing_unconfirmed">Queued · sends after this step</string>
     <string name="chat_truncated">Shortened for chat; the terminal has the rest</string>
     <string name="chat_working">Working</string>
+    <!-- B4: the run's line while the link is down; the clock beside it counts from the loss. -->
+    <string name="chat_reconnecting">Reconnecting · the agent keeps running on the host</string>
     <string name="chat_working_on">Working · %1$s</string>
     <string name="chat_children">Sessions it started: %1$d</string>
     <string name="chat_children_more">Sessions it started: more than %1$d</string>
@@ -182,7 +186,6 @@
     <string name="chat_footer_tokens">Last reply tokens — input: %1$d · output: %2$d · total: %3$d</string>
     <string name="tsp_effort_description">Thinking effort: %1$s. Tap to change.</string>
     <string name="chat_tool_waiting">waiting</string>
-    <string name="chat_waiting_approval">Waiting for approval</string>
     <string name="chat_stop_run">Stop the current run</string>
     <!-- The working line while the agent waits on the user's answer (an approval, a question). -->
     <string name="chat_waiting_answer">Waiting for your answer</string>

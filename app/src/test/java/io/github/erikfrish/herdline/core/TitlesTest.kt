@@ -93,8 +93,25 @@ class TitlesTest {
         assertEquals("kilo-g3c", shell.composerTitle("k1"))
         // Two panes of one split tab: the To line tells them apart, the tab name stays plain.
         assertEquals("kilo-g3c", shell.composerTitle("k2"))
-        // Tabs named alike in two workspaces: each says where it is.
-        assertEquals("qa-alpha › alice", shell.composerTitle("a1"))
-        assertEquals("qa-beta › alice", shell.composerTitle("a2"))
+        // Tabs named alike in two workspaces: the name stays first, the workspace after it.
+        assertEquals("alice · qa-alpha", shell.composerTitle("a1"))
+        assertEquals("alice · qa-beta", shell.composerTitle("a2"))
+    }
+
+    @Test
+    fun twoTabsNamedAlikeKeepTheirNameAndATabNumberNotACutPath() {
+        // QA 0.6.189 B8: the placeholder read "Message P1QA/home/erikfrish/.cache/herd…", the name cut off.
+        val shell = ShellView(
+            revision = 1, boot = "b", focusedWorkspace = "w1", focusedTab = "t1", focusedPane = "p1", updateAvailable = null,
+            workspaces = listOf(Workspace("w1", 1, "P1QA/home/erikfrish/.cache/herdline-lab/work", "main", null, null, null, false, "t1", true, AgentStatus.Idle)),
+            tabs = listOf(
+                Tab("t1", "w1", 58, "pitab", false, true, AgentStatus.Idle),
+                Tab("t2", "w1", 60, "pitab", false, false, AgentStatus.Idle),
+            ),
+            panes = listOf(Pane("p1", "w1", "t1", null, "/tmp/work", true), Pane("p2", "w1", "t2", null, "/tmp/work", false)),
+            agents = emptyList(),
+        )
+        assertEquals("pitab · #58", shell.composerTitle("p1"))
+        assertEquals("pitab · #60", shell.composerTitle("p2"))
     }
 }

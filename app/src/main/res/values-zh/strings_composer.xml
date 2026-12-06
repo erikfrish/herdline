@@ -45,6 +45,8 @@
     <string name="composer_restarted">%1$s 已重启。草稿未发送。</string>
     <string name="composer_agent_changed">窗格中现在运行的是 %1$s；此草稿是为 %2$s 写的。</string>
     <string name="composer_agent_restarted">%1$s 已在此窗格中重启。草稿未发送。</string>
+    <string name="composer_new_session">此窗格中的 %1$s 现在是一个新会话。未发送。</string>
+    <string name="composer_send_new_session">发送到新会话</string>
     <string name="composer_instance_unknown">无法确认这是同一个代理会话。草稿已保留。</string>
     <string name="composer_plain_terminal">普通终端</string>
     <string name="composer_draft_for">给 %1$s 的草稿</string>

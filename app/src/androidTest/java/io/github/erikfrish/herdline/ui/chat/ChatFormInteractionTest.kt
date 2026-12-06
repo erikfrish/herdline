@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertAll
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -77,6 +78,17 @@ class ChatFormInteractionTest {
         target.parentFile!!.mkdirs()
         target.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
         image.recycle()
+    }
+
+    @Test fun anEmptyTextFieldIsNamedByItsQuestionForAccessibility() {
+        // QA 0.6.189: the ask form's text fields had no name in the accessibility tree.
+        val text = """{"kind":"text","name":"title","label":[{"text":"Release title"}],"required":true,"type":"text","multiline":false,"value":"","placeholder":"","rows":1}"""
+        val form = """{"sections":[{"title":[],"blocks":[{"kind":"field","field":$text}]}],"fields":[$text],"hidden":[]}"""
+        val ask = ChatDialog.parse(JSONObject("""{"dialogId":"a","kind":"ask","title":"Name it","submittable":true,"form":$form}"""))
+        compose.setContent {
+            HerdlineTheme(dark = true) { ChatFormCard(ask, chatColors(Color(0xFF57C6BC)), false, null, { _, _ -> }) }
+        }
+        compose.onNodeWithTag("chat:form:input:title").assertContentDescriptionEquals("Release title")
     }
 
     @Test fun recordedChoicesShowTheirSelectionOnceAndKeepOtherText() {

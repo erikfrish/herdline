@@ -91,7 +91,23 @@ data class Draft(
      * withdrawn, so an older record is simply never used.
      */
     val queued: Map<String, QueuedSend> = emptyMap(),
+    /**
+     * Chat's sends not yet confirmed delivered, as their bubbles show them: kept with the draft
+     * across reconnects, tab switches, restarts and process death, and gone only once the history
+     * shows the message or the user takes it back or discards it.
+     */
+    val pending: List<PendingSend> = emptyList(),
 ) {
+    /** This draft with [send] among its sends not yet confirmed delivered, replacing one with its id. */
+    fun withPending(send: PendingSend): Draft = copy(pending = pending.filterNot { it.id == send.id } + send)
+
+    /** This draft with pending send [id] now standing at [state]; unchanged when it holds no such send. */
+    fun pendingAt(id: String, state: PendingState): Draft =
+        copy(pending = pending.map { if (it.id == id) it.copy(state = state) else it })
+
+    /** This draft without the pending sends [ids]: delivered as the history shows, or taken back. */
+    fun withoutPending(ids: Collection<String>): Draft = copy(pending = pending.filterNot { it.id in ids })
+
     /** Nothing written and nothing attached: the draft follows the pane as it is. */
     val blank: Boolean get() = text.isBlank() && attachments.isEmpty()
 
@@ -309,6 +325,15 @@ data class Draft(
                 },
             ),
         )
+        .put(
+            "pending",
+            JSONArray(
+                pending.map { p ->
+                    JSONObject().put("id", p.id).put("text", p.text).put("files", JSONArray(p.files.map { it.toJson() }))
+                        .put("at", p.at).put("state", p.state.name)
+                },
+            ),
+        )
 
     companion object {
         fun fromJson(o: JSONObject): Draft {
@@ -359,6 +384,22 @@ data class Draft(
                         }
                     }.toMap()
                 }.orEmpty(),
+                pending = o.optJSONArray("pending")?.let { array ->
+                    (0 until array.length()).mapNotNull { i ->
+                        val entry = array.optJSONObject(i) ?: return@mapNotNull null
+                        val id = entry.optString("id").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                        val files = entry.optJSONArray("files")
+                        PendingSend(
+                            id,
+                            entry.optString("text"),
+                            (0 until (files?.length() ?: 0)).mapNotNull { j -> files?.optJSONObject(j)?.let(DraftAttachment::fromJson) },
+                            entry.optLong("at"),
+                            // One still on its way when the app went never got its answer here.
+                            runCatching { PendingState.valueOf(entry.optString("state")) }.getOrDefault(PendingState.Unconfirmed)
+                                .let { s -> if (s == PendingState.Sending) PendingState.Unconfirmed else s },
+                        )
+                    }
+                }.orEmpty(),
             )
         }
     }
@@ -366,6 +407,12 @@ data class Draft(
 
 /** How many queued sends a draft remembers for a withdrawal. */
 const val QUEUED_FILES_KEPT = 16
+
+/** Where a Chat send not yet confirmed delivered stands, as its bubble says it. */
+enum class PendingState { Sending, Unconfirmed, Failed }
+
+/** A Chat send not yet confirmed delivered ([Draft.pending]): its own [id], its text and files, when it left. */
+data class PendingSend(val id: String, val text: String, val files: List<DraftAttachment>, val at: Long, val state: PendingState)
 
 /**
  * What one queued send carried: its [text] as sent (null when not recorded) and its [files].
@@ -499,7 +546,7 @@ class DraftStore internal constructor(private val prefs: SharedPreferences) {
      */
     fun put(key: DraftKey, draft: Draft, generation: Long = generation(key)) = synchronized(generations) {
         if ((generations[key] ?: 0L) != generation) return@synchronized
-        if (draft.text.isEmpty() && draft.attachments.isEmpty() && draft.sent == null && draft.queued.isEmpty()) {
+        if (draft.text.isEmpty() && draft.attachments.isEmpty() && draft.sent == null && draft.queued.isEmpty() && draft.pending.isEmpty()) {
             prefs.edit().remove(key.encode()).apply()
         } else {
             prefs.edit().putString(key.encode(), draft.toJson().toString()).apply()

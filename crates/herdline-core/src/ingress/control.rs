@@ -12,7 +12,7 @@
 //! version, or an OMP lacking the public call; `uncertain` a change that may
 //! have reached OMP without an answer.
 
-use super::{Discovery, Endpoint, Exchange, discover, exchange, token, valid_id};
+use super::{Discovery, Endpoint, Exchange, Wait, discover, exchange, token, valid_id};
 use crate::{
     Error, Result,
     ssh::Exec,
@@ -278,7 +278,7 @@ pub fn control(
     } else {
         "no_answer"
     };
-    let exchange = match exchange(exec, &endpoint, &line, &request.id, None) {
+    let exchange = match exchange(exec, &endpoint, &line, &request.id, None, Wait::Long) {
         Ok(exchange) => exchange,
         Err(error) => {
             tracing::warn!(%error, op = request.op.name(), "ingress control not answered");

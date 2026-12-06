@@ -51,4 +51,14 @@ class ComposerSlotsTest {
         assertNull(bare.action)
         assertTrue(bare.overflow.isEmpty())
     }
+
+    @Test
+    fun theCaretShowsOnlyWhileSomethingCanTypeIntoTheField() {
+        // Keyboard hidden, no hardware keyboard: no caret, so no blink and no frames.
+        assertEquals(false, caretShown(cardOpen = false, imeVisible = false, hardKeyboard = false))
+        assertEquals(true, caretShown(cardOpen = false, imeVisible = true, hardKeyboard = false))
+        assertEquals(true, caretShown(cardOpen = false, imeVisible = false, hardKeyboard = true))
+        // An open card takes the input: no caret under it.
+        assertEquals(false, caretShown(cardOpen = true, imeVisible = true, hardKeyboard = true))
+    }
 }

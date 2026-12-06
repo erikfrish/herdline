@@ -38,6 +38,42 @@ const DISCOVERY_ROOM: usize = 64 * 1024;
 /// admitted is shorter).
 const SOCKET_IDLE: u32 = 20;
 const EXCHANGE_TIMEOUT: Duration = Duration::from_secs(40);
+/// A read the extension answers at once: a stuck endpoint gives it up soon,
+/// so polls never hold the exec slots a send waits for.
+const READ_IDLE: u32 = 4;
+const READ_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long an exchange waits on the socket: a send or a change as long
+/// as the extension may take, a read only as long as an answer at once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Wait {
+    Long,
+    Short,
+}
+
+impl Wait {
+    fn of(op: Op) -> Self {
+        match op {
+            Op::Status | Op::State | Op::Dialogs => Self::Short,
+            _ => Self::Long,
+        }
+    }
+
+    fn idle(self) -> u32 {
+        match self {
+            Self::Long => SOCKET_IDLE,
+            Self::Short => READ_IDLE,
+        }
+    }
+
+    fn timeout(self) -> Duration {
+        match self {
+            Self::Long => EXCHANGE_TIMEOUT,
+            Self::Short => READ_TIMEOUT,
+        }
+    }
+}
+
 /// Push lines may come ahead of the answer; the answer is the last line.
 const EXCHANGE_ROOM: usize = 1024 * 1024;
 /// Longest request line sent; the extension reads lines up to 1 MiB.
@@ -439,7 +475,14 @@ fn run_once(
         return Ok(refused(Refusal::TooLarge));
     }
     let checked = claim.as_deref().filter(|_| cached.is_some());
-    let exchange = match exchange(exec, &endpoint, &line, &request.id, checked) {
+    let exchange = match exchange(
+        exec,
+        &endpoint,
+        &line,
+        &request.id,
+        checked,
+        Wait::of(request.op),
+    ) {
         Ok(exchange) => exchange,
         Err(error) if send => {
             tracing::warn!(%error, "ingress send not confirmed");
@@ -954,15 +997,16 @@ fn exchange(
     line: &str,
     id: &str,
     claim: Option<&str>,
+    wait: Wait,
 ) -> Result<Exchange> {
     let mut input = Vec::with_capacity(line.len() + 1);
     input.extend_from_slice(line.as_bytes());
     input.push(b'\n');
     let script = match claim {
-        Some(report) => claimed_script(report, &exchange_script(endpoint, id), id),
-        None => exchange_script(endpoint, id),
+        Some(report) => claimed_script(report, &exchange_script(endpoint, id, wait), id),
+        None => exchange_script(endpoint, id, wait),
     };
-    let output = exec.run_stdin(sh(&script), input, EXCHANGE_TIMEOUT, EXCHANGE_ROOM)?;
+    let output = exec.run_stdin(sh(&script), input, wait.timeout(), EXCHANGE_ROOM)?;
     Ok(match claim {
         Some(_) => parse_claimed(output.exit_status, &output.tail, id),
         None => parse_exchange(output.exit_status, &output.tail, id),
@@ -1003,7 +1047,7 @@ fn parse_claimed(exit_status: Option<u32>, bytes: &[u8], id: &str) -> Exchange {
 /// server, drops a socket whose other side ended. `@@stale` means nothing
 /// was sent; `@@end unconnected` means `socat` never connected, so neither
 /// was anything sent. Errors are silenced so they never mix with the data.
-fn exchange_script(endpoint: &Endpoint, id: &str) -> String {
+fn exchange_script(endpoint: &Endpoint, id: &str, wait: Wait) -> String {
     let mut content = endpoint.content.clone();
     content.push('x');
     format!(
@@ -1018,7 +1062,7 @@ c={sidecar}; k={socket}
 [ -S "$k" ] && [ ! -L "$k" ] && [ -O "$k" ] && [ "$(stat -c %a "$k")" = 600 ] || stale
 mkfifo "$t/in" "$t/out" || stale
 printf '@@open\n'
-socat -T {SOCKET_IDLE} - UNIX-CONNECT:"$k" < "$t/in" > "$t/out" 2> "$t/err" &
+socat -T {idle} - UNIX-CONNECT:"$k" < "$t/in" > "$t/out" 2> "$t/err" &
 p=$!
 exec 3> "$t/in" 4< "$t/out"
 cat "$t/line" >&3
@@ -1033,6 +1077,7 @@ printf '\n@@end %s\n' "$s"
         sidecar = shell_quote(&endpoint.sidecar),
         socket = shell_quote(&endpoint.socket),
         content = shell_quote(&content),
+        idle = wait.idle(),
     )
 }
 

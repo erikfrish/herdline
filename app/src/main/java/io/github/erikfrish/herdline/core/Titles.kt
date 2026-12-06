@@ -89,14 +89,20 @@ fun ShellView.paneWhere(paneId: String): String {
 
 /**
  * What the composer calls [paneId] in its placeholder, hint and notices: its tab as the header names
- * it ([paneTabTitle]), whatever the harness titles its terminal; "workspace › tab" when a pane of
- * another tab reads the same.
+ * it ([paneTabTitle]), whatever the harness titles its terminal. When a pane of another tab reads the
+ * same, the name stays first and a short suffix tells them apart: the workspace's last folder when
+ * they sit in different workspaces, else the tab's number.
  */
 fun ShellView.composerTitle(paneId: String): String {
     val title = paneTabTitle(paneId)
-    val tab = panes.firstOrNull { it.id == paneId }?.tab
-    val collides = panes.any { it.id != paneId && it.tab != tab && paneTabTitle(it.id) == title }
-    return paneWhere(paneId).takeIf { collides && it.isNotEmpty() } ?: title
+    val pane = panes.firstOrNull { it.id == paneId } ?: return title
+    val twins = panes.filter { it.id != paneId && it.tab != pane.tab && paneTabTitle(it.id) == title }
+    if (twins.isEmpty()) return title
+    val workspace = workspaces.firstOrNull { it.id == pane.workspace }?.label?.let(::shortPlace)
+    val apart = workspace?.takeIf { it.isNotEmpty() && twins.all { twin -> twin.workspace != pane.workspace } }
+        ?: tabs.firstOrNull { it.id == pane.tab }?.let { "#${it.number}" }
+        ?: return title
+    return "$title · $apart"
 }
 
 /**

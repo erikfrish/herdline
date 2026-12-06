@@ -1,5 +1,7 @@
 package io.github.erikfrish.herdline.ui.chat
 
+import io.github.erikfrish.herdline.data.PendingSend
+import io.github.erikfrish.herdline.data.PendingState
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -27,12 +29,41 @@ class ChatOutboxTest {
         assertEquals(emptyList<Long>(), outbox.map { it.id })
     }
 
-    @Test fun aSendTheHistoryNeverShowsGoesAfterItsWindow() {
-        val outbox = mutableListOf(sent(1, at = 0))
+    @Test fun onlyASendTheAgentTookGoesAfterItsWindowWithoutTheHistory() {
+        val taken = sent(1, at = 0).also { it.phase = OutgoingPhase.Sent }
+        val outbox = mutableListOf(taken)
         settleOutbox(outbox, newestUser = "u1", now = OUTGOING_KEPT_MS)
         assertEquals(listOf(1L), outbox.map { it.id })
         settleOutbox(outbox, newestUser = "u1", now = OUTGOING_KEPT_MS + 1)
         assertEquals(emptyList<Long>(), outbox.map { it.id })
+        // Not confirmed delivered (on its way, or no answer said): it never goes by itself.
+        val unsure = mutableListOf(sent(2, at = 0), sent(3, at = 0).also { it.phase = OutgoingPhase.Unconfirmed })
+        settleOutbox(unsure, newestUser = "u1", now = 0)
+        settleOutbox(unsure, newestUser = "u1", now = OUTGOING_KEPT_MS * 10)
+        assertEquals(listOf(2L, 3L), unsure.map { it.id })
+    }
+
+    private fun pending(id: String, state: PendingState) = PendingSend(id, "text $id", emptyList(), 5, state)
+
+    @Test fun aNewMemoryShowsEverySendNotConfirmedDeliveredAgain() {
+        // A reconnect or restart: the memory is new, the draft still holds them.
+        val memory = ChatMemory()
+        val held = listOf(pending("r1", PendingState.Unconfirmed), pending("r2", PendingState.Failed))
+        val back = memory.restore("p", held)
+        assertEquals(listOf("r1" to OutgoingPhase.Unconfirmed, "r2" to OutgoingPhase.Failed), back.map { it.record to it.phase })
+        assertEquals(listOf("text r1", "text r2"), memory.of("p").outbox.map { it.text })
+        // Shown once: a second pass adds nothing.
+        assertEquals(emptyList<Outgoing>(), memory.restore("p", held))
+    }
+
+    @Test fun aPendingSendLeavesTheDraftOnlyOnceItsBubbleWent() {
+        val memory = ChatMemory()
+        val held = listOf(pending("r1", PendingState.Unconfirmed), pending("r2", PendingState.Unconfirmed))
+        memory.restore("p", held)
+        assertEquals(emptyList<String>(), settledPending(memory.of("p").outbox, held))
+        // The history showed r1 (or the user discarded it): only r1 is settled.
+        memory.unsend("p", memory.of("p").outbox.first { it.record == "r1" })
+        assertEquals(listOf("r1"), settledPending(memory.of("p").outbox, held))
     }
 
     @Test fun aSendTheFirstReadAlreadyEndsOnIsSettledNotLeftAsADuplicate() {

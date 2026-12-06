@@ -962,7 +962,12 @@ private fun Select(field: FormField.Choice, draft: ChoiceDraft, colors: ChatColo
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
             textStyle = ChatType.body,
             colors = fieldColors(colors),
-            modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, editable),
+            // Named by its question: the label above is a separate heading, and an empty field has no text of its own.
+            modifier = Modifier
+                .fillMaxWidth()
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, editable)
+                .semantics { contentDescription = fieldName(field) }
+                .testTag("chat:form:input:${field.name}"),
         )
         ExposedDropdownMenu(expanded = expanded && editable, onDismissRequest = { expanded = false }, shape = MenuShape, containerColor = menuColor()) {
             if (!field.required) {
@@ -1051,9 +1056,16 @@ private fun TextInput(field: FormField.Text, text: String, colors: ChatColors, e
             imeAction = if (field.multiline) ImeAction.Default else ImeAction.Next,
         ),
         visualTransformation = if (field.type == "password") PasswordVisualTransformation() else VisualTransformation.None,
-        modifier = Modifier.fillMaxWidth(),
+        // Named by its question: the label above is a separate heading, and an empty field has no text of its own.
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { contentDescription = fieldName(field) }
+            .testTag("chat:form:input:${field.name}"),
     )
 }
+
+/** What a field is called to accessibility: its own label, else its name. */
+private fun fieldName(field: FormField): String = formText(field.label).ifBlank { field.name }
 
 @Composable
 private fun fieldColors(colors: ChatColors): TextFieldColors = OutlinedTextFieldDefaults.colors(

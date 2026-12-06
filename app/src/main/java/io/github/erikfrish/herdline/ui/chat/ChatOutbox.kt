@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.erikfrish.herdline.data.DraftAttachment
+import io.github.erikfrish.herdline.data.PendingSend
+import io.github.erikfrish.herdline.data.PendingState
 
 /** Where a Chat send stands, as its bubble says it. */
 internal enum class OutgoingPhase {
@@ -13,6 +15,9 @@ internal enum class OutgoingPhase {
     /** The agent took it; the history doesn't show it yet. */
     Sent,
 
+    /** No answer said whether it was taken: no spinner; the composer's Check asks OMP. */
+    Unconfirmed,
+
     /** Refused, so nothing left: the bubble keeps the text for Retry or Edit. */
     Failed,
 }
@@ -21,8 +26,10 @@ internal enum class OutgoingPhase {
  * A message sent from Chat, shown at once as a pale bubble until the
  * session's history has it. [files] are the attachments it carried, so a
  * failed send can go again, or back into the editor, exactly as it was.
+ * [record]: its [io.github.erikfrish.herdline.data.PendingSend] in the draft, which keeps it
+ * across reconnects and restarts until it is confirmed delivered.
  */
-internal class Outgoing(val id: Long, val text: String, val at: Long, val files: List<DraftAttachment> = emptyList()) {
+internal class Outgoing(val id: Long, val text: String, val at: Long, val files: List<DraftAttachment> = emptyList(), val record: String? = null) {
     /** The newest user message the history held when Chat first saw this send; null until then. */
     var baseline by mutableStateOf<String?>(null)
     /** Chat has seen the history at least once since the send. */
@@ -32,6 +39,8 @@ internal class Outgoing(val id: Long, val text: String, val at: Long, val files:
     var onRetry by mutableStateOf<(() -> Unit)?>(null)
     /** A failed send back into the editor, after anything typed since. */
     var onEdit by mutableStateOf<(() -> Unit)?>(null)
+    /** An unconfirmed send the user lets go: its bubble goes, nothing is sent. */
+    var onDiscard by mutableStateOf<(() -> Unit)?>(null)
 
     /** The host refused it: the bubble stays, with what the user can do about it. */
     fun failed(retry: (() -> Unit)?, edit: (() -> Unit)?) {
@@ -44,7 +53,11 @@ internal class Outgoing(val id: Long, val text: String, val at: Long, val files:
 /** How long a sent bubble waits before it says it isn't in the history yet. */
 internal const val OUTGOING_DOUBT_MS = 20_000L
 
-/** A bubble the history never matched goes; the composer's own notice still speaks for the send. A failed one stays. */
+/**
+ * A bubble the agent took ([OutgoingPhase.Sent]) and the history never matched goes; the composer's
+ * own notice still speaks for the send. One not confirmed delivered stays until the history shows it
+ * or the user takes it back or discards it.
+ */
 internal const val OUTGOING_KEPT_MS = 120_000L
 
 /**
@@ -69,10 +82,11 @@ internal fun landedSend(outbox: List<Outgoing>, newestUser: String?, newestText:
  * Settles [outbox] against the history's newest user message [newestUser]
  * at [now]: each send anchors to the newest user message when first seen,
  * and a newer one appearing takes the send [landedSend] names. Failed sends
- * never land and never expire: they wait for Retry or Edit.
+ * never land; only a send the agent took ever expires, so none not
+ * confirmed delivered goes by itself.
  */
 internal fun settleOutbox(outbox: MutableList<Outgoing>, newestUser: String?, now: Long, newestText: String? = null, newestAt: Long? = null) {
-    outbox.removeAll { it.phase != OutgoingPhase.Failed && now - it.at > OUTGOING_KEPT_MS }
+    outbox.removeAll { it.phase == OutgoingPhase.Sent && now - it.at > OUTGOING_KEPT_MS }
     val landed = landedSend(outbox, newestUser, newestText, newestAt)
     val moved = landed != null && landed.anchored
     val waiting = outbox.filter { it.phase != OutgoingPhase.Failed }
@@ -81,3 +95,18 @@ internal fun settleOutbox(outbox: MutableList<Outgoing>, newestUser: String?, no
     outbox.remove(landed)
     if (moved) waiting.forEach { it.baseline = newestUser }
 }
+
+/**
+ * The bubbles [pending] sends need that [outbox] lacks, in their phase: a memory made anew (a
+ * reconnect, a restart) shows every send the draft keeps as not confirmed delivered.
+ */
+internal fun restoredBubbles(outbox: List<Outgoing>, pending: List<PendingSend>, nextId: () -> Long): List<Outgoing> =
+    pending.filter { send -> outbox.none { it.record == send.id } }.map { send ->
+        Outgoing(nextId(), send.text, send.at, send.files, send.id).apply {
+            phase = if (send.state == PendingState.Failed) OutgoingPhase.Failed else OutgoingPhase.Unconfirmed
+        }
+    }
+
+/** The ids of [pending] sends whose bubble [outbox] no longer holds: the history showed them, or they were taken back. */
+internal fun settledPending(outbox: List<Outgoing>, pending: List<PendingSend>): List<String> =
+    pending.filter { send -> outbox.none { it.record == send.id } }.map { it.id }

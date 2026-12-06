@@ -102,4 +102,25 @@ class ChatPushTest {
         assertEquals(500L, runStart(null, AgentStatus.Working, false, listOf(turn), 500))
         assertNull(runStart(1_000, AgentStatus.Unknown, false, listOf(turn), 9_000))
     }
+
+    @Test
+    fun a_run_on_screen_when_the_link_goes_says_reconnecting_from_then_until_it_is_back() {
+        val running = LinkWatch().observe(true, AgentStatus.Working, 1_000)
+        assertNull(running.reconnecting)
+        // Down: the status read now is Unknown, the run shown before it is what counts; the clock starts at the loss.
+        val down = running.observe(false, AgentStatus.Unknown, 5_000)
+        assertEquals(5_000L, down.reconnecting)
+        assertEquals(5_000L, down.observe(false, AgentStatus.Unknown, 19_000).reconnecting)
+        // Back: gone at once.
+        assertNull(down.observe(true, AgentStatus.Working, 20_000).reconnecting)
+    }
+
+    @Test
+    fun an_idle_pane_or_one_never_seen_live_has_no_reconnecting_line() {
+        assertNull(LinkWatch().observe(true, AgentStatus.Idle, 0).observe(false, AgentStatus.Unknown, 5).reconnecting)
+        // A first connect that never got there is no loss.
+        assertNull(LinkWatch().observe(false, AgentStatus.Unknown, 5).reconnecting)
+        // Blocked on a question counts as a run.
+        assertEquals(5L, LinkWatch().observe(true, AgentStatus.Blocked, 0).observe(false, AgentStatus.Unknown, 5).reconnecting)
+    }
 }
