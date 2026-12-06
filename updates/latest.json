@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10247,
-    "versionName": "0.6.193",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.193/herdline-0.6.193.apk",
-    "sha256": "23121c85eebd2ed82aa2de1a3a39659b9d505b645c204d6fd2374449d2f3e0fb",
-    "size": 31203578,
+    "versionCode": 10248,
+    "versionName": "0.6.194",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.194/herdline-0.6.194.apk",
+    "sha256": "8e72c77c8fdbccb0e05c50d82dcbac76d2ed3ccf09d691934e2571c331880d28",
+    "size": 31236394,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- omp tool calls stream live: the row appears as the command starts and its output scrolls in (restart a running omp to pick it up).\n- Instant chat updates for Hermes, Qwen, Grok, Copilot, Mastra Code, Kimi, Gemini and Letta too.\n- Stop while an approval waits: Send is back in about half a second.\n- Terminal: a size pill while pinching, double-tap Ctrl/Alt/Shift to lock, a Chat key when the pane has Chat.\n- Long-press \"New tab\" to open one with your last program; drawer rows glide and it opens at your tab.\n- Smoother Latest pill and long jumps; the banner can be swiped away and shows its time left; a Now Bar timer while one agent works.",
-      "zh": "- omp 的工具调用实时显示:命令开始时即出现该行,输出逐步滚动显示(正在运行的 omp 需重启后生效)。\n- Hermes、Qwen、Grok、Copilot、Mastra Code、Kimi、Gemini 和 Letta 的聊天也即时更新。\n- 审批等待时按停止:约半秒后即可再次发送。\n- 终端:双指缩放时显示尺寸提示,双击 Ctrl/Alt/Shift 锁定,窗格支持聊天时提供\"聊天\"键。\n- 长按\"新标签页\"即可用上次的程序打开;抽屉行平滑移动,并在当前标签页处打开。\n- \"最新\"按钮和长距离跳转更流畅;横幅可滑动关闭并显示剩余时间;单个代理工作时 Now Bar 显示计时。"
+      "en": "- Steadier host side: large pastes over Tern arrive whole, Tern capture can't be spoofed by screen text, BSD-style hosts work with Chat.\n- Start Tern explains why it can't start instead of guessing a socket path; agent start refusals name the reason.\n- Old attachments are cleaned up on every connect; uploads stop with their connection.\n- Login-shell banners no longer break restarts.\n- Internal cleanup of the session screen; a cancelled agent start no longer leaves typing locked.",
+      "zh": "- 主机端更稳定:通过 Tern 的大段粘贴完整送达,屏幕文字无法伪造 Tern 捕获,BSD 风格的主机也能使用聊天。\n- \"启动 Tern\"无法启动时会说明原因,而不是猜测套接字路径;代理启动被拒绝时会给出原因。\n- 每次连接时清理旧附件;上传随其连接一同停止。\n- 登录 shell 的欢迎信息不再导致重启失败。\n- 会话界面内部整理;取消代理启动后不再锁定输入。"
     }
   }
 }
