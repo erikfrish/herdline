@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10245,
-    "versionName": "0.6.191",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.191/herdline-0.6.191.apk",
-    "sha256": "06c4d6bb3df4e505643186fa8de4636bcb04d97637df8c3de917657a8ec25c7b",
-    "size": 31122234,
+    "versionCode": 10246,
+    "versionName": "0.6.192",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.192/herdline-0.6.192.apk",
+    "sha256": "0245cf4b3b72d71bb1f27d3661b32d8769b0a141c7078955eeeb5a00d3e464a5",
+    "size": 31134286,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- omp replies stream live as they are written (needs the updated Chat hook; restart a running omp to pick it up).\n- Haptics with one consistent feel (Settings → Haptics); nothing buzzes while a reply streams.\n- Swipe anywhere between tabs: a card previews the next tab, \"Let go to open\", end pills when there's nothing further.\n- Chat feels alive: one shared working beat, replies land with a check, questions rise in and settle into their answer.\n- Stop answers with a ring; dead tabs close in one tap; the composer resizes smoothly; predictive back.\n- Chat opens instantly on the last saved page; answer approvals and simple questions right from the notification.\n- omp's swipe deck (booldeck, omp 19.4+) works in Chat, plus every other omp question type: pickers, selects, approvals with all scopes, extension prompts.",
-      "zh": "- omp 的回复在生成时实时显示(需要更新聊天钩子;正在运行的 omp 需重启后生效)。\n- 统一手感的触觉反馈(设置 → 触觉);回复流式输出时不振动。\n- 在任意位置滑动切换标签页:卡片预览下一个标签页,\"松开即打开\",到头时显示提示。\n- 聊天更有生气:统一的工作节拍,回复完成时显示对勾,提问升起并收拢为答案。\n- 停止以圆环反馈;已结束的标签页一键关闭;输入框平滑伸缩;预见式返回。\n- 聊天即时打开上次保存的页面;直接在通知中回答审批和简单问题。\n- 聊天支持 omp 的滑动卡片(booldeck,omp 19.4+)以及其他所有 omp 提问类型:选择器、下拉框、各种范围的审批、扩展提示。"
+      "en": "- The original Herdline icon is back; the black-and-white Contrast variant is now the default (other variants stay in Settings, and a saved choice is kept).\n- The splash keeps the app's own background colour, now with the black-and-white icon.",
+      "zh": "- 恢复原来的 Herdline 图标;黑白的 Contrast 样式现为默认(其他样式仍可在设置中选择,已保存的选择会保留)。\n- 启动画面保持应用自身的背景色,并使用黑白图标。"
     }
   }
 }
