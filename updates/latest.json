@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10246,
-    "versionName": "0.6.192",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.192/herdline-0.6.192.apk",
-    "sha256": "0245cf4b3b72d71bb1f27d3661b32d8769b0a141c7078955eeeb5a00d3e464a5",
-    "size": 31134286,
+    "versionCode": 10247,
+    "versionName": "0.6.193",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.193/herdline-0.6.193.apk",
+    "sha256": "23121c85eebd2ed82aa2de1a3a39659b9d505b645c204d6fd2374449d2f3e0fb",
+    "size": 31203578,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- The original Herdline icon is back; the black-and-white Contrast variant is now the default (other variants stay in Settings, and a saved choice is kept).\n- The splash keeps the app's own background colour, now with the black-and-white icon.",
-      "zh": "- 恢复原来的 Herdline 图标;黑白的 Contrast 样式现为默认(其他样式仍可在设置中选择,已保存的选择会保留)。\n- 启动画面保持应用自身的背景色,并使用黑白图标。"
+      "en": "- omp tool calls stream live: the row appears as the command starts and its output scrolls in (restart a running omp to pick it up).\n- Instant chat updates for Hermes, Qwen, Grok, Copilot, Mastra Code, Kimi, Gemini and Letta too.\n- Stop while an approval waits: Send is back in about half a second.\n- Terminal: a size pill while pinching, double-tap Ctrl/Alt/Shift to lock, a Chat key when the pane has Chat.\n- Long-press \"New tab\" to open one with your last program; drawer rows glide and it opens at your tab.\n- Smoother Latest pill and long jumps; the banner can be swiped away and shows its time left; a Now Bar timer while one agent works.",
+      "zh": "- omp 的工具调用实时显示:命令开始时即出现该行,输出逐步滚动显示(正在运行的 omp 需重启后生效)。\n- Hermes、Qwen、Grok、Copilot、Mastra Code、Kimi、Gemini 和 Letta 的聊天也即时更新。\n- 审批等待时按停止:约半秒后即可再次发送。\n- 终端:双指缩放时显示尺寸提示,双击 Ctrl/Alt/Shift 锁定,窗格支持聊天时提供\"聊天\"键。\n- 长按\"新标签页\"即可用上次的程序打开;抽屉行平滑移动,并在当前标签页处打开。\n- \"最新\"按钮和长距离跳转更流畅;横幅可滑动关闭并显示剩余时间;单个代理工作时 Now Bar 显示计时。"
     }
   }
 }
