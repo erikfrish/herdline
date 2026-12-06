@@ -26,6 +26,9 @@ import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.FixMethodOrder
 import org.junit.Test
+import org.junit.Rule
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
 import org.junit.runners.MethodSorters
 
 /**
@@ -47,8 +50,23 @@ class GlassUiTest {
     private val app get() = context.applicationContext as HerdlineApp
     private val shots by lazy { File(context.getExternalFilesDir(null), "e2e").apply { mkdirs() } }
 
+    // A heads-up (a lab agent finishing, another app) covers the top bar this test taps through; none shows meanwhile.
+    private var headsUp: String? = null
+
+    /** A failure leaves the screen and its window tree beside the screenshots, so a rare one can be read afterwards. */
+    @get:Rule
+    val evidence = object : TestWatcher() {
+        override fun failed(e: Throwable, description: Description) {
+            device.takeScreenshot(File(shots, "FAIL_${description.methodName}.png"))
+            device.dumpWindowHierarchy(File(shots, "FAIL_${description.methodName}.xml"))
+        }
+    }
+
     @Before
     fun launch() {
+        headsUp = device.executeShellCommand("settings get global heads_up_notifications_enabled").trim()
+        device.executeShellCommand("settings put global heads_up_notifications_enabled 0")
+        device.executeShellCommand("cmd statusbar collapse")
         context.startActivity(
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )
@@ -93,6 +111,10 @@ class GlassUiTest {
                 app.nodes.delete(node)
             }
         }
+        val before = headsUp?.takeIf { it.isNotEmpty() && it != "null" }
+        device.executeShellCommand(
+            if (before != null) "settings put global heads_up_notifications_enabled $before" else "settings delete global heads_up_notifications_enabled",
+        )
     }
 
     @Test

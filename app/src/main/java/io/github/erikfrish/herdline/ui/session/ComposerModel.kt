@@ -399,6 +399,19 @@ internal const val PICKS_WHILE_BUSY = "picks_while_busy"
 /** Picked files over the draft's limit, not added. */
 internal const val PICKS_OVER_LIMIT = "picks_over_limit"
 
+/** What a pick of [picked] files does to a draft holding [held]: how many it adds, and the refusal it says (null: none). */
+internal data class PickOutcome(val added: Int, val refusal: String?)
+
+/** A [busy] draft (a delivery holds it) takes none; else as many as fit under [MAX_ATTACHMENTS], and the rest are said. */
+internal fun pickOutcome(picked: Int, held: Int, busy: Boolean): PickOutcome {
+    val room = (io.github.erikfrish.herdline.data.MAX_ATTACHMENTS - held).coerceAtLeast(0)
+    return when {
+        busy -> PickOutcome(0, PICKS_WHILE_BUSY)
+        picked > room -> PickOutcome(room, PICKS_OVER_LIMIT)
+        else -> PickOutcome(picked, null)
+    }
+}
+
 /** Refusal of a move onto a pane whose own last delivery is unsettled. */
 internal const val MOVE_TARGET_HELD = "move_target_held"
 

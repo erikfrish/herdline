@@ -48,6 +48,7 @@ internal interface NativeLink {
     fun ompChatIntegration(session: Long, action: String): String
     fun claudeChatIntegration(session: Long, action: String): String
     fun geminiChatIntegration(session: Long, action: String): String
+    fun undoHerdrConfig(session: Long, before: String, after: String): String
 
     object Real : NativeLink {
         override fun connect(configJson: String) = Native.connect(configJson)
@@ -100,5 +101,6 @@ internal interface NativeLink {
         override fun ompChatIntegration(session: Long, action: String) = Native.ompChatIntegration(session, action)
         override fun claudeChatIntegration(session: Long, action: String) = Native.claudeChatIntegration(session, action)
         override fun geminiChatIntegration(session: Long, action: String) = Native.geminiChatIntegration(session, action)
+        override fun undoHerdrConfig(session: Long, before: String, after: String) = Native.undoHerdrConfig(session, before, after)
     }
 }

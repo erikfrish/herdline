@@ -172,4 +172,17 @@ class AttachmentsTest {
         // While it uploads, the ring shows instead: an old refusal or copy is being replaced.
         assertEquals(ChipProblem.None, chipProblem(file(other, "failed"), uploading = true, omp))
     }
+
+    @Test
+    fun aTypedSendNamesEachStagedFileAfterItsTextAsTheHostDoesAndLeavesImagesToTheirChips() {
+        fun staged(kind: AttachmentKind, path: String) = Attachment(kind, path.substringAfterLast('/'), path, 1, "0".repeat(64), omp)
+        val notes = staged(AttachmentKind.FILE, "/h/.cache/herdline/attachments/x/notes.txt")
+        val log = staged(AttachmentKind.FILE, "/h/.cache/herdline/attachments/x/build log.txt")
+        val photo = staged(AttachmentKind.IMAGE, "/h/.cache/herdline/attachments/x/shot.png")
+        // The body the history will show must equal attach::with_files', or the watched send never matches.
+        assertEquals("read @\"${notes.path}\"", ptySubmittedBody("read", listOf(notes)))
+        assertEquals("read\n@\"${notes.path}\" @\"${log.path}\"", ptySubmittedBody("read\n", listOf(notes, photo, log)))
+        assertEquals("@\"${notes.path}\"", ptySubmittedBody("", listOf(notes)))
+        assertEquals("look", ptySubmittedBody("look", listOf(photo)))
+    }
 }

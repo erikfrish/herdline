@@ -21,6 +21,7 @@ class SettingsResetTest {
         accent = 3,
         extraKeys = listOf("esc"),
         showExtraKeys = false,
+        leaveHerdrConfig = true,
         drawerLayout = DrawerLayout.Cards,
         drawerOrder = DrawerOrder.LastActivity,
         drawerShow = DrawerShow.Working,
@@ -55,6 +56,7 @@ class SettingsResetTest {
         "accent" to { it.accent },
         "extraKeys" to { it.extraKeys },
         "showExtraKeys" to { it.showExtraKeys },
+        "leaveHerdrConfig" to { it.leaveHerdrConfig },
         "drawerLayout" to { it.drawerLayout },
         "drawerOrder" to { it.drawerOrder },
         "drawerShow" to { it.drawerShow },
@@ -78,7 +80,7 @@ class SettingsResetTest {
     // What each section page promises its confirmation restores.
     private val scopes = mapOf(
         ResetScope.Appearance to setOf("themeMode", "appTheme", "uiScale", "density", "accent", "iconVariant"),
-        ResetScope.Terminal to setOf("font", "fontSize", "darkScheme", "lightScheme", "terminalSuggestions", "vibrateOnBell", "keepScreenOn", "extraKeys", "showExtraKeys"),
+        ResetScope.Terminal to setOf("font", "fontSize", "darkScheme", "lightScheme", "terminalSuggestions", "vibrateOnBell", "keepScreenOn", "extraKeys", "showExtraKeys", "leaveHerdrConfig"),
         ResetScope.Layout to setOf("drawerLayout", "drawerOrder", "drawerShow", "hideShells", "hideIdleDone", "hostViews", "composerMenu", "headerGestures", "haptics", "showTabStrip"),
         ResetScope.Notifications to setOf("notifyAttention", "notifyDone", "notifyConnection", "liveActivity", "notificationFields", "lockDetail"),
     )

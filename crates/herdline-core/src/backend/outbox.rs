@@ -1,11 +1,11 @@
-//! What a connection publishes to the UI, the same for both backends: rare
+//! What a connection publishes to the UI, the same for every backend: rare
 //! events through a small bounded queue, and the newest frame and shell view
 //! through mailboxes the UI takes from, so a slow UI coalesces them instead
 //! of queueing them.
 
-use super::UiEvent;
-use crate::{render::RenderFrame, shown::Shown, util::lock};
-use crossbeam_channel::Sender;
+use super::EVENT_CAPACITY;
+use crate::{composer, render::RenderFrame, session::UiEvent, shown::Shown, util::lock};
+use crossbeam_channel::{Receiver, Sender, bounded};
 use std::{
     sync::{
         Arc, Mutex, MutexGuard,
@@ -25,14 +25,17 @@ pub(crate) struct Outbox {
 }
 
 impl Outbox {
-    pub(crate) fn new(events: Sender<UiEvent>, shown: Shown) -> Self {
-        Self {
+    /// An outbox for a grid of `cols` by `rows`, and the UI's end of its event queue.
+    pub(crate) fn channel(cols: u16, rows: u16) -> (Self, Receiver<UiEvent>) {
+        let (events, received) = bounded(EVENT_CAPACITY);
+        let out = Self {
             events,
-            shown: Mutex::new(shown),
+            shown: Mutex::new(Shown::opened(cols, rows)),
             frame_fresh: AtomicBool::default(),
             view: Mutex::default(),
             view_fresh: AtomicBool::default(),
-        }
+        };
+        (out, received)
     }
 
     /// Queue a rare event; one the UI cannot take within a second is dropped.
@@ -91,24 +94,32 @@ impl Outbox {
             .map(|frame| frame.text(start, end))
             .unwrap_or_default()
     }
+
+    /// `pane`'s rows as the last frame draws them, lit text only (no ghost
+    /// text); `None` when the frame does not show it.
+    pub(crate) fn pane_rows(&self, pane: &str) -> Option<Vec<String>> {
+        let frame = self.shown().frame().cloned()?;
+        composer::lit_pane_rows(&frame, pane)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
-    use crossbeam_channel::bounded;
 
     #[test]
     fn the_view_the_ui_holds_is_not_sent_again() {
-        let (events, received) = bounded(8);
-        let out = Outbox::new(events, Shown::opened(80, 24));
+        let (out, received) = Outbox::channel(80, 24);
+        let snapshots = || received.try_iter().filter(|e| matches!(e, UiEvent::Snapshot)).count();
         out.publish_view("{\"a\":1}".to_owned());
         assert_eq!(out.take_view().as_deref(), Some("{\"a\":1}"));
+        assert_eq!(snapshots(), 1);
         // A working agent republishing the same view: no event, nothing new to take.
         out.publish_view("{\"a\":1}".to_owned());
+        assert_eq!(snapshots(), 0);
         out.publish_view("{\"a\":2}".to_owned());
-        assert_eq!(received.try_iter().filter(|e| matches!(e, UiEvent::Snapshot)).count(), 2);
+        assert_eq!(snapshots(), 1);
         assert_eq!(out.take_view().as_deref(), Some("{\"a\":2}"));
     }
 }

@@ -33,27 +33,29 @@ pub(crate) use host::FIND;
 pub use host::{LocalRunner, Runner};
 
 use crate::{
-    Error, Result, attach,
-    chat::{self, ChatHost},
+    Error, Result,
+    backend::{self, Backend as _, Outbox, Queue, Source},
+    chat::ChatHost,
     composer::{Check, Editor, Gate, Program, Refusal},
-    delivery, hold, ingress,
-    input::{self, Modifiers, Touch},
+    delivery,
+    herdr_core::restart::{self as restarts, Plan, Reason},
+    hold, ingress,
+    input::{self, Touch},
     launchers,
-    render::RenderFrame,
     reply::{NoEndpoint, Stop},
-    session::{Config, UiEvent, outbox::Outbox},
-    shown::Shown,
+    session::{Config, UiEvent},
     ssh::Exec,
     theme::Theme,
     transcript,
     util::{lock, sh},
 };
-use crossbeam_channel::{Receiver, Sender, TrySendError, bounded};
+use crossbeam_channel::{Receiver, Sender, bounded};
 use herdr_client::shell_quote;
 use herdr_client::{ConnectOptions, protocol::ClientPaneInputEvent};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::{
+    cell::OnceCell,
     io::Read,
     net::Shutdown,
     os::unix::net::UnixStream,
@@ -65,10 +67,6 @@ use std::{
     time::Duration,
 };
 
-/// Rare events waiting for the UI; frames and views never queue here.
-const EVENT_CAPACITY: usize = 64;
-/// Commands from the UI waiting for the pump; past it they are refused.
-const COMMAND_CAPACITY: usize = 64;
 /// Longest event line kept while its newline has not arrived.
 const LINE_LIMIT: usize = 1 << 20;
 /// The reason a call Tern has no verb for is refused with.
@@ -83,16 +81,6 @@ const START_WAIT: Duration = Duration::from_secs(12);
 /// command is typed anyway, and must show the same screen this many reads in a row.
 const SHELL_WAIT: Duration = Duration::from_secs(20);
 const SHELL_QUIET: u32 = 2;
-/// How long a restart waits for omp to quit, and then to be back.
-const RESTART_EXIT_WAIT: Duration = Duration::from_secs(10);
-const RESTART_START_WAIT: Duration = Duration::from_secs(20);
-
-fn queue_full() -> Error {
-    Error::CoreError {
-        kind: "busy".to_owned(),
-        message: "queue_full".to_owned(),
-    }
-}
 
 /// The line typed into a pane's shell to run `command`: with the omp's own
 /// `PI_TUI_NATIVE` when it had one (`choice`), so it keeps its screen, and with
@@ -169,7 +157,7 @@ fn rehook(argv: &[String], entry: &str, ingress: &str) -> Vec<String> {
 /// or the planned agent running again from that same shell.
 fn restart_state(
     report: &model::ProcessReport,
-    plan: &crate::herdr_core::restart::Plan,
+    plan: &Plan,
     shell: bool,
 ) -> bool {
     let (Some(child), Some(foreground)) = (report.child.as_ref(), report.foreground.as_ref())
@@ -289,9 +277,6 @@ struct Shared {
     stop: AtomicBool,
     /// Tern's own last line was `the session daemon stopped`.
     daemon_stopped: AtomicBool,
-    /// Input was refused on a full queue: every later input is refused too
-    /// until the pump has drained it, so no keystroke lands past a gap.
-    refusing: AtomicBool,
 }
 
 impl Shared {
@@ -377,7 +362,7 @@ pub fn capabilities(live: bool) -> Value {
 pub struct Core {
     shared: Arc<Shared>,
     events: Receiver<UiEvent>,
-    commands: Sender<Command>,
+    commands: Queue<Command>,
 }
 
 impl std::fmt::Debug for Core {
@@ -397,16 +382,12 @@ impl Core {
             ..
         } = config;
         let session = route.session.trim().to_owned();
-        let (shared, events, commands, commands_rx) = Self::parts(&options, &session);
-        let pump_shared = shared.clone();
+        let (core, commands_rx) = Self::parts(&options, &session);
+        let pump_shared = core.shared.clone();
         thread::Builder::new()
             .name("herdline-tern".into())
             .spawn(move || pump::run(pump_shared, route, options, theme, commands_rx))?;
-        Ok(Self {
-            shared,
-            events,
-            commands,
-        })
+        Ok(core)
     }
 
     /// The backend over `runner` and a stream of `tern events` lines, with
@@ -417,16 +398,12 @@ impl Core {
         options: ConnectOptions,
         theme: Theme,
     ) -> Result<Self> {
-        let (shared, events, commands, commands_rx) = Self::parts(&options, "default");
-        let pump_shared = shared.clone();
+        let (core, commands_rx) = Self::parts(&options, "default");
+        let pump_shared = core.shared.clone();
         thread::Builder::new()
             .name("herdline-tern".into())
             .spawn(move || pump::drive(pump_shared, runner, lines, commands_rx, options, theme))?;
-        Ok(Self {
-            shared,
-            events,
-            commands,
-        })
+        Ok(core)
     }
 
     /// The backend against a Tern on this machine, reached through `runner`
@@ -473,111 +450,29 @@ impl Core {
         Ok(core)
     }
 
-    #[allow(clippy::type_complexity)]
-    fn parts(
-        options: &ConnectOptions,
-        session: &str,
-    ) -> (
-        Arc<Shared>,
-        Receiver<UiEvent>,
-        Sender<Command>,
-        Receiver<Command>,
-    ) {
-        let (events_tx, events) = bounded(EVENT_CAPACITY);
-        let (commands, commands_rx) = bounded(COMMAND_CAPACITY);
+    /// The backend with no pump yet, and the pump's end of its queue.
+    fn parts(options: &ConnectOptions, session: &str) -> (Self, Receiver<Command>) {
+        let size = options.surface_size;
+        let (out, events) = Outbox::channel(size.cols, size.rows);
+        let (commands, commands_rx) = Queue::new();
         let shared = Arc::new(Shared {
-            out: Outbox::new(
-                events_tx,
-                Shown::opened(options.surface_size.cols, options.surface_size.rows),
-            ),
+            out,
             boot: Mutex::default(),
             exec: Mutex::default(),
             runner: Mutex::default(),
             index: Mutex::default(),
             session: session.to_owned(),
-            link: crate::session::LINKS.fetch_add(1, Ordering::Relaxed),
+            link: backend::next_link(),
             closer: Mutex::default(),
             stop: AtomicBool::default(),
             daemon_stopped: AtomicBool::default(),
-            refusing: AtomicBool::default(),
         });
-        (shared, events, commands, commands_rx)
-    }
-
-    fn send(&self, command: Command) -> Result<()> {
-        match self.commands.try_send(command) {
-            Ok(()) => Ok(()),
-            Err(TrySendError::Full(_)) => Err(queue_full()),
-            Err(TrySendError::Disconnected(_)) => Err(Error::NotReady),
-        }
-    }
-
-    pub fn next_event(&self, timeout: Duration) -> Option<UiEvent> {
-        self.events.recv_timeout(timeout).ok()
-    }
-
-    pub fn take_frame(&self) -> Option<Arc<RenderFrame>> {
-        self.shared.out.take_frame()
-    }
-
-    pub fn take_view(&self) -> Option<String> {
-        self.shared.out.take_view()
-    }
-
-    pub fn text(&self, start: (u16, u16), end: (u16, u16)) -> String {
-        self.shared.out.text(start, end)
-    }
-
-    pub fn set_theme(&self, theme: Theme) {
-        let _ = self.commands.try_send(Command::Theme(theme));
-    }
-
-    /// A terminal view is on screen (`true`), or none is: screens are read
-    /// from the host only while one is.
-    pub fn set_visible(&self, visible: bool) {
-        let _ = self.commands.try_send(Command::Visible(visible));
-    }
-
-    pub fn check_liveness(&self) {
-        let _ = self.commands.try_send(Command::Liveness);
-    }
-
-    pub fn disconnect(&self) {
-        self.shared.stop.store(true, Ordering::Release);
-        if let Ok(exec) = self.exec() {
-            attach::cancel_link(&exec);
-        }
-        if let Some(stream) = lock(&self.shared.closer).as_ref() {
-            let _ = stream.shutdown(Shutdown::Both);
-        }
-        let _ = self.commands.try_send(Command::Disconnect);
-    }
-
-    pub fn resize(&self, options: ConnectOptions) -> Result<()> {
-        let size = options.surface_size;
-        self.send(Command::Resize(
-            (size.cols.max(1), size.rows.max(1)),
-            (options.cell_width_px, options.cell_height_px),
-        ))
-    }
-
-    /// Queue one of the Kotlin app's methods; its answer arrives as a
-    /// `Response` carrying the returned ID.
-    pub fn request(&self, method: &str, params: Value) -> Result<String> {
-        if !crate::herdr_core::METHODS.contains(&method) {
-            return Err(Error::UnknownMethod(method.to_owned()));
-        }
-        let id = format!(
-            "tern-r{}-{}",
-            self.shared.link,
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        );
-        self.send(Command::Request {
-            id: id.clone(),
-            method: method.to_owned(),
-            params,
-        })?;
-        Ok(id)
+        let core = Self {
+            shared,
+            events,
+            commands,
+        };
+        (core, commands_rx)
     }
 
     fn exec(&self) -> Result<Exec> {
@@ -586,6 +481,14 @@ impl Core {
 
     fn runner(&self) -> Result<Arc<dyn Runner>> {
         lock(&self.shared.runner).clone().ok_or(Error::NotReady)
+    }
+
+    fn next_id(&self, kind: &str) -> String {
+        format!(
+            "tern-{kind}{}-{}",
+            self.shared.link,
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        )
     }
 
     /// The confirmed omp instance in `pane`: the session file Tern reports
@@ -614,137 +517,109 @@ impl Core {
         crate::composer::same_instance(expected, self.current_identity(pane).as_ref())
     }
 
-    /// A chat view of an omp pane's transcript. Blocks on the host.
-    pub fn transcript(&self, request: &str) -> Result<String> {
-        let exec = self.exec()?;
-        let request: transcript::Request = serde_json::from_str(request)?;
-        let core = self.instance(&request.pane).ok_or(Error::NoTranscript)?;
-        let response = transcript::fetch(&exec, transcript::BackendSource::Tern(&core), &request)
-            .inspect_err(|error| {
-                // The pane no longer runs that omp: the next listing names the one it runs.
-                if matches!(error, Error::PaneGone) {
-                    self.reread(&request.pane);
-                }
-            })?;
-        Ok(serde_json::to_string(&response)?)
+    /// Read `pane`'s foreground again with a listing now.
+    fn reread(&self, pane: &str) {
+        self.commands.offer(Command::Reread(pane.to_owned()));
     }
 
-    /// The link [`crate::watch`] watches this connection's session files over.
-    pub fn watch_exec(&self) -> Result<Exec> {
-        self.exec()
+    /// Stop the working omp in `pane` with one Escape, behind the same
+    /// instance and hold guards as a delivery; stopped only once its status
+    /// leaves working.
+    fn stop_key(&self, request: &ingress::Request) -> String {
+        use crate::control::pty;
+        let refused = |reason: pty::Refusal| Stop::Refused { reason }.json();
+        let uncertain = Stop::Uncertain {
+            reason: Refusal::Unconfirmed,
+        }
+        .json();
+        let pane = request.pane.as_str();
+        if self.check_instance(pane, &request.instance).is_err() {
+            return refused(pty::Refusal::AgentChanged);
+        }
+        if lock(&self.shared.index).status.get(pane) != Some(&"working") {
+            return refused(pty::Refusal::NotWorking);
+        }
+        let target = request.target();
+        let mut holds = hold::holds();
+        if holds.is_held(&target) {
+            return refused(pty::Refusal::Unsettled);
+        }
+        holds.hold(target.clone());
+        drop(holds);
+        let Ok(runner) = self.runner() else {
+            hold::holds().unlock(&target);
+            return refused(pty::Refusal::KeyUnsent);
+        };
+        let pressed = host::send(
+            &*runner,
+            pane,
+            &[host::InputOp::Keys(vec!["Escape".to_owned()])],
+        );
+        hold::holds().unlock(&target);
+        if pressed.is_err() {
+            return refused(pty::Refusal::KeyUnsent);
+        }
+        let deadline = std::time::Instant::now() + STOP_WAIT;
+        while std::time::Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(250));
+            if lock(&self.shared.index).status.get(pane) != Some(&"working") {
+                return Stop::Stopped { key: pty::Key::Esc }.json();
+            }
+        }
+        uncertain
+    }
+}
+
+impl backend::Backend for Core {
+    fn outbox(&self) -> &Outbox {
+        &self.shared.out
     }
 
-    /// The session file a read of `expect` in `pane` comes from; see
-    /// [`transcript::watch_path`]. Blocks on the host.
-    pub fn watch_path(
-        &self,
-        pane: &str,
-        expect: &transcript::Identity,
-    ) -> Result<Option<crate::watch::Target>> {
-        let core = self.instance(pane).ok_or(Error::NoTranscript)?;
-        transcript::watch_path(&self.exec()?, transcript::BackendSource::Tern(&core), pane, expect)
+    fn events(&self) -> &Receiver<UiEvent> {
+        &self.events
     }
 
-    pub fn ingress(&self, request: &str) -> Result<String> {
-        chat::ingress(self, serde_json::from_str(request)?)
+    fn shown_boot(&self) -> Option<String> {
+        lock(&self.shared.boot).clone()
     }
 
-    pub fn omp_control(&self, request: &str) -> Result<String> {
-        chat::omp_control(self, serde_json::from_str(request)?)
-    }
-
-    pub fn host_files(&self, request: &str) -> Result<String> {
-        chat::host_files(self, request)
-    }
-
-    pub fn omp_chat_integration(&self, action: &str) -> Result<String> {
-        crate::herdr_core::omp_discovery::run(
-            &self.exec()?,
-            crate::herdr_core::omp_discovery::Action::parse(action)?,
-        )
-    }
-
-    pub fn claude_chat_integration(&self, action: &str) -> Result<String> {
-        crate::herdr_core::claude_hook::run(
-            &self.exec()?,
-            crate::herdr_core::claude_hook::Action::parse(action)?,
-        )
-    }
-
-    pub fn gemini_chat_integration(&self, action: &str) -> Result<String> {
-        crate::herdr_core::gemini_launcher::run(
-            &self.exec()?,
-            crate::herdr_core::gemini_launcher::Action::parse(action)?,
-        )
-    }
-
-    pub fn composer_instance(&self, pane: &str) -> Result<String> {
-        Ok(json!({"instance": self.current_identity(pane)}).to_string())
-    }
-
-    /// Input is refused from the first that finds the queue full until the
-    /// pump has drained it: what the user typed reaches the pane whole up to
-    /// the first refusal, never with a hole in the middle.
     fn input(&self, pane: Option<&str>, events: Vec<ClientPaneInputEvent>) -> Result<()> {
         if events.is_empty() {
             return Ok(());
         }
-        let refusing = &self.shared.refusing;
-        if refusing.load(Ordering::Acquire) {
-            if !self.commands.is_empty() {
-                return Err(queue_full());
-            }
-            refusing.store(false, Ordering::Release);
-        }
-        match self.commands.try_send(Command::Input {
+        self.commands.input(Command::Input {
             pane: pane.map(str::to_owned),
             events,
-        }) {
-            Ok(()) => Ok(()),
-            Err(TrySendError::Full(_)) => {
-                refusing.store(true, Ordering::Release);
-                Err(queue_full())
-            }
-            Err(TrySendError::Disconnected(_)) => Err(Error::NotReady),
-        }
+        })
     }
 
-    pub fn key(
+    fn instance_now(&self, pane: &str) -> Result<Option<transcript::Identity>> {
+        Ok(self.current_identity(pane))
+    }
+
+    /// An omp pane's confirmed instance, which Tern's own documents prove on
+    /// every read.
+    fn transcript_source(
         &self,
-        pane: Option<&str>,
-        code: i32,
-        meta: i32,
-        unicode: Option<char>,
-        repeat: bool,
-    ) -> Result<bool> {
-        let Some(event) = input::key(code, Modifiers::from_meta_state(meta), unicode, repeat)
-        else {
-            return Ok(false);
-        };
-        self.input(pane, vec![event])?;
-        Ok(true)
+        pane: &str,
+        _expect: Option<&transcript::Identity>,
+    ) -> Result<Option<Source>> {
+        let core = self.instance(pane).ok_or(Error::NoTranscript)?;
+        Ok(Some(Source::Tern(core)))
     }
 
-    pub fn chord(&self, pane: Option<&str>, ch: char, meta: i32) -> Result<()> {
-        let events = input::chord(ch, Modifiers::from_meta_state(meta))
-            .into_iter()
-            .collect();
-        self.input(pane, events)
-    }
-
-    pub fn text_input(&self, pane: Option<&str>, text: &str) -> Result<()> {
-        self.input(pane, input::text(text))
-    }
-
-    pub fn paste(&self, pane: Option<&str>, text: &str) -> Result<()> {
-        self.input(pane, vec![ClientPaneInputEvent::Paste(text.to_owned())])
+    /// The pane no longer runs that omp: the next listing names the one it runs.
+    fn transcript_failed(&self, pane: &str, error: &Error) {
+        if matches!(error, Error::PaneGone) {
+            self.reread(pane);
+        }
     }
 
     /// The composer's checks for `pane`. Tern gives no screen to read an
     /// omp box from, so a box on screen is never claimed: a paste goes in
     /// where the pane exists and is not asking something, and a submit goes
     /// only through omp's own endpoint (Chat), never as Enter.
-    pub fn composer_check(&self, pane: &str, _viewport: Option<&str>) -> Result<String> {
+    fn composer_check(&self, pane: &str, _viewport: Option<&str>) -> Result<String> {
         let (known, agent, status) = {
             let index = lock(&self.shared.index);
             (
@@ -800,7 +675,7 @@ impl Core {
 
     /// Insert composer text into exactly the pane it names, as a paste with
     /// no Enter. A submit is refused: Chat sends through omp's endpoint.
-    pub fn composer_deliver(&self, request: &str) -> Result<String> {
+    fn composer_deliver(&self, request: &str) -> Result<String> {
         let mut request: crate::composer::Request = serde_json::from_str(request)?;
         request.text = crate::composer::clean(&request.text);
         let boot = lock(&self.shared.boot).clone();
@@ -820,14 +695,10 @@ impl Core {
         if lock(&self.shared.index).status.get(&request.pane) == Some(&"blocked") {
             return Ok(delivery::refused(Refusal::AgentBlocked));
         }
-        if !request.attachments.is_empty() {
-            let Ok(exec) = self.exec() else {
-                return Ok(delivery::refused(Refusal::AttachmentMissing));
-            };
-            match attach::present(&exec, &request.attachments) {
-                Ok(true) => {}
-                _ => return Ok(delivery::refused(Refusal::AttachmentMissing)),
-            }
+        if let Err(reason) =
+            backend::attachments_present(self.exec().ok().as_ref(), &request.attachments)
+        {
+            return Ok(delivery::refused(reason));
         }
         if let Some(expected) = &request.instance
             && let Err(reason) = self.check_instance(&request.pane, expected)
@@ -839,56 +710,26 @@ impl Core {
         if holds.is_held(&target) {
             return Ok(delivery::refused(Refusal::Unsettled));
         }
-        let receipt = format!(
-            "tern-{}-{}",
-            self.shared.link,
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        );
+        let receipt = self.next_id("");
         let command = Command::Typed {
             receipt: receipt.clone(),
             pane: request.pane.clone(),
-            events: attach::pastes(&request.text, &request.attachments),
+            events: crate::attach::pastes(&request.text, &request.attachments),
         };
-        match self.commands.try_send(command) {
-            Ok(()) => {
-                holds.hold_until(target, self.shared.link, receipt.clone());
-                Ok(json!({"outcome": "queued", "receipt": receipt}).to_string())
-            }
-            Err(_) => Ok(delivery::refused(Refusal::QueueFull)),
+        if !self.commands.offer(command) {
+            return Ok(delivery::refused(Refusal::QueueFull));
         }
-    }
-
-    pub fn attachment_begin(&self, request: &str) -> Result<String> {
-        let begin: attach::Begin = serde_json::from_str(request)?;
-        let boot = lock(&self.shared.boot).clone();
-        if begin.session != self.shared.session || boot.as_deref() != Some(begin.boot.as_str()) {
-            return Ok(
-                json!({"outcome": "refused", "reason": attach::Refusal::TargetChanged}).to_string(),
-            );
-        }
-        let Ok(exec) = self.exec() else {
-            return Ok(
-                json!({"outcome": "refused", "reason": attach::Refusal::NoExec}).to_string(),
-            );
-        };
-        attach::start(exec, begin)
-    }
-
-    pub fn attachment_discard(&self, attachment: &str) -> Result<()> {
-        let attachment: attach::Attachment = serde_json::from_str(attachment)?;
-        if attachment.session != self.shared.session {
-            return Err(Error::BadReply);
-        }
-        attach::discard(&self.exec()?, &attachment)
+        holds.hold_until(target, self.shared.link, receipt.clone());
+        Ok(json!({"outcome": "queued", "receipt": receipt}).to_string())
     }
 
     /// Steering types into omp's box, which Tern gives no screen to verify;
     /// Chat steers through omp's endpoint instead.
-    pub fn composer_steer(&self, _request: &str) -> Result<String> {
+    fn composer_steer(&self, _request: &str) -> Result<String> {
         Ok(delivery::refused(Refusal::UnsupportedProgram))
     }
 
-    pub fn composer_steer_enter(
+    fn composer_steer_enter(
         &self,
         _target: &str,
         _receipt: &str,
@@ -900,17 +741,40 @@ impl Core {
     /// A tap or a scroll step. Over the daemon's protocol they reach the
     /// program as mouse events, which it reads when it asked for the mouse; the
     /// CLI has no scrollback to move and no pointer, so there it does nothing.
-    pub fn touch(&self, pane: &str, kind: Touch, column: u16, row: u16, lines: u16) -> Result<()> {
-        self.send(Command::Touch {
+    fn touch(&self, pane: &str, kind: Touch, column: u16, row: u16, lines: u16) -> Result<()> {
+        self.commands.send(Command::Touch {
             pane: pane.to_owned(),
             events: input::touch(kind, column, row, lines),
         })
     }
 
+    fn resize(&self, options: ConnectOptions) -> Result<()> {
+        let size = options.surface_size;
+        self.commands.send(Command::Resize(
+            (size.cols.max(1), size.rows.max(1)),
+            (options.cell_width_px, options.cell_height_px),
+        ))
+    }
+
+    /// Queue one of the Kotlin app's methods; its answer arrives as a
+    /// `Response` carrying the returned ID.
+    fn request(&self, method: &str, params: Value) -> Result<String> {
+        if !crate::herdr_core::METHODS.contains(&method) {
+            return Err(Error::UnknownMethod(method.to_owned()));
+        }
+        let id = self.next_id("r");
+        self.commands.send(Command::Request {
+            id: id.clone(),
+            method: method.to_owned(),
+            params,
+        })?;
+        Ok(id)
+    }
+
     /// The programs the host can start in a new tab: `omp`, which always
     /// starts with Chat's extensions (where the bundled runtime can be
     /// staged), and each other agent found on PATH.
-    pub fn agent_launchers(&self) -> Result<String> {
+    fn agent_launchers(&self) -> Result<String> {
         let output = self
             .runner()?
             .run(sh(&launchers::core_probe_command()), READ_WAIT, 4096)?;
@@ -937,19 +801,9 @@ impl Core {
     /// prompt, and wait for the program to show as the pane's foreground.
     /// Always answers `{"started": bool, "reason": code, "detail": text}`: a
     /// launch that does not happen says why. Blocks.
-    pub fn start_agent(&self, request: &str) -> Result<String> {
-        let value: Value = serde_json::from_str(request)?;
-        let boot = lock(&self.shared.boot).clone();
-        if boot.is_none() || value["boot"].as_str() != boot.as_deref() {
-            return Err(Error::BadReply);
-        }
-        let text = |key: &str| {
-            value[key]
-                .as_str()
-                .filter(|text| !text.is_empty())
-                .ok_or(Error::BadReply)
-        };
-        let (kind, pane) = (text("kind")?, text("pane")?);
+    fn start_agent(&self, request: &str) -> Result<String> {
+        let start = backend::Start::parse(request, lock(&self.shared.boot).as_deref())?;
+        let (kind, pane) = (start.text("kind")?, start.text("pane")?);
         let runner = self.runner()?;
         let refused = |reason: &str, detail: &str| {
             Ok(json!({"started": false, "reason": reason, "detail": detail}).to_string())
@@ -960,7 +814,10 @@ impl Core {
             if !host.agents.iter().any(|(kind, _)| *kind == "omp") {
                 return refused("not_found", "");
             }
-            let spec = match self.provision_omp() {
+            let spec = match self
+                .exec()
+                .and_then(|exec| backend::provision_omp(&exec, READ_WAIT))
+            {
                 Ok(spec) => spec,
                 Err(error) => return refused("provision_failed", &error.to_string()),
             };
@@ -1027,228 +884,208 @@ impl Core {
         refused("start_unconfirmed", &said)
     }
 
-    /// Stage the bundled omp runtime on the host.
-    fn provision_omp(&self) -> Result<Value> {
-        use base64::{Engine, engine::general_purpose::STANDARD};
-        let script = crate::host_assets::HERDR_INSTALL_OMP_RUNTIME;
-        let payloads: String = crate::host_assets::OMP_RUNTIME
-            .iter()
-            .map(|(_, bytes)| format!("{}\n", STANDARD.encode(bytes)))
-            .collect();
-        let output = self.exec()?.run_stdin(
-            format!("python3 -c {} -", shell_quote(script)),
-            payloads.into_bytes(),
-            READ_WAIT,
-            8192,
-        )?;
-        let text = String::from_utf8_lossy(&output.tail);
-        if output.exit_status != Some(0) {
-            let message = if text.trim().is_empty() {
-                "The host did not confirm hook installation.".to_owned()
-            } else {
-                text.trim().to_owned()
-            };
-            return Err(std::io::Error::other(message).into());
-        }
-        serde_json::from_str(text.lines().last().ok_or(Error::BadReply)?).map_err(Into::into)
-    }
-
     /// Restart the omp in `pane` so it loads the current Chat hook: `/exit`
     /// back to the shell it was started from, then its own command line typed
     /// again with the freshly staged hook, resuming the session file open now.
     /// Refused, with the reason, unless omp is idle or done and was started
-    /// from a shell (see [`crate::herdr_core::restart::plan`]). Blocks up to
-    /// about 45 s.
-    pub fn restart_agent(&self, pane: &str) -> Result<String> {
-        use crate::herdr_core::restart::{self, Reason, Reply};
-        let refused = |reason| Ok(Reply::Refused { reason }.json());
+    /// from a shell (see [`restarts::plan`]). Blocks up to about 45 s.
+    fn restart_agent(&self, pane: &str) -> Result<String> {
+        let refused = |reason| Ok(restarts::Reply::Refused { reason }.json());
         if !host::safe(pane) {
             return refused(Reason::NotOmp);
         }
         let runner = self.runner()?;
         let id = [pane.to_owned()];
-        let record = |report: &model::ProcessReport, status: &str| {
-            json!({
-                "state": "live",
-                "status": {"state": status},
-                "pid": report.child.as_ref().map(|process| process.pid),
-                "foreground": report.foreground.as_ref().map(|process| json!({
-                    "pid": process.pid,
-                    "argv": process.argv,
-                })),
-            })
-        };
         let status = lock(&self.shared.index).status.get(pane).copied();
         let Some(report) = host::reports(&*runner, &id)?.remove(pane).flatten() else {
             return refused(Reason::UnknownCommand);
         };
-        let first = record(&report, status.unwrap_or("working"));
-        let Some(agent) = restart::agent_in(&first) else {
+        let first = json!({
+            "state": "live",
+            "status": {"state": status.unwrap_or("working")},
+            "pid": report.child.as_ref().map(|process| process.pid),
+            "foreground": report.foreground.as_ref().map(|process| json!({
+                "pid": process.pid,
+                "argv": process.argv,
+            })),
+        });
+        let Some(agent) = restarts::agent_in(&first) else {
             return refused(Reason::NotOmp);
         };
-        let plan = match restart::plan(&first, agent) {
+        let plan = match restarts::plan(&first, agent) {
             Ok(plan) => plan,
             Err(reason) => return refused(reason),
         };
-        // Typed after a draft, `/exit` would be part of it: refuse before anything is
-        // staged or typed. Read from the pane as the phone draws it, without omp's ghost
-        // text; a pane not shown is not read.
-        let drafted = self.shared.out.shown().frame().cloned().and_then(|frame| {
-            crate::composer::lit_pane_rows(&frame, pane)
-                .map(|rows| restart::draft_in(plan.agent, &rows))
-        });
-        if drafted == Some(true) {
-            return refused(Reason::EditorNotEmpty);
+        let steps = Restart {
+            core: self,
+            runner: &*runner,
+            pane,
+            id: &id,
+            report: &report,
+            staged: OnceCell::new(),
+        };
+        // Read from the pane as the phone draws it, without omp's ghost text; a pane not
+        // shown is not read.
+        let rows = self.shared.out.pane_rows(pane);
+        Ok(restarts::drive(&steps, &plan, rows.as_deref()))
+    }
+
+    fn set_theme(&self, theme: Theme) {
+        self.commands.offer(Command::Theme(theme));
+    }
+
+    /// A terminal view is on screen (`true`), or none is: screens are read
+    /// from the host only while one is.
+    fn set_visible(&self, visible: bool) {
+        self.commands.offer(Command::Visible(visible));
+    }
+
+    fn check_liveness(&self) {
+        self.commands.offer(Command::Liveness);
+    }
+
+    fn close(&self) {
+        self.shared.stop.store(true, Ordering::Release);
+        if let Some(stream) = lock(&self.shared.closer).as_ref() {
+            let _ = stream.shutdown(Shutdown::Both);
         }
-        let spec = match self.provision_omp() {
+        self.commands.offer(Command::Disconnect);
+    }
+}
+
+/// A restart's steps through Tern's CLI: the quit and the command line typed
+/// into the pane, its process report read until it shows the shell, then omp.
+struct Restart<'a> {
+    core: &'a Core,
+    runner: &'a dyn Runner,
+    pane: &'a str,
+    id: &'a [String; 1],
+    report: &'a model::ProcessReport,
+    /// The freshly staged omp runtime, whose hook the command line loads.
+    staged: OnceCell<Value>,
+}
+
+impl Restart<'_> {
+    /// A path the staged runtime names.
+    fn staged(&self, key: &str) -> Option<&str> {
+        self.staged.get()?[key]
+            .as_str()
+            .filter(|path| path.starts_with('/'))
+    }
+}
+
+impl restarts::Steps for Restart<'_> {
+    /// Stage the runtime first, then the session file open now: the confirmed
+    /// one, else the one Tern says omp reported (which a session nothing was
+    /// said in has not written yet).
+    fn prepare(&self, plan: &Plan) -> std::result::Result<String, Reason> {
+        let spec = match self
+            .core
+            .exec()
+            .and_then(|exec| backend::provision_omp(&exec, READ_WAIT))
+        {
             Ok(spec) => spec,
             Err(error) => {
                 tracing::warn!(%error, "omp runtime not staged for a restart");
-                return refused(Reason::DidNotStart);
+                return Err(Reason::DidNotStart);
             }
         };
-        let path = |key: &str| spec[key].as_str().filter(|p| p.starts_with('/'));
-        let (Some(entry), Some(ingress)) = (path("entry"), path("ingress")) else {
-            return refused(Reason::DidNotStart);
-        };
-        // The session file open now: the confirmed one, else the one Tern says omp
-        // reported (which a session nothing was said in has not written yet).
-        let current = match self.instance(pane) {
+        let _ = self.staged.set(spec);
+        if self.staged("entry").is_none() || self.staged("ingress").is_none() {
+            return Err(Reason::DidNotStart);
+        }
+        let current = match self.core.instance(self.pane) {
             Some(core) => Some(core.identity.path),
-            None => host::inspect(&*runner).ok().and_then(|(_, inspect)| {
+            None => host::inspect(self.runner).ok().and_then(|(_, inspect)| {
                 inspect
                     .panes
                     .into_iter()
-                    .find(|info| info.pane.0 == pane)
+                    .find(|info| info.pane.0 == self.pane)
                     .and_then(|info| info.omp_session_file)
             }),
         };
-        let current = match current {
-            Some(file) => file,
-            None if restart::names_session(plan.agent, &plan.argv) => String::new(),
-            None => return refused(Reason::SessionUnknown),
-        };
-        let quit = [
-            host::InputOp::Text(plan.quit().to_owned()),
-            host::InputOp::Keys(vec!["Enter".to_owned()]),
-        ];
-        let back = |expect_shell: bool, wait: Duration| {
-            let deadline = std::time::Instant::now() + wait;
-            loop {
-                let seen = host::reports(&*runner, &id)
-                    .ok()
-                    .and_then(|mut found| found.remove(pane).flatten());
-                if let Some(report) = seen
-                    && restart_state(&report, &plan, expect_shell)
-                {
-                    return true;
-                }
-                if std::time::Instant::now() >= deadline || self.shared.stop.load(Ordering::Acquire)
-                {
-                    return false;
-                }
-                thread::sleep(Duration::from_millis(250));
-            }
-        };
-        if host::send(&*runner, pane, &quit).is_err() || !back(true, RESTART_EXIT_WAIT) {
-            return refused(Reason::DidNotExit);
+        match current {
+            Some(file) => Ok(file),
+            None if restarts::names_session(plan.agent, &plan.argv) => Ok(String::new()),
+            None => Err(Reason::SessionUnknown),
         }
-        // The shell is back; its prompt is drawn before the command is typed.
+    }
+
+    fn type_line(&self, line: &str, again: bool) -> bool {
+        if again {
+            host::run_line(self.runner, self.pane, line).is_ok()
+        } else {
+            let quit = [
+                host::InputOp::Text(line.to_owned()),
+                host::InputOp::Keys(vec!["Enter".to_owned()]),
+            ];
+            host::send(self.runner, self.pane, &quit).is_ok()
+        }
+    }
+
+    fn reached(&self, plan: &Plan, shell: bool, wait: Duration) -> bool {
+        let deadline = std::time::Instant::now() + wait;
+        loop {
+            let seen = host::reports(self.runner, self.id)
+                .ok()
+                .and_then(|mut found| found.remove(self.pane).flatten());
+            if let Some(report) = seen
+                && restart_state(&report, plan, shell)
+            {
+                return true;
+            }
+            if std::time::Instant::now() >= deadline
+                || self.core.shared.stop.load(Ordering::Acquire)
+            {
+                return false;
+            }
+            thread::sleep(Duration::from_millis(250));
+        }
+    }
+
+    fn missing_file(&self, file: &str) -> bool {
+        restarts::missing_file(self.core.exec().ok().as_ref(), file, READ_WAIT)
+    }
+
+    fn argv(&self, argv: &[String]) -> Vec<String> {
+        match (self.staged("entry"), self.staged("ingress")) {
+            (Some(entry), Some(ingress)) => rehook(argv, entry, ingress),
+            _ => argv.to_vec(),
+        }
+    }
+
+    /// The omp comes back on the screen it had: its own `PI_TUI_NATIVE` is
+    /// typed again, as the shell may not hold it (a line typed with it as a
+    /// prefix).
+    fn line(&self, argv: &[String]) -> String {
+        let choice = self
+            .report
+            .foreground
+            .as_ref()
+            .and_then(|process| process.screen.as_ref())
+            .and_then(|screen| screen.choice.as_deref());
+        launch_line(choice, self.staged("runtime"), &restarts::command_line(argv))
+    }
+
+    /// The shell is back; its prompt is drawn before the command is typed.
+    fn at_shell(&self) {
         let mut prompt = Prompt::default();
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         while std::time::Instant::now() < deadline {
-            let screen = host::captures(&*runner, &id)?
-                .remove(pane)
+            let screen = host::captures(self.runner, self.id)
+                .ok()
+                .and_then(|mut screens| screens.remove(self.pane))
                 .unwrap_or_default();
             if prompt.settled(&screen) {
                 break;
             }
             thread::sleep(Duration::from_millis(250));
         }
-        let argv = rehook(&plan.argv, entry, ingress);
-        let (argv, fresh) =
-            restart::relaunch(plan.agent, &argv, &current, |file| self.missing_file(file));
-        // The omp comes back on the screen it had: its own `PI_TUI_NATIVE` is typed
-        // again, as the shell may not hold it (a line typed with it as a prefix).
-        let choice = report
-            .foreground
-            .as_ref()
-            .and_then(|process| process.screen.as_ref())
-            .and_then(|screen| screen.choice.as_deref());
-        let line = launch_line(choice, path("runtime"), &restart::command_line(&argv));
-        let started =
-            host::run_line(&*runner, pane, &line).is_ok() && back(false, RESTART_START_WAIT);
-        // The new omp has another pid under the same title: Chat follows it at once.
-        self.reread(pane);
-        if !started {
-            return refused(Reason::DidNotStart);
-        }
-        Ok(Reply::Ok { fresh }.json())
     }
 
-    /// Read `pane`'s foreground again with a listing now.
-    fn reread(&self, pane: &str) {
-        let _ = self.commands.try_send(Command::Reread(pane.to_owned()));
-    }
-
-    /// Whether the host says `file` is not there; a host that cannot be asked says nothing.
-    fn missing_file(&self, file: &str) -> bool {
-        let Some(exec) = self.exec().ok() else {
-            return false;
-        };
-        exec.run(
-            sh(&crate::herdr_core::restart::exists_script(file)),
-            READ_WAIT,
-            64,
-        )
-        .is_ok_and(|output| output.exit_status == Some(1))
-    }
-
-    /// Stop the working omp in `pane` with one Escape, behind the same
-    /// instance and hold guards as a delivery; stopped only once its status
-    /// leaves working.
-    fn stop_key(&self, request: &ingress::Request) -> String {
-        use crate::control::pty;
-        let refused = |reason: pty::Refusal| Stop::Refused { reason }.json();
-        let uncertain = Stop::Uncertain {
-            reason: Refusal::Unconfirmed,
-        }
-        .json();
-        let pane = request.pane.as_str();
-        if self.check_instance(pane, &request.instance).is_err() {
-            return refused(pty::Refusal::AgentChanged);
-        }
-        if lock(&self.shared.index).status.get(pane) != Some(&"working") {
-            return refused(pty::Refusal::NotWorking);
-        }
-        let target = request.target();
-        let mut holds = hold::holds();
-        if holds.is_held(&target) {
-            return refused(pty::Refusal::Unsettled);
-        }
-        holds.hold(target.clone());
-        drop(holds);
-        let Ok(runner) = self.runner() else {
-            hold::holds().unlock(&target);
-            return refused(pty::Refusal::KeyUnsent);
-        };
-        let pressed = host::send(
-            &*runner,
-            pane,
-            &[host::InputOp::Keys(vec!["Escape".to_owned()])],
-        );
-        hold::holds().unlock(&target);
-        if pressed.is_err() {
-            return refused(pty::Refusal::KeyUnsent);
-        }
-        let deadline = std::time::Instant::now() + STOP_WAIT;
-        while std::time::Instant::now() < deadline {
-            thread::sleep(Duration::from_millis(250));
-            if lock(&self.shared.index).status.get(pane) != Some(&"working") {
-                return Stop::Stopped { key: pty::Key::Esc }.json();
-            }
-        }
-        uncertain
+    /// The new omp has another pid under the same title: Chat follows it at once.
+    fn relaunched(&self) {
+        self.core.reread(self.pane);
     }
 }
 
@@ -1265,13 +1102,8 @@ impl ChatHost for Core {
         lock(&self.shared.exec).clone()
     }
 
-    fn with_omp<R>(
-        &self,
-        pane: &str,
-        call: impl FnOnce(transcript::BackendSource<'_>) -> R,
-    ) -> Option<R> {
-        let core = self.instance(pane)?;
-        Some(call(transcript::BackendSource::Tern(&core)))
+    fn omp_source(&self, pane: &str) -> Option<Source> {
+        self.instance(pane).map(Source::Tern)
     }
 
     /// Only omp's own endpoint is reached under Tern: other agents have no

@@ -54,6 +54,8 @@ object Routes {
         passwords: Map<String, String>,
         grid: IntArray,
         scheme: TerminalScheme,
+        /** The user asked Herdline never to edit the host's Herdr config. */
+        leaveHerdrConfig: Boolean,
     ): String {
         val target = route.last()
         val hops = JSONArray()
@@ -86,6 +88,7 @@ object Routes {
             .put("backend", target.backendKey)
             .put("hops", hops)
             .put("keepalive_secs", target.keepAlive)
+            .put("leave_herdr_config", leaveHerdrConfig)
             .put("cols", grid[0])
             .put("rows", grid[1])
             .put("cell_width", grid[2])

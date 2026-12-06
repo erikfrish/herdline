@@ -28,6 +28,9 @@ struct Document {
     cell_width: u32,
     #[serde(default)]
     cell_height: u32,
+    /// The user forbade Herdline to write Herdr's config.
+    #[serde(default)]
+    leave_herdr_config: bool,
     theme: Theme,
 }
 
@@ -101,6 +104,7 @@ pub fn parse(json: &str) -> Result<Config> {
             document.cell_height,
         ),
         theme: document.theme,
+        leave_herdr_config: document.leave_herdr_config,
     })
 }
 

@@ -372,6 +372,7 @@ fun SessionScreen(
     // An unconfirmed delivery's pane is never resized while the agent takes it (S-4a).
     LaunchedEffect(receiptNotice, terminal) { terminal?.freezeRows = receiptNotice }
     LaunchedEffect(frame) { terminal?.frame = frame }
+    HerdrConfigNoticeEffect(connection, node.id, snackbar)
     LaunchedEffect(connection) {
         connection.events.collect { event ->
             when (event) {
@@ -1584,7 +1585,7 @@ fun SessionScreen(
                             onDismiss = { outage = outage.dismiss() },
                             onHeight = { outagePx = it },
                         )
-                        val hostEmpty = state is Connection.State.Connected && view?.let { it.panes.isEmpty() && it.workspaces.isEmpty() } == true
+                        val hostEmpty = hostEmpty(state, view)
                         // A live terminal not yet drawn or held by this phone says it waits, and offers no typing.
                         if (!chatMode && !noRoom && paneUnsupported == null && view != null && !hostEmpty &&
                             state is Connection.State.Connected && readiness == TerminalReadiness.Waiting

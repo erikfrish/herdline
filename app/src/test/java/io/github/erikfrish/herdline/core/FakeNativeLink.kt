@@ -40,4 +40,5 @@ internal open class FakeNativeLink : NativeLink {
     override fun ompChatIntegration(session: Long, action: String) = "{}"
     override fun claudeChatIntegration(session: Long, action: String) = "{}"
     override fun geminiChatIntegration(session: Long, action: String) = "{}"
+    override fun undoHerdrConfig(session: Long, before: String, after: String) = "{}"
 }

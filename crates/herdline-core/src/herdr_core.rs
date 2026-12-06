@@ -29,6 +29,7 @@ pub(crate) mod view;
 pub(crate) mod wire;
 
 use crate::agent::Agent;
+use crate::backend::{self, Backend as _, Outbox, Queue, Source};
 use crate::chat::{self, ChatHost};
 use crate::launchers;
 use crate::reply::{NoEndpoint, Stop};
@@ -38,15 +39,13 @@ use crate::{
     composer::{self, Refusal, Registry},
     control::pty,
     delivery, hold, ingress,
-    input::{self, Modifiers, Touch},
-    render::RenderFrame,
-    session::{Config, UiEvent, outbox::Outbox},
-    shown::Shown,
+    input::{self, Touch},
+    session::{Config, UiEvent},
     ssh, steer,
     theme::Theme,
-    transcript, visible,
+    transcript,
 };
-use crossbeam_channel::{Receiver, Sender, TrySendError, bounded};
+use crossbeam_channel::{Receiver, Sender, bounded};
 use herdr_client::{ConnectOptions, protocol::ClientPaneInputEvent};
 use serde_json::{Map, Value, json};
 use std::{
@@ -61,10 +60,6 @@ use std::{
     time::Duration,
 };
 
-/// Rare events waiting for the UI; frames and views never queue here.
-const EVENT_CAPACITY: usize = 64;
-/// Commands from the UI waiting for the pump; past it they are refused.
-const COMMAND_CAPACITY: usize = 64;
 /// How long the UI's blocking calls wait for the core's answer.
 const TEMPLATES_WAIT: Duration = Duration::from_secs(15);
 /// The usable templates of a `templates.list` reply as `(name, description)`.
@@ -90,9 +85,6 @@ fn usable_templates(reply: &Value) -> Vec<(String, String)> {
 
 /// `terminal.run` of a template answers once its first message went.
 const START_WAIT: Duration = Duration::from_secs(90);
-/// How long a restart waits for the agent to quit, and then to be back.
-const RESTART_EXIT_WAIT: Duration = Duration::from_secs(10);
-const RESTART_START_WAIT: Duration = Duration::from_secs(20);
 const RESTART_POLL: Duration = Duration::from_millis(250);
 const READ_WAIT: Duration = Duration::from_secs(10);
 /// A failed TSP open is not retried sooner than this.
@@ -264,15 +256,33 @@ struct Shared {
     /// ends it without waiting for the writer.
     closer: Mutex<Option<UnixStream>>,
     stop: AtomicBool,
-    /// Input was refused on a full queue: every later input is refused too
-    /// until the pump has drained it, so no keystroke lands past a gap.
-    refusing: AtomicBool,
     session: String,
     link: u64,
     next: AtomicU64,
 }
 
 impl Shared {
+    /// The state of link `link` to `session`, its outbox sized `options`, and
+    /// the UI's end of that outbox's events.
+    fn new(session: String, link: u64, options: &ConnectOptions) -> (Arc<Self>, Receiver<UiEvent>) {
+        let size = options.surface_size;
+        let (out, events) = Outbox::channel(size.cols, size.rows);
+        let shared = Self {
+            out,
+            registry: Mutex::default(),
+            waiters: Mutex::default(),
+            exec: Mutex::default(),
+            index: Mutex::default(),
+            tsp: Mutex::default(),
+            closer: Mutex::default(),
+            stop: AtomicBool::default(),
+            session,
+            link,
+            next: AtomicU64::new(1),
+        };
+        (Arc::new(shared), events)
+    }
+
     fn emit(&self, event: UiEvent) {
         self.out.emit(event);
     }
@@ -295,17 +305,10 @@ impl Shared {
     }
 }
 
-fn queue_full() -> Error {
-    Error::CoreError {
-        kind: "busy".to_owned(),
-        message: "queue_full".to_owned(),
-    }
-}
-
 pub struct Core {
     shared: Arc<Shared>,
     events: Receiver<UiEvent>,
-    commands: Sender<Command>,
+    commands: Queue<Command>,
 }
 
 impl std::fmt::Debug for Core {
@@ -327,13 +330,8 @@ impl ChatHost for Core {
         lock(&self.shared.exec).clone()
     }
 
-    fn with_omp<R>(
-        &self,
-        pane: &str,
-        call: impl FnOnce(transcript::BackendSource<'_>) -> R,
-    ) -> Option<R> {
-        let core = self.instance(pane)?;
-        Some(call(transcript::BackendSource::Core(&core)))
+    fn omp_source(&self, pane: &str) -> Option<Source> {
+        self.instance(pane).map(Source::Core)
     }
 
     /// The agents with a control path of their own (Codex, OpenCode, Kilo,
@@ -361,129 +359,36 @@ impl ChatHost for Core {
 impl Core {
     /// Start connecting. Returns at once; progress and failure arrive as
     /// [`UiEvent`]s.
-    pub fn connect(config: Config, link: u64) -> Result<Self> {
-        let (events_tx, events) = bounded(EVENT_CAPACITY);
-        let (commands, commands_rx) = bounded(COMMAND_CAPACITY);
+    pub fn connect(config: Config) -> Result<Self> {
         let Config {
             route,
             options,
             theme,
             ..
         } = config;
-        let session = route.session.trim().to_owned();
-        let shared = Arc::new(Shared {
-            out: Outbox::new(
-                events_tx,
-                Shown::opened(options.surface_size.cols, options.surface_size.rows),
-            ),
-            registry: Mutex::default(),
-            waiters: Mutex::default(),
-            exec: Mutex::default(),
-            index: Mutex::default(),
-            tsp: Mutex::default(),
-            closer: Mutex::default(),
-            stop: AtomicBool::default(),
-            refusing: AtomicBool::default(),
-            session,
-            link,
-            next: AtomicU64::new(1),
-        });
-        if !link::valid_session(&shared.session) {
-            shared.emit(UiEvent::Disconnected {
-                reason: "invalid_session".to_owned(),
-            });
-            return Ok(Self {
-                shared,
-                events,
-                commands,
-            });
-        }
-        let pump_shared = shared.clone();
-        thread::Builder::new()
-            .name("herdline-core".into())
-            .spawn(move || pump::run(pump_shared, route, options, theme, commands_rx))?;
-        Ok(Self {
+        let (shared, events) =
+            Shared::new(route.session.trim().to_owned(), backend::next_link(), &options);
+        let (commands, commands_rx) = Queue::new();
+        let core = Self {
             shared,
             events,
             commands,
-        })
-    }
-
-    fn send(&self, command: Command) -> Result<()> {
-        match self.commands.try_send(command) {
-            Ok(()) => Ok(()),
-            Err(TrySendError::Full(_)) => Err(queue_full()),
-            Err(TrySendError::Disconnected(_)) => Err(Error::NotReady),
+        };
+        if !link::valid_session(&core.shared.session) {
+            core.shared.emit(UiEvent::Disconnected {
+                reason: "invalid_session".to_owned(),
+            });
+            return Ok(core);
         }
-    }
-
-    pub fn next_event(&self, timeout: Duration) -> Option<UiEvent> {
-        self.events.recv_timeout(timeout).ok()
-    }
-
-    pub fn take_frame(&self) -> Option<Arc<RenderFrame>> {
-        self.shared.out.take_frame()
-    }
-
-    pub fn take_view(&self) -> Option<String> {
-        self.shared.out.take_view()
-    }
-
-    pub fn text(&self, start: (u16, u16), end: (u16, u16)) -> String {
-        self.shared.out.text(start, end)
+        let pump_shared = core.shared.clone();
+        thread::Builder::new()
+            .name("herdline-core".into())
+            .spawn(move || pump::run(pump_shared, route, options, theme, commands_rx))?;
+        Ok(core)
     }
 
     fn exec(&self) -> Result<ssh::Exec> {
         lock(&self.shared.exec).clone().ok_or(Error::NotReady)
-    }
-
-    /// Stage and verify the exact extensions that the managed launch loads.
-    fn provision_omp(&self) -> Result<Value> {
-        use base64::{Engine, engine::general_purpose::STANDARD};
-        use herdr_client::shell_quote;
-        let script = crate::host_assets::HERDR_INSTALL_OMP_RUNTIME;
-        // One payload per line on stdin: together they outgrow one argument.
-        let payloads: String = crate::host_assets::OMP_RUNTIME
-            .iter()
-            .map(|(_, bytes)| format!("{}\n", STANDARD.encode(bytes)))
-            .collect();
-        let output = self.exec()?.run_stdin(
-            format!("python3 -c {} -", shell_quote(script)),
-            payloads.into_bytes(),
-            READ_WAIT,
-            8192,
-        )?;
-        let text = String::from_utf8_lossy(&output.tail);
-        if output.exit_status != Some(0) {
-            let message = if text.trim().is_empty() {
-                "The host did not confirm hook installation.".to_owned()
-            } else {
-                text.trim().to_owned()
-            };
-            return Err(std::io::Error::other(message).into());
-        }
-        serde_json::from_str(text.lines().last().ok_or(Error::BadReply)?).map_err(Into::into)
-    }
-
-    /// The Chat integration in the host's OMP extension discovery: its
-    /// status, or the install or uninstall the user asked for, as the
-    /// contract JSON line of [`omp_discovery`]. Blocks on the host.
-    pub fn omp_chat_integration(&self, action: &str) -> Result<String> {
-        omp_discovery::run(&self.exec()?, omp_discovery::Action::parse(action)?)
-    }
-
-    /// Herdline's Gemini launcher and session hook on the host: its status,
-    /// or the install or uninstall asked for, as one JSON line of
-    /// [`gemini_launcher`]. Blocks on the host.
-    pub fn gemini_chat_integration(&self, action: &str) -> Result<String> {
-        gemini_launcher::run(&self.exec()?, gemini_launcher::Action::parse(action)?)
-    }
-
-    /// The Herdline hook in Claude Code's settings on the host: its status,
-    /// or the install or uninstall asked for, as one JSON line of
-    /// [`claude_hook`]. Blocks on the host.
-    pub fn claude_chat_integration(&self, action: &str) -> Result<String> {
-        claude_hook::run(&self.exec()?, claude_hook::Action::parse(action)?)
     }
 
     /// The confirmed instance in `pane`, if the host confirmed one; for an
@@ -585,76 +490,55 @@ impl Core {
     ) -> std::result::Result<(), Refusal> {
         composer::same_instance(expected, self.current_identity(pane).as_ref())
     }
+}
 
-    /// A chat view of a pane's transcript. Blocks on the host. A confirmed
-    /// instance is read through its claim; otherwise a hookless OMP is read
-    /// only through the probe: the terminal the view shows now for a first
-    /// read, and for a later one exactly the terminal the caller was shown.
-    pub fn transcript(&self, request: &str) -> Result<String> {
-        let exec = self.exec()?;
-        let request: transcript::Request = serde_json::from_str(request)?;
-        let response = match self.native_instance(&request.pane) {
-            Some(core) if core.unwritten() => transcript::Answer::from(transcript::Stop::Pending),
-            Some(core) => {
-                transcript::fetch(&exec, transcript::BackendSource::Core(&core), &request)?
-            }
+impl backend::Backend for Core {
+    fn outbox(&self) -> &Outbox {
+        &self.shared.out
+    }
+
+    fn events(&self) -> &Receiver<UiEvent> {
+        &self.events
+    }
+
+    fn shown_boot(&self) -> Option<String> {
+        lock(&self.shared.registry).boot.clone()
+    }
+
+    /// A confirmed instance is read through its claim; otherwise a hookless
+    /// OMP is read only through the probe: the terminal the view shows now
+    /// for a first read, and for a later one exactly the terminal the caller
+    /// was shown.
+    fn transcript_source(
+        &self,
+        pane: &str,
+        expect: Option<&transcript::Identity>,
+    ) -> Result<Option<Source>> {
+        Ok(Some(match self.native_instance(pane) {
+            Some(core) if core.unwritten() => return Ok(None),
+            Some(core) => Source::Core(core),
             None => {
-                let terminal = match &request.expect {
-                    None => lock(&self.shared.index)
-                        .hookless
-                        .get(&request.pane)
-                        .cloned(),
+                let terminal = match expect {
+                    None => lock(&self.shared.index).hookless.get(pane).cloned(),
                     Some(expect) if expect.source == transcript::omp_probe::SOURCE => {
                         Some(expect.terminal_id.clone())
                     }
                     Some(_) => None,
                 }
                 .ok_or(Error::NoTranscript)?;
-                let probe = transcript::Probe {
+                Source::Probe(transcript::Probe {
                     terminal,
                     session: self.shared.session.clone(),
-                };
-                transcript::fetch(&exec, transcript::BackendSource::Probe(&probe), &request)?
+                })
             }
-        };
-        Ok(serde_json::to_string(&response)?)
-    }
-
-    /// The link [`crate::watch`] watches this connection's session files over.
-    pub fn watch_exec(&self) -> Result<ssh::Exec> {
-        self.exec()
-    }
-
-    /// The session file a read of `expect` in `pane` comes from, through
-    /// the same source [`Self::transcript`] reads it by; see
-    /// [`transcript::watch_path`]. Blocks on the host.
-    pub fn watch_path(
-        &self,
-        pane: &str,
-        expect: &transcript::Identity,
-    ) -> Result<Option<crate::watch::Target>> {
-        let exec = self.exec()?;
-        match self.native_instance(pane) {
-            Some(core) if core.unwritten() => Err(Error::NoTranscript),
-            Some(core) => {
-                transcript::watch_path(&exec, transcript::BackendSource::Core(&core), pane, expect)
-            }
-            None if expect.source == transcript::omp_probe::SOURCE => {
-                let probe = transcript::Probe {
-                    terminal: expect.terminal_id.clone(),
-                    session: self.shared.session.clone(),
-                };
-                transcript::watch_path(&exec, transcript::BackendSource::Probe(&probe), pane, expect)
-            }
-            None => Err(Error::NoTranscript),
-        }
+        }))
     }
 
     /// The live view of an omp-native pane's host, as the contract JSON of
     /// [`tsp`], once its revision passes `since` or after `wait_ms`. Opens the
     /// pane's link on first use, and again after it ended or its instance
     /// changed. Blocks: Kotlin calls it off the main thread.
-    pub fn tsp_poll(&self, pane: &str, since: u64, wait_ms: u64) -> Result<String> {
+    fn tsp_poll(&self, pane: &str, since: u64, wait_ms: u64) -> Result<String> {
         let wait = Duration::from_millis(wait_ms.min(60_000));
         let unavailable =
             |error: Option<&str>| json!({"rev": 0, "available": false, "error": error}).to_string();
@@ -701,7 +585,7 @@ impl Core {
 
     /// One client message to an omp-native pane's host; false when the pane
     /// has no live link for its current instance.
-    pub fn tsp_send(&self, pane: &str, message: &str) -> bool {
+    fn tsp_send(&self, pane: &str, message: &str) -> bool {
         let Some(core) = self.native_instance(pane) else {
             return false;
         };
@@ -710,7 +594,7 @@ impl Core {
     }
 
     /// Drops the pane's link.
-    pub fn tsp_close(&self, pane: &str) {
+    fn tsp_close(&self, pane: &str) {
         if let Some(link) = lock(&self.shared.tsp).remove(pane) {
             link.close();
         }
@@ -719,7 +603,7 @@ impl Core {
     /// Chat's own-agent route: OMP's ingress endpoint, found through the
     /// confirmed claim exactly as through Herdr's report, and the guarded
     /// stop through the core's own interrupt. Blocks on the host.
-    pub fn ingress(&self, request: &str) -> Result<String> {
+    fn ingress(&self, request: &str) -> Result<String> {
         let request: ingress::Request = serde_json::from_str(request)?;
         // Chat's send to an OMP the omp-native host has no session for yet.
         if request.op == ingress::Op::Send
@@ -745,20 +629,128 @@ impl Core {
         chat::ingress(self, request)
     }
 
-    /// Chat's controls for an OMP in a terminal: commands, models, thinking
-    /// and context through its ingress endpoint, found through the confirmed
-    /// claim as for [`Self::ingress`]; an omp-native block answers `tsp`.
-    /// Blocks on the host.
-    pub fn omp_control(&self, request: &str) -> Result<String> {
-        chat::omp_control(self, serde_json::from_str(request)?)
+    fn instance_now(&self, pane: &str) -> Result<Option<transcript::Identity>> {
+        Ok(self.current_identity(pane))
     }
 
-    /// The files under a host folder for the composer's `@` completion, as
-    /// JSON; see [`chat::host_files`]. Blocks on the host.
-    pub fn host_files(&self, request: &str) -> Result<String> {
-        chat::host_files(self, request)
+    fn input(&self, pane: Option<&str>, events: Vec<ClientPaneInputEvent>) -> Result<()> {
+        if events.is_empty() {
+            return Ok(());
+        }
+        self.commands.input(Command::Input {
+            pane: pane.map(str::to_owned),
+            events,
+        })
     }
 
+    fn composer_check(&self, pane: &str, viewport: Option<&str>) -> Result<String> {
+        let viewport = backend::viewport(viewport)?;
+        let mut check = self.with_surface(|registry, surface| {
+            backend::check(registry, surface, &self.shared.session, pane, viewport.as_ref())
+        });
+        // An OMP the omp-native host runs takes its prompt through the host, at rest or working
+        // (OMP queues it): no box on screen gates it.
+        if check.pane_exists
+            && self
+                .native_instance(pane)
+                .is_some_and(|core| core.host_state.is_some())
+        {
+            let ok = composer::Gate {
+                ok: true,
+                reason: None,
+            };
+            check.send = ok.clone();
+            check.chat_send = ok;
+        }
+        Ok(serde_json::to_string(&check)?)
+    }
+
+    fn composer_deliver(&self, request: &str) -> Result<String> {
+        self.deliver(request)
+    }
+
+    fn composer_steer(&self, request: &str) -> Result<String> {
+        self.steer(request)
+    }
+
+    fn composer_steer_enter(
+        &self,
+        target: &str,
+        receipt: &str,
+        viewport: Option<&str>,
+    ) -> Result<String> {
+        self.steer_enter(target, receipt, viewport)
+    }
+
+    fn touch(&self, pane: &str, kind: Touch, column: u16, row: u16, lines: u16) -> Result<()> {
+        self.commands.send(Command::Touch {
+            pane: pane.to_owned(),
+            kind,
+            column,
+            row,
+            lines,
+        })
+    }
+
+    fn resize(&self, options: ConnectOptions) -> Result<()> {
+        let size = options.surface_size;
+        let mut shown = self.shared.out.shown();
+        let before = shown.request(size.cols, size.rows);
+        let sent = self.commands.send(Command::Resize(options));
+        if sent.is_err() {
+            shown.unsent(before);
+        }
+        sent
+    }
+
+    fn set_theme(&self, theme: Theme) {
+        self.commands.offer(Command::Theme(theme));
+    }
+
+    /// Queue one of the Kotlin app's methods; its answer arrives as a
+    /// `Response` carrying the returned ID.
+    fn request(&self, method: &str, params: Value) -> Result<String> {
+        if !METHODS.contains(&method) {
+            return Err(Error::UnknownMethod(method.to_owned()));
+        }
+        let id = format!("core-r{}-{}", self.shared.link, self.shared.next());
+        self.commands.send(Command::Request {
+            id: id.clone(),
+            method: method.to_owned(),
+            params,
+        })?;
+        Ok(id)
+    }
+
+    fn agent_launchers(&self) -> Result<String> {
+        self.launchers()
+    }
+
+    fn start_agent(&self, request: &str) -> Result<String> {
+        self.start(request)
+    }
+
+    fn restart_agent(&self, pane: &str) -> Result<String> {
+        self.restart(pane)
+    }
+
+    fn check_liveness(&self) {
+        self.commands.offer(Command::Liveness);
+    }
+
+    fn close(&self) {
+        self.shared.stop.store(true, Ordering::Release);
+        for (_, link) in lock(&self.shared.tsp).drain() {
+            link.close();
+        }
+        if let Some(stream) = lock(&self.shared.closer).as_ref() {
+            let _ = stream.shutdown(Shutdown::Both);
+        }
+        self.commands.offer(Command::Disconnect);
+    }
+}
+
+impl Core {
     fn id(&self, kind: &str) -> String {
         format!("core-{kind}{}-{}", self.shared.link, self.shared.next())
     }
@@ -767,7 +759,7 @@ impl Core {
     fn post(&self, id: &str, command: Command) -> Result<Receiver<Value>> {
         let (waiter, answer) = bounded(1);
         lock(&self.shared.waiters).insert(id.to_owned(), waiter);
-        if let Err(error) = self.send(command) {
+        if let Err(error) = self.commands.send(command) {
             lock(&self.shared.waiters).remove(id);
             return Err(error);
         }
@@ -890,110 +882,10 @@ impl Core {
         }
     }
 
-    pub fn composer_instance(&self, pane: &str) -> Result<String> {
-        Ok(json!({"instance": self.current_identity(pane)}).to_string())
-    }
-
-    /// Input is refused from the first that finds the queue full until the
-    /// pump has drained it: what the user typed reaches the pane whole up to
-    /// the first refusal, never with a hole in the middle.
-    fn input(&self, pane: Option<&str>, events: Vec<ClientPaneInputEvent>) -> Result<()> {
-        if events.is_empty() {
-            return Ok(());
-        }
-        let refusing = &self.shared.refusing;
-        if refusing.load(Ordering::Acquire) {
-            if !self.commands.is_empty() {
-                return Err(queue_full());
-            }
-            refusing.store(false, Ordering::Release);
-        }
-        match self.commands.try_send(Command::Input {
-            pane: pane.map(str::to_owned),
-            events,
-        }) {
-            Ok(()) => Ok(()),
-            Err(TrySendError::Full(_)) => {
-                refusing.store(true, Ordering::Release);
-                Err(queue_full())
-            }
-            Err(TrySendError::Disconnected(_)) => Err(Error::NotReady),
-        }
-    }
-
-    pub fn key(
-        &self,
-        pane: Option<&str>,
-        code: i32,
-        meta: i32,
-        unicode: Option<char>,
-        repeat: bool,
-    ) -> Result<bool> {
-        let Some(event) = input::key(code, Modifiers::from_meta_state(meta), unicode, repeat)
-        else {
-            return Ok(false);
-        };
-        self.input(pane, vec![event])?;
-        Ok(true)
-    }
-
-    pub fn chord(&self, pane: Option<&str>, ch: char, meta: i32) -> Result<()> {
-        let events = input::chord(ch, Modifiers::from_meta_state(meta))
-            .into_iter()
-            .collect();
-        self.input(pane, events)
-    }
-
-    pub fn text_input(&self, pane: Option<&str>, text: &str) -> Result<()> {
-        self.input(pane, input::text(text))
-    }
-
-    pub fn paste(&self, pane: Option<&str>, text: &str) -> Result<()> {
-        self.input(pane, vec![ClientPaneInputEvent::Paste(text.to_owned())])
-    }
-
     fn with_surface<T>(&self, decide: impl FnOnce(&Registry, &composer::Surface<'_>) -> T) -> T {
         let registry = lock(&self.shared.registry);
         let shown = self.shared.out.shown();
         decide(&registry, &shown.surface(false))
-    }
-
-    pub fn composer_check(&self, pane: &str, viewport: Option<&str>) -> Result<String> {
-        let viewport: Option<visible::Viewport> = match viewport {
-            Some(json) => serde_json::from_str(json)?,
-            None => None,
-        };
-        let mut check = self.with_surface(|registry, surface| {
-            let phone = composer::Phone {
-                viewport: viewport.as_ref(),
-                bind: visible::Bind {
-                    node: None,
-                    session: &self.shared.session,
-                    boot: viewport
-                        .as_ref()
-                        .and_then(|viewport| viewport.boot.as_ref())
-                        .and(registry.boot.as_deref()),
-                    pane,
-                    instance: None,
-                },
-            };
-            composer::check(registry, surface, pane, &phone)
-        });
-        // An OMP the omp-native host runs takes its prompt through the host, at rest or working
-        // (OMP queues it): no box on screen gates it.
-        if check.pane_exists
-            && self
-                .native_instance(pane)
-                .is_some_and(|core| core.host_state.is_some())
-        {
-            let ok = composer::Gate {
-                ok: true,
-                reason: None,
-            };
-            check.send = ok.clone();
-            check.chat_send = ok;
-        }
-        Ok(serde_json::to_string(&check)?)
     }
 
     /// Submit composer text to exactly the pane it names with one
@@ -1001,7 +893,7 @@ impl Core {
     /// its bracketed paste on this phone's interactive stream of the pane,
     /// and is refused when the phone does not hold it. The target stays
     /// held from the enqueue until the core answers it.
-    pub fn composer_deliver(&self, request: &str) -> Result<String> {
+    fn deliver(&self, request: &str) -> Result<String> {
         let mut request: composer::Request = serde_json::from_str(request)?;
         request.text = composer::clean(&request.text);
         if request.session != self.shared.session {
@@ -1027,18 +919,10 @@ impl Core {
         {
             return Ok(delivery::refused(Refusal::CoreImageNeedsIngress));
         }
-        if !request.attachments.is_empty() {
-            let Ok(exec) = self.exec() else {
-                return Ok(delivery::refused(Refusal::AttachmentMissing));
-            };
-            match attach::present(&exec, &request.attachments) {
-                Ok(true) => {}
-                Ok(false) => return Ok(delivery::refused(Refusal::AttachmentMissing)),
-                Err(error) => {
-                    tracing::warn!(%error, "staged attachments not checked");
-                    return Ok(delivery::refused(Refusal::AttachmentMissing));
-                }
-            }
+        if let Err(reason) =
+            backend::attachments_present(self.exec().ok().as_ref(), &request.attachments)
+        {
+            return Ok(delivery::refused(reason));
         }
         if let Some(expected) = &request.instance
             && let Err(reason) = self.check_instance(&request.pane, expected)
@@ -1061,11 +945,11 @@ impl Core {
                     &request.text,
                     &request.attachments,
                 ) {
-                    Ok(true) => match self.commands.try_send(Command::Answered {
+                    Ok(true) => match self.commands.offer(Command::Answered {
                         receipt: receipt.clone(),
                     }) {
-                        Ok(()) => json!({"outcome": "queued", "receipt": receipt}).to_string(),
-                        Err(_) => json!({"outcome": "queued", "receipt": ""}).to_string(),
+                        true => json!({"outcome": "queued", "receipt": receipt}).to_string(),
+                        false => json!({"outcome": "queued", "receipt": ""}).to_string(),
                     },
                     Ok(false) => json!({"outcome": "queued", "receipt": ""}).to_string(),
                     Err(reason) => delivery::refused(reason),
@@ -1094,12 +978,12 @@ impl Core {
             return Ok(
                 match ingress::host_call(&exec, &state, pid, &receipt, "prompt", &text, &images) {
                     ingress::HostAnswer::Done(_) => {
-                        match self.commands.try_send(Command::Answered {
+                        match self.commands.offer(Command::Answered {
                             receipt: receipt.clone(),
                         }) {
-                            Ok(()) => json!({"outcome": "queued", "receipt": receipt}).to_string(),
+                            true => json!({"outcome": "queued", "receipt": receipt}).to_string(),
                             // It went, but its answer cannot come: unconfirmed, never refused.
-                            Err(_) => json!({"outcome": "queued", "receipt": ""}).to_string(),
+                            false => json!({"outcome": "queued", "receipt": ""}).to_string(),
                         }
                     }
                     ingress::HostAnswer::Refused(reason) => delivery::refused(reason),
@@ -1135,44 +1019,18 @@ impl Core {
             }
         };
         // Held under the hold lock, so the pump's answer cannot pass it.
-        match self.commands.try_send(command) {
-            Ok(()) => {
-                holds.hold_until(target, self.shared.link, receipt.clone());
-                Ok(json!({"outcome": "queued", "receipt": receipt}).to_string())
-            }
+        if !self.commands.offer(command) {
             // Nothing was queued, so nothing left.
-            Err(_) => Ok(delivery::refused(Refusal::QueueFull)),
+            return Ok(delivery::refused(Refusal::QueueFull));
         }
-    }
-
-    pub fn attachment_begin(&self, request: &str) -> Result<String> {
-        let begin: attach::Begin = serde_json::from_str(request)?;
-        let boot = lock(&self.shared.registry).boot.clone();
-        if begin.session != self.shared.session || boot.as_deref() != Some(begin.boot.as_str()) {
-            return Ok(
-                json!({"outcome": "refused", "reason": attach::Refusal::TargetChanged}).to_string(),
-            );
-        }
-        let Ok(exec) = self.exec() else {
-            return Ok(
-                json!({"outcome": "refused", "reason": attach::Refusal::NoExec}).to_string(),
-            );
-        };
-        attach::start(exec, begin)
-    }
-
-    pub fn attachment_discard(&self, attachment: &str) -> Result<()> {
-        let attachment: attach::Attachment = serde_json::from_str(attachment)?;
-        if attachment.session != self.shared.session {
-            return Err(Error::BadReply);
-        }
-        attach::discard(&self.exec()?, &attachment)
+        holds.hold_until(target, self.shared.link, receipt.clone());
+        Ok(json!({"outcome": "queued", "receipt": receipt}).to_string())
     }
 
     /// A steer's paste alone, on this phone's interactive stream, staged for
     /// its Enter, which goes only once the paste is seen on screen in the
     /// same instance's box. The same gates as Herdr's.
-    pub fn composer_steer(&self, request: &str) -> Result<String> {
+    fn steer(&self, request: &str) -> Result<String> {
         let mut request: composer::SteerRequest = serde_json::from_str(request)?;
         request.text = composer::clean(&request.text);
         let refused_as = delivery::refused;
@@ -1206,7 +1064,7 @@ impl Core {
             pane: request.pane.clone(),
             events: vec![ClientPaneInputEvent::Paste(request.text.clone())],
         };
-        if self.commands.try_send(command).is_err() {
+        if !self.commands.offer(command) {
             return Ok(delivery::refused(Refusal::QueueFull));
         }
         holds.hold_until(target.clone(), self.shared.link, receipt.clone());
@@ -1227,17 +1085,14 @@ impl Core {
 
     /// The steer's one Enter, under the same decision as Herdr's
     /// ([`steer::next`]), on the same interactive stream.
-    pub fn composer_steer_enter(
+    fn steer_enter(
         &self,
         target: &str,
         receipt: &str,
         viewport: Option<&str>,
     ) -> Result<String> {
         let target: hold::Target = serde_json::from_str(target)?;
-        let viewport: Option<visible::Viewport> = match viewport {
-            Some(json) => serde_json::from_str(json)?,
-            None => None,
-        };
+        let viewport = backend::viewport(viewport)?;
         let now = self.current_identity(&target.pane);
         let mut holds = hold::holds();
         let mut steers = steer::steers();
@@ -1246,26 +1101,8 @@ impl Core {
             composer::same_instance(&staged.instance, now.as_ref())
         });
         let gate = staged.map_or(Ok(()), |staged| {
-            let phone = composer::Phone {
-                viewport: viewport.as_ref(),
-                bind: visible::Bind {
-                    node: Some(&target.node),
-                    session: &target.session,
-                    boot: Some(&staged.boot),
-                    pane: &target.pane,
-                    instance: Some(Some(&staged.instance)),
-                },
-            };
             self.with_surface(|registry, surface| {
-                composer::admit_steer_enter(
-                    registry,
-                    surface,
-                    &staged.boot,
-                    &target.pane,
-                    staged.agent.as_deref(),
-                    &staged.text,
-                    (!staged.chat).then_some(&phone),
-                )
+                backend::steer_enter_gate(registry, surface, &target, staged, viewport.as_ref())
             })
         });
         let next = steer::next(
@@ -1300,7 +1137,7 @@ impl Core {
                     events: vec![input::enter()],
                 };
                 // The steer has ended: a refused queue never presses Enter later.
-                if self.commands.try_send(command).is_err() {
+                if !self.commands.offer(command) {
                     return Ok(delivery::refused(Refusal::QueueFull));
                 }
                 holds.hold_until(target, self.shared.link, enter.clone());
@@ -1309,49 +1146,9 @@ impl Core {
         }
     }
 
-    pub fn touch(&self, pane: &str, kind: Touch, column: u16, row: u16, lines: u16) -> Result<()> {
-        self.send(Command::Touch {
-            pane: pane.to_owned(),
-            kind,
-            column,
-            row,
-            lines,
-        })
-    }
-
-    pub fn resize(&self, options: ConnectOptions) -> Result<()> {
-        let size = options.surface_size;
-        let mut shown = self.shared.out.shown();
-        let before = shown.request(size.cols, size.rows);
-        let sent = self.send(Command::Resize(options));
-        if sent.is_err() {
-            shown.unsent(before);
-        }
-        sent
-    }
-
-    pub fn set_theme(&self, theme: Theme) {
-        let _ = self.commands.try_send(Command::Theme(theme));
-    }
-
-    /// Queue one of the Kotlin app's methods; its answer arrives as a
-    /// `Response` carrying the returned ID.
-    pub fn request(&self, method: &str, params: Value) -> Result<String> {
-        if !METHODS.contains(&method) {
-            return Err(Error::UnknownMethod(method.to_owned()));
-        }
-        let id = format!("core-r{}-{}", self.shared.link, self.shared.next());
-        self.send(Command::Request {
-            id: id.clone(),
-            method: method.to_owned(),
-            params,
-        })?;
-        Ok(id)
-    }
-
     /// The core's templates, as the launcher picker lists them: each usable
     /// template by name, its description beside it.
-    pub fn agent_launchers(&self) -> Result<String> {
+    fn launchers(&self) -> Result<String> {
         let reply = self
             .ask("templates.list", json!({}), None, TEMPLATES_WAIT)?
             .ok_or(Error::NotReady)?;
@@ -1425,28 +1222,18 @@ impl Core {
     /// Start template `kind` for the fresh pane the UI just made, through
     /// `terminal.run` and a fenced document write (see the pump's
     /// `launch`). Blocks until the core answers.
-    pub fn start_agent(&self, request: &str) -> Result<String> {
-        let value: Value = serde_json::from_str(request)?;
-        let boot = lock(&self.shared.registry).boot.clone();
-        if boot.is_none() || value["boot"].as_str() != boot.as_deref() {
-            return Err(Error::BadReply);
-        }
-        let text = |key: &str| {
-            value[key]
-                .as_str()
-                .filter(|text| !text.is_empty())
-                .ok_or(Error::BadReply)
-        };
-        let kind = text("kind")?;
+    fn start(&self, request: &str) -> Result<String> {
+        let start = backend::Start::parse(request, lock(&self.shared.registry).boot.as_deref())?;
+        let kind = start.text("kind")?;
         let mut params = json!({
-            "pane": text("pane")?,
-            "tab": text("tab")?,
-            "terminal": text("terminal")?,
+            "pane": start.text("pane")?,
+            "tab": start.text("tab")?,
+            "terminal": start.text("terminal")?,
             "kind": kind,
-            "name": value["name"].as_str().unwrap_or_default(),
+            "name": start.optional("name"),
         });
         if kind == launchers::OMP_WITH_CHAT {
-            params["managed_omp"] = self.provision_omp()?;
+            params["managed_omp"] = backend::provision_omp(&self.exec()?, READ_WAIT)?;
         } else if kind == "omp-native" {
             let host = self.core_host()?;
             let path = |kind: &str| host.agents.iter().find(|(k, _)| *k == kind).map(|(_, p)| p);
@@ -1560,7 +1347,7 @@ impl Core {
     /// else Herdr's own `omp.session` label, else (alone in its folder) the
     /// newest session file whose header names that folder.
     /// Preconditions: see [`restart::plan`]. Blocks up to about 45 s.
-    pub fn restart_agent(&self, pane: &str) -> Result<String> {
+    fn restart(&self, pane: &str) -> Result<String> {
         use restart::{Reason, Reply};
         let refused = |reason| Ok(Reply::Refused { reason }.json());
         let claim = self.instance(pane);
@@ -1589,42 +1376,16 @@ impl Core {
             Ok(plan) => plan,
             Err(reason) => return refused(reason),
         };
-        let current = match &claim {
-            Some(core) => core.identity.path.clone(),
-            None if restart::names_session(plan.agent, &plan.argv) => String::new(),
-            None => match restart::labelled_session(record, plan.agent)
-                .or_else(|| self.newest_session(&records, record, plan.agent))
-            {
-                Some(file) => file,
-                None => return refused(Reason::SessionUnknown),
-            },
+        let steps = Restart {
+            core: self,
+            pane,
+            terminal: &terminal,
+            claim: claim.as_ref(),
+            records: &records,
+            record,
         };
-        // Typed after a draft, the quit command would be part of it: refuse instead.
-        let drafted = self.shared.out.shown().frame().cloned().and_then(|frame| {
-            composer::lit_pane_rows(&frame, pane).map(|rows| restart::draft_in(plan.agent, &rows))
-        });
-        if drafted == Some(true) {
-            return refused(Reason::EditorNotEmpty);
-        }
-        if !self.type_line(pane, &terminal, plan.quit(), false)
-            || !self.await_record(&terminal, RESTART_EXIT_WAIT, |record| {
-                restart::at_shell(record, &plan)
-            })
-        {
-            return refused(Reason::DidNotExit);
-        }
-        let (argv, fresh) = restart::relaunch(plan.agent, &plan.argv, &current, |file| {
-            self.missing_file(file)
-        });
-        let line = restart::command_line(&argv);
-        if !self.type_line(pane, &terminal, &line, true)
-            || !self.await_record(&terminal, RESTART_START_WAIT, |record| {
-                restart::agent_running(record, &plan)
-            })
-        {
-            return refused(Reason::DidNotStart);
-        }
-        Ok(Reply::Ok { fresh }.json())
+        let rows = self.shared.out.pane_rows(pane);
+        Ok(restart::drive(&steps, &plan, rows.as_deref()))
     }
 
     /// The session file a bare `agent` in `record`'s folder has open, as the
@@ -1640,32 +1401,52 @@ impl Core {
         let output = exec.run(sh(&script), READ_WAIT, 4096).ok()?;
         restart::session_file(std::str::from_utf8(&output.tail).ok()?)
     }
+}
 
-    /// Whether the host says `file` is not there; a host that cannot be asked says nothing.
+/// A restart's steps through the core: `terminal.send` fenced on the pane
+/// still showing `terminal`, and the core's own records of it.
+struct Restart<'a> {
+    core: &'a Core,
+    pane: &'a str,
+    terminal: &'a str,
+    claim: Option<&'a transcript::Core>,
+    records: &'a [Value],
+    record: &'a Value,
+}
+
+impl restart::Steps for Restart<'_> {
+    /// The session file open now: the hook's claim, else the one the command
+    /// line names, else Herdr's own `omp.session` label, else (alone in its
+    /// folder) the newest session file whose header names that folder.
+    fn prepare(&self, plan: &restart::Plan) -> std::result::Result<String, restart::Reason> {
+        match self.claim {
+            Some(core) => Ok(core.identity.path.clone()),
+            None if restart::names_session(plan.agent, &plan.argv) => Ok(String::new()),
+            None => restart::labelled_session(self.record, plan.agent)
+                .or_else(|| {
+                    self.core
+                        .newest_session(self.records, self.record, plan.agent)
+                })
+                .ok_or(restart::Reason::SessionUnknown),
+        }
+    }
+
+    fn type_line(&self, line: &str, again: bool) -> bool {
+        self.core.type_line(self.pane, self.terminal, line, again)
+    }
+
+    fn reached(&self, plan: &restart::Plan, shell: bool, wait: Duration) -> bool {
+        self.core.await_record(self.terminal, wait, |record| {
+            if shell {
+                restart::at_shell(record, plan)
+            } else {
+                restart::agent_running(record, plan)
+            }
+        })
+    }
+
     fn missing_file(&self, file: &str) -> bool {
-        let Some(exec) = lock(&self.shared.exec).clone() else {
-            return false;
-        };
-        exec.run(sh(&restart::exists_script(file)), READ_WAIT, 64)
-            .is_ok_and(|output| output.exit_status == Some(1))
-    }
-
-    pub fn check_liveness(&self) {
-        let _ = self.commands.try_send(Command::Liveness);
-    }
-
-    pub fn disconnect(&self) {
-        self.shared.stop.store(true, Ordering::Release);
-        if let Ok(exec) = self.exec() {
-            attach::cancel_link(&exec);
-        }
-        for (_, link) in lock(&self.shared.tsp).drain() {
-            link.close();
-        }
-        if let Some(stream) = lock(&self.shared.closer).as_ref() {
-            let _ = stream.shutdown(Shutdown::Both);
-        }
-        let _ = self.commands.try_send(Command::Disconnect);
+        restart::missing_file(self.core.exec().ok().as_ref(), file, READ_WAIT)
     }
 }
 
@@ -1679,139 +1460,191 @@ impl Drop for Core {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
-    use crate::composer::tests::{EMPTY, ONE_LINE, frame};
+    use crate::backend::contract::{self, Rig};
+    use crate::composer::tests::{EMPTY, frame};
 
     const PANE: &str = "p1";
     const TERMINAL: &str = "t1";
+    const BOOT: &str = "b1";
 
-    /// A Core with no pump: what it queues waits in the receiver.
-    fn bare() -> (Core, Receiver<Command>) {
-        let (events_tx, events) = bounded(EVENT_CAPACITY);
-        let (commands, commands_rx) = bounded::<Command>(COMMAND_CAPACITY);
-        let shared = Arc::new(Shared {
-            out: Outbox::new(events_tx, Shown::opened(80, 24)),
-            registry: Mutex::default(),
-            waiters: Mutex::default(),
-            exec: Mutex::default(),
-            index: Mutex::default(),
-            tsp: Mutex::default(),
-            closer: Mutex::default(),
-            stop: AtomicBool::default(),
-            refusing: AtomicBool::default(),
-            session: "s".to_owned(),
-            link: 1,
-            next: AtomicU64::new(1),
-        });
-        lock(&shared.index)
-            .terminals
-            .insert(PANE.to_owned(), TERMINAL.to_owned());
-        let core = Core {
-            shared,
-            events,
-            commands,
-        };
-        (core, commands_rx)
+    /// A Core whose pump is a fake core on a thread of its own, started by
+    /// [`Rig::release`]: until then what the Core queues waits. The fake
+    /// answers `terminal.list` and `terminal.send` as a terminal running omp
+    /// from a shell does: each line typed moves it on (omp, then the shell
+    /// after `/exit`, then omp again).
+    struct Fake {
+        core: Core,
+        commands: Mutex<Option<Receiver<Command>>>,
+        /// Text input the fake took, in order.
+        typed: Arc<Mutex<Vec<String>>>,
+        /// Lines `terminal.send` typed.
+        lines: Arc<Mutex<Vec<String>>>,
+        _home: tempfile::TempDir,
     }
 
-    /// A Core whose core answers `terminal.list` and `terminal.send` as a
-    /// terminal running omp from a shell does: each line typed moves it on
-    /// (omp, then the shell after `/exit`, then omp again). What was typed.
-    fn core() -> (Core, Arc<Mutex<Vec<String>>>) {
-        let (core, commands_rx) = bare();
-        let typed: Arc<Mutex<Vec<String>>> = Arc::default();
-        let host = (core.shared.clone(), typed.clone());
-        thread::spawn(move || {
-            let (shared, typed) = host;
-            for command in commands_rx {
-                let Command::Call {
-                    id, method, params, ..
-                } = command
-                else {
-                    continue;
-                };
-                let reply = match method {
-                    "terminal.send" => {
-                        lock(&typed).push(params["text"].as_str().unwrap().to_owned());
-                        json!({"result": {}})
-                    }
-                    "terminal.list" => {
-                        let foreground = match lock(&typed).len() {
-                            0 => json!({"pid": 20, "argv": ["omp", "--resume=/s/a.jsonl"], "cwd": "/w"}),
-                            1 => json!({"pid": 10, "argv": ["zsh"], "cwd": "/w"}),
-                            _ => json!({"pid": 30, "argv": ["omp", "--resume=/s/a.jsonl"], "cwd": "/w"}),
-                        };
-                        json!({"result": {"terminals": [{"address": TERMINAL, "state": "live",
-                            "pid": 10, "status": {"state": "idle"}, "foreground": foreground}]}})
-                    }
-                    _ => json!({"error": {"kind": "unknown"}}),
-                };
-                shared.respond(&id, reply);
+    impl Fake {
+        fn new() -> Self {
+            let options = crate::session::options(80, 24, 9, 18);
+            let (shared, events) = Shared::new("s".to_owned(), backend::next_link(), &options);
+            let (commands, commands_rx) = Queue::new();
+            let home = tempfile::tempdir().unwrap();
+            *lock(&shared.exec) = Some(ssh::Exec::local(vec![
+                ("HOME".to_owned(), home.path().display().to_string()),
+                ("PATH".to_owned(), "/usr/bin:/bin".to_owned()),
+            ]));
+            lock(&shared.registry).boot = Some(BOOT.to_owned());
+            lock(&shared.index)
+                .terminals
+                .insert(PANE.to_owned(), TERMINAL.to_owned());
+            Self {
+                core: Core {
+                    shared,
+                    events,
+                    commands,
+                },
+                commands: Mutex::new(Some(commands_rx)),
+                typed: Arc::default(),
+                lines: Arc::default(),
+                _home: home,
             }
-        });
-        (core, typed)
+        }
     }
 
-    fn show(core: &Core, screen: &str) {
-        core.shared
-            .out
-            .shown()
-            .publish(frame(PANE, screen), HashMap::new());
+    impl Rig for Fake {
+        fn backend(&self) -> &dyn backend::Backend {
+            &self.core
+        }
+
+        fn pane(&self) -> String {
+            PANE.to_owned()
+        }
+
+        fn stall(&self) -> String {
+            String::new()
+        }
+
+        fn release(&self) {
+            let Some(commands) = lock(&self.commands).take() else {
+                return;
+            };
+            let (shared, typed, lines) = (
+                self.core.shared.clone(),
+                self.typed.clone(),
+                self.lines.clone(),
+            );
+            thread::spawn(move || {
+                for command in commands {
+                    let (id, method, params) = match command {
+                        Command::Input { events, .. } => {
+                            lock(&typed).extend(texts(events));
+                            continue;
+                        }
+                        Command::Call {
+                            id, method, params, ..
+                        } => (id, method, params),
+                        _ => continue,
+                    };
+                    let reply = match method {
+                        "terminal.send" => {
+                            lock(&lines).push(params["text"].as_str().unwrap().to_owned());
+                            json!({"result": {}})
+                        }
+                        "terminal.list" => {
+                            let foreground = match lock(&lines).len() {
+                                0 => json!({"pid": 20, "argv": ["omp", "--resume=/s/a.jsonl"], "cwd": "/w"}),
+                                1 => json!({"pid": 10, "argv": ["zsh"], "cwd": "/w"}),
+                                _ => json!({"pid": 30, "argv": ["omp", "--resume=/s/a.jsonl"], "cwd": "/w"}),
+                            };
+                            json!({"result": {"terminals": [{"address": TERMINAL, "state": "live",
+                                "pid": 10, "status": {"state": "idle"}, "foreground": foreground}]}})
+                        }
+                        _ => json!({"error": {"kind": "unknown"}}),
+                    };
+                    shared.respond(&id, reply);
+                }
+            });
+        }
+
+        fn take_one(&self) -> bool {
+            let commands = lock(&self.commands);
+            let Some(Command::Input { events, .. }) =
+                commands.as_ref().and_then(|commands| commands.try_recv().ok())
+            else {
+                return false;
+            };
+            lock(&self.typed).extend(texts(events));
+            true
+        }
+
+        fn typed(&self) -> String {
+            lock(&self.typed).concat()
+        }
+
+        fn show(&self, screen: &str) {
+            self.core
+                .shared
+                .out
+                .shown()
+                .publish(frame(PANE, screen), HashMap::new());
+        }
+
+        fn restart_lines(&self) -> Vec<String> {
+            lock(&self.lines).clone()
+        }
+
+        fn begin(&self) -> String {
+            contract::begin("s", BOOT, PANE)
+        }
+
+        fn claim(&self, pane: &str) -> Option<transcript::Identity> {
+            let core = contract::instance(pane);
+            lock(&self.core.shared.index)
+                .instances
+                .insert(pane.to_owned(), core.clone());
+            Some(core.identity)
+        }
+    }
+
+    /// The text input among `events`.
+    fn texts(events: Vec<ClientPaneInputEvent>) -> impl Iterator<Item = String> {
+        events.into_iter().filter_map(|event| match event {
+            ClientPaneInputEvent::TextCommit(text) => Some(text),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn typing_on_a_full_queue_lands_as_a_prefix_without_gaps() {
+        contract::typing_on_a_full_queue_lands_as_a_prefix_without_gaps(&Fake::new());
     }
 
     #[test]
     fn a_restart_types_nothing_into_a_box_that_holds_a_draft() {
-        let (core, typed) = core();
-        show(&core, ONE_LINE);
-        let said: Value = serde_json::from_str(&core.restart_agent(PANE).unwrap()).unwrap();
-        assert_eq!(said["reason"], "editor_not_empty");
-        assert!(lock(&typed).is_empty(), "{:?}", lock(&typed));
+        contract::a_restart_types_nothing_into_a_box_that_holds_a_draft(&Fake::new());
+    }
+
+    #[test]
+    fn a_disconnect_cancels_the_links_uploads() {
+        contract::a_disconnect_cancels_the_links_uploads(&Fake::new());
+    }
+
+    #[test]
+    fn a_watch_follows_the_source_its_read_does() {
+        contract::a_watch_follows_the_source_its_read_does(&Fake::new());
     }
 
     #[test]
     fn a_restart_with_an_empty_box_quits_then_types_the_command_line_again() {
-        let (core, typed) = core();
-        show(&core, EMPTY);
-        let said: Value = serde_json::from_str(&core.restart_agent(PANE).unwrap()).unwrap();
+        let fake = Fake::new();
+        // A host that cannot be asked says nothing of the session file: it is resumed.
+        *lock(&fake.core.shared.exec) = None;
+        fake.release();
+        fake.show(EMPTY);
+        let said: Value = serde_json::from_str(&fake.core.restart_agent(PANE).unwrap()).unwrap();
         assert!(said["reason"].is_null(), "{said}");
-        let typed = lock(&typed).clone();
+        let typed = fake.restart_lines();
         assert_eq!(typed.len(), 2, "{typed:?}");
         assert_eq!(typed[0], "/exit");
         assert!(typed[1].contains("--resume=/s/a.jsonl"), "{typed:?}");
-    }
-
-    /// The texts of the input commands taken off the queue.
-    fn typed(commands: impl Iterator<Item = Command>) -> Vec<String> {
-        commands
-            .flat_map(|command| match command {
-                Command::Input { events, .. } => events,
-                _ => Vec::new(),
-            })
-            .filter_map(|event| match event {
-                ClientPaneInputEvent::TextCommit(text) => Some(text),
-                _ => None,
-            })
-            .collect()
-    }
-
-    #[test]
-    fn input_refused_on_a_full_queue_stays_refused_until_the_pump_drains_it() {
-        // The pump is stuck: nothing is taken off the queue.
-        let (core, commands) = bare();
-        let said: Vec<bool> = (0..100)
-            .map(|i| core.text_input(Some(PANE), &format!("k{i:02}")).is_ok())
-            .collect();
-        let accepted = said.iter().take_while(|ok| **ok).count();
-        assert_eq!(accepted, COMMAND_CAPACITY);
-        assert!(said[accepted..].iter().all(|ok| !ok), "{said:?}");
-        // The pump takes one: a slot is free, but a keystroke there would land past the gap.
-        let first = typed(commands.try_recv().into_iter());
-        assert!(core.text_input(Some(PANE), "gap").is_err());
-        // Drained: the pane got exactly the accepted prefix, and typing goes in again.
-        let mut received = first;
-        received.extend(typed(commands.try_iter()));
-        let prefix: Vec<String> = (0..accepted).map(|i| format!("k{i:02}")).collect();
-        assert_eq!(received, prefix);
-        assert!(core.text_input(Some(PANE), "after").is_ok());
-        assert_eq!(typed(commands.try_iter()), ["after"]);
     }
 }

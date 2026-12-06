@@ -39,7 +39,6 @@ import io.github.erikfrish.herdline.data.DraftAttachment
 import io.github.erikfrish.herdline.data.DraftKey
 import io.github.erikfrish.herdline.data.DraftStore
 import io.github.erikfrish.herdline.data.InstanceRead
-import io.github.erikfrish.herdline.data.MAX_ATTACHMENTS
 import io.github.erikfrish.herdline.data.PendingSend
 import io.github.erikfrish.herdline.data.PendingState
 import io.github.erikfrish.herdline.data.SentRecord
@@ -1273,14 +1272,12 @@ internal class ComposerController(
     fun attach(uris: List<Uri>) {
         if (uris.isEmpty()) return
         scope.launch {
-            val room = (MAX_ATTACHMENTS - draft.attachments.size).coerceAtLeast(0)
+            val held = draft.attachments.size
+            val room = pickOutcome(uris.size, held, busy = false).added
             val picked = withContext(Dispatchers.IO) { uris.take(room).map { pickedAttachment(context.contentResolver, it) } }
-            if (waiting || draft.unsettled) {
-                refuse(ComposerRefusal(PICKS_WHILE_BUSY))
-                return@launch
-            }
-            if (uris.size > room) refuse(ComposerRefusal(PICKS_OVER_LIMIT))
-            if (picked.isEmpty()) return@launch
+            val outcome = pickOutcome(uris.size, held, busy = waiting || draft.unsettled)
+            outcome.refusal?.let { refuse(ComposerRefusal(it)) }
+            if (outcome.added == 0) return@launch
             save(draft.copy(attachments = draft.attachments + picked))
             picked.forEach { upload(it.id) }
         }

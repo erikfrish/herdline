@@ -109,6 +109,10 @@ internal fun chatOnly(view: ShellView?, pane: String): Boolean =
 internal fun unsupportedShown(record: io.github.erikfrish.herdline.core.Pane?, chatMode: Boolean): String? =
     record?.unsupported.takeIf { !chatMode }
 
+/** Whether the host runs nothing yet (a server just started): connected, and [view] holds no workspace and no pane. */
+internal fun hostEmpty(state: Connection.State, view: ShellView?): Boolean =
+    state is Connection.State.Connected && view != null && view.panes.isEmpty() && view.workspaces.isEmpty()
+
 /**
  * Over a herdr-core pane that has no running terminal ([Pane.unsupported]):
  * why, in place of a blank screen, and never an offer to type. It covers the

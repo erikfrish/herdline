@@ -424,6 +424,12 @@ fn uploads() -> std::sync::MutexGuard<'static, HashMap<i64, Arc<Staging>>> {
     lock(&UPLOADS)
 }
 
+/// Whether upload `id` is still open.
+#[cfg(test)]
+pub(crate) fn uploading(id: i64) -> bool {
+    uploads().contains_key(&id)
+}
+
 fn refused(reason: Refusal) -> String {
     crate::reply::refused(reason)
 }

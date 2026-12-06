@@ -5,25 +5,24 @@
 //! into mailboxes the UI takes from, so a slow view coalesces frames instead
 //! of queueing them. Rarer events go through a small bounded queue.
 
-use crate::chat::{self, ChatHost};
+use crate::backend::{self, Backend as _, Latch, Outbox, Source};
+use crate::chat::ChatHost;
 use crate::reply::Stop;
 use crate::util::lock;
 use crate::{
-    Error, Result, attach, clipboard,
+    Error, Result, clipboard,
     composer::{self, Refusal, Registry},
     control, delivery, hold, ingress,
-    input::{self, Modifiers, Touch},
+    input::{self, Touch},
     launchers,
     render::RenderFrame,
     screen::Screen,
     scroll,
-    shown::Shown,
     ssh::{self, Route},
     steer,
     theme::Theme,
     transcript,
     view::ShellView,
-    visible,
 };
 use crossbeam_channel::{Receiver, Sender, bounded, never, select};
 use herdr_client::{
@@ -31,24 +30,16 @@ use herdr_client::{
     VersionMismatch,
     protocol::{ClientPaneInputEvent, ClientSurfaceSize, PaneSurfaceFrame, ServerMessage},
 };
-use outbox::Outbox;
 use serde_json::{Value, json};
 use std::{
     io,
     path::PathBuf,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::{Arc, Mutex},
     thread,
     time::Duration,
 };
 
-pub(crate) mod outbox;
 mod restart;
-
-/// Rare events waiting for the UI; frames and snapshots never queue here.
-const EVENT_CAPACITY: usize = 64;
 
 /// How long a stop waits for its own record in the history.
 const STOP_WAIT: Duration = Duration::from_secs(10);
@@ -56,10 +47,6 @@ const STOP_WAIT: Duration = Duration::from_secs(10);
 const STOP_POLL: Duration = Duration::from_millis(250);
 /// History reads once the status left working: each is one host command.
 const STOP_READS: usize = 3;
-
-/// Numbers each link, so a receipt answered on one never releases a
-/// delivery queued on another that reused its request ID.
-pub(crate) static LINKS: AtomicU64 = AtomicU64::new(1);
 
 /// Which daemon a connection speaks to on the host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +67,8 @@ pub struct Config {
     pub options: ConnectOptions,
     pub theme: Theme,
     pub backend: Backend,
+    /// The user forbade Herdline to write Herdr's config; see [`crate::herdr_config`].
+    pub leave_herdr_config: bool,
 }
 
 /// Something the UI should react to, as one JSON object.
@@ -142,6 +131,8 @@ pub enum UiEvent {
     Disconnected {
         reason: String,
     },
+    /// Herdline changed Herdr's config, or the user must.
+    HerdrConfig(crate::herdr_config::Notice),
 }
 
 impl From<VersionMismatch> for UiEvent {
@@ -246,6 +237,7 @@ impl UiEvent {
             Self::CoreMissing => json!({"type": "core_missing"}),
             Self::TernMissing => json!({"type": "tern_missing"}),
             Self::Disconnected { reason } => json!({"type": "disconnected", "reason": reason}),
+            Self::HerdrConfig(notice) => return notice.to_json(),
         }
         .to_string()
     }
@@ -283,9 +275,32 @@ struct Shared {
     session: String,
     /// This link's number among all links of the process.
     link: u64,
+    /// Typed input refused on a full queue holds back all later input.
+    latch: Latch,
 }
 
 impl Shared {
+    /// The state of a link to `session`, its outbox sized `options`, and the
+    /// UI's end of that outbox's events.
+    fn new(session: String, options: &ConnectOptions) -> (Arc<Self>, Receiver<UiEvent>) {
+        let size = options.surface_size;
+        let (out, events) = Outbox::channel(size.cols, size.rows);
+        let shared = Self {
+            out,
+            boot: Mutex::default(),
+            targets: Mutex::default(),
+            registry: Mutex::default(),
+            receipt: Mutex::default(),
+            refusal: Mutex::default(),
+            mismatch: Mutex::default(),
+            exec: Mutex::default(),
+            session,
+            link: backend::next_link(),
+            latch: Latch::default(),
+        };
+        (Arc::new(shared), events)
+    }
+
     fn emit(&self, event: UiEvent) {
         self.out.emit(event);
     }
@@ -329,12 +344,8 @@ impl ChatHost for Herdr {
         lock(&self.shared.exec).clone()
     }
 
-    fn with_omp<R>(
-        &self,
-        _pane: &str,
-        call: impl FnOnce(transcript::BackendSource<'_>) -> R,
-    ) -> Option<R> {
-        Some(call(transcript::BackendSource::Herdr(&self.shared.session)))
+    fn omp_source(&self, _pane: &str) -> Option<Source> {
+        Some(Source::Herdr(self.shared.session.clone()))
     }
 
     fn other_agent(&self, exec: &ssh::Exec, request: ingress::Request) -> Result<String> {
@@ -354,53 +365,56 @@ impl Herdr {
     /// Start connecting. Returns at once; progress and failure arrive as
     /// [`UiEvent`]s.
     pub fn connect(config: Config) -> Result<Self> {
-        let (events_tx, events) = bounded(EVENT_CAPACITY);
-        let shared = Arc::new(Shared {
-            out: Outbox::new(
-                events_tx,
-                Shown::opened(
-                    config.options.surface_size.cols,
-                    config.options.surface_size.rows,
-                ),
-            ),
-            boot: Mutex::default(),
-            targets: Mutex::default(),
-            registry: Mutex::default(),
-            receipt: Mutex::default(),
-            refusal: Mutex::default(),
-            mismatch: Mutex::default(),
-            exec: Mutex::default(),
-            session: config.route.session.clone(),
-            link: LINKS.fetch_add(1, Ordering::Relaxed),
-        });
         let Config {
             route,
             options,
             theme,
+            leave_herdr_config,
             ..
         } = config;
+        let (shared, events) = Shared::new(route.session.clone(), &options);
         let connector_shared = shared.clone();
+        Self::open(shared, events, options, theme, move |stop| match ssh::open(route, stop) {
+            Ok((stream, exec)) => {
+                *lock(&connector_shared.exec) = Some(exec.clone());
+                // Herdr is up: off the connector, keep its pane scrollbar from making omp flicker.
+                let shared = connector_shared.clone();
+                crate::herdr_config::spawn(
+                    exec,
+                    shared.session.clone(),
+                    leave_herdr_config,
+                    move |notice| shared.emit(UiEvent::HerdrConfig(notice)),
+                );
+                Ok(Transport::Remote(stream))
+            }
+            Err(error) => {
+                if let Some(mismatch) = connector_mismatch(&error) {
+                    *lock(&connector_shared.mismatch) = Some(mismatch);
+                }
+                if let Some(refusal) = connector_refusal(&error) {
+                    *lock(&connector_shared.refusal) = Some(refusal);
+                }
+                Err(io::Error::other(error))
+            }
+        })
+    }
+
+    /// The link over whatever `connect` reaches the daemon by, with the
+    /// screen thread drawing what it sends.
+    fn open(
+        shared: Arc<Shared>,
+        events: Receiver<UiEvent>,
+        options: ConnectOptions,
+        theme: Theme,
+        connect: impl FnOnce(&std::sync::atomic::AtomicBool) -> io::Result<Transport> + Send + 'static,
+    ) -> Result<Self> {
         // The connector, not the target, decides how to reach the daemon;
         // the socket path is never opened.
         let client = herdr_client::connect_with_connector(
             ConnectTarget::Socket(PathBuf::from("ssh")),
             options,
             true,
-            move |_, stop| match ssh::open(route, stop) {
-                Ok((stream, exec)) => {
-                    *lock(&connector_shared.exec) = Some(exec);
-                    Ok(Transport::Remote(stream))
-                }
-                Err(error) => {
-                    if let Some(mismatch) = connector_mismatch(&error) {
-                        *lock(&connector_shared.mismatch) = Some(mismatch);
-                    }
-                    if let Some(refusal) = connector_refusal(&error) {
-                        *lock(&connector_shared.refusal) = Some(refusal);
-                    }
-                    Err(io::Error::other(error))
-                }
-            },
+            move |_, stop| connect(stop),
         )?;
         let (control, control_rx) = bounded(4);
         let screen_shared = shared.clone();
@@ -425,73 +439,8 @@ impl Herdr {
         })
     }
 
-    pub fn next_event(&self, timeout: Duration) -> Option<UiEvent> {
-        self.events.recv_timeout(timeout).ok()
-    }
-
-    pub fn take_frame(&self) -> Option<Arc<RenderFrame>> {
-        self.shared.out.take_frame()
-    }
-
-    pub fn take_view(&self) -> Option<String> {
-        self.shared.out.take_view()
-    }
-
-    /// Text of the last frame between two cells, for copying a selection.
-    pub fn text(&self, start: (u16, u16), end: (u16, u16)) -> String {
-        self.shared.out.text(start, end)
-    }
-
     fn boot(&self) -> Result<String> {
         lock(&self.shared.boot).clone().ok_or(Error::NotReady)
-    }
-
-    /// A chat view of an OMP pane's transcript, as JSON; see [`transcript`].
-    /// Blocks on the host: call it from a background thread.
-    pub fn transcript(&self, request: &str) -> Result<String> {
-        let exec = lock(&self.shared.exec).clone().ok_or(Error::NotReady)?;
-        let request = serde_json::from_str(request)?;
-        let response = transcript::fetch(
-            &exec,
-            transcript::BackendSource::Herdr(&self.shared.session),
-            &request,
-        )?;
-        Ok(serde_json::to_string(&response)?)
-    }
-
-    /// The link [`crate::watch`] watches this connection's session files over.
-    pub fn watch_exec(&self) -> Result<ssh::Exec> {
-        lock(&self.shared.exec).clone().ok_or(Error::NotReady)
-    }
-
-    /// The session file a read of `expect` in `pane` comes from; see
-    /// [`transcript::watch_path`]. Blocks on the host.
-    pub fn watch_path(&self, pane: &str, expect: &transcript::Identity) -> Result<Option<crate::watch::Target>> {
-        transcript::watch_path(
-            &self.watch_exec()?,
-            transcript::BackendSource::Herdr(&self.shared.session),
-            pane,
-            expect,
-        )
-    }
-
-    /// One call to the pane's OMP ingress endpoint, as JSON; see
-    /// [`ingress`]. Blocks on the host: call it from a background thread.
-    pub fn ingress(&self, request: &str) -> Result<String> {
-        chat::ingress(self, serde_json::from_str(request)?)
-    }
-
-    /// One control call to the pane's OMP ingress endpoint (commands,
-    /// models, thinking, context), as JSON; see [`ingress::control`]. Blocks
-    /// on the host: call it from a background thread.
-    pub fn omp_control(&self, request: &str) -> Result<String> {
-        chat::omp_control(self, serde_json::from_str(request)?)
-    }
-
-    /// The files under a host folder for the composer's `@` completion, as
-    /// JSON; see [`chat::host_files`]. Blocks on the host.
-    pub fn host_files(&self, request: &str) -> Result<String> {
-        chat::host_files(self, request)
     }
 
     /// Stop the instance's working turn with the one key its runtime takes
@@ -644,18 +593,6 @@ impl Herdr {
         uncertain
     }
 
-    /// The agent instance in `pane` now, as JSON `{"instance": …}`, `null`
-    /// when the pane names no OMP session. Blocks on the host: call it from
-    /// a background thread.
-    pub fn composer_instance(&self, pane: &str) -> Result<String> {
-        Ok(json!({"instance": self.instance_now(pane)?}).to_string())
-    }
-
-    fn instance_now(&self, pane: &str) -> Result<Option<transcript::Identity>> {
-        let exec = lock(&self.shared.exec).clone().ok_or(Error::NotReady)?;
-        transcript::instance(&exec, &self.shared.session, pane)
-    }
-
     /// The pane's agent instance as the host reads it now; `None` when it
     /// could not be read, which every caller refuses.
     fn read_instance(&self, pane: &str) -> Option<transcript::Identity> {
@@ -665,84 +602,74 @@ impl Herdr {
         })
     }
 
-    /// Send input to the open popup, else to `pane` or the focused pane.
-    pub fn input(&self, pane: Option<&str>, events: Vec<ClientPaneInputEvent>) -> Result<()> {
-        if events.is_empty() {
-            return Ok(());
-        }
-        let boot = self.boot()?;
-        let targets = lock(&self.shared.targets);
-        if let Some(popup) = &targets.popup {
-            return Ok(self.handle.send_popup_input(&boot, popup, events)?);
-        }
-        let pane = pane.or(targets.focused.as_deref()).ok_or(Error::NotReady)?;
-        Ok(self.handle.send_input(&boot, pane, events)?)
-    }
-
-    pub fn key(
-        &self,
-        pane: Option<&str>,
-        code: i32,
-        meta: i32,
-        unicode: Option<char>,
-        repeat: bool,
-    ) -> Result<bool> {
-        let Some(event) = input::key(code, Modifiers::from_meta_state(meta), unicode, repeat)
-        else {
-            return Ok(false);
-        };
-        self.input(pane, vec![event])?;
-        Ok(true)
-    }
-
-    pub fn chord(&self, pane: Option<&str>, ch: char, meta: i32) -> Result<()> {
-        let events = input::chord(ch, Modifiers::from_meta_state(meta))
-            .into_iter()
-            .collect();
-        self.input(pane, events)
-    }
-
-    pub fn text_input(&self, pane: Option<&str>, text: &str) -> Result<()> {
-        self.input(pane, input::text(text))
-    }
-
-    pub fn paste(&self, pane: Option<&str>, text: &str) -> Result<()> {
-        self.input(pane, vec![ClientPaneInputEvent::Paste(text.to_owned())])
-    }
-
-    /// The composer's checks for `pane`, as JSON, against what the phone
-    /// drew (`viewport`, JSON or `None`). A check binds no node or agent
-    /// instance: it has neither to read; the deliveries do.
-    pub fn composer_check(&self, pane: &str, viewport: Option<&str>) -> Result<String> {
-        let viewport: Option<visible::Viewport> = match viewport {
-            Some(json) => serde_json::from_str(json)?,
-            None => None,
-        };
-        let check = self.with_surface(|registry, surface| {
-            let phone = composer::Phone {
-                viewport: viewport.as_ref(),
-                bind: visible::Bind {
-                    node: None,
-                    session: &self.shared.session,
-                    boot: viewport
-                        .as_ref()
-                        .and_then(|viewport| viewport.boot.as_ref())
-                        .and(registry.boot.as_deref()),
-                    pane,
-                    instance: None,
-                },
-            };
-            composer::check(registry, surface, pane, &phone)
-        });
-        Ok(serde_json::to_string(&check)?)
-    }
-
     /// `decide` with the latest registry and what is shown, all locked.
     fn with_surface<T>(&self, decide: impl FnOnce(&Registry, &composer::Surface<'_>) -> T) -> T {
         let registry = lock(&self.shared.registry);
         let shown = self.shared.out.shown();
         let popup_open = lock(&self.shared.targets).popup.is_some();
         decide(&registry, &shown.surface(popup_open))
+    }
+}
+
+impl backend::Backend for Herdr {
+    fn outbox(&self) -> &Outbox {
+        &self.shared.out
+    }
+
+    fn events(&self) -> &Receiver<UiEvent> {
+        &self.events
+    }
+
+    fn shown_boot(&self) -> Option<String> {
+        lock(&self.shared.registry).boot.clone()
+    }
+
+    /// Send input to the open popup, else to `pane` or the focused pane,
+    /// behind the latch over herdr-client's own command queue.
+    fn input(&self, pane: Option<&str>, events: Vec<ClientPaneInputEvent>) -> Result<()> {
+        if events.is_empty() {
+            return Ok(());
+        }
+        let boot = self.boot()?;
+        if !self.shared.latch.open(|| self.handle.queue_drained()) {
+            return Err(herdr_client::Error::Full.into());
+        }
+        let targets = lock(&self.shared.targets);
+        let sent = match &targets.popup {
+            Some(popup) => self.handle.send_popup_input(&boot, popup, events),
+            None => {
+                let pane = pane.or(targets.focused.as_deref()).ok_or(Error::NotReady)?;
+                self.handle.send_input(&boot, pane, events)
+            }
+        };
+        if matches!(sent, Err(herdr_client::Error::Full)) {
+            self.shared.latch.refused();
+        }
+        Ok(sent?)
+    }
+
+    fn instance_now(&self, pane: &str) -> Result<Option<transcript::Identity>> {
+        let exec = lock(&self.shared.exec).clone().ok_or(Error::NotReady)?;
+        transcript::instance(&exec, &self.shared.session, pane)
+    }
+
+    /// Herdr's own reports name the pane's agent for every read.
+    fn transcript_source(
+        &self,
+        _pane: &str,
+        _expect: Option<&transcript::Identity>,
+    ) -> Result<Option<Source>> {
+        Ok(Some(Source::Herdr(self.shared.session.clone())))
+    }
+
+    /// A check binds no node or agent instance: it has neither to read; the
+    /// deliveries do.
+    fn composer_check(&self, pane: &str, viewport: Option<&str>) -> Result<String> {
+        let viewport = backend::viewport(viewport)?;
+        let check = self.with_surface(|registry, surface| {
+            backend::check(registry, surface, &self.shared.session, pane, viewport.as_ref())
+        });
+        Ok(serde_json::to_string(&check)?)
     }
 
     /// Deliver composer text to exactly the pane it names, as one paste and,
@@ -756,7 +683,7 @@ impl Herdr {
     /// The target stays held from the paste until that answer (see
     /// [`hold`]). A request naming an agent instance first reads the pane's
     /// instance on the host, so this blocks: call it from a background thread.
-    pub fn composer_deliver(&self, request: &str) -> Result<String> {
+    fn composer_deliver(&self, request: &str) -> Result<String> {
         let mut request: composer::Request = serde_json::from_str(request)?;
         request.text = composer::clean(&request.text);
         let refused = delivery::refused;
@@ -774,20 +701,11 @@ impl Herdr {
         {
             return Ok(refused(reason));
         }
-        // OMP drops an image path it cannot read and still takes the Enter:
-        // the text would go without it. Every staged file must be there.
-        if !request.attachments.is_empty() {
-            let Some(exec) = lock(&self.shared.exec).clone() else {
-                return Ok(refused(Refusal::AttachmentMissing));
-            };
-            match attach::present(&exec, &request.attachments) {
-                Ok(true) => {}
-                Ok(false) => return Ok(refused(Refusal::AttachmentMissing)),
-                Err(error) => {
-                    tracing::warn!(%error, "staged attachments not checked");
-                    return Ok(refused(Refusal::AttachmentMissing));
-                }
-            }
+        if let Err(reason) = backend::attachments_present(
+            lock(&self.shared.exec).clone().as_ref(),
+            &request.attachments,
+        ) {
+            return Ok(refused(reason));
         }
         let mut holds = hold::holds();
         delivery::deliver(
@@ -803,50 +721,9 @@ impl Herdr {
         )
     }
 
-    /// Start staging one attachment for the target `request` names, on
-    /// this link's host. Answers `open` with an upload id, or a refusal.
-    pub fn attachment_begin(&self, request: &str) -> Result<String> {
-        let begin: attach::Begin = serde_json::from_str(request)?;
-        let refused = |reason| json!({"outcome": "refused", "reason": reason}).to_string();
-        let boot = lock(&self.shared.registry).boot.clone();
-        if begin.session != self.shared.session || boot.as_deref() != Some(begin.boot.as_str()) {
-            return Ok(refused(attach::Refusal::TargetChanged));
-        }
-        let Some(exec) = lock(&self.shared.exec).clone() else {
-            return Ok(refused(attach::Refusal::NoExec));
-        };
-        attach::start(exec, begin)
-    }
-
-    /// Remove a staged attachment from this link's host. Blocks.
-    pub fn attachment_discard(&self, attachment: &str) -> Result<()> {
-        let attachment: attach::Attachment = serde_json::from_str(attachment)?;
-        if attachment.session != self.shared.session {
-            return Err(Error::BadReply);
-        }
-        let exec = lock(&self.shared.exec).clone().ok_or(Error::NotReady)?;
-        attach::discard(&exec, &attachment)
-    }
-
-    /// Hold `target` until the user unlocks it, as after a restart that lost
-    /// the answer to its last delivery.
-    pub fn composer_hold(target: &str) -> Result<()> {
-        hold::holds().hold(serde_json::from_str(target)?);
-        Ok(())
-    }
-
-    /// The user settled `target`'s last delivery.
-    pub fn composer_unlock(target: &str) -> Result<()> {
-        let target = serde_json::from_str(target)?;
-        let mut holds = hold::holds();
-        holds.unlock(&target);
-        steer::steers().end(&target);
-        Ok(())
-    }
-
     /// The first step of a steer: its paste alone, held until its receipt
     /// is answered (see [`steer`]). Blocks on the host's instance read.
-    pub fn composer_steer(&self, request: &str) -> Result<String> {
+    fn composer_steer(&self, request: &str) -> Result<String> {
         let mut request: composer::SteerRequest = serde_json::from_str(request)?;
         request.text = composer::clean(&request.text);
         let refused = delivery::refused;
@@ -887,17 +764,14 @@ impl Herdr {
     /// `receipt`: one Enter, or a wait, or the end of the steer. `viewport`
     /// is what the phone drew at the Enter tap. Blocks on the host's
     /// instance read.
-    pub fn composer_steer_enter(
+    fn composer_steer_enter(
         &self,
         target: &str,
         receipt: &str,
         viewport: Option<&str>,
     ) -> Result<String> {
         let target: hold::Target = serde_json::from_str(target)?;
-        let viewport: Option<visible::Viewport> = match viewport {
-            Some(json) => serde_json::from_str(json)?,
-            None => None,
-        };
+        let viewport = backend::viewport(viewport)?;
         let Some(confirm) = *lock(&self.shared.receipt) else {
             return Ok(json!({"outcome": "waiting", "reason": Refusal::NoReceipt}).to_string());
         };
@@ -921,26 +795,8 @@ impl Herdr {
             _ => instance,
         };
         let gate = staged.map_or(Ok(()), |staged| {
-            let phone = composer::Phone {
-                viewport: viewport.as_ref(),
-                bind: visible::Bind {
-                    node: Some(&target.node),
-                    session: &target.session,
-                    boot: Some(&staged.boot),
-                    pane: &target.pane,
-                    instance: Some(Some(&staged.instance)),
-                },
-            };
             self.with_surface(|registry, surface| {
-                composer::admit_steer_enter(
-                    registry,
-                    surface,
-                    &staged.boot,
-                    &target.pane,
-                    staged.agent.as_deref(),
-                    &staged.text,
-                    (!staged.chat).then_some(&phone),
-                )
+                backend::steer_enter_gate(registry, surface, &target, staged, viewport.as_ref())
             })
         });
         let next = steer::next(
@@ -975,20 +831,11 @@ impl Herdr {
         }
     }
 
-    /// The user gave up the steer staged on `target`; its paste stays in
-    /// OMP's box. No Enter follows.
-    pub fn composer_steer_cancel(target: &str) -> Result<()> {
-        let target = serde_json::from_str(target)?;
-        let _holds = hold::holds();
-        steer::steers().end(&target);
-        Ok(())
-    }
-
     /// A tap or one finger-scroll step at a cell of `pane` (of the popup,
     /// when one is open). A scroll reaches the program as a wheel only if it
     /// reads the mouse; otherwise it moves Herdr's scrollback (see
     /// [`scroll`]), so it can never arrive as arrow keys.
-    pub fn touch(&self, pane: &str, kind: Touch, column: u16, row: u16, lines: u16) -> Result<()> {
+    fn touch(&self, pane: &str, kind: Touch, column: u16, row: u16, lines: u16) -> Result<()> {
         let wheel = || input::touch(kind, column, row, lines);
         let up = match kind {
             Touch::Tap => return self.input(Some(pane), wheel()),
@@ -1032,7 +879,7 @@ impl Herdr {
     /// sent, so the frame answering it can never arrive unregistered; one
     /// that fails to send leaves Herdr's grid as it was. Sending only
     /// queues, so the lock is held across it and no frame lands between.
-    pub fn resize(&self, options: ConnectOptions) -> Result<()> {
+    fn resize(&self, options: ConnectOptions) -> Result<()> {
         let boot = self.boot()?;
         let size = options.surface_size;
         let mut shown = self.shared.out.shown();
@@ -1044,13 +891,13 @@ impl Herdr {
         Ok(sent?)
     }
 
-    pub fn set_theme(&self, theme: Theme) {
+    fn set_theme(&self, theme: Theme) {
         let _ = self.control.try_send(Control::Theme(theme));
     }
 
     /// Invoke an endpoint method by its wire name; returns the request ID
     /// its response will carry.
-    pub fn request(&self, method: &str, params: Value) -> Result<String> {
+    fn request(&self, method: &str, params: Value) -> Result<String> {
         Ok(self
             .handle
             .request(&self.boot()?, parse_method(method)?, params)?)
@@ -1061,83 +908,47 @@ impl Herdr {
     /// canonical kind, so a listing says only what that shell's PATH finds,
     /// never what the daemon's own PATH can run. Blocks on the host: call it
     /// from a thread.
-    pub fn agent_launchers(&self) -> Result<String> {
+    fn agent_launchers(&self) -> Result<String> {
         let exec = lock(&self.shared.exec).clone().ok_or(Error::NotReady)?;
         launchers::catalogue(&exec)
-    }
-
-    /// See [`crate::herdr_core::omp_discovery`]; the installer does not
-    /// depend on the backend. Blocks on the host.
-    pub fn omp_chat_integration(&self, action: &str) -> Result<String> {
-        use crate::herdr_core::omp_discovery;
-        let exec = lock(&self.shared.exec).clone().ok_or(Error::NotReady)?;
-        omp_discovery::run(&exec, omp_discovery::Action::parse(action)?)
-    }
-
-    /// See [`crate::herdr_core::claude_hook`]. Blocks on the host.
-    pub fn claude_chat_integration(&self, action: &str) -> Result<String> {
-        use crate::herdr_core::claude_hook;
-        let exec = lock(&self.shared.exec).clone().ok_or(Error::NotReady)?;
-        claude_hook::run(&exec, claude_hook::Action::parse(action)?)
-    }
-
-    /// See [`crate::herdr_core::gemini_launcher`]. Blocks on the host.
-    pub fn gemini_chat_integration(&self, action: &str) -> Result<String> {
-        use crate::herdr_core::gemini_launcher;
-        let exec = lock(&self.shared.exec).clone().ok_or(Error::NotReady)?;
-        gemini_launcher::run(&exec, gemini_launcher::Action::parse(action)?)
     }
 
     /// Restart the OMP or Pi in `pane` so it loads the current hook; see
     /// [`restart`]. Blocks on the host for up to about 30 s: call it from a
     /// background thread.
-    pub fn restart_agent(&self, pane: &str) -> Result<String> {
+    fn restart_agent(&self, pane: &str) -> Result<String> {
         let exec = lock(&self.shared.exec).clone().ok_or(Error::NotReady)?;
-        // The pane's rows as drawn now, for the draft check before the quit is typed.
-        let rows = self
-            .shared
-            .out
-            .shown()
-            .frame()
-            .cloned()
-            .and_then(|frame| composer::lit_pane_rows(&frame, pane));
+        let rows = self.shared.out.pane_rows(pane);
         restart::run(&exec, &self.shared.session, pane, rows.as_deref())
     }
 
-    pub fn start_agent(&self, request: &str) -> Result<String> {
-        let value: Value = serde_json::from_str(request)?;
-        if value["boot"].as_str() != Some(self.boot()?.as_str()) {
-            return Err(Error::BadReply);
-        }
-        let text = |key: &str| {
-            value[key]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .ok_or(Error::BadReply)
-        };
+    fn start_agent(&self, request: &str) -> Result<String> {
+        let start = backend::Start::parse(request, Some(self.boot()?.as_str()))?;
         let exec = lock(&self.shared.exec).clone().ok_or(Error::NotReady)?;
         launchers::start(
             &exec,
             &self.shared.session,
-            text("pane")?,
-            text("tab")?,
-            text("terminal")?,
-            text("kind")?,
-            text("name")?,
+            start.text("pane")?,
+            start.text("tab")?,
+            start.text("terminal")?,
+            start.text("kind")?,
+            start.text("name")?,
         )
     }
 
     /// Have the host prove the link alive within a few seconds, as after the
     /// network changed under it; a dead link then ends as a disconnect.
-    pub fn check_liveness(&self) {
+    fn check_liveness(&self) {
         self.handle.check_liveness();
     }
 
-    pub fn disconnect(&self) {
-        if let Some(exec) = lock(&self.shared.exec).as_ref() {
-            attach::cancel_link(exec);
-        }
+    fn close(&self) {
         self.handle.disconnect();
+    }
+
+    fn undo_herdr_config(&self, before: &str, after: &str) -> Result<&'static str> {
+        let exec = lock(&self.shared.exec).clone().ok_or(Error::SshClosed)?;
+        Ok(crate::herdr_config::undo(&exec, &self.shared.session, before, after)?.as_str())
     }
 }
 
@@ -1148,216 +959,154 @@ impl Drop for Herdr {
 }
 
 /// One connection as the Kotlin UI sees it, to whichever backend its
-/// config names.
+/// config names: every call goes to its [`backend::Backend`].
 #[derive(Debug)]
-pub struct Session(Inner, crate::watch::Watches);
+pub struct Session {
+    link: Link,
+    watches: crate::watch::Watches,
+}
 
 #[derive(Debug)]
-enum Inner {
-    Herdr(Herdr),
-    Core(crate::herdr_core::Core),
-    Tern(crate::tern::Core),
+enum Link {
+    Open(Box<dyn backend::Backend>),
     /// Refused before connecting: only its queued events remain.
     Closed(Receiver<UiEvent>),
-}
-
-/// Declares [`Connection`] once, from the calls the UI makes that either
-/// backend answers, and forwards each to the backend's own method of the
-/// same name. A backend that lacks one does not compile.
-macro_rules! connection {
-    ($($(#[$doc:meta])* fn $name:ident(&self $(, $arg:ident: $ty:ty)*) -> $ret:ty;)*) => {
-        /// What both backends answer for the UI, one call each.
-        pub(crate) trait Connection {
-            $($(#[$doc])* fn $name(&self $(, $arg: $ty)*) -> $ret;)*
-        }
-
-        impl Connection for Herdr {
-            $(fn $name(&self $(, $arg: $ty)*) -> $ret {
-                Herdr::$name(self $(, $arg)*)
-            })*
-        }
-
-        impl Connection for crate::herdr_core::Core {
-            $(fn $name(&self $(, $arg: $ty)*) -> $ret {
-                crate::herdr_core::Core::$name(self $(, $arg)*)
-            })*
-        }
-
-        impl Connection for crate::tern::Core {
-            $(fn $name(&self $(, $arg: $ty)*) -> $ret {
-                crate::tern::Core::$name(self $(, $arg)*)
-            })*
-        }
-    };
-}
-
-connection! {
-    fn transcript(&self, request: &str) -> Result<String>;
-    fn watch_exec(&self) -> Result<ssh::Exec>;
-    fn watch_path(&self, pane: &str, expect: &transcript::Identity) -> Result<Option<crate::watch::Target>>;
-    fn ingress(&self, request: &str) -> Result<String>;
-    fn omp_control(&self, request: &str) -> Result<String>;
-    fn host_files(&self, request: &str) -> Result<String>;
-    fn omp_chat_integration(&self, action: &str) -> Result<String>;
-    fn claude_chat_integration(&self, action: &str) -> Result<String>;
-    fn gemini_chat_integration(&self, action: &str) -> Result<String>;
-    fn composer_instance(&self, pane: &str) -> Result<String>;
-    fn key(&self, pane: Option<&str>, code: i32, meta: i32, unicode: Option<char>, repeat: bool) -> Result<bool>;
-    fn chord(&self, pane: Option<&str>, ch: char, meta: i32) -> Result<()>;
-    fn text_input(&self, pane: Option<&str>, text: &str) -> Result<()>;
-    fn paste(&self, pane: Option<&str>, text: &str) -> Result<()>;
-    fn composer_check(&self, pane: &str, viewport: Option<&str>) -> Result<String>;
-    fn composer_deliver(&self, request: &str) -> Result<String>;
-    fn attachment_begin(&self, request: &str) -> Result<String>;
-    fn attachment_discard(&self, attachment: &str) -> Result<()>;
-    fn composer_steer(&self, request: &str) -> Result<String>;
-    fn composer_steer_enter(&self, target: &str, receipt: &str, viewport: Option<&str>) -> Result<String>;
-    fn touch(&self, pane: &str, kind: Touch, column: u16, row: u16, lines: u16) -> Result<()>;
-    fn resize(&self, options: ConnectOptions) -> Result<()>;
-    fn request(&self, method: &str, params: Value) -> Result<String>;
-    fn agent_launchers(&self) -> Result<String>;
-    fn start_agent(&self, request: &str) -> Result<String>;
-    fn restart_agent(&self, pane: &str) -> Result<String>;
 }
 
 impl Session {
     /// The backend that answers calls; a connection refused before it
     /// started answers every one with [`Error::NotReady`].
-    fn conn(&self) -> Result<&dyn Connection> {
-        match &self.0 {
-            Inner::Herdr(herdr) => Ok(herdr),
-            Inner::Core(core) => Ok(core),
-            Inner::Tern(tern) => Ok(tern),
-            Inner::Closed(_) => Err(Error::NotReady),
+    fn conn(&self) -> Result<&dyn backend::Backend> {
+        match &self.link {
+            Link::Open(backend) => Ok(&**backend),
+            Link::Closed(_) => Err(Error::NotReady),
         }
     }
 
     /// Start connecting. Returns at once; progress and failure arrive as
     /// [`UiEvent`]s.
     pub fn connect(config: Config) -> Result<Self> {
-        let inner = match config.backend {
-            Backend::Herdr => Inner::Herdr(Herdr::connect(config)?),
-            Backend::HerdrCore => {
-                let link = LINKS.fetch_add(1, Ordering::Relaxed);
-                Inner::Core(crate::herdr_core::Core::connect(config, link)?)
-            }
-            Backend::Tern => Inner::Tern(crate::tern::Core::connect(config)?),
+        let link = match config.backend {
+            Backend::Herdr => Link::Open(Box::new(Herdr::connect(config)?)),
+            Backend::HerdrCore => Link::Open(Box::new(crate::herdr_core::Core::connect(config)?)),
+            Backend::Tern => Link::Open(Box::new(crate::tern::Core::connect(config)?)),
             Backend::Unsupported => {
                 let (events, receiver) = bounded(1);
                 let _ = events.try_send(UiEvent::Disconnected {
                     reason: "unsupported_backend".to_owned(),
                 });
-                Inner::Closed(receiver)
+                Link::Closed(receiver)
             }
         };
-        Ok(Self(inner, crate::watch::Watches::default()))
+        Ok(Self {
+            link,
+            watches: crate::watch::Watches::default(),
+        })
+    }
+
+    /// A Tern on this machine reached through `runner` instead of SSH (see
+    /// [`crate::tern::Core::connect_local`]): the lab and the opt-in
+    /// end-to-end test.
+    pub fn tern_local(
+        runner: crate::tern::LocalRunner,
+        options: ConnectOptions,
+        theme: Theme,
+    ) -> Result<Self> {
+        Ok(Self {
+            link: Link::Open(Box::new(crate::tern::Core::connect_local(runner, options, theme)?)),
+            watches: crate::watch::Watches::default(),
+        })
     }
 
     pub fn next_event(&self, timeout: Duration) -> Option<UiEvent> {
-        match &self.0 {
-            Inner::Herdr(herdr) => herdr.next_event(timeout),
-            Inner::Core(core) => core.next_event(timeout),
-            Inner::Tern(tern) => tern.next_event(timeout),
-            Inner::Closed(events) => events.recv_timeout(timeout).ok(),
+        match &self.link {
+            Link::Open(backend) => backend.next_event(timeout),
+            Link::Closed(events) => events.recv_timeout(timeout).ok(),
         }
     }
 
     pub fn take_frame(&self) -> Option<Arc<RenderFrame>> {
-        match &self.0 {
-            Inner::Herdr(herdr) => herdr.take_frame(),
-            Inner::Core(core) => core.take_frame(),
-            Inner::Tern(tern) => tern.take_frame(),
-            Inner::Closed(_) => None,
-        }
+        self.conn().ok()?.take_frame()
     }
 
     pub fn take_view(&self) -> Option<String> {
-        match &self.0 {
-            Inner::Herdr(herdr) => herdr.take_view(),
-            Inner::Core(core) => core.take_view(),
-            Inner::Tern(tern) => tern.take_view(),
-            Inner::Closed(_) => None,
-        }
+        self.conn().ok()?.take_view()
     }
 
     pub fn text(&self, start: (u16, u16), end: (u16, u16)) -> String {
-        match &self.0 {
-            Inner::Herdr(herdr) => herdr.text(start, end),
-            Inner::Core(core) => core.text(start, end),
-            Inner::Tern(tern) => tern.text(start, end),
-            Inner::Closed(_) => String::new(),
-        }
+        self.conn()
+            .map(|backend| backend.text(start, end))
+            .unwrap_or_default()
     }
 
     pub fn set_theme(&self, theme: Theme) {
-        match &self.0 {
-            Inner::Herdr(herdr) => herdr.set_theme(theme),
-            Inner::Core(core) => core.set_theme(theme),
-            Inner::Tern(tern) => tern.set_theme(theme),
-            Inner::Closed(_) => {}
+        if let Ok(backend) = self.conn() {
+            backend.set_theme(theme);
         }
     }
 
     pub fn check_liveness(&self) {
-        match &self.0 {
-            Inner::Herdr(herdr) => herdr.check_liveness(),
-            Inner::Core(core) => core.check_liveness(),
-            Inner::Tern(tern) => tern.check_liveness(),
-            Inner::Closed(_) => {}
+        if let Ok(backend) = self.conn() {
+            backend.check_liveness();
         }
     }
 
     /// A terminal view is on screen: the Tern backend reads screens from the
     /// host only meanwhile. Other backends stream and ignore it.
     pub fn set_visible(&self, visible: bool) {
-        if let Inner::Tern(tern) = &self.0 {
-            tern.set_visible(visible);
+        if let Ok(backend) = self.conn() {
+            backend.set_visible(visible);
         }
     }
 
     pub fn disconnect(&self) {
-        match &self.0 {
-            Inner::Herdr(herdr) => herdr.disconnect(),
-            Inner::Core(core) => core.disconnect(),
-            Inner::Tern(tern) => tern.disconnect(),
-            Inner::Closed(_) => {}
+        if let Ok(backend) = self.conn() {
+            backend.disconnect();
         }
     }
 
     /// See [`crate::herdr_core::tsp`]; only `herdr_core` has omp-native hosts.
     pub fn tsp_poll(&self, pane: &str, since: u64, wait_ms: u64) -> Result<String> {
-        match &self.0 {
-            Inner::Core(core) => core.tsp_poll(pane, since, wait_ms),
-            Inner::Herdr(_) | Inner::Tern(_) | Inner::Closed(_) => {
-                Ok(r#"{"rev":0,"available":false,"error":null}"#.to_owned())
-            }
+        match self.conn() {
+            Ok(backend) => backend.tsp_poll(pane, since, wait_ms),
+            Err(_) => Ok(r#"{"rev":0,"available":false,"error":null}"#.to_owned()),
         }
     }
 
     pub fn tsp_send(&self, pane: &str, message: &str) -> bool {
-        match &self.0 {
-            Inner::Core(core) => core.tsp_send(pane, message),
-            Inner::Herdr(_) | Inner::Tern(_) | Inner::Closed(_) => false,
-        }
+        self.conn()
+            .is_ok_and(|backend| backend.tsp_send(pane, message))
     }
 
     pub fn tsp_close(&self, pane: &str) {
-        if let Inner::Core(core) = &self.0 {
-            core.tsp_close(pane);
+        if let Ok(backend) = self.conn() {
+            backend.tsp_close(pane);
         }
     }
 
-    /// Hold `target` until the user unlocks it; process-wide, any backend.
+    /// Hold `target` until the user unlocks it, as after a restart that lost
+    /// the answer to its last delivery; process-wide, any backend.
     pub fn composer_hold(target: &str) -> Result<()> {
-        Herdr::composer_hold(target)
+        hold::holds().hold(serde_json::from_str(target)?);
+        Ok(())
     }
 
+    /// The user settled `target`'s last delivery.
     pub fn composer_unlock(target: &str) -> Result<()> {
-        Herdr::composer_unlock(target)
+        let target = serde_json::from_str(target)?;
+        let mut holds = hold::holds();
+        holds.unlock(&target);
+        steer::steers().end(&target);
+        Ok(())
     }
 
+    /// The user gave up the steer staged on `target`; its paste stays in
+    /// OMP's box. No Enter follows.
     pub fn composer_steer_cancel(target: &str) -> Result<()> {
-        Herdr::composer_steer_cancel(target)
+        let target = serde_json::from_str(target)?;
+        let _holds = hold::holds();
+        steer::steers().end(&target);
+        Ok(())
     }
 
     pub fn transcript(&self, request: &str) -> Result<String> {
@@ -1378,7 +1127,7 @@ impl Session {
                 push: false,
                 live: None,
             },
-            Some(expect) => self.1.poll(
+            Some(expect) => self.watches.poll(
                 &conn.watch_exec()?,
                 &request.pane,
                 &serde_json::to_string(expect)?,
@@ -1492,6 +1241,12 @@ impl Session {
 
     pub fn restart_agent(&self, pane: &str) -> Result<String> {
         self.conn()?.restart_agent(pane)
+    }
+
+    /// Put back the Herdr config Herdline wrote, as the user asked from its
+    /// notice: the result word of [`crate::herdr_config::Undo`]. Blocks.
+    pub fn undo_herdr_config(&self, before: &str, after: &str) -> Result<&'static str> {
+        self.conn()?.undo_herdr_config(before, after)
     }
 }
 

@@ -167,7 +167,8 @@ class ConnectionManager(
         // were merged on the main thread in connect.
         saveSecrets(typed, remember)
         val colours = scheme(node, dark)
-        return runCatching { Routes.document(route, nodes, keychain, passwords, settings.lastGrid, colours) }
+        val leaveConfig = settings.settings.value.leaveHerdrConfig
+        return runCatching { Routes.document(route, nodes, keychain, passwords, settings.lastGrid, colours, leaveConfig) }
             .recoverCatching { throw IllegalStateException(context.getString(R.string.key_unreadable)) }
     }
 

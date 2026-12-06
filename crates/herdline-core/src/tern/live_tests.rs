@@ -829,6 +829,7 @@ fn taps_and_wheels_become_mouse_messages_at_their_cell() {
 mod backend {
     use super::*;
     use crate::{
+        backend::Backend as _,
         session::{self, UiEvent},
         tern::Core,
     };

@@ -378,6 +378,19 @@ fun SettingsScreen(app: HerdlineApp, onBack: (() -> Unit)?, backLabel: String? =
                             Switch(settings.keepScreenOn, { on -> app.settings.update { it.copy(keepScreenOn = on) } })
                         },
                     )
+                    GlassDivider()
+                    val configHelp = stringResource(R.string.leave_herdr_config_help)
+                    ItemRow(
+                        title = stringResource(R.string.leave_herdr_config),
+                        detail = helpLine(configHelp),
+                        detailMaxLines = 1,
+                        leading = { IconBadge(Icons.Default.Lock, Color(0xFF8A7CF0)) },
+                        onClick = { app.settings.update { it.copy(leaveHerdrConfig = !it.leaveHerdrConfig) } },
+                        trailing = {
+                            if (needsInfo(configHelp)) InfoButton(configHelp, stringResource(R.string.leave_herdr_config))
+                            Switch(settings.leaveHerdrConfig, { on -> app.settings.update { it.copy(leaveHerdrConfig = on) } })
+                        },
+                    )
                 }
         }
         keyboardSuggestionSettings(app.settings, settings)

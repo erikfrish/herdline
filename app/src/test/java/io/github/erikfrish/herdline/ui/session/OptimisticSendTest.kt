@@ -6,6 +6,8 @@ import io.github.erikfrish.herdline.core.IngressSend
 import io.github.erikfrish.herdline.core.IngressState
 import io.github.erikfrish.herdline.core.REASON_UNSUPPORTED
 import io.github.erikfrish.herdline.data.Draft
+import io.github.erikfrish.herdline.data.PendingSend
+import io.github.erikfrish.herdline.data.PendingState
 import io.github.erikfrish.herdline.data.SentRecord
 import io.github.erikfrish.herdline.data.SentState
 import org.junit.Assert.assertEquals
@@ -71,5 +73,21 @@ class OptimisticSendTest {
         // A real refusal still holds it.
         assertEquals(REASON_UNSUPPORTED, composerSendGate(true, IngressProbe.Unsupported(listOf("send")), null, endpointExpected = true)?.reason)
         assertEquals(paneRefused, composerSendGate(true, IngressProbe.Absent, paneRefused, endpointExpected = true))
+    }
+
+    @Test fun eachAnswerLeavesThePendingSendWhereARestartFindsIt() {
+        val waiting = PendingSend("r1", "fix the build", emptyList(), 2, PendingState.Sending)
+        val other = waiting.copy(id = "r2")
+        val draft = Draft().withPending(waiting).withPending(other)
+        // Taken by the agent, shown in its queue, or typed into the pane: no bubble comes back after a restart.
+        for (step in listOf(BubbleStep.Sent, BubbleStep.Unsend, BubbleStep.TypeIn)) {
+            assertEquals(listOf(other), draft.pendingAfter("r1", step).pending)
+        }
+        // Refused: it comes back failed, with Retry; in doubt: it comes back not confirmed, never as sent.
+        for (step in listOf(BubbleStep.Failed, BubbleStep.FailedNoRetry)) {
+            assertEquals(listOf(waiting.copy(state = PendingState.Failed), other), draft.pendingAfter("r1", step).pending)
+        }
+        assertEquals(PendingState.Unconfirmed, draft.pendingAfter("r1", BubbleStep.Doubt).pending.first().state)
+        assertEquals(other, draft.pendingAfter("r1", BubbleStep.Doubt).pending.last())
     }
 }

@@ -87,6 +87,49 @@ fn bounded_command_queue_and_outbound_limit_are_explicit() {
 }
 
 #[test]
+fn the_queue_is_drained_only_once_the_worker_took_every_command() {
+    let (client, mut server, worker) = test_client();
+    assert!(client.handle.queue_drained());
+    handshake(&mut server);
+    event(&client);
+    event(&client);
+    for text in ["a", "b", "c"] {
+        client
+            .handle
+            .send_input("boot-v1", "w1:p1", vec![ClientPaneInputEvent::TextCommit(text.into())])
+            .unwrap();
+    }
+    for text in ["a", "b", "c"] {
+        assert!(matches!(
+            receive(&mut server),
+            ClientMessage::ClientShellPaneInput { events, .. }
+                if events == [ClientPaneInputEvent::TextCommit(text.into())]
+        ));
+    }
+    // Written to the socket: nothing is left on the queue.
+    assert!(client.handle.queue_drained());
+    client.handle.disconnect();
+    worker.join().unwrap().unwrap();
+
+    // With no worker taking them, queued commands keep it undrained.
+    let (commands, rx) = queue::channel(2).unwrap();
+    let handle = ClientHandle {
+        inner: Arc::new(HandleInner {
+            commands,
+            stop: Arc::new(AtomicBool::new(false)),
+            next_request: AtomicU64::new(1),
+            image_busy: Arc::new(AtomicBool::new(false)),
+            last_queued_theme: Default::default(),
+            liveness: Default::default(),
+        }),
+    };
+    handle.send_input("boot", "p", vec![ClientPaneInputEvent::TextCommit("x".into())]).unwrap();
+    assert!(!handle.queue_drained());
+    assert!(rx.try_recv().is_ok());
+    assert!(handle.queue_drained());
+}
+
+#[test]
 fn cancellation_interrupts_full_event_queue_and_idle_read() {
     let (client, mut server, worker) = test_client();
     handshake(&mut server);

@@ -5,6 +5,7 @@ use super::{
     view::{self, Focus, Input},
 };
 use crate::{
+    backend::{Backend as _, contract},
     render::Rect,
     session::{self, UiEvent},
     theme::Theme,
@@ -463,7 +464,7 @@ impl Host {
 F={fixtures}
 case "$1" in
   --version) echo "tern 0.9.36 (7123a24)";;
-  inspect) [ -f "$HOME/down" ] && {{ echo "tern inspect: no Tern is running (no session daemon on x)" >&2; exit 1; }}
+  inspect) echo >> "$HOME/inspect.log"; [ -f "$HOME/down" ] && {{ echo "tern inspect: no Tern is running (no session daemon on x)" >&2; exit 1; }}
            cat "${{HOME}}/inspect.json" 2>/dev/null || cat "$F/inspect.json";;
   process) cat "$HOME/fg-$2.json" 2>/dev/null || cat "$F/process/$2.json" 2>/dev/null || {{ echo "no such block" >&2; exit 1; }};;
   capture) f="$F/capture/$2.ansi.txt"; [ "$3" = --surfaces ] && f="$F/capture/$2.surfaces.txt"; [ -f "$HOME/screen-$2.txt" ] && f="$HOME/screen-$2.txt"
@@ -1224,50 +1225,6 @@ fn a_restart_is_refused_with_its_reason_where_it_cannot_be_done() {
     core.disconnect();
 }
 
-#[test]
-fn a_restart_types_nothing_into_a_box_that_holds_a_draft() {
-    use crate::composer::tests::{EMPTY, ONE_LINE};
-    let host = Host::new();
-    // An idle omp started from a shell: everything a restart asks of it but the box.
-    let mut listing: Value = serde_json::from_str(&read("inspect.json")).unwrap();
-    for info in listing["panes"].as_array_mut().unwrap() {
-        if info["pane"].as_u64() == OMP.parse().ok() {
-            info["working"] = json!(false);
-        }
-    }
-    std::fs::write(host.path().join("inspect.json"), listing.to_string()).unwrap();
-    let report = json!({"pane": 1, "child": {"pid": 100, "name": "zsh", "argv": ["zsh"]},
-        "group": 200, "foreground": {"pid": 200, "name": "omp", "argv": ["omp"], "cwd": "/w"}});
-    std::fs::write(host.path().join(format!("fg-{OMP}.json")), report.to_string()).unwrap();
-    let screen = host.path().join(format!("screen-{OMP}.txt"));
-    std::fs::write(&screen, ONE_LINE).unwrap();
-    let core = connected(&host);
-    core.set_visible(true);
-    let shown = |core: &Core, what: &str| {
-        let deadline = Instant::now() + Duration::from_secs(20);
-        while Instant::now() < deadline {
-            if core.next_event(Duration::from_millis(100)).is_some()
-                && let Some(frame) = core.take_frame()
-                && frame.text((0, 0), (frame.cols - 1, frame.rows - 1)).contains(what)
-            {
-                return;
-            }
-        }
-        panic!("{what} never shown");
-    };
-    shown(&core, "draft line one");
-    let said = || -> Value { serde_json::from_str(&core.restart_agent(OMP).unwrap()).unwrap() };
-    assert_eq!(said()["reason"], "editor_not_empty");
-    assert!(calls(&host).iter().all(|call| !call.starts_with("send ")), "{:?}", calls(&host));
-    // The box emptied: the draft no longer refuses (this host stages no runtime, so the
-    // restart stops there, still before anything is typed).
-    std::fs::write(&screen, EMPTY).unwrap();
-    shown(&core, "Connected to MCP");
-    assert_eq!(said()["reason"], "did_not_start");
-    assert!(calls(&host).iter().all(|call| !call.starts_with("send ")));
-    core.disconnect();
-}
-
 /// A host whose commands wait while the gate is shut: the pump stuck in one.
 struct Gated {
     host: LocalRunner,
@@ -1301,55 +1258,208 @@ impl Gated {
     }
 }
 
-#[test]
-fn typing_refused_on_a_full_queue_reaches_the_pane_as_a_prefix_without_gaps() {
-    let host = Host::new();
-    let gate = Arc::new(Gated {
-        host: host.runner(),
-        open: std::sync::Mutex::new(true),
-        turn: std::sync::Condvar::new(),
-        held: std::sync::atomic::AtomicBool::new(false),
-    });
-    let core = Core::connect_with(
-        gate.clone(),
-        lines(&host),
-        session::options(80, 24, 9, 18),
-        Theme::DARK,
-    )
-    .unwrap();
-    wait_for(&core, "snapshot", |e| matches!(e, UiEvent::Snapshot));
-    gate.set(false);
-    // The pump is stuck in a host command, as on a slow link.
-    core.text_input(Some(OMP), "k00").unwrap();
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !gate.held.load(std::sync::atomic::Ordering::Acquire) {
-        assert!(Instant::now() < deadline, "the pump never ran a command");
-        std::thread::sleep(Duration::from_millis(20));
+/// Tern over the fake `tern` host, behind a [`Gated`] runner, its omp pane an
+/// idle omp started from a shell: everything a restart asks of it but the box.
+struct Fake {
+    core: Core,
+    host: Host,
+    gate: Arc<Gated>,
+    events: crossbeam_channel::Sender<Incoming>,
+}
+
+impl Fake {
+    fn new() -> Self {
+        let host = Host::new();
+        let mut listing: Value = serde_json::from_str(&read("inspect.json")).unwrap();
+        for info in listing["panes"].as_array_mut().unwrap() {
+            if info["pane"].as_u64() == OMP.parse().ok() {
+                info["working"] = json!(false);
+            }
+        }
+        std::fs::write(host.path().join("inspect.json"), listing.to_string()).unwrap();
+        let report = json!({"pane": 1, "child": {"pid": 100, "name": "zsh", "argv": ["zsh"]},
+            "group": 200, "foreground": {"pid": 200, "name": "omp", "argv": ["omp"], "cwd": "/w"}});
+        std::fs::write(host.path().join(format!("fg-{OMP}.json")), report.to_string()).unwrap();
+        let gate = Arc::new(Gated {
+            host: host.runner(),
+            open: std::sync::Mutex::new(true),
+            turn: std::sync::Condvar::new(),
+            held: std::sync::atomic::AtomicBool::new(false),
+        });
+        let (events, lines) = bounded(64);
+        events
+            .send(Incoming::Line("HERDLINE_TERN tern 0.9.36 (7123a24)".into()))
+            .unwrap();
+        for line in read("events.txt").lines().take(8) {
+            events.send(Incoming::Line(line.to_owned())).unwrap();
+        }
+        let core = Core::connect_with(
+            gate.clone(),
+            lines,
+            session::options(80, 24, 9, 18),
+            Theme::DARK,
+        )
+        .unwrap();
+        Self {
+            core,
+            host,
+            gate,
+            events,
+        }
     }
-    let said: Vec<bool> = (1..100)
-        .map(|i| core.text_input(Some(OMP), &format!("k{i:02}")).is_ok())
-        .collect();
-    let accepted = said.iter().take_while(|ok| **ok).count() + 1;
-    assert!(accepted < 100, "the queue never filled");
-    assert!(said[accepted - 1..].iter().all(|ok| !ok), "{said:?}");
-    gate.set(true);
-    let prefix: String = (0..accepted).map(|i| format!("k{i:02}")).collect();
-    let typed = |host: &Host| -> String {
-        calls(host)
+
+    /// The daemon run the pump read, once it has.
+    fn boot(&self) -> String {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            if let Some(boot) = lock(&self.core.shared.boot).clone() {
+                return boot;
+            }
+            assert!(Instant::now() < deadline, "never connected");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn listings(&self) -> usize {
+        std::fs::read_to_string(self.host.path().join("inspect.log"))
+            .unwrap_or_default()
+            .len()
+    }
+}
+
+impl contract::Rig for Fake {
+    fn backend(&self) -> &dyn crate::backend::Backend {
+        &self.core
+    }
+
+    fn pane(&self) -> String {
+        OMP.to_owned()
+    }
+
+    /// The pump stuck in a host command a keystroke made it run.
+    fn stall(&self) -> String {
+        self.boot();
+        self.gate.set(false);
+        self.core.text_input(Some(OMP), "k").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !self.gate.held.load(std::sync::atomic::Ordering::Acquire) {
+            assert!(Instant::now() < deadline, "the pump never ran a command");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        "k".to_owned()
+    }
+
+    fn release(&self) {
+        self.gate.set(true);
+    }
+
+    fn typed(&self) -> String {
+        calls(&self.host)
             .iter()
             .filter_map(|call| call.strip_prefix(&format!("send {OMP} text -- ")))
             .collect()
-    };
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while typed(&host).len() < prefix.len() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(50));
     }
-    assert_eq!(typed(&host), prefix);
-    // Drained: typing goes in again.
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while core.text_input(Some(OMP), "after").is_err() {
-        assert!(Instant::now() < deadline, "typing never accepted again");
-        std::thread::sleep(Duration::from_millis(50));
+
+    /// Tern's own capture of the pane, drawn while a terminal view is on screen.
+    fn show(&self, screen: &str) {
+        std::fs::write(self.host.path().join(format!("screen-{OMP}.txt")), screen).unwrap();
+        self.core.set_visible(true);
+        let mark = screen
+            .lines()
+            .rfind(|line| line.chars().any(char::is_alphanumeric))
+            .unwrap()
+            .trim_matches(|c: char| !c.is_alphanumeric());
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < deadline {
+            if self.core.next_event(Duration::from_millis(100)).is_some()
+                && let Some(frame) = self.core.take_frame()
+                && frame.text((0, 0), (frame.cols - 1, frame.rows - 1)).contains(mark)
+            {
+                return;
+            }
+        }
+        panic!("{mark} never shown");
     }
-    core.disconnect();
+
+    fn restart_lines(&self) -> Vec<String> {
+        calls(&self.host)
+            .into_iter()
+            .filter(|call| call.starts_with("send ") || call.starts_with("run "))
+            .collect()
+    }
+
+    /// The pump's first listing is the connection's own; later ones are asked
+    /// for by an event and waited for.
+    fn publish_view(&self) {
+        let before = self.listings();
+        if before == 0 {
+            return;
+        }
+        self.events
+            .send(Incoming::Line(r#"{"event":"layout_changed","by":1}"#.into()))
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while self.listings() == before {
+            assert!(Instant::now() < deadline, "the pump never listed again");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    }
+
+    /// Uploads need the command channel, which a local runner has none of:
+    /// one is given once the pump has connected.
+    fn begin(&self) -> String {
+        let boot = self.boot();
+        *lock(&self.core.shared.exec) = Some(crate::ssh::Exec::local(vec![
+            ("HOME".to_owned(), self.host.path().display().to_string()),
+            ("PATH".to_owned(), "/usr/bin:/bin".to_owned()),
+        ]));
+        contract::begin("default", &boot, OMP)
+    }
+
+    fn claim(&self, pane: &str) -> Option<crate::transcript::Identity> {
+        let core = contract::instance(pane);
+        lock(&self.core.shared.index)
+            .instances
+            .insert(pane.to_owned(), core.clone());
+        Some(core.identity)
+    }
+}
+
+#[test]
+fn typing_on_a_full_queue_lands_as_a_prefix_without_gaps() {
+    contract::typing_on_a_full_queue_lands_as_a_prefix_without_gaps(&Fake::new());
+}
+
+#[test]
+fn an_unchanged_view_is_not_announced_again() {
+    contract::an_unchanged_view_is_not_announced_again(&Fake::new());
+}
+
+#[test]
+fn a_restart_types_nothing_into_a_box_that_holds_a_draft() {
+    contract::a_restart_types_nothing_into_a_box_that_holds_a_draft(&Fake::new());
+}
+
+#[test]
+fn a_disconnect_cancels_the_links_uploads() {
+    contract::a_disconnect_cancels_the_links_uploads(&Fake::new());
+}
+
+#[test]
+fn a_watch_follows_the_source_its_read_does() {
+    contract::a_watch_follows_the_source_its_read_does(&Fake::new());
+}
+
+/// Once the box is empty the draft no longer refuses: this host stages no
+/// runtime, so the restart stops there, still before anything is typed.
+#[test]
+fn an_emptied_box_restarts_up_to_staging_the_runtime() {
+    use crate::composer::tests::EMPTY;
+    use contract::Rig as _;
+    let fake = Fake::new();
+    fake.show(EMPTY);
+    let said: Value = serde_json::from_str(&fake.core.restart_agent(OMP).unwrap()).unwrap();
+    assert_eq!(said["reason"], "did_not_start");
+    assert!(fake.restart_lines().is_empty(), "{:?}", fake.restart_lines());
 }

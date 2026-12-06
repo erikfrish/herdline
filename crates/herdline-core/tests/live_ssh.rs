@@ -62,6 +62,7 @@ fn config(pinned: Option<String>, jump_pinned: Option<String>) -> Config {
         },
         options: session::options(100, 30, 9, 18),
         theme: Theme::DARK,
+        leave_herdr_config: false,
     }
 }
 

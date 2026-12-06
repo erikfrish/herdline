@@ -142,6 +142,12 @@ impl ClientHandle {
     pub fn is_disconnected(&self) -> bool {
         self.inner.stop.load(Ordering::Acquire)
     }
+    /// Whether the worker has taken every queued command off the queue
+    /// (written, or rejected), so input refused on a full queue can go again
+    /// without landing past the gap.
+    pub fn queue_drained(&self) -> bool {
+        self.inner.commands.is_empty()
+    }
 
     fn enqueue(
         &self,

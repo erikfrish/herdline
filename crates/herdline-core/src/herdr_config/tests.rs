@@ -276,3 +276,176 @@ fn a_write_that_cannot_finish_leaves_the_old_config_whole() {
     assert_eq!(fs::read_to_string(&config).unwrap(), "old = 1\n");
     assert!(!reloaded.exists());
 }
+
+/// A scratch home with a fake `herdr` that records its reload, and the
+/// config at `home/.config/herdr/config.toml` holding `original`.
+struct Host {
+    dir: tempfile::TempDir,
+}
+
+impl Host {
+    fn new(original: Option<&str>) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("bin");
+        fs::create_dir(&bin).unwrap();
+        let reloaded = dir.path().join("reloaded");
+        executable(
+            &bin.join("herdr"),
+            &format!("echo \"$*\" >> '{}'", reloaded.display()),
+        );
+        let config = dir.path().join(".config/herdr/config.toml");
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        if let Some(original) = original {
+            fs::write(config, original).unwrap();
+        }
+        Self { dir }
+    }
+    fn config(&self) -> std::path::PathBuf {
+        self.dir.path().join(".config/herdr/config.toml")
+    }
+    fn reloads(&self) -> String {
+        fs::read_to_string(self.dir.path().join("reloaded")).unwrap_or_default()
+    }
+    fn run(&self, script: &str, input: &[u8]) -> (Option<i32>, String) {
+        sh_in(
+            script,
+            input,
+            self.dir.path(),
+            &self.dir.path().join("bin"),
+            &[],
+        )
+    }
+    /// What a connect does: read, patch, write. Returns the sums around it.
+    fn connect(&self) -> (String, String) {
+        let (status, config) = self.run(&read_script(), b"");
+        assert_eq!(status, Some(0));
+        let before = cksum(config.as_bytes());
+        let patched = patched(&config).unwrap();
+        let (status, _) = self.run(&write_script(&before, "work"), patched.as_bytes());
+        assert_eq!(status, Some(0));
+        (before, cksum(patched.as_bytes()))
+    }
+}
+
+#[test]
+fn a_write_is_reported_with_the_keys_it_set_and_an_id_per_change() {
+    let notice = Notice::Changed {
+        keys: KEYS.to_vec(),
+        before: "1 2".into(),
+        after: "3 4".into(),
+    };
+    let json: serde_json::Value = serde_json::from_str(&notice.to_json()).unwrap();
+    assert_eq!(json["type"], "herdr_config");
+    assert_eq!(json["change"], "changed");
+    assert_eq!(json["keys"], serde_json::json!(["ui.pane_scrollbars"]));
+    assert_eq!(json["id"], "changed:3 4");
+    assert_eq!(
+        (json["before"].as_str(), json["after"].as_str()),
+        (Some("1 2"), Some("3 4"))
+    );
+}
+
+#[test]
+fn undo_restores_the_config_reloads_herdr_and_is_not_redone_next_connect() {
+    let original = "# mine\nonboarding = false\n";
+    let host = Host::new(Some(original));
+    let (before, after) = host.connect();
+    assert_ne!(fs::read_to_string(host.config()).unwrap(), original);
+
+    let (status, _) = host.run(&undo_script(&before, &after, "work"), b"");
+
+    assert_eq!(status, Some(0));
+    assert_eq!(fs::read_to_string(host.config()).unwrap(), original);
+    assert_eq!(
+        host.reloads(),
+        "--session work server reload-config\n".repeat(2)
+    );
+    assert!(
+        !host
+            .dir
+            .path()
+            .join(".config/herdr/config.toml.herdline-backup")
+            .exists()
+    );
+    // The next connect reads the config but is told not to write it.
+    let (status, config) = host.run(&read_script(), b"");
+    assert_eq!((status, config.as_str()), (Some(DECLINED as i32), original));
+}
+
+#[test]
+fn undo_removes_a_config_herdline_created() {
+    let host = Host::new(None);
+    let (before, after) = host.connect();
+    let (status, _) = host.run(&undo_script(&before, &after, "work"), b"");
+    assert_eq!(status, Some(0));
+    assert!(!host.config().exists());
+}
+
+#[test]
+fn undo_is_refused_once_the_user_edited_the_config() {
+    let host = Host::new(Some("a = 1\n"));
+    let (before, after) = host.connect();
+    let edited = format!("{}b = 2\n", fs::read_to_string(host.config()).unwrap());
+    fs::write(host.config(), &edited).unwrap();
+
+    let (status, _) = host.run(&undo_script(&before, &after, "work"), b"");
+
+    assert_eq!(status, Some(CHANGED_MEANWHILE as i32));
+    assert_eq!(fs::read_to_string(host.config()).unwrap(), edited);
+    assert_eq!(host.reloads().lines().count(), 1, "only the write reloaded");
+}
+
+#[test]
+fn undo_is_refused_when_the_backup_is_not_from_before_the_write() {
+    let host = Host::new(Some("a = 1\n"));
+    let (before, after) = host.connect();
+    let backup = host
+        .dir
+        .path()
+        .join(".config/herdr/config.toml.herdline-backup");
+    fs::write(&backup, "older = 1\n").unwrap();
+    let written = fs::read_to_string(host.config()).unwrap();
+
+    let (status, _) = host.run(&undo_script(&before, &after, "work"), b"");
+
+    assert_eq!(status, Some(NO_BACKUP as i32));
+    assert_eq!(fs::read_to_string(host.config()).unwrap(), written);
+}
+
+#[test]
+fn left_alone_a_config_gets_the_lines_to_add_instead() {
+    let needed = |config: &str| needed(config, "sum".into());
+    assert_eq!(
+        needed(""),
+        Some(Notice::Needed {
+            section: None,
+            lines: "[ui]\npane_scrollbars = false".into(),
+            config: "sum".into()
+        })
+    );
+    // The lines must parse into the config the user has, giving the setting.
+    for (config, section) in [
+        ("", None),
+        ("[ui]\ntab_bar_position = \"top\"\n", Some("ui")),
+        ("[ui.toast]\ndelivery = \"terminal\"\n", None),
+        ("ui.hide_tab_bar_when_single_tab = true\n", None),
+    ] {
+        let Some(Notice::Needed {
+            section: got,
+            lines,
+            ..
+        }) = needed(config)
+        else {
+            panic!("{config}");
+        };
+        assert_eq!(got, section, "{config}");
+        let added = if section.is_some() {
+            config.replace("[ui]\n", &format!("[ui]\n{lines}\n"))
+        } else {
+            format!("{lines}\n{config}")
+        };
+        assert_eq!(scrollbars(&added), Some(false), "{added}");
+    }
+    assert_eq!(needed("[ui]\npane_scrollbars = true\n"), None);
+    assert_eq!(needed("[ui\n"), None);
+}

@@ -542,6 +542,25 @@ pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_restartAgen
     .resolve::<ThrowIo>()
 }
 
+/// Put back the Herdr config Herdline wrote, from its notice's `before` and
+/// `after`: `{"result": "restored" | "restored_not_reloaded" | "changed_since" | "no_backup"}`.
+/// Blocks on the host.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_undoHerdrConfig<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+    before: JString<'local>,
+    after: JString<'local>,
+) -> JString<'local> {
+    env.with_env(|env| -> Result<_> {
+        let (before, after) = (string(env, &before)?, string(env, &after)?);
+        let result = session(id)?.undo_herdr_config(&before, &after)?;
+        Ok(env.new_string(serde_json::json!({"result": result}).to_string())?)
+    })
+    .resolve::<ThrowIo>()
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_composerCheck<'local>(
     mut env: EnvUnowned<'local>,

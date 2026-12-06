@@ -7,6 +7,7 @@
 pub(crate) mod agent;
 mod agent_chat;
 pub mod attach;
+mod backend;
 mod chat;
 mod clipboard;
 pub(crate) mod composer;

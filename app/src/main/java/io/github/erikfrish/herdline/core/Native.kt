@@ -37,6 +37,14 @@ object Native {
     external fun setupHerdr(configJson: String): String
 
     /**
+     * Puts back the Herdr config a `herdr_config` "changed" event reported,
+     * given its `before` and `after` sums, and returns `{"result": …}`:
+     * `restored`, `restored_not_reloaded`, `changed_since` or `no_backup`.
+     * Blocks on the host; throws when it cannot be reached.
+     */
+    external fun undoHerdrConfig(session: Long, before: String, after: String): String
+
+    /**
      * Starts [server] ("herdr-core" or "tern") on the route document's last
      * host and returns `{"exit_status": …, "output": …}`. Blocks up to a
      * minute; throws when the host cannot be reached.

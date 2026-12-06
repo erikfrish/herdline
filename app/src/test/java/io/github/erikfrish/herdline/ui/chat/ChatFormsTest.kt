@@ -104,5 +104,33 @@ class ChatFormsTest {
         )
     }
 
+    @Test
+    fun `the answered card says the chosen labels and typed text, never a password`() {
+        val answers = initialAnswers(form)
+            .with(checks, ChoiceDraft(listOf("x", "y"), otherOn = true, otherText = " w "))
+            .with(secret, "hunter2")
+        val summary = answerSummary(form, answers)
+        assertEquals("b; x, y, w; 3; ••••", summary)
+        assertFalse(summary.contains("hunter2"))
+        // An Other left empty, an unanswered radio and blank text say nothing.
+        val bare = initialAnswers(form).with(radio, ChoiceDraft(emptyList(), otherOn = true, otherText = " "))
+            .with(checks, ChoiceDraft(emptyList())).with(count, " ")
+        assertEquals("", answerSummary(form, bare))
+    }
+
+    @Test
+    fun `an ask quoting a command is split at its colon and a destructive one is flagged`() {
+        assertEquals(CommandAsk("The agent wants to run", "rm -rf build/"), commandAsk("The agent wants to run: rm -rf build/"))
+        assertEquals(null, commandAsk("Pick a store: redis or postgres"))
+        assertEquals(null, commandAsk(null))
+        for (command in listOf("rm -rf build/", "rm -f a.txt", "git push --force origin main", "git push -f", "git reset --hard HEAD~1",
+            "git clean -fdx", "psql -c 'DROP TABLE users'", "mkfs.ext4 /dev/sdb1", "dd if=/dev/zero of=/dev/sda", "sudo apt install x", "echo > /dev/sda")) {
+            assertTrue(command, destructiveCommand(command))
+        }
+        for (command in listOf("rm a.txt", "git push origin main", "git reset HEAD", "ls -la", "cargo test", "grep -rf patterns .", "echo hi > out.txt")) {
+            assertFalse(command, destructiveCommand(command))
+        }
+    }
+
     private fun JSONArray.strings() = (0 until length()).map(::getString)
 }

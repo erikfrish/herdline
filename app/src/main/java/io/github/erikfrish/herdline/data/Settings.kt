@@ -77,6 +77,8 @@ data class Settings(
     val accent: Int = 0,
     val extraKeys: List<String> = DEFAULT_EXTRA_KEY_IDS,
     val showExtraKeys: Boolean = true,
+    /** Never edit a host's Herdr config.toml; a missing setting is shown to add by hand instead. */
+    val leaveHerdrConfig: Boolean = false,
     val drawerLayout: DrawerLayout = DrawerLayout.List,
     val drawerOrder: DrawerOrder = DrawerOrder.Workspace,
     val drawerShow: DrawerShow = DrawerShow.All,
@@ -132,6 +134,7 @@ data class Settings(
                 keepScreenOn = d.keepScreenOn,
                 extraKeys = d.extraKeys,
                 showExtraKeys = d.showExtraKeys,
+                leaveHerdrConfig = d.leaveHerdrConfig,
             )
             ResetScope.Layout -> copy(
                 drawerLayout = d.drawerLayout,
@@ -197,6 +200,7 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences) {
                 } else saved
             } ?: d.extraKeys,
             showExtraKeys = prefs.getBoolean("show_extra_keys", d.showExtraKeys),
+            leaveHerdrConfig = prefs.getBoolean("leave_herdr_config", d.leaveHerdrConfig),
             drawerLayout = enumOf("drawer_layout", d.drawerLayout),
             drawerOrder = enumOf("drawer_order", d.drawerOrder),
             drawerShow = enumOf("drawer_show", d.drawerShow),
@@ -239,6 +243,7 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences) {
             .putString("extra_keys", next.extraKeys.joinToString(","))
             .putInt("extra_keys_layout", EXTRA_KEYS_LAYOUT)
             .putBoolean("show_extra_keys", next.showExtraKeys)
+            .putBoolean("leave_herdr_config", next.leaveHerdrConfig)
             .putString("drawer_layout", next.drawerLayout.name)
             .putString("drawer_order", next.drawerOrder.name)
             .putString("drawer_show", next.drawerShow.name)

@@ -39,6 +39,11 @@ impl CommandSender {
     pub(crate) fn wake(&self) {
         self.wake.wake();
     }
+
+    /// Whether the worker has taken every queued command.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.sender.is_empty()
+    }
 }
 
 pub(crate) struct CommandReceiver {

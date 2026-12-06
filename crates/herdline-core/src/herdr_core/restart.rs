@@ -2,13 +2,86 @@
 //! load their extensions once, so the session quits (`/exit`, `/quit`) back
 //! to the shell it was started from and is typed again with its original
 //! command line, resuming the session file open now. This file holds the
-//! decisions, all pure; each backend drives them.
+//! decisions, all pure, and the one order every backend takes them in
+//! ([`drive`]); each backend only says how its host types a line and shows
+//! the pane ([`Steps`]).
 
 use super::identity::{after_flock, base};
 use crate::agent::Agent;
+use crate::ssh::Exec;
+use crate::util::sh;
 use herdr_client::shell_quote;
 use serde::Serialize;
 use serde_json::Value;
+use std::time::Duration;
+
+/// How long a restart waits for the agent to quit, and then to be back.
+pub(crate) const EXIT_WAIT: Duration = Duration::from_secs(10);
+pub(crate) const START_WAIT: Duration = Duration::from_secs(20);
+
+/// What a backend does for [`drive`], over its own host.
+pub(crate) trait Steps {
+    /// The session file to resume (empty when the command line names it),
+    /// after whatever must be staged first; a refusal ends the restart with
+    /// nothing typed.
+    fn prepare(&self, plan: &Plan) -> Result<String, Reason>;
+    /// Type `line` and Enter into the pane; `again` for the agent's own
+    /// command line. Whether the host took it.
+    fn type_line(&self, line: &str, again: bool) -> bool;
+    /// Wait up to `wait` for the pane to be back at its shell (`shell`), or
+    /// to run the agent again.
+    fn reached(&self, plan: &Plan, shell: bool, wait: Duration) -> bool;
+    /// Whether the host says `file` is not there.
+    fn missing_file(&self, file: &str) -> bool;
+    /// The argv to type again, from the one the agent was started with.
+    fn argv(&self, argv: &[String]) -> Vec<String> {
+        argv.to_vec()
+    }
+    /// The line that types `argv`.
+    fn line(&self, argv: &[String]) -> String {
+        command_line(argv)
+    }
+    /// The shell is back; called before its line is typed.
+    fn at_shell(&self) {}
+    /// The command line was typed, whether or not the agent came back.
+    fn relaunched(&self) {}
+}
+
+/// Restart by `plan`: refused while the agent's box holds a draft (`rows`,
+/// the pane as the phone draws it; the quit command typed after a draft
+/// would be part of it), else quit, wait for the shell, type the command
+/// line again, wait for the agent. The JSON [`Reply`].
+pub(crate) fn drive(steps: &impl Steps, plan: &Plan, rows: Option<&[String]>) -> String {
+    let refused = |reason| Reply::Refused { reason }.json();
+    if rows.is_some_and(|rows| draft_in(plan.agent, rows)) {
+        return refused(Reason::EditorNotEmpty);
+    }
+    let current = match steps.prepare(plan) {
+        Ok(current) => current,
+        Err(reason) => return refused(reason),
+    };
+    if !steps.type_line(plan.quit(), false) || !steps.reached(plan, true, EXIT_WAIT) {
+        return refused(Reason::DidNotExit);
+    }
+    steps.at_shell();
+    let (argv, fresh) = relaunch(plan.agent, &steps.argv(&plan.argv), &current, |file| {
+        steps.missing_file(file)
+    });
+    let started = steps.type_line(&steps.line(&argv), true) && steps.reached(plan, false, START_WAIT);
+    steps.relaunched();
+    if !started {
+        return refused(Reason::DidNotStart);
+    }
+    Reply::Ok { fresh }.json()
+}
+
+/// Whether the host says `file` is not there; a host that cannot be asked says nothing.
+pub(crate) fn missing_file(exec: Option<&Exec>, file: &str, wait: Duration) -> bool {
+    exec.is_some_and(|exec| {
+        exec.run(sh(&exists_script(file)), wait, 64)
+            .is_ok_and(|output| output.exit_status == Some(1))
+    })
+}
 
 /// Why a restart was not done, as the app reads it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

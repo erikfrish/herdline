@@ -9,13 +9,14 @@
 use herdline_core::{
     session,
     session::UiEvent,
-    tern::{Core, LocalRunner},
+    session::Session,
+    tern::LocalRunner,
     theme::Theme,
 };
 use serde_json::Value;
 use std::time::{Duration, Instant};
 
-fn wait(core: &Core, what: &str, mut accept: impl FnMut(&UiEvent) -> bool) {
+fn wait(core: &Session, what: &str, mut accept: impl FnMut(&UiEvent) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(60);
     while Instant::now() < deadline {
         if let Some(event) = core.next_event(Duration::from_millis(200)) {
@@ -41,7 +42,7 @@ fn the_labs_sessions_tabs_splits_and_panes_are_mapped() {
         wrapper: Some(vec![enter]),
         no_socket: false,
     };
-    let core = Core::connect_local(runner, session::options(100, 40, 9, 18), Theme::DARK).unwrap();
+    let core = Session::tern_local(runner, session::options(100, 40, 9, 18), Theme::DARK).unwrap();
     wait(&core, "connected", |e| {
         matches!(e, UiEvent::Connected { .. })
     });
@@ -105,7 +106,7 @@ fn typing_shows_in_a_frame_within_a_moment_on_a_live_daemon() {
         .unwrap();
     let made: Value = serde_json::from_slice(&made.stdout).unwrap();
     let (session, block) = (made["session"].to_string(), made["block"].to_string());
-    let core = Core::connect_local(
+    let core = Session::tern_local(
         LocalRunner::default(),
         session::options(100, 40, 9, 18),
         Theme::DARK,
@@ -179,7 +180,7 @@ struct Drawn {
     cursor: bool,
 }
 
-fn screen_text(core: &Core) -> Drawn {
+fn screen_text(core: &Session) -> Drawn {
     let Some(frame) = core.take_frame() else {
         return Drawn {
             text: String::new(),
@@ -198,7 +199,7 @@ fn screen_text(core: &Core) -> Drawn {
     }
 }
 
-fn until(core: &Core, what: &str, mut done: impl FnMut(&Drawn) -> bool) {
+fn until(core: &Session, what: &str, mut done: impl FnMut(&Drawn) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(20);
     let mut last = String::new();
     while Instant::now() < deadline {
@@ -246,7 +247,7 @@ fn a_pane_over_the_daemon_socket_is_live_sized_and_fast() {
         wrapper: Some(vec![enter]),
         no_socket: false,
     };
-    let core = Core::connect_local(runner, session::options(61, 17, 9, 18), Theme::DARK).unwrap();
+    let core = Session::tern_local(runner, session::options(61, 17, 9, 18), Theme::DARK).unwrap();
     wait(&core, "snapshot", |e| matches!(e, UiEvent::Snapshot));
     core.request("pane.focus", serde_json::json!({"pane_id": block}))
         .unwrap();
@@ -355,7 +356,7 @@ fn without_the_socket_the_cli_transport_still_shows_the_pane() {
         wrapper: Some(vec![enter]),
         no_socket: true,
     };
-    let core = Core::connect_local(runner, session::options(61, 17, 9, 18), Theme::DARK).unwrap();
+    let core = Session::tern_local(runner, session::options(61, 17, 9, 18), Theme::DARK).unwrap();
     wait(&core, "snapshot", |e| matches!(e, UiEvent::Snapshot));
     core.request("pane.focus", serde_json::json!({"pane_id": block}))
         .unwrap();
@@ -426,11 +427,12 @@ fn live_over_ssh(port_var: &str) {
         session: "default".into(),
         keepalive: Some(Duration::from_secs(15)),
     };
-    let core = Core::connect(session::Config {
+    let core = Session::connect(session::Config {
         backend: session::Backend::Tern,
         route,
         options: session::options(58, 15, 9, 18),
         theme: Theme::DARK,
+        leave_herdr_config: false,
     })
     .unwrap();
     let mut live = false;

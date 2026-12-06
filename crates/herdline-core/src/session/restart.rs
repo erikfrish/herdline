@@ -21,10 +21,7 @@ const CALL_WAIT: Duration = Duration::from_secs(10);
 /// A `pane get` and `process-info` report, argv included.
 const REPORT_ROOM: usize = 256 * 1024;
 const PS_ROOM: usize = 16 * 1024;
-/// How long the agent has to quit, and then to be back, and how often the
-/// pane is looked at meanwhile.
-const EXIT_WAIT: Duration = Duration::from_secs(10);
-const START_WAIT: Duration = Duration::from_secs(20);
+/// How often the pane is looked at while the agent quits and comes back.
 const POLL: Duration = Duration::from_millis(400);
 
 /// Where a script finds the CLI: `$herdr`, or exit 4.
@@ -246,8 +243,9 @@ fn await_record(
 }
 
 /// Restart the OMP or Pi in `pane`: see [`crate::herdr_core::restart::plan`]
-/// for the preconditions. `rows` are the pane as the phone draws it now: a
-/// draft in the agent's box refuses. Blocks up to about 30 s on the host.
+/// for the preconditions and [`restart::drive`] for the steps. `rows` are the
+/// pane as the phone draws it now: a draft in the agent's box refuses.
+/// Blocks up to about 30 s on the host.
 pub(super) fn run(
     exec: &Exec,
     session: &str,
@@ -262,35 +260,51 @@ pub(super) fn run(
         Ok(plan) => plan,
         Err(reason) => return refused(reason),
     };
-    // Herdr names the session of an agent it tracks; without one the command
-    // line must, or the restart could come back on another session.
-    if report.session.is_none() && !restart::names_session(plan.agent, &plan.argv) {
-        return refused(Reason::SessionUnknown);
+    let steps = Steps {
+        exec,
+        session,
+        pane,
+        report: &report,
+    };
+    Ok(restart::drive(&steps, &plan, rows))
+}
+
+/// A restart's steps through Herdr's CLI on the host.
+struct Steps<'a> {
+    exec: &'a Exec,
+    session: &'a str,
+    pane: &'a str,
+    report: &'a Report,
+}
+
+impl restart::Steps for Steps<'_> {
+    /// Herdr names the session of an agent it tracks; without one the command
+    /// line must, or the restart could come back on another session.
+    fn prepare(&self, plan: &restart::Plan) -> std::result::Result<String, Reason> {
+        match &self.report.session {
+            Some(session) => Ok(session.clone()),
+            None if restart::names_session(plan.agent, &plan.argv) => Ok(String::new()),
+            None => Err(Reason::SessionUnknown),
+        }
     }
-    if rows.is_some_and(|rows| restart::draft_in(plan.agent, rows)) {
-        return refused(Reason::EditorNotEmpty);
+
+    fn type_line(&self, line: &str, _again: bool) -> bool {
+        type_line(self.exec, self.session, self.pane, line)
     }
-    if !type_line(exec, session, pane, plan.quit())
-        || !await_record(exec, session, pane, EXIT_WAIT, |record| {
-            restart::at_shell(record, &plan)
+
+    fn reached(&self, plan: &restart::Plan, shell: bool, wait: Duration) -> bool {
+        await_record(self.exec, self.session, self.pane, wait, |record| {
+            if shell {
+                restart::at_shell(record, plan)
+            } else {
+                restart::agent_running(record, plan)
+            }
         })
-    {
-        return refused(Reason::DidNotExit);
     }
-    let current = report.session.as_deref().unwrap_or_default();
-    let (argv, fresh) = restart::relaunch(plan.agent, &plan.argv, current, |file| {
-        exec.run(sh(&restart::exists_script(file)), CALL_WAIT, 64)
-            .is_ok_and(|output| output.exit_status == Some(1))
-    });
-    let line = restart::command_line(&argv);
-    if !type_line(exec, session, pane, &line)
-        || !await_record(exec, session, pane, START_WAIT, |record| {
-            restart::agent_running(record, &plan)
-        })
-    {
-        return refused(Reason::DidNotStart);
+
+    fn missing_file(&self, file: &str) -> bool {
+        restart::missing_file(Some(self.exec), file, CALL_WAIT)
     }
-    Ok(Reply::Ok { fresh }.json())
 }
 
 #[cfg(test)]
