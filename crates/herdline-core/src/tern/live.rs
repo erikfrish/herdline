@@ -25,19 +25,19 @@ use std::{
 /// Frames and closings of connections waiting for the pump.
 const QUEUE: usize = 256;
 /// A pane whose connection failed is read through the CLI for this long.
-const COOLDOWN: Duration = Duration::from_secs(5);
+pub(super) const COOLDOWN: Duration = Duration::from_secs(5);
 /// A pane another window holds is looked at again after this long.
-const HELD_COOLDOWN: Duration = Duration::from_secs(20);
+pub(super) const HELD_COOLDOWN: Duration = Duration::from_secs(20);
 /// What a refused subscription is reported as; it is no failure of the link.
 const HELD: &str = "the pane is held by another window";
 /// Connections failing this many times in a row, with no snapshot between,
 /// turn the protocol off for the link.
-const GIVE_UP: u32 = 3;
+pub(super) const GIVE_UP: u32 = 3;
 /// The daemon ignores a subscribe while it counts unacknowledged output;
 /// a snapshot not seen within this is asked for again.
-const RESUBSCRIBE: Duration = Duration::from_millis(250);
+pub(super) const RESUBSCRIBE: Duration = Duration::from_millis(250);
 /// Asked this many times, the connection is made afresh.
-const RESUBSCRIBES: u32 = 20;
+pub(super) const RESUBSCRIBES: u32 = 20;
 /// While the phone shows no terminal, panes stay connected this long.
 const IDLE: Duration = Duration::from_secs(30);
 

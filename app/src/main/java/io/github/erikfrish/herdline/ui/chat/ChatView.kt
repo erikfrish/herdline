@@ -190,16 +190,18 @@ class ChatMemory {
     /** Whether [pane] holds history read through this memory. */
     internal fun holds(pane: String): Boolean = panes[pane]?.history != null
 
-    /** A Chat send to [pane] just left the editor: its bubble shows at once. Returns the handle [unsend] takes. */
-    fun post(pane: String, text: String): Long {
-        val id = ++posted
-        if (text.isNotBlank()) of(pane).outbox.add(Outgoing(id, text, System.currentTimeMillis()))
-        return id
+    /**
+     * A Chat send to [pane] just left the editor: its bubble shows at once, Sending, and the
+     * sender moves it on ([Outgoing.phase]). Null for a send with no text, which shows no bubble.
+     */
+    internal fun post(pane: String, text: String, files: List<io.github.erikfrish.herdline.data.DraftAttachment> = emptyList()): Outgoing? {
+        if (text.isBlank()) return null
+        return Outgoing(++posted, text, System.currentTimeMillis(), files).also { of(pane).outbox.add(it) }
     }
 
-    /** The send [id] to [pane] was refused, so nothing left: its bubble goes. */
-    fun unsend(pane: String, id: Long) {
-        panes[pane]?.outbox?.removeAll { it.id == id }
+    /** The send [out] to [pane] needs no bubble any more (typed into the pane instead, or shown in the agent's queue). */
+    internal fun unsend(pane: String, out: Outgoing) {
+        panes[pane]?.outbox?.remove(out)
     }
 
     /** A send to [pane] the agent's queue gave back (withdrawn): its oldest bubble with [text] goes. */
@@ -272,6 +274,8 @@ internal class ChatKept {
     var draftTyped by mutableStateOf(false)
     /** Chat sends the history doesn't show yet, oldest first. */
     val outbox = mutableStateListOf<Outgoing>()
+    /** History rows of user messages that replaced a pale bubble: drawn in place, never faded in a second time. Plain, not state. */
+    val handedOff = HashSet<String>()
     /** Text a message's Quote or Edit hands the composer; it takes it once and clears it. */
     var prefill by mutableStateOf<String?>(null)
     val read = ChatReadState()
@@ -808,6 +812,11 @@ private fun ChatContent(
     LaunchedEffect(newestUser, outbox.size, shown != null) {
         if (shown != null) settleOutbox(outbox, newestUser, System.currentTimeMillis(), newestUserItem?.text, newestUserItem?.timestamp)
     }
+    // The send the history shows now leaves the list in that very frame, never drawn twice, and its row in
+    // the history takes its place without fading in: the bubble only firms up.
+    val landing = if (shown != null) landedSend(outbox, newestUser, newestUserItem?.text, newestUserItem?.timestamp) else null
+    if (landing != null) newestUser?.let(kept.handedOff::add)
+    val drawnOutbox = if (landing == null) outbox else outbox.filter { it !== landing }
     // The user's own send brings the end into view, as any chat does.
     var outboxSeen by remember { mutableStateOf(outbox.size) }
     LaunchedEffect(outbox.size) {
@@ -815,7 +824,9 @@ private fun ChatContent(
             follow = true
             // The bubble is laid out on the next frame; then the end includes it.
             androidx.compose.runtime.withFrameNanos { }
-            list.animateScrollToItem((list.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
+            if (motion) list.animateScrollToItem((list.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
+            // A bubble taller than the list still ends at its own end.
+            list.scrollToEnd()
         }
         outboxSeen = outbox.size
     }
@@ -884,6 +895,8 @@ private fun ChatContent(
     // Scrolled up with nothing new: a bare arrow back to the newest message, as Tern offers.
     val away = shown != null && !follow && fresh == 0
 
+    // Debuggable builds: Chat's slow frames in logcat (HerdlineJank), to measure a streaming reply on a device.
+    ChatJankLog("chat")
     // The terminal stays laid out underneath so its pane keeps its size; touches stop here.
     Column(modifier.fillMaxSize().background(colors.bg).pointerInput(Unit) {}.testTag("chat")) {
         if (tspView.available) TspSheets(tspView, tsp, tspColors)
@@ -986,8 +999,9 @@ private fun ChatContent(
                     }
                     items(lines, key = { it.key }) { line ->
                         CompositionLocalProvider(LocalChatImages provides images) {
-                            // A new line fades in and the rest glide up to make room; nothing moves with motion off.
-                            Column((if (motion) Modifier.animateItem(fadeInSpec = tween(220), placementSpec = glide(), fadeOutSpec = null) else Modifier).padding(top = line.gap.dp())) {
+                            // A new line fades in and the rest glide up to make room; nothing moves with motion off. The
+                            // user's own message that replaced its pale bubble is already there: it does not fade in again.
+                            Column((if (motion) Modifier.animateItem(fadeInSpec = if (line.key in kept.handedOff) null else tween(220, easing = EmphasizedDecelerate), placementSpec = glide(), fadeOutSpec = null) else Modifier).padding(top = line.gap.dp())) {
                                 when (line) {
                                     is ChatLine.Single -> {
                                         if (line.labelled) AgentLabel(colors, tabTitle.takeIf { line.key == titled }, identity?.agent ?: view?.agentIn(pane)?.agent.orEmpty())
@@ -1007,8 +1021,8 @@ private fun ChatContent(
                             }
                         }
                     }
-                    items(outbox, key = { "out:" + it.id }) { out ->
-                        val shift = if (motion) Modifier.animateItem(fadeInSpec = tween(160), placementSpec = glide(), fadeOutSpec = null) else Modifier
+                    items(drawnOutbox, key = { "out:" + it.id }) { out ->
+                        val shift = if (motion) Modifier.animateItem(fadeInSpec = tween(160, easing = EmphasizedDecelerate), placementSpec = glide(), fadeOutSpec = null) else Modifier
                         OutgoingBubble(out, colors, dense, shift.padding(top = ChatSpace.turn))
                     }
                     (if (tspCards.isEmpty() && askDialogs.isEmpty()) dialogs else emptyList()).forEach { dialog ->
@@ -1070,7 +1084,7 @@ private fun ChatContent(
                             LiveGap { NeedsInputRow(asking, colors, onTerminal, dialogProblem.takeUnless { noControl || readOnlyProbe }?.let { stringResource(hostErrorRes(it)) }, answerReason) }
                         }
                         status == AgentStatus.Working && !footerByEditor -> item(key = "working") {
-                            Box(Modifier.padding(top = ChatSpace.tool)) {
+                            Box((if (motion) Modifier.animateItem(fadeInSpec = tween(200, easing = EmphasizedDecelerate), placementSpec = glide(), fadeOutSpec = tween(150)) else Modifier).padding(top = ChatSpace.tool)) {
                                 WorkingRow(
                                     workingOn(items), colors,
                                     onStop = if (stopTarget != null && linkLive) ({ stop() }) else null,

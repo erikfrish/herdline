@@ -3,47 +3,81 @@ package io.github.erikfrish.herdline.ui.chat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.github.erikfrish.herdline.data.DraftAttachment
+
+/** Where a Chat send stands, as its bubble says it. */
+internal enum class OutgoingPhase {
+    /** Left the editor with the tap; the host has not answered yet. */
+    Sending,
+
+    /** The agent took it; the history doesn't show it yet. */
+    Sent,
+
+    /** Refused, so nothing left: the bubble keeps the text for Retry or Edit. */
+    Failed,
+}
 
 /**
  * A message sent from Chat, shown at once as a pale bubble until the
- * session's history has it. It promises nothing: the composer still owns
- * the delivery and its notices; a refused send takes its bubble back.
+ * session's history has it. [files] are the attachments it carried, so a
+ * failed send can go again, or back into the editor, exactly as it was.
  */
-internal class Outgoing(val id: Long, val text: String, val at: Long) {
+internal class Outgoing(val id: Long, val text: String, val at: Long, val files: List<DraftAttachment> = emptyList()) {
     /** The newest user message the history held when Chat first saw this send; null until then. */
     var baseline by mutableStateOf<String?>(null)
     /** Chat has seen the history at least once since the send. */
     var anchored by mutableStateOf(false)
+    var phase by mutableStateOf(OutgoingPhase.Sending)
+    /** A failed send going again as it was; null where it cannot from here. */
+    var onRetry by mutableStateOf<(() -> Unit)?>(null)
+    /** A failed send back into the editor, after anything typed since. */
+    var onEdit by mutableStateOf<(() -> Unit)?>(null)
+
+    /** The host refused it: the bubble stays, with what the user can do about it. */
+    fun failed(retry: (() -> Unit)?, edit: (() -> Unit)?) {
+        onRetry = retry
+        onEdit = edit
+        phase = OutgoingPhase.Failed
+    }
 }
 
-/** How long a sent bubble waits pale before it says it isn't confirmed yet. */
+/** How long a sent bubble waits before it says it isn't in the history yet. */
 internal const val OUTGOING_DOUBT_MS = 20_000L
 
-/** A bubble the history never matched goes; the composer's own notice still speaks for the send. */
+/** A bubble the history never matched goes; the composer's own notice still speaks for the send. A failed one stays. */
 internal const val OUTGOING_KEPT_MS = 120_000L
+
+/**
+ * The send in [outbox] the history's newest user message [newestUser]
+ * ([newestText], written at [newestAt]) is, if any: what [settleOutbox]
+ * takes out next. Pure, so Chat can leave it out of the list in the very
+ * frame the history shows the message, never drawing it twice.
+ */
+internal fun landedSend(outbox: List<Outgoing>, newestUser: String?, newestText: String? = null, newestAt: Long? = null): Outgoing? {
+    val waiting = outbox.filter { it.phase != OutgoingPhase.Failed }
+    val first = waiting.firstOrNull() ?: return null
+    // A send first seen when the history already ends on it: the history was unread, or not yet on disk, until after it landed.
+    if (!first.anchored) {
+        return first.takeIf { newestText != null && it.text.trim() == newestText.trim() && (newestAt ?: Long.MAX_VALUE) >= it.at - OUTGOING_KEPT_MS }
+    }
+    if (first.baseline == newestUser) return null
+    // The new user message is the send with its text, wherever it waits; else the oldest.
+    return newestText?.trim()?.let { text -> waiting.firstOrNull { it.anchored && it.baseline != newestUser && it.text.trim() == text } } ?: first
+}
 
 /**
  * Settles [outbox] against the history's newest user message [newestUser]
  * at [now]: each send anchors to the newest user message when first seen,
- * and a newer one appearing takes the oldest send that waited on it. A send
- * first seen when the history already ends on it ([newestText], written at
- * [newestAt] no earlier than the send's window) is settled at once: the
- * history was unread, or not yet on disk, until after it landed.
+ * and a newer one appearing takes the send [landedSend] names. Failed sends
+ * never land and never expire: they wait for Retry or Edit.
  */
 internal fun settleOutbox(outbox: MutableList<Outgoing>, newestUser: String?, now: Long, newestText: String? = null, newestAt: Long? = null) {
-    outbox.removeAll { now - it.at > OUTGOING_KEPT_MS }
-    val fresh = outbox.filterNot { it.anchored }
-    val landed = fresh.firstOrNull()?.takeIf { it === outbox.firstOrNull() && newestText != null && it.text.trim() == newestText.trim() && (newestAt ?: Long.MAX_VALUE) >= it.at - OUTGOING_KEPT_MS }
-    fresh.forEach { it.baseline = newestUser; it.anchored = true }
-    if (landed != null) {
-        outbox.remove(landed)
-        return
-    }
-    val first = outbox.firstOrNull() ?: return
-    if (first.baseline != newestUser) {
-        // The new user message is the send with its text, wherever it waits; else the oldest.
-        val match = newestText?.trim()?.let { text -> outbox.indexOfFirst { it.baseline != newestUser && it.text.trim() == text } } ?: -1
-        outbox.removeAt(if (match >= 0) match else 0)
-        outbox.forEach { it.baseline = newestUser }
-    }
+    outbox.removeAll { it.phase != OutgoingPhase.Failed && now - it.at > OUTGOING_KEPT_MS }
+    val landed = landedSend(outbox, newestUser, newestText, newestAt)
+    val moved = landed != null && landed.anchored
+    val waiting = outbox.filter { it.phase != OutgoingPhase.Failed }
+    waiting.filterNot { it.anchored }.forEach { it.baseline = newestUser; it.anchored = true }
+    if (landed == null) return
+    outbox.remove(landed)
+    if (moved) waiting.forEach { it.baseline = newestUser }
 }

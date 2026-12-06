@@ -96,8 +96,9 @@ impl<T: Default> ErrorPolicy<T, Error> for ThrowIo {
     }
 }
 
-/// Input failures (not yet connected, a full queue) are logged and dropped:
-/// a keystroke is not worth an exception.
+/// Input failures (not yet connected, a full queue) are logged, never
+/// thrown: a keystroke is not worth an exception. A call that returns a
+/// `jboolean` answers false, which the app shows as input not sent.
 struct DropInput;
 
 impl<T: Default> ErrorPolicy<T, Error> for DropInput {
@@ -369,6 +370,8 @@ pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_chord<'loca
     .resolve::<DropInput>()
 }
 
+/// True once `text` is queued for the pane; false when it was refused (a
+/// full queue, a link not ready, no session, a native failure).
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_text<'local>(
     mut env: EnvUnowned<'local>,
@@ -376,15 +379,17 @@ pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_text<'local
     id: jlong,
     pane: JString<'local>,
     text: JString<'local>,
-) {
+) -> jboolean {
     env.with_env(|env| -> Result<_> {
         let pane = optional(env, &pane)?;
         let text = string(env, &text)?;
-        session(id)?.text_input(pane.as_deref(), &text)
+        session(id)?.text_input(pane.as_deref(), &text)?;
+        Ok(true)
     })
     .resolve::<DropInput>()
 }
 
+/// As [`Java_io_github_erikfrish_herdline_core_Native_text`], for a paste.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_paste<'local>(
     mut env: EnvUnowned<'local>,
@@ -392,11 +397,12 @@ pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_paste<'loca
     id: jlong,
     pane: JString<'local>,
     text: JString<'local>,
-) {
+) -> jboolean {
     env.with_env(|env| -> Result<_> {
         let pane = optional(env, &pane)?;
         let text = string(env, &text)?;
-        session(id)?.paste(pane.as_deref(), &text)
+        session(id)?.paste(pane.as_deref(), &text)?;
+        Ok(true)
     })
     .resolve::<DropInput>()
 }
@@ -952,18 +958,23 @@ pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_selectionTe
 }
 
 /// Drop the session. Its worker stops on its own thread; nothing is joined
-/// here, so the UI thread never waits on the network.
+/// here, so the UI thread never waits on the network. A panic while it
+/// stops is logged, never an abort of the app.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_disconnect<'local>(
-    _env: EnvUnowned<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     id: jlong,
 ) {
-    let session = SESSIONS
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .remove(&id);
-    if let Some(session) = session {
-        session.disconnect();
-    }
+    env.with_env(|_| -> Result<_> {
+        let session = SESSIONS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&id);
+        if let Some(session) = session {
+            session.disconnect();
+        }
+        Ok(())
+    })
+    .resolve::<DropInput>()
 }

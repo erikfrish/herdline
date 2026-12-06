@@ -87,9 +87,9 @@ class TerminalView(context: Context) : View(context) {
             field = value
             // The first frame at the grid may still be the program's replay at the old size: it is drawn
             // once frames at the grid have been quiet for a moment (an omp repaint after the resize).
-            if (entering && !settle.armed && fresh && drawsGrid(value)) {
-                removeCallbacks(enterQuiet)
-                postDelayed(enterQuiet, ENTER_QUIET_MS)
+            if (fresh) {
+                enter.frame(SystemClock.uptimeMillis(), drawsGrid(value))
+                checkEnter()
             }
             invalidate()
         }
@@ -227,7 +227,7 @@ class TerminalView(context: Context) : View(context) {
             windowMoved = true
             owed = true
             settle.arm(SystemClock.uptimeMillis())
-            entering = true
+            enter.enter()
             invalidate()
             postDelayed(settleCheck, LayoutSettle.QUIET_MS)
         }
@@ -244,27 +244,33 @@ class TerminalView(context: Context) : View(context) {
             settle.fire()
             if (owed) reportGrid(fit = true)
             windowMoved = false
-            if (drawsGrid(frame)) postDelayed(enterQuiet, ENTER_QUIET_MS)
-            postDelayed(releaseEntering, ENTER_HOLD_MS)
+            enter.settled(SystemClock.uptimeMillis(), drawsGrid(frame))
+            checkEnter()
             invalidate()
         }
     }
 
     /**
-     * Set while Terminal comes on screen until Herdr's first frame at the grid
-     * this view reported: only the background is drawn meanwhile, so the frame
-     * of the host's old size is never drawn and then redrawn at the final one.
+     * Closed while Terminal comes on screen until Herdr's frames at the grid
+     * this view reported have settled: only the background (or a held frame)
+     * is drawn meanwhile, so the frame of the host's old size is never drawn
+     * and then redrawn at the final one.
      */
-    private var entering = false
-    private val releaseEntering: Runnable = Runnable {
-        entering = false
-        removeCallbacks(enterQuiet)
-        invalidate()
-    }
-    private val enterQuiet: Runnable = Runnable {
-        entering = false
-        removeCallbacks(releaseEntering)
-        invalidate()
+    private val enter = EnterQuiet()
+    private val entering: Boolean get() = enter.closed
+    private val enterCheck: Runnable = Runnable { checkEnter() }
+
+    /** Opens a due [enter] now, else checks again when it could be. */
+    private fun checkEnter() {
+        removeCallbacks(enterCheck)
+        val now = SystemClock.uptimeMillis()
+        if (!enter.closed) return
+        if (enter.due(now)) {
+            enter.open()
+            invalidate()
+        } else {
+            postDelayed(enterCheck, enter.wait(now))
+        }
     }
 
     private fun drawsGrid(frame: RenderFrame?): Boolean =
@@ -468,7 +474,7 @@ class TerminalView(context: Context) : View(context) {
 
     override fun onDetachedFromWindow() {
         removeCallbacks(settleCheck)
-        removeCallbacks(releaseEntering)
+        removeCallbacks(enterCheck)
         viewTreeObserver.removeOnPreDrawListener(coverCheck)
         super.onDetachedFromWindow()
     }
@@ -515,36 +521,25 @@ class TerminalView(context: Context) : View(context) {
 
     // Drawing
 
-    /**
-     * The last frame a previous view of this session drew: shown, untouched,
-     * while this one has no settled frame yet, so a reconnect keeps the screen
-     * instead of blinking between it and a blank one.
-     */
-    private var drewOwn = false
-    var held: RenderFrame? = null
+    /** The last frame a previous view of this session drew (see [HeldFrame]). */
+    private val keep = HeldFrame<RenderFrame>()
+    var held: RenderFrame?
+        get() = keep.frame
         set(value) {
-            if (value === field || (value != null && drewOwn)) return
-            field = value
-            if (frame == null || entering) invalidate()
+            if (keep.hold(value) && (frame == null || entering)) invalidate()
         }
 
     override fun onDraw(canvas: Canvas) {
         val frame = frame
-        if (frame == null || entering) {
-            val held = held
-            if (held != null) {
-                draw(canvas, held)
-            } else {
-                canvas.drawColor(frame?.background ?: (0xff000000 or scheme.background).toInt())
-            }
+        val own = frame?.takeUnless { entering }
+        val shown = keep.shown(own)
+        if (shown == null) {
+            canvas.drawColor(frame?.background ?: (0xff000000 or scheme.background).toInt())
             record(null)
             return
         }
-        draw(canvas, frame)
-        record(frame)
-        // Its own frame is on screen: the old one is never drawn again.
-        drewOwn = true
-        held = null
+        draw(canvas, shown)
+        record(own)
     }
 
     private fun draw(canvas: Canvas, frame: RenderFrame) {
@@ -945,15 +940,8 @@ class TerminalView(context: Context) : View(context) {
         if (!edit.isEmpty) {
             val meta = latchedMeta
             if (meta != 0 && edit.erase == 0 && edit.type.codePointCount(0, edit.type.length) == 1) {
-                // A latched modifier is used up by the next character: Shift upper-cases it,
-                // Ctrl or Alt turn it into a chord, which is not part of the line (Bellterm #35).
-                var codepoint = edit.type.codePointAt(0)
-                if (meta and KEY_SHIFT != 0) codepoint = Character.toUpperCase(codepoint)
-                if (meta and (KEY_CTRL or KEY_ALT) != 0) {
-                    listener?.onChord(codepoint, meta)
-                } else {
-                    listener?.onText(String(Character.toChars(codepoint)))
-                }
+                // A latched modifier is used up by the next character (see [latched]).
+                send(latched(edit.type, meta))
                 consumeLatch()
                 resetLine()
                 return
@@ -995,20 +983,20 @@ class TerminalView(context: Context) : View(context) {
     }
 
     /**
-     * Text from the extra-keys row. A latched Ctrl or Alt makes a single
-     * character a chord, as a typed one is; the latch is used up either way.
+     * Text from the extra-keys row, under the latched modifiers as a typed
+     * character is (see [latched]); the latch is used up either way.
      */
     fun sendText(text: String) {
-        val meta = latchedMeta
-        if (meta and (KEY_CTRL or KEY_ALT) != 0 && text.codePointCount(0, text.length) == 1) {
-            var codepoint = text.codePointAt(0)
-            if (meta and KEY_SHIFT != 0) codepoint = Character.toUpperCase(codepoint)
-            listener?.onChord(codepoint, meta)
-        } else {
-            listener?.onText(text)
-        }
+        send(latched(text, latchedMeta))
         consumeLatch()
         resetLine()
+    }
+
+    private fun send(input: Latched) {
+        when (input) {
+            is Latched.Chord -> listener?.onChord(input.codepoint, input.meta)
+            is Latched.Text -> listener?.onText(input.text)
+        }
     }
 
     private fun sendKeyNow(keyCode: Int, metaState: Int, unicode: Int, repeat: Boolean) {
@@ -1046,14 +1034,10 @@ class TerminalView(context: Context) : View(context) {
     }
 
     companion object {
-        const val ENTER_HOLD_MS = 800L
-        /** Frames at the reported grid this long apart: the program has repainted at it. */
-        const val ENTER_QUIET_MS = 120L
         const val MIN_FONT_SP = 7f
         const val MAX_FONT_SP = 32f
         private const val KEY_CTRL = KeyEvent.META_CTRL_ON
         private const val KEY_ALT = KeyEvent.META_ALT_ON
-        private const val KEY_SHIFT = KeyEvent.META_SHIFT_ON
 
         /** Past this the line is left to the pane, so a long dictation is not retyped on every correction. */
         private const val MAX_LINE = 2000

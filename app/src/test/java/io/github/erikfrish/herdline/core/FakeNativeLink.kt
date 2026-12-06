@@ -10,8 +10,8 @@ internal open class FakeNativeLink : NativeLink {
     override fun checkLiveness(session: Long) {}
     override fun key(session: Long, pane: String?, keyCode: Int, metaState: Int, unicode: Int, repeat: Boolean) = false
     override fun chord(session: Long, pane: String?, codepoint: Int, metaState: Int) {}
-    override fun text(session: Long, pane: String?, text: String) {}
-    override fun paste(session: Long, pane: String?, text: String) {}
+    override fun text(session: Long, pane: String?, text: String) = true
+    override fun paste(session: Long, pane: String?, text: String) = true
     override fun touch(session: Long, pane: String, kind: Int, column: Int, row: Int, lines: Int) {}
     override fun resize(session: Long, cols: Int, rows: Int, cellWidth: Int, cellHeight: Int) {}
     override fun setVisible(session: Long, visible: Boolean) {}

@@ -3,7 +3,7 @@
     <string name="hc_reason_takes_size">在此输入需要交互控制：请先进入交互控制。</string>
     <string name="hc_reason_core_managed">herdr-core 由你在主机上安装和更新，Herdline 从不代劳。</string>
     <string name="hc_reason_identity_unknown">herdr-core 不知道此窗格中运行的是哪个代理会话，因此聊天无法读取或发送。终端仍可使用。</string>
-    <string name="hc_reason_mod_panel">此窗格是桌面模组面板，只有桌面上的 herdr-app 能显示它；它没有可供手机使用的终端。</string>
+    <string name="hc_reason_mod_panel">此窗格是为桌面应用绘制的，只有桌面能显示它；它没有可供手机使用的终端。</string>
     <string name="hc_reason_terminal_lost">此窗格的终端已在主机上丢失，无处可输入。请关闭窗格。</string>
     <string name="hc_reason_terminal_finished">此窗格中的程序已结束，无处可输入。请关闭窗格，或打开新标签页。</string>
     <string name="hc_reason_terminal_starting">herdr-core 尚未启动此窗格的程序。程序运行后即可输入。</string>
@@ -26,7 +26,7 @@
     <string name="hc_incompatible_title">请在主机上更新 herdr-core</string>
     <string name="hc_incompatible_text">此主机上的 herdr-core 为 %1$s，Herdline 无法使用。\n\n请自行在主机上更新 herdr-core，然后点按“重新连接”。Herdline 不会更新它。</string>
 
-    <string name="hc_mod_panel_title">桌面模组面板</string>
+    <string name="hc_mod_panel_title">仅限桌面的窗格</string>
     <string name="hc_terminal_lost_title">终端已丢失</string>
     <string name="hc_terminal_finished_title">终端已结束</string>
     <string name="hc_terminal_starting_title">正在等待终端</string>
@@ -43,6 +43,9 @@
     <string name="hc_chat_hint_installed">聊天已安装。重启会话即可加载。</string>
     <string name="hc_chat_hint_close">关闭</string>
     <string name="start_server_tern">在主机上启动 Tern</string>
+    <string name="tern_start_running_title">正在启动 Tern</string>
+    <string name="tern_start_running_text">正在主机上启动 Tern 会话守护进程，随后重新连接。</string>
+    <string name="tern_start_failed_title">Tern 未能启动</string>
     <string name="empty_host_title">此主机上没有打开任何内容</string>
     <string name="empty_host_text">新建一个会话，即可在这里使用 Shell 或代理。</string>
 </resources>

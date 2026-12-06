@@ -54,6 +54,37 @@ class ChatOutboxTest {
         assertEquals(listOf(1L), outbox.map { it.id })
     }
 
+    @Test fun theHistorysOwnCopyOfASendIsNamedBeforeItIsSettledSoItIsNeverDrawnTwice() {
+        val memory = ChatMemory()
+        val out = memory.post("p", "fix the build")!!
+        val outbox = memory.of("p").outbox
+        settleOutbox(outbox, newestUser = "u1", now = System.currentTimeMillis())
+        out.phase = OutgoingPhase.Sent
+        // The frame the history shows it: Chat leaves this bubble out right away.
+        assertEquals(out, landedSend(outbox, newestUser = "u2", newestText = "fix the build"))
+        settleOutbox(outbox, newestUser = "u2", now = System.currentTimeMillis(), newestText = "fix the build")
+        assertEquals(emptyList<Long>(), outbox.map { it.id })
+        assertEquals(null, landedSend(outbox, newestUser = "u2", newestText = "fix the build"))
+    }
+
+    @Test fun aFailedSendIsNeitherTakenByANewerMessageNorExpiredAndARetryLandsInItsPlace() {
+        val memory = ChatMemory()
+        val outbox = memory.of("p").outbox
+        val failed = sent(1, at = 0).also(outbox::add)
+        settleOutbox(outbox, newestUser = "u1", now = 0)
+        failed.failed(retry = {}, edit = {})
+        // A message sent from the desktop meanwhile is not this one.
+        settleOutbox(outbox, newestUser = "u2", now = OUTGOING_KEPT_MS * 2, newestText = "other")
+        assertEquals(listOf(failed), outbox.toList())
+        // Retry: the failed bubble gives way to a new send of the same text, which the history then settles.
+        memory.unsend("p", failed)
+        val again = memory.post("p", "m1")!!
+        assertEquals(OutgoingPhase.Sending, again.phase)
+        settleOutbox(outbox, newestUser = "u2", now = System.currentTimeMillis())
+        settleOutbox(outbox, newestUser = "u3", now = System.currentTimeMillis(), newestText = "m1")
+        assertEquals(emptyList<Outgoing>(), outbox.toList())
+    }
+
     @Test fun aQuoteMarksEveryLineAndLeavesRoomToReply() {
         assertEquals("> a\n> \n> b\n\n", quoted("a\n\nb\n"))
     }

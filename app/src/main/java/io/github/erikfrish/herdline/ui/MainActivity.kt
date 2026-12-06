@@ -476,6 +476,9 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
 
     val width = LocalConfiguration.current.screenWidthDp.dp
     val density = LocalDensity.current
+    val drawerFollow = remember(drawer, scope) {
+        DrawerFollow(scope, { DrawerDrag.of(drawer) }) { open -> if (open) drawer.open() else drawer.close() }
+    }
     val direction = LocalLayoutDirection.current
     // The edge swipe starts where the system's back gesture zone ends, so the two never fight over the same touch.
     val systemEdge = with(density) { WindowInsets.systemGestures.getLeft(this, direction).toDp() }
@@ -506,12 +509,9 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
             Modifier.fillMaxSize().testTag("drawer:edge").drawerEdge(
                 active = { edgeActive },
                 edge = systemEdge, band = EDGE_SWIPE_DP.dp, top = edgeTop,
-                onStart = { drawerHost = null; drawerSeq++ },
-                onDrag = { delta -> DrawerDrag.of(drawer).dispatchRawDelta(delta) },
-                onEnd = { velocity ->
-                    val open = drawerSettlesOpen(DrawerDrag.of(drawer).progress(DrawerValue.Closed, DrawerValue.Open), velocity / density.density)
-                    scope.launch { if (open) drawer.open() else drawer.close() }
-                },
+                onStart = { drawerHost = null; drawerSeq++; drawerFollow.start() },
+                onDrag = drawerFollow::drag,
+                onEnd = { velocity -> drawerFollow.end(velocity / density.density) },
             ),
         ) {
             AnimatedContent(

@@ -152,12 +152,13 @@ def main(argv, home, now):
     payload = json.loads(argv[2]) if len(argv) > 2 and argv[2] else {}
     base = os.path.join(home, '.herdline-chat', 'claude')
     os.makedirs(base, mode=0o700, exist_ok=True)
-    # The hook only waits while a phone has read its dialogs lately.
-    marker = os.path.join(base, 'attached')
+    folder = os.path.join(base, 'panes', re.sub(r'[^A-Za-z0-9_-]', '_', pane)[:64])
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    # The hook only waits while a phone has read this pane's dialogs lately.
+    marker = os.path.join(folder, 'attached')
     with open(marker, 'a'):
         pass
     os.utime(marker, (now, now))
-    folder = os.path.join(base, 'panes', re.sub(r'[^A-Za-z0-9_-]', '_', pane)[:64])
     found = requests(folder, now)
     if op == 'dialogs':
         word = 'dialogs_more' if len(found) > MAX_DIALOGS else 'dialogs'

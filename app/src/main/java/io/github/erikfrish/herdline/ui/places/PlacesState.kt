@@ -29,15 +29,18 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import io.github.erikfrish.herdline.data.inNodeOrder
 
-/** Every attached host's live view as one [PlacesModel]; any status change on any host recomposes the caller. */
+/**
+ * Every attached host's live view as one [PlacesModel], the hosts in the user's saved order (so Jump and Needs you list
+ * them so too); any status change on any host recomposes the caller.
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 @Composable
 fun rememberPlaces(app: HerdlineApp): State<PlacesModel> {
     val flow = remember(app) {
-        app.connections.flatMapLatest { connections ->
+        val inputs = app.connections.flatMapLatest { connections ->
             if (connections.isEmpty()) {
                 flowOf(emptyList())
             } else {
@@ -45,10 +48,12 @@ fun rememberPlaces(app: HerdlineApp): State<PlacesModel> {
                     combine(c.state, c.view) { state, view -> HostInput(c.node, view, state is Connection.State.Disconnected) }
                 }) { it.toList() }
             }
-        }.map(::placesModel)
+        }
+        combine(inputs, app.nodes.nodes) { list, nodes -> placesModel(list.inNodeOrder(nodes) { it.node.id }) }
     }
     val initial = remember(app) {
-        placesModel(app.connections.value.values.map { HostInput(it.node, it.view.value, it.state.value is Connection.State.Disconnected) })
+        val inputs = app.connections.value.values.map { HostInput(it.node, it.view.value, it.state.value is Connection.State.Disconnected) }
+        placesModel(inputs.inNodeOrder(app.nodes.nodes.value) { it.node.id })
     }
     return flow.collectAsState(initial = initial)
 }

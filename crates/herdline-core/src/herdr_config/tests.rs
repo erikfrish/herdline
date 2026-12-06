@@ -65,16 +65,32 @@ fn executable(path: &Path, body: &str) {
 
 /// Run `script` in a scratch home with `bin` ahead of the system tools.
 fn sh(script: &str, home: &Path, bin: &Path, env: &[(&str, &Path)]) -> (Option<i32>, String) {
+    sh_in(script, b"", home, bin, env)
+}
+
+/// [`sh`] with `input` on stdin.
+fn sh_in(
+    script: &str,
+    input: &[u8],
+    home: &Path,
+    bin: &Path,
+    env: &[(&str, &Path)],
+) -> (Option<i32>, String) {
+    use std::io::Write;
     let mut command = Command::new("/bin/sh");
     command
         .args(["-c", script])
         .env_clear()
         .env("HOME", home)
-        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()));
+        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped());
     for (key, value) in env {
         command.env(key, value);
     }
-    let output = command.output().unwrap();
+    let mut child = command.spawn().unwrap();
+    child.stdin.take().unwrap().write_all(input).unwrap();
+    let output = child.wait_with_output().unwrap();
     (
         output.status.code(),
         String::from_utf8_lossy(&output.stdout).into_owned(),
@@ -119,6 +135,28 @@ fn the_read_script_finds_the_config_where_herdr_does() {
 }
 
 #[test]
+fn the_sum_is_the_one_the_hosts_cksum_prints() {
+    for data in [
+        &b""[..],
+        b"a",
+        b"[ui]\npane_scrollbars = false\n",
+        &[0xffu8; 300],
+    ] {
+        let mut child = Command::new("cksum")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        std::io::Write::write_all(&mut child.stdin.take().unwrap(), data).unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap().trim(),
+            cksum(data)
+        );
+    }
+}
+
+#[test]
 fn the_write_script_writes_through_a_symlink_then_reloads_the_session() {
     let dir = tempfile::tempdir().unwrap();
     let bin = dir.path().join("bin");
@@ -128,19 +166,42 @@ fn the_write_script_writes_through_a_symlink_then_reloads_the_session() {
     fs::create_dir_all(home.join(".config/herdr")).unwrap();
     let target = dir.path().join("dotfiles.toml");
     fs::write(&target, "old\n").unwrap();
+    fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
     std::os::unix::fs::symlink(&target, home.join(".config/herdr/config.toml")).unwrap();
     let config = "[ui]\nname = 'it''s $HOME `x`'\npane_scrollbars = false\n";
 
-    let (status, output) = sh(&write_script(config, "work's"), &home, &bin, &[]);
+    let script = write_script(&cksum(b"old\n"), "work's");
+    let (status, output) = sh_in(&script, config.as_bytes(), &home, &bin, &[]);
 
     assert_eq!(status, Some(0), "{output}");
     assert_eq!(output, "herdr --session work's server reload-config\n");
     assert_eq!(fs::read_to_string(&target).unwrap(), config);
+    assert_eq!(
+        fs::metadata(&target).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
     assert!(
         fs::symlink_metadata(home.join(".config/herdr/config.toml"))
             .unwrap()
             .file_type()
             .is_symlink()
+    );
+    // The first change keeps the old file; nothing else is left beside it.
+    let backup = dir.path().join("dotfiles.toml.herdline-backup");
+    assert_eq!(fs::read_to_string(&backup).unwrap(), "old\n");
+    let mut names: Vec<_> = fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "bin",
+            "dotfiles.toml",
+            "dotfiles.toml.herdline-backup",
+            "home"
+        ]
     );
 }
 
@@ -151,11 +212,67 @@ fn the_write_script_creates_a_missing_config() {
     fs::create_dir(&bin).unwrap();
     executable(&bin.join("herdr"), "exit 0");
 
-    let (status, _) = sh(&write_script("[ui]\n", "default"), dir.path(), &bin, &[]);
+    let script = write_script(&cksum(b""), "default");
+    let (status, _) = sh_in(&script, b"[ui]\n", dir.path(), &bin, &[]);
 
     assert_eq!(status, Some(0));
     assert_eq!(
         fs::read_to_string(dir.path().join(".config/herdr/config.toml")).unwrap(),
         "[ui]\n"
     );
+}
+
+#[test]
+fn a_config_edited_after_the_read_is_never_overwritten() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    let reloaded = dir.path().join("reloaded");
+    executable(
+        &bin.join("herdr"),
+        &format!("touch '{}'", reloaded.display()),
+    );
+    let config = dir.path().join(".config/herdr/config.toml");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fs::write(&config, "edited = 1\n").unwrap();
+
+    let script = write_script(&cksum(b"read = 1\n"), "default");
+    let (status, _) = sh_in(
+        &script,
+        b"[ui]\npane_scrollbars = false\n",
+        dir.path(),
+        &bin,
+        &[],
+    );
+
+    assert_eq!(status, Some(CHANGED_MEANWHILE as i32));
+    assert_eq!(fs::read_to_string(&config).unwrap(), "edited = 1\n");
+    assert!(!reloaded.exists());
+}
+
+#[test]
+fn a_write_that_cannot_finish_leaves_the_old_config_whole() {
+    // A folder nothing can be created in stands for a full disk: the new
+    // text never lands, and the config is neither cut nor reloaded.
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    let reloaded = dir.path().join("reloaded");
+    executable(
+        &bin.join("herdr"),
+        &format!("touch '{}'", reloaded.display()),
+    );
+    let folder = dir.path().join(".config/herdr");
+    fs::create_dir_all(&folder).unwrap();
+    let config = folder.join("config.toml");
+    fs::write(&config, "old = 1\n").unwrap();
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o500)).unwrap();
+
+    let script = write_script(&cksum(b"old = 1\n"), "default");
+    let (status, _) = sh_in(&script, b"new = 1\n", dir.path(), &bin, &[]);
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+
+    assert_eq!(status, Some(1));
+    assert_eq!(fs::read_to_string(&config).unwrap(), "old = 1\n");
+    assert!(!reloaded.exists());
 }

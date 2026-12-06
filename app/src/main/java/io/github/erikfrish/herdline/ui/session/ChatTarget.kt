@@ -1,5 +1,9 @@
 package io.github.erikfrish.herdline.ui.session
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
 import io.github.erikfrish.herdline.core.tabTitle
 import io.github.erikfrish.herdline.core.ShellView
 import io.github.erikfrish.herdline.core.isChatAgent
@@ -68,6 +72,20 @@ internal fun sessionEntryReady(
 /** No mode is selected before entry unless this screen has a valid retained presentation. */
 internal fun sessionHeaderMode(ready: Boolean, chat: Boolean, retained: Boolean?): Boolean? =
     if (ready) chat else retained
+
+/** Whether the session's mode is known yet: entered, or shown from a retained presentation. */
+internal fun sessionModeKnown(ready: Boolean, retained: Boolean): Boolean = ready || retained
+
+/**
+ * Whether the terminal is drawn on the way in: once the mode is known, or when the remembered look says this
+ * pane opens in Terminal ([lookChat] false). Before that a pane that opens in Chat never shows its terminal.
+ */
+internal fun terminalDrawn(ready: Boolean, retained: Boolean, lookChat: Boolean?): Boolean =
+    sessionModeKnown(ready, retained) || lookChat == false
+
+/** How Chat appears: the first Chat of a screen at once (a fade would show the terminal beneath), later ones fade in. */
+internal fun chatEnters(seen: Boolean): EnterTransition =
+    if (seen) fadeIn(tween(150, easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f))) else EnterTransition.None
 
 /** Acknowledging focus is not landing: wait for the matching frame within the same deadline. */
 internal suspend fun restoreTerminal(timeoutMs: Long, focus: suspend () -> Boolean, landed: Flow<Boolean>): Boolean =

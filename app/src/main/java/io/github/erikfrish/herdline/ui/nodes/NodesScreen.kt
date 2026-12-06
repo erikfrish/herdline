@@ -12,6 +12,7 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +36,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -54,6 +57,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import io.github.erikfrish.herdline.ui.components.InfoSheet
 import io.github.erikfrish.herdline.core.shortPlace
@@ -64,6 +69,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
@@ -86,6 +93,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import io.github.erikfrish.herdline.HerdlineApp
@@ -95,8 +105,9 @@ import io.github.erikfrish.herdline.core.Connection
 import io.github.erikfrish.herdline.data.IconVariants
 import io.github.erikfrish.herdline.data.Backend
 import io.github.erikfrish.herdline.data.AuthMethod
-import io.github.erikfrish.herdline.data.Keychain
 import io.github.erikfrish.herdline.data.Node
+import io.github.erikfrish.herdline.data.inNodeOrder
+import io.github.erikfrish.herdline.data.Keychain
 import io.github.erikfrish.herdline.ui.components.ConfirmDialog
 import io.github.erikfrish.herdline.ui.components.HelpSheet
 import io.github.erikfrish.herdline.ui.components.ConnectionGlyph
@@ -110,6 +121,9 @@ import io.github.erikfrish.herdline.ui.components.SectionHeader
 import io.github.erikfrish.herdline.ui.components.UpdateBanner
 import io.github.erikfrish.herdline.ui.components.pressScale
 import io.github.erikfrish.herdline.ui.glass.CapsuleAction
+import io.github.erikfrish.herdline.ui.components.motionAllowed
+import io.github.erikfrish.herdline.ui.components.motionSpec
+import io.github.erikfrish.herdline.ui.components.glide
 import io.github.erikfrish.herdline.ui.glass.GlassButton
 import io.github.erikfrish.herdline.ui.glass.GlassField
 import io.github.erikfrish.herdline.ui.glass.GlassDivider
@@ -140,7 +154,7 @@ interface NodesNavigation {
     fun reviewUpdate() = settings()
 }
 
-/** Saved nodes, grouped, most recently used first. Tapping one attaches to its Herdr session. */
+/** Saved nodes, grouped, in the order the user arranged them (drag a card, or Move up / down). Tapping one attaches to its Herdr session. */
 @Composable
 fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation, onBack: (() -> Unit)? = null) {
     val nodes by app.nodes.nodes.collectAsState()
@@ -152,17 +166,25 @@ fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation, onBack: (() -> Un
     var deleting by remember { mutableStateOf<Node?>(null) }
     var help by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val motion by rememberUpdatedState(motionAllowed())
+    val drag = remember(list) {
+        HostDrag(
+            list, scope, edgeSpeed = with(density) { 12.dp.toPx() }, motion = { motion },
+            onSwap = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
+            onDrop = app.nodes::reorder,
+        )
+    }
     // Measured, not assumed: a larger font scale makes Add node taller than 56 dp.
     var fabHeight by remember { mutableStateOf(56.dp) }
-    val density = LocalDensity.current
-
-    val shown = nodes
-        .filter { node ->
-            query.isBlank() || listOf(node.title, node.address, node.user, node.group).any { it.contains(query.trim(), ignoreCase = true) }
-        }
-        .sortedWith(compareByDescending<Node> { connections[it.id]?.isOpen == true }.thenByDescending { it.lastUsed }.thenBy { it.title.lowercase() })
+    // The saved order, never re-sorted: a host keeps its place whether connected or not, used or not.
+    val shown = nodes.filter { node ->
+        query.isBlank() || listOf(node.title, node.address, node.user, node.group).any { it.contains(query.trim(), ignoreCase = true) }
+    }
     val groups = shown.groupBy { it.group.trim() }.toSortedMap(compareBy<String> { it.isEmpty() }.thenBy { it.lowercase() })
-    val attached = connections.values.filter { it.isOpen }.sortedBy { it.node.title.lowercase() }
+    val attached = connections.values.filter { it.isOpen }.inNodeOrder(nodes) { it.node.id }
 
     GlassScreen(
         title = stringResource(R.string.app_name),
@@ -307,11 +329,15 @@ fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation, onBack: (() -> Un
                     }
                 }
             }
-            groups.forEach { (group, members) ->
+            groups.forEach { (group, found) ->
                 item(key = "g:$group") {
                     SectionHeader(group.ifEmpty { if (groups.size > 1) stringResource(R.string.ungrouped) else stringResource(R.string.nodes) })
                 }
+                // While a card of this group is dragged, the group shows as arranged so far.
+                val members = if (found.any { it.id == drag.key }) drag.arranged.mapNotNull { id -> found.firstOrNull { it.id == id } } else found
+                val order = members.map { it.id }
                 items(members, key = { it.id }) { node ->
+                    val lifted = node.id == drag.key || node.id == drag.settling
                     NodeCard(
                         node = node,
                         jump = app.nodes.get(node.jumpId),
@@ -322,7 +348,13 @@ fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation, onBack: (() -> Un
                         onDuplicate = { app.nodes.upsert(node.copy(id = java.util.UUID.randomUUID().toString(), name = node.title + " (2)", lastUsed = 0)) },
                         onDisconnect = { app.disconnect(node.id) },
                         onDelete = { deleting = node },
-                        modifier = Modifier.animateItem(),
+                        drag = drag,
+                        group = order,
+                        lifted = lifted,
+                        onMove = { by -> app.nodes.reorder(moved(order, node.id, by)) },
+                        // The held card follows the finger, not the list's placement animation.
+                        modifier = (if (lifted) Modifier.zIndex(1f).animateItem(placementSpec = null) else Modifier.animateItem())
+                            .graphicsLayer { translationY = drag.offsetOf(node.id) },
                     )
                 }
             }
@@ -494,6 +526,9 @@ internal fun nodeMenuActions(state: Connection.State?): List<NodeAction> = when 
     else -> listOf(NodeAction.Connect)
 }
 
+/** What a host's pill says while its server is being set up: a Tern host starts Tern's daemon, the others set up Herdr. */
+internal fun setupPill(backend: Backend?): Int = if (backend == Backend.Tern) R.string.tern_start_running_title else R.string.herdr_setup_pill
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun NodeCard(
@@ -506,6 +541,12 @@ private fun NodeCard(
     onDuplicate: () -> Unit,
     onDisconnect: () -> Unit,
     onDelete: () -> Unit,
+    /** The card's group as listed, for dragging it and moving it up or down. */
+    drag: HostDrag,
+    group: List<String>,
+    /** Held by the finger, or gliding into place after it. */
+    lifted: Boolean,
+    onMove: (by: Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -522,25 +563,35 @@ private fun NodeCard(
     val view = connection?.view?.collectAsState()?.value
     val interaction = remember { MutableInteractionSource() }
     val haptics = LocalHapticFeedback.current
+    val at = group.indexOf(node.id)
+    val canUp = at > 0
+    val canDown = at in 0 until group.lastIndex
+    val moreLabel = stringResource(R.string.more)
+    val upLabel = stringResource(R.string.host_move_up)
+    val downLabel = stringResource(R.string.host_move_down)
+    val lift by animateDpAsState(if (lifted) 8.dp else 0.dp, motionSpec(motionAllowed(), glide()), label = "lift")
+    val pickUp = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
     Box(modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
         Row(
             Modifier
                 .fillMaxWidth()
-                // Held through a long press until the menu opens, then released.
-                .pressScale(interaction, if (menu) 1f else 0.97f)
+                // Held through a long press until the menu opens or the card is picked up, then released.
+                .pressScale(interaction, if (menu || lifted) 1f else 0.97f)
+                .shadow(lift, GroupShape)
                 .clip(GroupShape)
                 .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .combinedClickable(
-                    interactionSource = interaction,
-                    indication = LocalIndication.current,
-                    onClick = onOpen,
-                    onLongClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        menu = true
-                    },
-                )
+                .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onOpen)
+                // A long press picks the card up to drag it; let go without moving and it opens the menu instead.
+                .reorderable(drag, node.id, group, handle = false, onPicked = pickUp, onStill = { menu = true })
                 .padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 6.dp)
-                .then(if (spoken != null) Modifier.semantics { stateDescription = spoken } else Modifier)
+                .semantics {
+                    onLongClick(moreLabel) { menu = true; true }
+                    customActions = listOfNotNull(
+                        if (canUp) CustomAccessibilityAction(upLabel) { onMove(-1); true } else null,
+                        if (canDown) CustomAccessibilityAction(downLabel) { onMove(1); true } else null,
+                    )
+                    if (spoken != null) stateDescription = spoken
+                }
                 .testTag("node:${node.title}"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -595,7 +646,7 @@ private fun NodeCard(
                                 if (working > 0) Pill(stringResource(R.string.working_chip, working), AgentStatus.Working.color(), dot = true)
                             }
                             is Connection.State.Connecting -> Pill(stringResource(R.string.connecting), MaterialTheme.colorScheme.secondary, dot = true)
-                            is Connection.State.SettingUp -> Pill(stringResource(R.string.herdr_setup_pill), MaterialTheme.colorScheme.secondary, dot = true)
+                            is Connection.State.SettingUp -> Pill(stringResource(setupPill(node.backend)), MaterialTheme.colorScheme.secondary, dot = true)
                             null -> {}
                             else -> reason?.let {
                                 val tone = when (it.tone) {
@@ -646,8 +697,23 @@ private fun NodeCard(
                     if (NodeAction.Disconnect in actions) {
                         MenuItem(R.string.disconnect, Icons.Default.Close) { menu = false; onDisconnect() }
                     }
+                    if (canUp) MenuItem(R.string.host_move_up, Icons.Default.KeyboardArrowUp) { menu = false; onMove(-1) }
+                    if (canDown) MenuItem(R.string.host_move_down, Icons.Default.KeyboardArrowDown) { menu = false; onMove(1) }
                     HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                     MenuItem(R.string.delete, Icons.Default.Delete, destructive = true) { menu = false; onDelete() }
+                }
+            }
+            if (group.size > 1) {
+                // Drags at once, with no long press. Silent: the card's Move up / Move down actions say the same.
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .reorderable(drag, node.id, group, handle = true, onPicked = pickUp)
+                        .clearAndSetSemantics {}
+                        .testTag("node_handle:${node.title}"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(DragHandleIcon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -705,7 +771,7 @@ private fun ReturnCard(connection: Connection, saved: SessionPlace?, onOpen: () 
             // The title already counts attached hosts; this card only needs to say it opens the session.
             is Connection.State.Connected -> Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             is Connection.State.Connecting -> Pill(stringResource(R.string.connecting), MaterialTheme.colorScheme.secondary, dot = true)
-            is Connection.State.SettingUp -> Pill(stringResource(R.string.herdr_setup_pill), MaterialTheme.colorScheme.secondary, dot = true)
+            is Connection.State.SettingUp -> Pill(stringResource(setupPill(connection.node.backend)), MaterialTheme.colorScheme.secondary, dot = true)
             else -> {}
         }
     }

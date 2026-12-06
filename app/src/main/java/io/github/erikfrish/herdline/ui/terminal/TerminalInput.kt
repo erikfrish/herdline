@@ -28,6 +28,29 @@ fun lineEdit(sent: String, target: String): LineEdit {
     return LineEdit(sent.codePointCount(common, sent.length), target.substring(common))
 }
 
+/** What text typed or sent from the key bar becomes under the latched modifiers. */
+internal sealed interface Latched {
+    data class Chord(val codepoint: Int, val meta: Int) : Latched
+    data class Text(val text: String) : Latched
+}
+
+/**
+ * [text] under [meta], the extra-keys row's latched modifiers as KeyEvent
+ * meta-state bits: one character is upper-cased by Shift and made a chord by
+ * Ctrl or Alt (which is not part of the line, Bellterm #35); longer text goes
+ * as it is.
+ */
+internal fun latched(text: String, meta: Int): Latched {
+    if (meta == 0 || text.codePointCount(0, text.length) != 1) return Latched.Text(text)
+    var codepoint = text.codePointAt(0)
+    if (meta and KeyEvent.META_SHIFT_ON != 0) codepoint = Character.toUpperCase(codepoint)
+    return if (meta and (KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON) != 0) {
+        Latched.Chord(codepoint, meta)
+    } else {
+        Latched.Text(String(Character.toChars(codepoint)))
+    }
+}
+
 /**
  * The line being typed in the terminal as the keyboard sees it. A soft
  * keyboard corrects, completes, and dictates by rewriting text it believes

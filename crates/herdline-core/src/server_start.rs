@@ -97,31 +97,161 @@ mod tests {
         assert!(tern.contains("systemd-run --user"), "under systemd it leaves the SSH login");
     }
 
+    /// A host in a temp dir: `bin` holds the fakes and is all of PATH beside
+    /// the system's, `calls` logs what the fakes were run with.
+    struct Host {
+        dir: tempfile::TempDir,
+    }
+
+    impl Host {
+        fn new() -> Self {
+            let host = Self {
+                dir: tempfile::tempdir().unwrap(),
+            };
+            std::fs::create_dir_all(host.bin()).unwrap();
+            host
+        }
+
+        fn bin(&self) -> std::path::PathBuf {
+            self.dir.path().join("bin")
+        }
+
+        /// A program `name` on PATH running `body`, its call logged first.
+        fn fake(&self, name: &str, body: &str) {
+            use std::os::unix::fs::PermissionsExt;
+            let path = self.bin().join(name);
+            let log = self.dir.path().join("calls");
+            std::fs::write(
+                &path,
+                format!("#!/bin/sh\necho \"{name} $*\" >> '{}'\n{body}\n", log.display()),
+            )
+            .unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+
+        /// A `tern` whose `ls` succeeds once its `daemon` has run, or always.
+        fn tern(&self, running: bool) {
+            let up = self.dir.path().join("up");
+            if running {
+                std::fs::write(&up, "").unwrap();
+            }
+            self.fake(
+                "tern",
+                &format!(
+                    "case \"$1\" in\n  ls) [ -f '{0}' ] ;;\n  daemon) touch '{0}' ;;\nesac",
+                    up.display()
+                ),
+            );
+        }
+
+        /// No user systemd: the start is detached with `setsid`.
+        fn no_systemd(&self) {
+            self.fake("systemctl", "exit 1");
+            self.fake("setsid", "exec \"$@\"");
+        }
+
+        fn calls(&self) -> String {
+            std::fs::read_to_string(self.dir.path().join("calls")).unwrap_or_default()
+        }
+
+        fn start(&self, server: Server) -> (Option<i32>, String, String) {
+            let output = std::process::Command::new("/bin/sh")
+                .arg("-c")
+                .arg(script(server))
+                .env_clear()
+                .env("HOME", self.dir.path())
+                .env("PATH", format!("{}:/usr/bin:/bin", self.bin().display()))
+                .env("XDG_RUNTIME_DIR", self.dir.path())
+                .output()
+                .unwrap();
+            let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_owned();
+            (output.status.code(), text(&output.stdout), text(&output.stderr))
+        }
+
+        fn socket(&self) -> String {
+            format!("{}/tern/daemon.sock", self.dir.path().display())
+        }
+    }
+
     #[test]
     fn the_tern_start_runs_in_a_shell_and_finds_a_daemon_it_started() {
-        // A fake `tern` whose `ls` succeeds once its `daemon` has run.
-        let dir = std::env::temp_dir().join(format!("hl-start-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let tern = dir.join("tern");
-        std::fs::write(
-            &tern,
-            format!(
-                "#!/bin/sh\nf={}/up\ncase \"$1\" in\n  ls) [ -f \"$f\" ] ;;\n  daemon) touch \"$f\"; sleep 2 ;;\nesac\n",
-                dir.display()
-            ),
-        )
-        .unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&tern, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let output = std::process::Command::new("sh")
+        let host = Host::new();
+        host.tern(false);
+        host.no_systemd();
+        let (code, out, err) = host.start(Server::Tern);
+        assert_eq!((code, out.as_str()), (Some(0), "Tern started"), "{err}");
+        assert!(host.calls().contains(&format!("setsid {}/tern daemon --socket {}", host.bin().display(), host.socket())));
+    }
+
+    #[test]
+    fn a_running_daemon_is_not_started_twice() {
+        let host = Host::new();
+        host.tern(true);
+        host.no_systemd();
+        let (code, out, _) = host.start(Server::Tern);
+        assert_eq!((code, out.as_str()), (Some(0), "Tern is already running"));
+        assert!(!host.calls().contains("daemon"), "{}", host.calls());
+    }
+
+    #[test]
+    fn a_daemon_that_never_answers_names_its_socket() {
+        let host = Host::new();
+        host.tern(false);
+        // A daemon that starts and never answers; the waits take no time here.
+        host.fake("setsid", "exit 0");
+        host.fake("systemctl", "exit 1");
+        host.fake("sleep", "exit 0");
+        let (code, out, err) = host.start(Server::Tern);
+        assert_eq!(code, Some(1), "{out}");
+        assert_eq!(err, format!("Tern's session daemon did not answer on {}", host.socket()));
+    }
+
+    #[test]
+    fn a_host_without_tern_says_so() {
+        let host = Host::new();
+        let output = std::process::Command::new("/bin/sh")
             .arg("-c")
             .arg(script(Server::Tern))
-            .env("TERN_EXE", &tern)
-            .env("XDG_RUNTIME_DIR", &dir)
+            .env_clear()
+            .env("HOME", host.dir.path())
+            .env("PATH", host.bin())
             .output()
             .unwrap();
-        std::fs::remove_dir_all(&dir).ok();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "Tern started");
+        assert_eq!(output.status.code(), Some(127));
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "tern is not installed here");
+    }
+
+    #[test]
+    fn systemd_run_is_tried_first_and_setsid_follows_its_failure() {
+        let under_systemd = |systemd_run: &str| {
+            let host = Host::new();
+            host.tern(false);
+            host.fake("systemctl", "exit 0");
+            host.fake("systemd-run", systemd_run);
+            host.fake("setsid", "exec \"$@\"");
+            let (code, out, err) = host.start(Server::Tern);
+            assert_eq!((code, out.as_str()), (Some(0), "Tern started"), "{err}");
+            let calls = host.calls();
+            assert!(calls.contains("systemctl --user show-environment"), "{calls}");
+            let unit = calls.lines().find(|call| call.starts_with("systemd-run ")).unwrap().to_owned();
+            assert!(unit.starts_with("systemd-run --user --quiet --collect --unit herdline-tern-"), "{unit}");
+            assert!(unit.ends_with(&format!("tern daemon --socket {}", host.socket())), "{unit}");
+            calls.contains("setsid ")
+        };
+        // systemd-run starts the daemon (its options shifted off): no setsid.
+        assert!(!under_systemd("shift 5; \"$@\" &"));
+        // A systemd-run that fails is followed by the detached start.
+        assert!(under_systemd("exit 1"));
+    }
+
+    #[test]
+    fn the_herdr_core_start_is_its_own_server_start_or_says_it_is_missing() {
+        let host = Host::new();
+        let (code, out, _) = host.start(Server::HerdrCore);
+        assert_eq!((code, out.as_str()), (Some(127), "herdr-core is not installed here"));
+        host.fake("herdr-core", "echo started");
+        let (code, out, _) = host.start(Server::HerdrCore);
+        assert_eq!((code, out.as_str()), (Some(0), "started"));
+        assert_eq!(host.calls().trim(), "herdr-core server start");
     }
 }

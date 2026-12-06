@@ -3,9 +3,11 @@
 //! conversation's state machine.
 
 use super::{
-    live::{Scroll, history},
+    live::{
+        COOLDOWN, GIVE_UP, HELD_COOLDOWN, Live, RESUBSCRIBE, RESUBSCRIBES, Scroll, history,
+    },
     snapshot,
-    stream::{self, Event, PaneStream, Size},
+    stream::{self, Event, PaneStream, Size, Wire},
     wire::{self, In},
 };
 use crate::{render::RenderFrame, screen::Reader, theme::Theme};
@@ -14,7 +16,11 @@ use herdr_client::protocol::{
     ClientPaneInputEvent,
 };
 use libghostty_vt::{Terminal, terminal::Options};
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 fn dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/tern/fixtures/wire")
@@ -1451,4 +1457,133 @@ fn a_snapshot_past_missed_output_starts_the_filter_over() {
     pane.feed(&status_frame(3, 0, 0)).unwrap();
     pane.feed(&output_frame(4, b"after")).unwrap();
     assert!(screen_text(&pane).contains("after"));
+}
+
+// ---- the connections of a link: lost, retried, given up --------------------
+
+/// A host whose daemon socket opens every time; the daemon's ends are kept.
+#[derive(Default)]
+struct Sockets(std::sync::Mutex<Vec<std::os::unix::net::UnixStream>>);
+
+impl super::Runner for Sockets {
+    fn run(&self, _: String, _: Duration, _: usize) -> crate::Result<crate::ssh::Output> {
+        Err(crate::Error::InvalidRequest("no commands here"))
+    }
+
+    fn connect_socket(&self, _: &str) -> crate::Result<std::os::unix::net::UnixStream> {
+        let (ours, theirs) = std::os::unix::net::UnixStream::pair()?;
+        theirs.set_nonblocking(true)?;
+        self.0.lock().unwrap().push(theirs);
+        Ok(ours)
+    }
+}
+
+impl Sockets {
+    /// What the newest connection sent since last asked.
+    fn sent(&self) -> Vec<u8> {
+        drain(self.0.lock().unwrap().last().unwrap())
+    }
+}
+
+fn pane_id() -> String {
+    PANE.to_string()
+}
+
+/// Ask for [`PANE`] at `now` and take its connection through welcome and
+/// token; its id. Nothing happens when the pane is cooling down.
+fn connect(live: &mut Live, sockets: &Sockets, now: Instant) -> Option<u64> {
+    live.sync(&[(pane_id(), (80, 24))], size(), true, now);
+    // The socket opens on a thread of its own; one not asked for never says so.
+    let rx = live.receiver();
+    let conn = loop {
+        let message = rx.recv_timeout(Duration::from_millis(500)).ok()?;
+        let opened = match &message {
+            Wire::Opened { conn, .. } => Some(*conn),
+            _ => None,
+        };
+        assert!(live.handle(message, &Theme::DARK, now).is_empty());
+        if let Some(conn) = opened {
+            break conn;
+        }
+    };
+    for data in [daemon(1, &[(7, 67)], &[]), daemon(47, &[(1, TOKEN)], &[])] {
+        assert!(live.handle(Wire::Frame { conn, data }, &Theme::DARK, now).is_empty());
+    }
+    sockets.sent();
+    Some(conn)
+}
+
+fn live_link() -> (Live, Arc<Sockets>) {
+    let sockets = Arc::new(Sockets::default());
+    (Live::new(sockets.clone(), "/run/tern.sock".to_owned()), sockets)
+}
+
+#[test]
+fn a_snapshot_that_never_comes_is_asked_again_then_the_pane_goes_back_to_the_cli() {
+    let (mut live, sockets) = live_link();
+    let start = Instant::now();
+    connect(&mut live, &sockets, start).unwrap();
+    let mut now = start;
+    for _ in 0..RESUBSCRIBES {
+        // Too soon: nothing is asked.
+        assert!(live.tick(now + RESUBSCRIBE / 2).is_empty());
+        assert!(sockets.sent().is_empty());
+        now += RESUBSCRIBE;
+        assert!(live.tick(now).is_empty());
+        assert_eq!(kinds(&sockets.sent()), [59], "one subscribe again");
+    }
+    now += RESUBSCRIBE;
+    let lost = live.tick(now);
+    assert_eq!(lost.len(), 1);
+    assert_eq!((lost[0].pane.as_str(), lost[0].why.as_str()), (PANE.to_string().as_str(), "no snapshot"));
+    assert!(!live.ready(&pane_id()), "the CLI reads it meanwhile");
+    // It cools down before it is connected again.
+    let ms = Duration::from_millis(1);
+    assert_eq!(connect(&mut live, &sockets, now + COOLDOWN - ms), None);
+    assert!(connect(&mut live, &sockets, now + COOLDOWN).is_some());
+    assert!(live.on());
+}
+
+#[test]
+fn failing_connections_turn_live_off_and_a_held_pane_does_not_count() {
+    let (mut live, sockets) = live_link();
+    let mut now = Instant::now();
+    // Another window holds the pane: a longer wait, no failure of the link.
+    let conn = connect(&mut live, &sockets, now).unwrap();
+    let refused = daemon(48, &[(1, PANE), (5, 1)], &[]);
+    let lost = live.handle(Wire::Frame { conn, data: refused }, &Theme::DARK, now);
+    assert_eq!(lost.len(), 1);
+    assert_eq!(connect(&mut live, &sockets, now + COOLDOWN), None);
+    now += HELD_COOLDOWN;
+    for failure in 1..=GIVE_UP {
+        let conn = connect(&mut live, &sockets, now).unwrap();
+        let closed = Wire::Closed { conn, error: None };
+        assert_eq!(live.handle(closed, &Theme::DARK, now).len(), 1);
+        assert_eq!(live.on(), failure < GIVE_UP, "after {failure} failures");
+        now += COOLDOWN;
+    }
+    // Off for the link: nothing connects again, the CLI reads every pane.
+    assert_eq!(connect(&mut live, &sockets, now + HELD_COOLDOWN), None);
+    assert!(!live.ready(&pane_id()));
+}
+
+#[test]
+fn surfaces_in_a_panes_output_are_reported_once() {
+    let (mut live, sockets) = live_link();
+    let now = Instant::now();
+    let conn = connect(&mut live, &sockets, now).unwrap();
+    for data in [snapshot_frame("small"), status_frame(0, 0, 0)] {
+        assert!(live.handle(Wire::Frame { conn, data }, &Theme::DARK, now).is_empty());
+    }
+    assert!(live.ready(&pane_id()));
+    let output = |seq, bytes: &[u8]| Wire::Frame {
+        conn,
+        data: output_frame(seq, bytes),
+    };
+    // Kitty graphics are another program's APC: no surface.
+    live.handle(output(1, b"\x1b_Gf=24;AAAA\x1b\\"), &Theme::DARK, now);
+    assert!(live.surfaced().is_empty());
+    live.handle(output(2, b"\x1b_tsp;q;{}\x1b\\"), &Theme::DARK, now);
+    assert_eq!(live.surfaced(), [pane_id()]);
+    assert!(live.surfaced().is_empty(), "reported once");
 }

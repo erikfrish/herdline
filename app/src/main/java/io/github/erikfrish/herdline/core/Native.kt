@@ -64,9 +64,11 @@ object Native {
 
     external fun chord(id: Long, pane: String?, codepoint: Int, metaState: Int)
 
-    external fun text(id: Long, pane: String?, text: String)
+    /** True when the text was queued for the pane; false when the core refused it (queue full, link not ready). */
+    external fun text(id: Long, pane: String?, text: String): Boolean
 
-    external fun paste(id: Long, pane: String?, text: String)
+    /** True when the paste was queued for the pane; false when the core refused it, as [text]. */
+    external fun paste(id: Long, pane: String?, text: String): Boolean
 
     external fun touch(id: Long, pane: String, kind: Int, column: Int, row: Int, lines: Int)
 

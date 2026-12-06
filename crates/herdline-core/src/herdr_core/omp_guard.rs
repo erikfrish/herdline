@@ -17,7 +17,9 @@
 //! mode, scroll region, hidden cursor and mouse tracking are dropped. The
 //! cluster's `?1049h` comes before its `?6h`, so suspect modes are held until
 //! `?6h` decides, or until a row, text or the hold's size says no leak. A
-//! full-screen omp paint has no `?6h` and passes unchanged.
+//! full-screen omp paint has no `?6h` and passes unchanged. A repair ends
+//! with the cluster, at the first text or row after it: omp's own later
+//! modes (a full-screen view, a hidden cursor) are its own again.
 
 /// Longest escape sequence held while its end has not arrived; a longer one
 /// is passed through as is.
@@ -56,7 +58,8 @@ pub struct Guard {
     held: Vec<u8>,
     /// Inside a row span: after `?7l`, before `?7h`.
     row: bool,
-    /// The current paint is repaired.
+    /// The leak cluster of the current paint is being repaired: until the
+    /// first text or row after it.
     repair: bool,
     paint: Paint,
     /// Held while [`Paint::Holding`]: sequences and text runs, in order.
@@ -91,6 +94,9 @@ impl Guard {
     /// Text or a whole sequence, in order with what is held.
     fn emit(&mut self, bytes: &[u8], out: &mut Vec<u8>) {
         if self.paint != Paint::Holding {
+            if bytes.first() != Some(&0x1b) {
+                self.repair = false;
+            }
             out.extend_from_slice(bytes);
             return;
         }
@@ -223,6 +229,7 @@ impl Guard {
         match seq {
             b"\x1b[?7l" => {
                 self.row = true;
+                self.repair = false;
                 return true;
             }
             b"\x1b[?7h" => {

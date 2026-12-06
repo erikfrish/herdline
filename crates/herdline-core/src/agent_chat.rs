@@ -267,14 +267,25 @@ pub fn run(exec: &Exec, source: BackendSource<'_>, request: Request) -> Result<S
     }
     // One command: the pane report, the exact-instance verifier, and only
     // past it the engine step (or `bound` when there is no step to run).
-    let mut media = None;
+    // A send's text never rides in the command line ([`given`]).
+    let mut input = None;
     let step = match engine {
-        Engine::Codex => codex_step(&request, &text, submitted.as_deref().unwrap_or("{}")),
-        Engine::Kilo if !control => {
-            if request.op == Op::Send && !request.attachments.is_empty() {
-                media = Some(media_input(&request)?);
+        Engine::Codex => {
+            if request.op == Op::Send {
+                input = Some(text.clone().into_bytes());
             }
-            kilo_step(&request, &text, media.is_some())
+            codex_step(&request, submitted.as_deref().unwrap_or("{}"))
+        }
+        Engine::Kilo if !control => {
+            let (op, payload) = kilo_op(&request, &text);
+            let media = !request.attachments.is_empty();
+            let arg = if request.op == Op::Send {
+                input = Some(given(payload, &request)?);
+                String::from("-")
+            } else {
+                payload
+            };
+            kilo_step(&request.instance, op, &arg, request.op == Op::Send && media)
         }
         Engine::OpenCode | Engine::Kilo => {
             let message = format!("msg_{}", request.id);
@@ -286,10 +297,8 @@ pub fn run(exec: &Exec, source: BackendSource<'_>, request: Request) -> Result<S
                         Some(DeliverAs::Queue) => body["delivery"] = json!("queue"),
                         Some(DeliverAs::Auto) | None => {}
                     }
-                    if !request.attachments.is_empty() {
-                        media = Some(media_input(&request)?);
-                    }
-                    ("send", body.to_string())
+                    input = Some(given(body.to_string(), &request)?);
+                    ("send", String::from("-"))
                 }
                 Op::Status => ("status", json!({"id": message}).to_string()),
                 Op::State => ("state", String::from("{}")),
@@ -301,7 +310,8 @@ pub fn run(exec: &Exec, source: BackendSource<'_>, request: Request) -> Result<S
                 Op::Abort => ("abort", String::from("{}")),
                 Op::Children => ("children", String::from("{}")),
             };
-            control_step(engine, op, &request.instance, &payload, media.is_some())
+            let media = request.op == Op::Send && !request.attachments.is_empty();
+            control_step(engine, op, &request.instance, &payload, media)
         }
         Engine::Claude => {
             let (op, payload) = match request.op {
@@ -314,7 +324,7 @@ pub fn run(exec: &Exec, source: BackendSource<'_>, request: Request) -> Result<S
         }
         Engine::Pty => unreachable!("routed to the PTY above"),
     };
-    let word = match host_gate(exec, source, &request.instance, &step, media) {
+    let word = match host_gate(exec, source, &request.instance, &step, input) {
         Ok(word) => word,
         Err(error) => {
             tracing::warn!(%error, "agent chat call not confirmed");
@@ -657,7 +667,7 @@ fn hook_pane(instance: &Identity) -> String {
 /// line, a word and a JSON payload ([`codex_reply`]). The client is found as
 /// the night route found the CLI, and speaks only to a daemon already
 /// running for this user.
-fn codex_step(request: &Request, text: &str, payload: &str) -> String {
+fn codex_step(request: &Request, payload: &str) -> String {
     let op = match request.op {
         Op::Send => "send",
         Op::Status => "status",
@@ -680,6 +690,8 @@ fn codex_step(request: &Request, text: &str, payload: &str) -> String {
         .iter()
         .map(|a| a.path.as_str())
         .collect();
+    // A send's text comes on fd 3 ([`given`]); no other op carries one.
+    let text = if request.op == Op::Send { STDIN } else { "" };
     codex_command(
         op,
         &request.instance,
@@ -691,8 +703,33 @@ fn codex_step(request: &Request, text: &str, payload: &str) -> String {
     )
 }
 
+/// The argument that tells a control script its payload (or Codex's text)
+/// is on the command's stdin, fd 3: see [`given`].
+const STDIN: &str = "-";
+
+/// ` 3<&0` when `arg` is [`STDIN`]: the script itself is fd 0 (a heredoc),
+/// so the command's stdin is handed on as fd 3.
+fn stdin_fd(arg: &str) -> &'static str {
+    if arg == STDIN { " 3<&0" } else { "" }
+}
+
+/// What a send writes to the host command's stdin: its payload as one line
+/// (compact JSON escapes every newline), then [`media_input`] when it has
+/// staged files. Never the command line: Linux caps one argument at
+/// 128 KiB, and the scripts and quoting already take half of it, so a long
+/// or quote-heavy message would fail before anything ran.
+fn given(payload: String, request: &Request) -> Result<Vec<u8>> {
+    let mut input = payload.into_bytes();
+    input.push(b'\n');
+    if !request.attachments.is_empty() {
+        input.extend(media_input(request)?);
+    }
+    Ok(input)
+}
+
 /// `codex_ctl.py` for one op of this exact thread, with the payload its op
-/// takes (a dialog's answer, a model or an effort).
+/// takes (a dialog's answer, a model or an effort). `text` [`STDIN`] reads
+/// the message from fd 3.
 fn codex_command(
     op: &str,
     instance: &Identity,
@@ -706,28 +743,25 @@ fn codex_command(
         r#"codex=$(command -v codex) || codex=$HOME/.codex/bin/codex
 [ -x "${{codex:-}}" ] || {{ printf 'cli\tnull\n'; exit 0; }}
 command -v python3 >/dev/null || {{ printf 'cli\tnull\n'; exit 0; }}
-python3 - "$codex" {op} {thread} {id} {deliver} {text} {images} {payload} <<'HERDLINE_CODEX_CTL'
+python3 - "$codex" {op} {thread} {id} {deliver} {quoted} {images} {payload}{fd} <<'HERDLINE_CODEX_CTL'
 {client}
 HERDLINE_CODEX_CTL"#,
         thread = shell_quote(&instance.path),
         id = shell_quote(id),
-        text = shell_quote(text),
+        quoted = shell_quote(text),
         images = shell_quote(&json!(images).to_string()),
         payload = shell_quote(payload),
+        fd = stdin_fd(text),
         client = crate::host_assets::AGENT_CHAT_CODEX_CTL,
     )
 }
 
-/// Kilo's v1 server script for a send or a steer, a withdraw of the app's
+/// Kilo's v1 op and payload for a send or a steer, a withdraw of the app's
 /// own steer, a status check, the state or the children of this exact
-/// session (`kilo_ctl.py`, pinned Kilo v7.8.27 03a6f07). Its words are
-/// `control_reply`'s: the same discovery rule and the same boundary.
-///
-/// With `media`, as in [`control_step`]: `opencode_media.py` in the same
-/// namespace, [`media_input`] on fd 3.
-fn kilo_step(request: &Request, text: &str, media: bool) -> String {
+/// session.
+fn kilo_op(request: &Request, text: &str) -> (&'static str, String) {
     let message = format!("msg_{}", request.id);
-    let (op, payload) = match request.op {
+    match request.op {
         Op::Send => {
             let mut body = json!({"id": message, "text": text});
             if request.deliver_as == Some(DeliverAs::Steer) {
@@ -740,21 +774,28 @@ fn kilo_step(request: &Request, text: &str, media: bool) -> String {
         Op::State => ("state", String::from("{}")),
         Op::Children => ("children", String::from("{}")),
         _ => unreachable!("answered as unsupported or served by control_step"),
-    };
-    let (helper, fd) = if media {
-        (
-            crate::host_assets::AGENT_CHAT_OPENCODE_MEDIA_LINE,
-            " media 3<&0",
-        )
+    }
+}
+
+/// Kilo's v1 server script for one [`kilo_op`] (`kilo_ctl.py`, pinned Kilo
+/// v7.8.27 03a6f07). Its words are `control_reply`'s: the same discovery
+/// rule and the same boundary. `payload` [`STDIN`] reads it from fd 3.
+///
+/// With `media`, as in [`control_step`]: `opencode_media.py` in the same
+/// namespace, [`media_input`] on fd 3 after the payload.
+fn kilo_step(instance: &Identity, op: &str, payload: &str, media: bool) -> String {
+    let (helper, word) = if media {
+        (crate::host_assets::AGENT_CHAT_OPENCODE_MEDIA_LINE, " media")
     } else {
         ("", "")
     };
     format!(
-        "{} python3 - {op} {} {}{fd} <<'HERDLINE_KILO_CTL'\n{helper}{}\nHERDLINE_KILO_CTL",
+        "{} python3 - {op} {} {}{word}{fd} <<'HERDLINE_KILO_CTL'\n{helper}{}\nHERDLINE_KILO_CTL",
         PANE_ROOT,
-        shell_quote(&request.instance.path),
-        shell_quote(&payload),
+        shell_quote(&instance.path),
+        shell_quote(payload),
         crate::host_assets::AGENT_CHAT_KILO_CTL,
+        fd = stdin_fd(payload),
     )
 }
 
@@ -765,10 +806,11 @@ fn kilo_step(request: &Request, text: &str, media: bool) -> String {
 /// No other process environment is read. The CLI's default api path can
 /// autostart a service, so discovery and HTTP stay explicit here.
 ///
-/// With `media`, the script also holds `opencode_media.py` in the same
-/// namespace and reads [`media_input`] from the command's stdin on fd 3 (the
-/// script itself is fd 0): the files are read, checked and encoded on the
-/// host, in the process that sends them, never in an argument or a reply.
+/// `payload` [`STDIN`] is read from the command's stdin on fd 3 (the script
+/// itself is fd 0). With `media`, the script also holds `opencode_media.py`
+/// in the same namespace and reads [`media_input`] after the payload: the
+/// files are read, checked and encoded on the host, in the process that
+/// sends them, never in an argument or a reply.
 fn control_step(
     engine: Engine,
     op: &str,
@@ -781,20 +823,18 @@ fn control_step(
     } else {
         "opencode"
     };
-    let (helper, fd) = if media {
-        (
-            crate::host_assets::AGENT_CHAT_OPENCODE_MEDIA_LINE,
-            " media 3<&0",
-        )
+    let (helper, word) = if media {
+        (crate::host_assets::AGENT_CHAT_OPENCODE_MEDIA_LINE, " media")
     } else {
         ("", "")
     };
     format!(
-        "{} python3 - {flavor} {op} {} {}{fd} <<'HERDLINE_OPENCODE_CTL'\n{helper}{}\nHERDLINE_OPENCODE_CTL",
+        "{} python3 - {flavor} {op} {} {}{word}{fd} <<'HERDLINE_OPENCODE_CTL'\n{helper}{}\nHERDLINE_OPENCODE_CTL",
         PANE_ROOT,
         shell_quote(&instance.path),
         shell_quote(payload),
         crate::host_assets::AGENT_CHAT_OPENCODE_CTL,
+        fd = stdin_fd(payload),
     )
 }
 
@@ -842,9 +882,17 @@ fn host_gate(
     let pane = expect.pane_id.as_str();
     let mut report = transcript::report_script(source, pane);
     report.push('\n');
+    // Whatever the step leaves of its stdin (all of it, when the gate
+    // refuses) is read to the end, so the phone's write never fails on a
+    // command that ended first and turns a refusal into a doubt.
+    let drain = if input.is_some() {
+        "trap 'cat >/dev/null' EXIT\n"
+    } else {
+        ""
+    };
     let script = format!(
         r#"exec 2>/dev/null
-t=$(mktemp -d) || {{ printf 'local\n'; exit 0; }}
+{drain}t=$(mktemp -d) || {{ printf 'local\n'; exit 0; }}
 ( {report} ) < /dev/null > "$t/report"
 command -v python3 >/dev/null || {{ rm -rf "$t"; printf 'refused_unknown\n'; exit 0; }}
 root=$(python3 - "$t/report" {pane_id} {terminal_id} {pid} {path} {agent} {source} {kind} <<'PY'
@@ -936,12 +984,16 @@ fi"#,
         }
         None => exec.run(sh(&script), CALL_TIMEOUT, ROOM)?,
     };
-    let output = String::from_utf8_lossy(&output.tail).into_owned();
-    let word = output.trim();
-    if word.is_empty() || word.contains('\n') {
-        return Err(Error::BadReply);
-    }
-    Ok(word.to_owned())
+    let output = String::from_utf8_lossy(&output.tail);
+    reply_line(&output)
+        .map(str::to_owned)
+        .ok_or(Error::BadReply)
+}
+
+/// The gate's one reply line: the last line it printed. Text before it is
+/// the login shell's own (a `.bashrc` banner runs before the script).
+fn reply_line(output: &str) -> Option<&str> {
+    output.lines().map(str::trim).rfind(|line| !line.is_empty())
 }
 
 fn refused(reason: composer::Refusal) -> Value {

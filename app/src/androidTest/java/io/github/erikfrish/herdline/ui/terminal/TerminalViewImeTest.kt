@@ -125,6 +125,28 @@ class TerminalViewImeTest {
     }
 
     @Test
+    fun aBarKeyUnderALatchIsAChordAndUsesTheLatchUp() {
+        val sent = mutableListOf<String>()
+        var consumed = 0
+        compose.runOnIdle {
+            view.listener = object : TerminalView.Listener by quiet {
+                override fun onText(text: String) { sent += "text:$text" }
+                override fun onChord(codepoint: Int, metaState: Int) { sent += "chord:${codepoint.toChar()}:$metaState" }
+                override fun onModifiersConsumed() { consumed++ }
+            }
+            view.latchedMeta = android.view.KeyEvent.META_CTRL_ON
+            view.sendText("/")
+            // The latch is gone: the next bar key is plain text.
+            view.sendText("/")
+        }
+        compose.runOnIdle {
+            org.junit.Assert.assertEquals(listOf("chord:/:${android.view.KeyEvent.META_CTRL_ON}", "text:/"), sent.toList())
+            org.junit.Assert.assertEquals(1, consumed)
+            org.junit.Assert.assertEquals(0, view.latchedMeta)
+        }
+    }
+
+    @Test
     fun aDragBackIntoHistoryHidesTheShownKeyboard() {
         openKeyboard()
         val start = at(0.5f, 0.35f)

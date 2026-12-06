@@ -8,8 +8,9 @@ enum class Gap { None, Turn, Block, Tool }
 /**
  * One row of the chat list as it is drawn. Grouping is presentation only:
  * every [ChatItem] keeps its own key and state, and a [ToolGroup] just holds
- * the steps it covers.
+ * the steps it covers. Immutable, compared by equality, as [ChatItem] is.
  */
+@androidx.compose.runtime.Immutable
 sealed interface ChatLine {
     val key: String
     val gap: Gap

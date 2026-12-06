@@ -264,6 +264,9 @@ struct Shared {
     /// ends it without waiting for the writer.
     closer: Mutex<Option<UnixStream>>,
     stop: AtomicBool,
+    /// Input was refused on a full queue: every later input is refused too
+    /// until the pump has drained it, so no keystroke lands past a gap.
+    refusing: AtomicBool,
     session: String,
     link: u64,
     next: AtomicU64,
@@ -380,6 +383,7 @@ impl Core {
             tsp: Mutex::default(),
             closer: Mutex::default(),
             stop: AtomicBool::default(),
+            refusing: AtomicBool::default(),
             session,
             link,
             next: AtomicU64::new(1),
@@ -860,14 +864,31 @@ impl Core {
         Ok(json!({"instance": self.current_identity(pane)}).to_string())
     }
 
+    /// Input is refused from the first that finds the queue full until the
+    /// pump has drained it: what the user typed reaches the pane whole up to
+    /// the first refusal, never with a hole in the middle.
     fn input(&self, pane: Option<&str>, events: Vec<ClientPaneInputEvent>) -> Result<()> {
         if events.is_empty() {
             return Ok(());
         }
-        self.send(Command::Input {
+        let refusing = &self.shared.refusing;
+        if refusing.load(Ordering::Acquire) {
+            if !self.commands.is_empty() {
+                return Err(queue_full());
+            }
+            refusing.store(false, Ordering::Release);
+        }
+        match self.commands.try_send(Command::Input {
             pane: pane.map(str::to_owned),
             events,
-        })
+        }) {
+            Ok(()) => Ok(()),
+            Err(TrySendError::Full(_)) => {
+                refusing.store(true, Ordering::Release);
+                Err(queue_full())
+            }
+            Err(TrySendError::Disconnected(_)) => Err(Error::NotReady),
+        }
     }
 
     pub fn key(
@@ -1617,5 +1638,146 @@ impl Core {
 impl Drop for Core {
     fn drop(&mut self) {
         self.disconnect();
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::composer::tests::{EMPTY, ONE_LINE, frame};
+
+    const PANE: &str = "p1";
+    const TERMINAL: &str = "t1";
+
+    /// A Core with no pump: what it queues waits in the receiver.
+    fn bare() -> (Core, Receiver<Command>) {
+        let (events_tx, events) = bounded(EVENT_CAPACITY);
+        let (commands, commands_rx) = bounded::<Command>(COMMAND_CAPACITY);
+        let shared = Arc::new(Shared {
+            out: Outbox::new(events_tx, Shown::opened(80, 24)),
+            registry: Mutex::default(),
+            waiters: Mutex::default(),
+            exec: Mutex::default(),
+            index: Mutex::default(),
+            tsp: Mutex::default(),
+            closer: Mutex::default(),
+            stop: AtomicBool::default(),
+            refusing: AtomicBool::default(),
+            session: "s".to_owned(),
+            link: 1,
+            next: AtomicU64::new(1),
+        });
+        lock(&shared.index)
+            .terminals
+            .insert(PANE.to_owned(), TERMINAL.to_owned());
+        let core = Core {
+            shared,
+            events,
+            commands,
+        };
+        (core, commands_rx)
+    }
+
+    /// A Core whose core answers `terminal.list` and `terminal.send` as a
+    /// terminal running omp from a shell does: each line typed moves it on
+    /// (omp, then the shell after `/exit`, then omp again). What was typed.
+    fn core() -> (Core, Arc<Mutex<Vec<String>>>) {
+        let (core, commands_rx) = bare();
+        let typed: Arc<Mutex<Vec<String>>> = Arc::default();
+        let host = (core.shared.clone(), typed.clone());
+        thread::spawn(move || {
+            let (shared, typed) = host;
+            for command in commands_rx {
+                let Command::Call {
+                    id, method, params, ..
+                } = command
+                else {
+                    continue;
+                };
+                let reply = match method {
+                    "terminal.send" => {
+                        lock(&typed).push(params["text"].as_str().unwrap().to_owned());
+                        json!({"result": {}})
+                    }
+                    "terminal.list" => {
+                        let foreground = match lock(&typed).len() {
+                            0 => json!({"pid": 20, "argv": ["omp", "--resume=/s/a.jsonl"], "cwd": "/w"}),
+                            1 => json!({"pid": 10, "argv": ["zsh"], "cwd": "/w"}),
+                            _ => json!({"pid": 30, "argv": ["omp", "--resume=/s/a.jsonl"], "cwd": "/w"}),
+                        };
+                        json!({"result": {"terminals": [{"address": TERMINAL, "state": "live",
+                            "pid": 10, "status": {"state": "idle"}, "foreground": foreground}]}})
+                    }
+                    _ => json!({"error": {"kind": "unknown"}}),
+                };
+                shared.respond(&id, reply);
+            }
+        });
+        (core, typed)
+    }
+
+    fn show(core: &Core, screen: &str) {
+        core.shared
+            .out
+            .shown()
+            .publish(frame(PANE, screen), HashMap::new());
+    }
+
+    #[test]
+    fn a_restart_types_nothing_into_a_box_that_holds_a_draft() {
+        let (core, typed) = core();
+        show(&core, ONE_LINE);
+        let said: Value = serde_json::from_str(&core.restart_agent(PANE).unwrap()).unwrap();
+        assert_eq!(said["reason"], "editor_not_empty");
+        assert!(lock(&typed).is_empty(), "{:?}", lock(&typed));
+    }
+
+    #[test]
+    fn a_restart_with_an_empty_box_quits_then_types_the_command_line_again() {
+        let (core, typed) = core();
+        show(&core, EMPTY);
+        let said: Value = serde_json::from_str(&core.restart_agent(PANE).unwrap()).unwrap();
+        assert!(said["reason"].is_null(), "{said}");
+        let typed = lock(&typed).clone();
+        assert_eq!(typed.len(), 2, "{typed:?}");
+        assert_eq!(typed[0], "/exit");
+        assert!(typed[1].contains("--resume=/s/a.jsonl"), "{typed:?}");
+    }
+
+    /// The texts of the input commands taken off the queue.
+    fn typed(commands: impl Iterator<Item = Command>) -> Vec<String> {
+        commands
+            .flat_map(|command| match command {
+                Command::Input { events, .. } => events,
+                _ => Vec::new(),
+            })
+            .filter_map(|event| match event {
+                ClientPaneInputEvent::TextCommit(text) => Some(text),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn input_refused_on_a_full_queue_stays_refused_until_the_pump_drains_it() {
+        // The pump is stuck: nothing is taken off the queue.
+        let (core, commands) = bare();
+        let said: Vec<bool> = (0..100)
+            .map(|i| core.text_input(Some(PANE), &format!("k{i:02}")).is_ok())
+            .collect();
+        let accepted = said.iter().take_while(|ok| **ok).count();
+        assert_eq!(accepted, COMMAND_CAPACITY);
+        assert!(said[accepted..].iter().all(|ok| !ok), "{said:?}");
+        // The pump takes one: a slot is free, but a keystroke there would land past the gap.
+        let first = typed(commands.try_recv().into_iter());
+        assert!(core.text_input(Some(PANE), "gap").is_err());
+        // Drained: the pane got exactly the accepted prefix, and typing goes in again.
+        let mut received = first;
+        received.extend(typed(commands.try_iter()));
+        let prefix: Vec<String> = (0..accepted).map(|i| format!("k{i:02}")).collect();
+        assert_eq!(received, prefix);
+        assert!(core.text_input(Some(PANE), "after").is_ok());
+        assert_eq!(typed(commands.try_iter()), ["after"]);
     }
 }

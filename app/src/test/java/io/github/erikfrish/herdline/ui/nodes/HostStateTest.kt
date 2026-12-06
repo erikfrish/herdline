@@ -88,4 +88,10 @@ class HostStateTest {
         assertNull(hostDetail(State.Failed("  ")))
         assertNull(hostDetail(State.AuthRejected(1, "h:22")))
     }
+
+    @Test
+    fun aTernHostStartingSaysTernNotHerdr() {
+        assertEquals(io.github.erikfrish.herdline.R.string.tern_start_running_title, setupPill(Backend.Tern))
+        assertEquals(io.github.erikfrish.herdline.R.string.herdr_setup_pill, setupPill(Backend.Herdr))
+    }
 }

@@ -401,7 +401,8 @@ internal fun Editor(
     val coreImageFallback = connection.node.backend == Backend.HerdrCore &&
         confirmedPaneRoute(probe, checkedPane) && draft.attachments.any { it.kind == AttachmentKind.IMAGE }
     val sendGate = if (coreImageFallback) ComposerCheck.Gate(false, "core_image_needs_ingress") else
-        composerSendGate(reading, probe, if (reading) check?.chatSend else check?.send, checkedPane)
+        composerSendGate(reading, probe, if (reading) check?.chatSend else check?.send, checkedPane,
+            endpointExpected = draft.instance != null && agentNamed(draft.agent, Harness.endpointAgents))
     val precheck = sendGate?.takeIf { !it.ok && holdsDraft && binding == Binding.Bound && pending == null && !steer.active }?.reason
     val precheckHold = remember(key) { PrecheckHold(PRECHECK_SETTLE_MS) }
     // Re-reads the hold once a code may have settled, with no new frame.
@@ -424,10 +425,14 @@ internal fun Editor(
     }
     // The one gate both buttons, the + menu and the larger editor share.
     val busy = controller.draftBusy
+    // A Chat send already out of the editor (its bubble holds it) leaves the field the user's: typing
+    // goes on and the keyboard stays, and a Send meanwhile goes right after it (ComposerController.flight).
+    val detached = controller.detached
+    val fieldHeld = busy && !detached
     // The field locks while a delivery runs; unlocking a focused field shows the keyboard again.
     // A Send with the keyboard down drops focus first, so the keyboard stays down once it settles.
     val focusManager = LocalFocusManager.current
-    LaunchedEffect(busy) { if (busy && !imeVisible) focusManager.clearFocus() }
+    LaunchedEffect(fieldHeld) { if (fieldHeld && !imeVisible) focusManager.clearFocus() }
     // Files hold the draft back until each is uploaded for this very target.
     val attachReady = attachState == AttachmentsState.None || attachState == AttachmentsState.Ready
     // Why Insert is off, named in the + menu; the desktop is never moved for it (TC-RCPT-4).
@@ -447,7 +452,7 @@ internal fun Editor(
     val insertEnabled = insertBlocked == null
     val endpoint = endpointRoute(reading, draft.instance, submit = true, checkedPane = checkedPane)
     val gates = slotGates(
-        free = !busy && draft.mayDeliver(binding) && attachReady && !mismatched,
+        free = (!busy && draft.mayDeliver(binding) || detached && binding == Binding.Bound && holdsDraft) && attachReady && !mismatched,
         sendGate = sendGate,
         check = check,
         paneWorking = paneWorking,
@@ -825,7 +830,7 @@ internal fun Editor(
         toPane = if (mismatched) key.pane else viewed,
         sendHint = slotHint,
         agentStatus = check?.status,
-        readOnly = busy || !sessionReady,
+        readOnly = fieldHeld || !sessionReady,
         fieldCanFocus = sessionReady,
         menu = menu,
         // Chat talks to the agent: the terminal-only keys stay in Terminal.
@@ -857,7 +862,7 @@ internal fun Editor(
         onFieldFocus = onFieldFocus,
         // In flight the draft is sending, not locked (QA HB2-w); held once it stays unconfirmed.
         locked = draft.unsettled && !waiting,
-        inFlight = waiting,
+        inFlight = waiting && !detached,
         namesPane = !reading,
         // While Chat's agent works, the empty slot is its Stop; typing turns it back into Send or Steer.
         onStop = outbox?.takeIf { reading }?.of(key.pane)?.workingFooter?.takeIf { !it.stopping }?.onStop,
@@ -971,7 +976,7 @@ internal fun Editor(
             toHost = toHost,
             toPane = if (mismatched) key.pane else viewed,
             sendHint = slotHint,
-            readOnly = busy || !sessionReady,
+            readOnly = fieldHeld || !sessionReady,
             fieldCanFocus = sessionReady,
             sendEnabled = slotEnabled,
             face = face,
@@ -982,7 +987,7 @@ internal fun Editor(
             onFieldFocus = onFieldFocus,
             onDismiss = { editorOpen = false },
             locked = draft.unsettled && !waiting,
-            inFlight = waiting,
+            inFlight = waiting && !detached,
             notice = notice,
             chips = chips,
         )

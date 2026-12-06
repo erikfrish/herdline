@@ -2,11 +2,14 @@
 
 argv: flavor (opencode | kilo), op (send | state | status | withdraw |
 promote | dialogs | submit | abort | children | models | set_model |
-set_thinking | context), session id, payload JSON, and `media`
-for an OpenCode send with staged files: then opencode_media.py is part of
-this script and {records, target} come on fd 3; prepare() turns them into
-the prompt's files or a MediaRefusal ('media\t<code>') before anything is
-sent. Prints one line: a word, or a word, a tab and a JSON payload. Kilo
+set_thinking | context), session id, payload JSON (`-`: the payload is the
+first line of fd 3, so a long message never rides in the command line,
+which Linux caps at 128 KiB an argument), and `media` for an OpenCode send
+with staged files: then opencode_media.py is part of this script and
+{records, target} come on fd 3 (after the payload line); prepare() turns
+them into the prompt's files or a MediaRefusal ('media\t<code>') before
+anything is sent. Prints one line: a word, or a word, a tab and a JSON
+payload. Kilo
 takes only dialogs, submit, abort and the four model ops; the rest are
 OpenCode's own inbox (Kilo's send is kilo_ctl.py).
 
@@ -97,6 +100,9 @@ flavor, op, session, payload = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4
 # prepended to this script by the native caller.
 MEDIA = sys.argv[5:] == ['media']
 LIMIT = 65536
+GIVEN = os.fdopen(3, 'rb') if payload == '-' else None
+if GIVEN is not None:
+    payload = GIVEN.readline().decode('utf-8')
 # Five full requests stay well inside the 64 KiB reply the host reads.
 MAX_DIALOGS = 5
 MAX_DETAIL = 4000
@@ -947,8 +953,8 @@ def main():
                 # The staged records and their target, on the command's own
                 # stdin (fd 3): read, checked and encoded here, in the
                 # process that sends them.
-                with os.fdopen(3, 'rb') as handle:
-                    raw = handle.read(LIMIT + 1)
+                given_input = GIVEN or os.fdopen(3, 'rb')
+                raw = given_input.read(LIMIT + 1)
                 if len(raw) > LIMIT:
                     return 'local'
                 given = json.loads(raw)

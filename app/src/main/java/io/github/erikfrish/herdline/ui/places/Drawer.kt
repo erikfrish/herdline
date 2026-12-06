@@ -136,7 +136,7 @@ fun DrawerContent(
     var folds by remember { mutableStateOf(DrawerFolds()) }
     val idle = remember(nodes, places) {
         val attached = places.hosts.mapTo(HashSet()) { it.nodeId }
-        nodes.filter { it.id !in attached }.sortedBy { it.title.lowercase() }.map { idleHost(it, it.title) }
+        nodes.filter { it.id !in attached }.map { idleHost(it, it.title) }
     }
     val settings by app.settings.settings.collectAsState()
     val view = settings.drawerView()
@@ -157,7 +157,7 @@ fun DrawerContent(
     val changed = changedSince(onScreen, fresh)
     val ranks = remember(onScreen) { onScreen.ranks() }
     val hiddenTabs = remember(places, view, own) { places.hiddenTabs(view, own) }
-    val rows = remember(places, idle, here, folds, query, view, ranks, own) { drawerRows(places, idle, here, folds, query, view, ranks, own) }
+    val rows = remember(places, idle, here, folds, query, view, ranks, own, nodes) { drawerRows(places, idle, here, folds, query, view, ranks, own, nodes) }
     val questions = rememberQuestions(app, places.leaves)
     val state = rememberLazyListState()
     LaunchedEffect(openSeq) {

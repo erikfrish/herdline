@@ -15,8 +15,8 @@ internal interface NativeLink {
 
     fun key(session: Long, pane: String?, keyCode: Int, metaState: Int, unicode: Int, repeat: Boolean): Boolean
     fun chord(session: Long, pane: String?, codepoint: Int, metaState: Int)
-    fun text(session: Long, pane: String?, text: String)
-    fun paste(session: Long, pane: String?, text: String)
+    fun text(session: Long, pane: String?, text: String): Boolean
+    fun paste(session: Long, pane: String?, text: String): Boolean
     fun touch(session: Long, pane: String, kind: Int, column: Int, row: Int, lines: Int)
     fun resize(session: Long, cols: Int, rows: Int, cellWidth: Int, cellHeight: Int)
     fun setVisible(session: Long, visible: Boolean)

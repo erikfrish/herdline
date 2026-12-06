@@ -323,6 +323,9 @@ pub fn build(input: &Input<'_>, revision: u64) -> View {
                     .or_else(|| pane_info.and_then(|info| info.cwd.clone()))
                     .or_else(|| block.cwd.clone())
                     .filter(|cwd| !cwd.is_empty());
+                // A native omp draws nothing on the grid: like herdr-core's
+                // mod panel, it says so where Chat does not read it.
+                let panel = exited.is_none() && process.is_some_and(native);
                 view.panes.push(Pane {
                     id: id.to_owned(),
                     workspace: space.to_owned(),
@@ -330,15 +333,15 @@ pub fn build(input: &Input<'_>, revision: u64) -> View {
                     label,
                     cwd,
                     focused,
-                    kind: if exited.is_none() && process.is_some_and(native) {
-                        "mod"
-                    } else {
-                        "terminal"
-                    },
+                    kind: if panel { "mod" } else { "terminal" },
                     chat: (!chat.contains(id)).then_some(CHAT_OFF),
                     chat_pending: false,
-                    unsupported: exited.map(|_| "terminal_finished"),
-                    interactive: exited.is_none(),
+                    unsupported: if panel {
+                        Some("mod_panel")
+                    } else {
+                        exited.map(|_| "terminal_finished")
+                    },
+                    interactive: exited.is_none() && !panel,
                     tern: Extra {
                         program,
                         exited,

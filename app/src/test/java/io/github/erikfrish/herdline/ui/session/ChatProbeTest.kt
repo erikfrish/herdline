@@ -84,6 +84,31 @@ class ChatProbeTest {
     }
 
     @Test
+    fun `a native omp on Tern says why in Terminal and is read in Chat whenever Chat can read it`() {
+        // What tern/view.rs publishes for an omp drawing its UI as Tern surfaces.
+        fun tern(chat: String?) = ShellView.parse(
+            """
+            {"revision":1,"boot":"b1","focused_pane":"$PANE","workspaces":[],"tabs":[],
+             "agents":[{"pane":"$PANE","workspace":"w","tab":"t","name":null,"agent":"omp","title":null,"status":"idle","focused":true}],
+             "panes":[{"id":"$PANE","workspace":"w","tab":"t","label":null,"cwd":null,"focused":true,
+                       "kind":"mod","chat":${chat?.let { "\"$it\"" } ?: "null"},"unsupported":"mod_panel","interactive":false}]}
+            """.trimIndent(),
+        )
+        val unread = tern(ReasonCode.IDENTITY_UNKNOWN)
+        val pane = unread.panes.single()
+        assertFalse(pane.takesInput)
+        // Chat cannot read it: Terminal is the view, and it shows the card instead of a blank grid.
+        assertFalse(chatOnly(unread, PANE))
+        assertEquals(ReasonCode.MOD_PANEL, unsupportedShown(pane, chatMode = false))
+        assertEquals(R.string.hc_mod_panel_title, unsupportedTitle(ReasonCode.MOD_PANEL))
+        assertEquals(R.string.hc_reason_mod_panel, coreReasonRes(ReasonCode.MOD_PANEL))
+        // Chat reads it: Chat only, and the reason against the terminal is not shown there.
+        val read = tern(null)
+        assertTrue(chatOnly(read, PANE))
+        assertNull(unsupportedShown(read.panes.single(), chatMode = true))
+    }
+
+    @Test
     fun `detached keeps the last confirmed page until a tap identifies anew`() = runBlocking {
         val kept = ChatKept()
         val first = probed("/s/one.jsonl")

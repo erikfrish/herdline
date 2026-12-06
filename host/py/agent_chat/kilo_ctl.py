@@ -1,9 +1,10 @@
 """One call to the already-running local Kilo server, v1 routes only.
 
-argv: op (send | status | state | withdraw | children), session id, payload JSON,
-and `media` for a send with staged files: then opencode_media.py is part
-of this script and {records, target} come on fd 3, as opencode_ctl.py
-takes them. Prints one line: a word, or a word, a tab and a JSON payload.
+argv: op (send | status | state | withdraw | children), session id, payload JSON
+(`-`: the first line of fd 3, as opencode_ctl.py takes it), and `media` for a
+send with staged files: then opencode_media.py is part of this script and
+{records, target} come on fd 3 after it, as opencode_ctl.py takes them.
+Prints one line: a word, or a word, a tab and a JSON payload.
 Kilo's Stop, permissions and questions stay in opencode_ctl.py.
 
 Discovery is opencode_ctl.py's Kilo rule, and no process environment is
@@ -69,6 +70,9 @@ import urllib.request
 op, session, payload = sys.argv[1], sys.argv[2], sys.argv[3]
 MEDIA = sys.argv[4:] == ['media']
 LIMIT = 65536
+GIVEN = os.fdopen(3, 'rb') if payload == '-' else None
+if GIVEN is not None:
+    payload = GIVEN.readline().decode('utf-8')
 MAX_CHILDREN = 50
 # Kilo v7.8.27 pins no cap on a data: file part it is sent: a raster is
 # resized by Image.normalize (image/image.ts:172-215), text/plain is decoded
@@ -343,8 +347,8 @@ def main():
                 # The staged records and their target, on the command's own
                 # stdin (fd 3): read, checked and encoded here, in the
                 # process that sends them.
-                with os.fdopen(3, 'rb') as handle:
-                    raw = handle.read(LIMIT + 1)
+                given_input = GIVEN or os.fdopen(3, 'rb')
+                raw = given_input.read(LIMIT + 1)
                 if len(raw) > LIMIT:
                     return 'local'
                 given = json.loads(raw)

@@ -2,6 +2,7 @@
 package io.github.erikfrish.herdline.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
@@ -17,9 +18,13 @@ sealed interface RouteProblem {
 /**
  * Saved nodes and the host keys the user trusted, in app-private preferences.
  * Saved passwords are secrets and live encrypted in the [Keychain] instead.
+ *
+ * [nodes] is in the order the user arranged the hosts in; every list of hosts follows it (see [inNodeOrder]).
+ * A new node goes to the end.
  */
-class NodeStore(context: Context) {
-    private val prefs = context.getSharedPreferences("nodes", Context.MODE_PRIVATE)
+class NodeStore internal constructor(private val prefs: SharedPreferences) {
+    constructor(context: Context) : this(context.getSharedPreferences("nodes", Context.MODE_PRIVATE))
+
     private val _nodes = MutableStateFlow(load())
     val nodes: StateFlow<List<Node>> = _nodes
     private val _known = MutableStateFlow(loadKnown())
@@ -27,13 +32,22 @@ class NodeStore(context: Context) {
 
     private fun load(): List<Node> {
         val array = runCatching { JSONArray(prefs.getString("nodes", "[]")) }.getOrNull() ?: return emptyList()
-        return List(array.length()) { Node.fromJson(array.getJSONObject(it)) }
+        val nodes = List(array.length()) { Node.fromJson(array.getJSONObject(it)) }
+        if (prefs.getBoolean(ORDERED, false)) return nodes
+        // Before the order was the user's, the Hosts screen showed the last used first: that becomes the saved order.
+        val visible = nodes.sortedWith(compareByDescending<Node> { it.lastUsed }.thenBy { it.title.lowercase() })
+        write(visible)
+        return visible
+    }
+
+    private fun write(nodes: List<Node>) {
+        val array = JSONArray()
+        nodes.forEach { array.put(it.toJson()) }
+        prefs.edit().putString("nodes", array.toString()).putBoolean(ORDERED, true).apply()
     }
 
     private fun save(nodes: List<Node>) {
-        val array = JSONArray()
-        nodes.forEach { array.put(it.toJson()) }
-        prefs.edit().putString("nodes", array.toString()).apply()
+        write(nodes)
         _nodes.value = nodes
     }
 
@@ -55,6 +69,18 @@ class NodeStore(context: Context) {
     /** Removes the node; nodes that jumped through it now connect directly. */
     fun delete(node: Node) {
         save(_nodes.value.filterNot { it.id == node.id }.map { if (it.jumpId == node.id) it.copy(jumpId = null) else it })
+    }
+
+    /**
+     * Puts the nodes of [ids] in that order, in the places they hold now; every other node stays where it is.
+     * [ids] is what one list showed (a group, a search), so moving within it never moves a node it did not show.
+     */
+    fun reorder(ids: List<String>) {
+        val wanted = ids.toSet()
+        val byId = _nodes.value.associateBy { it.id }
+        val next = ids.mapNotNull { byId[it] }.iterator()
+        val nodes = _nodes.value.map { if (it.id in wanted && next.hasNext()) next.next() else it }
+        if (nodes != _nodes.value) save(nodes)
     }
 
     fun touch(node: Node) {
@@ -98,6 +124,17 @@ class NodeStore(context: Context) {
     fun trust(hostKeyName: String, fingerprint: String) = saveKnown(_known.value + (hostKeyName to fingerprint))
 
     fun forget(hostKeyName: String) = saveKnown(_known.value - hostKeyName)
+
+    private companion object {
+        /** Set once [nodes] holds the user's order (see [load]). */
+        const val ORDERED = "ordered"
+    }
 }
 
 class RouteException(val problem: RouteProblem) : Exception(problem.toString())
+
+/** This list in the order [nodes] are saved in; an item whose node is not saved goes last, in its own order. */
+fun <T> List<T>.inNodeOrder(nodes: List<Node>, id: (T) -> String): List<T> {
+    val rank = HashMap<String, Int>(nodes.size).apply { nodes.forEachIndexed { i, node -> put(node.id, i) } }
+    return sortedBy { rank[id(it)] ?: Int.MAX_VALUE }
+}

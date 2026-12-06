@@ -103,6 +103,13 @@ internal fun chatOnly(view: ShellView?, pane: String): Boolean =
     view?.panes?.firstOrNull { it.id == pane }?.kind == io.github.erikfrish.herdline.core.PaneKind.Mod && chatReadable(view, pane)
 
 /**
+ * Why the shown pane has no terminal, as the card over Terminal says it ([Pane.unsupported]); null in Chat,
+ * which reads the session whatever the terminal is, and for a live terminal.
+ */
+internal fun unsupportedShown(record: io.github.erikfrish.herdline.core.Pane?, chatMode: Boolean): String? =
+    record?.unsupported.takeIf { !chatMode }
+
+/**
  * Over a herdr-core pane that has no running terminal ([Pane.unsupported]):
  * why, in place of a blank screen, and never an offer to type. It covers the
  * terminal, takes its taps, and changes no grid. A lost or ended terminal
@@ -135,7 +142,7 @@ internal fun BoxScope.UnsupportedPaneCard(reason: String, accent: Color, @String
 }
 
 @StringRes
-private fun unsupportedTitle(reason: String): Int = when (reason) {
+internal fun unsupportedTitle(reason: String): Int = when (reason) {
     ReasonCode.MOD_PANEL -> R.string.hc_mod_panel_title
     ReasonCode.TERMINAL_FINISHED -> R.string.hc_terminal_finished_title
     ReasonCode.TERMINAL_STARTING -> R.string.hc_terminal_starting_title

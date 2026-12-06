@@ -4,6 +4,7 @@ import io.github.erikfrish.herdline.data.DrawerLayout
 import io.github.erikfrish.herdline.data.DrawerOrder
 import io.github.erikfrish.herdline.data.DrawerView
 import io.github.erikfrish.herdline.data.Node
+import io.github.erikfrish.herdline.data.inNodeOrder
 
 /** The pane on screen: host and pane id. */
 data class Here(val nodeId: String, val paneId: String)
@@ -115,7 +116,8 @@ fun Here?.holds(host: PlaceHost, tab: PlaceTab): Boolean =
  * something is asking), then each host as a group; the host header only with more than one host, attached or saved
  * ([idle] are the saved hosts with no connection). Folded hosts and workspaces list nothing under them. [view] picks the
  * layout and which tabs show, for every host but those with their [own] view; under Last activity [ranks] is the held
- * order of the tabs (see [heldOrder]).
+ * order of the tabs (see [heldOrder]). Hosts, attached or not, follow the user's saved [order] of the nodes; with no
+ * order the attached ones come first.
  */
 fun drawerRows(
     model: PlacesModel,
@@ -126,6 +128,7 @@ fun drawerRows(
     view: DrawerView = DrawerView(),
     ranks: Map<String, Int> = emptyMap(),
     own: Map<String, DrawerView> = emptyMap(),
+    order: List<Node> = emptyList(),
 ): List<DrawerRow> {
     if (query.isNotBlank()) {
         val found = model.leaves.jump(query)
@@ -195,8 +198,8 @@ fun drawerRows(
             }
             if (!many && attached && !host.offline) add(DrawerRow.NewWorkspace(host))
         }
-        model.hosts.forEach { group(it, true) }
-        idle.forEach { group(it, false) }
+        val hosts = model.hosts.map { it to true } + idle.map { it to false }
+        hosts.inNodeOrder(order) { it.first.nodeId }.forEach { (host, attached) -> group(host, attached) }
     }
 }
 

@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
@@ -31,10 +34,12 @@ class DrawerEdgeTest {
     private var travelled = 0f
     private var ends = mutableListOf<Float>()
 
+    private var top by mutableStateOf(64.dp)
+
     private fun host() = compose.setContent {
         Box(
             Modifier.size(360.dp, 640.dp).testTag("screen").drawerEdge(
-                active = { true }, edge = 24.dp, band = 24.dp, top = 64.dp,
+                active = { true }, edge = 24.dp, band = 24.dp, top = top,
                 onStart = { starts++ }, onDrag = { travelled += it }, onEnd = { ends += it },
             ),
         ) {
@@ -79,5 +84,20 @@ class DrawerEdgeTest {
             }
         }
         compose.runOnIdle { assertEquals(0, starts) }
+    }
+
+    @Test fun aDragWhoseDetectorIsReplacedMidwayStillEnds() {
+        host()
+        compose.onNodeWithTag("screen").performTouchInput {
+            val from = Offset(36.dp.toPx(), 584.dp.toPx())
+            down(from)
+            for (step in 1..6) moveTo(from + Offset(step * 12.dp.toPx(), 0f))
+        }
+        compose.runOnIdle { assertEquals(1, starts) }
+        // A rotation or an inset change moves the band while the finger is still down.
+        compose.runOnIdle { top = 80.dp }
+        compose.runOnIdle { assertEquals(listOf(0f), ends.toList()) }
+        compose.onNodeWithTag("screen").performTouchInput { up() }
+        compose.runOnIdle { assertEquals(1, ends.size) }
     }
 }

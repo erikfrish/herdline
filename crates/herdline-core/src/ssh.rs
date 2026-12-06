@@ -35,9 +35,15 @@ use std::{
 const SETUP_TIMEOUT: Duration = Duration::from_secs(30);
 const POLL: Duration = Duration::from_millis(100);
 /// Uploads that hold a channel at once. OpenSSH allows 10 sessions per
-/// connection (`MaxSessions`); with the bridge's own channel and a command's,
-/// a 10-file batch opened together would pass it and have channels refused.
+/// connection (`MaxSessions`); with the bridge's own channel and the
+/// commands', a 10-file batch opened together would pass it and have channels
+/// refused.
 const UPLOADS_AT_ONCE: usize = 4;
+/// Commands that run at once, each on its own channel, so a slow one (a
+/// transcript read) never holds Stop's key or a dialog answer behind it.
+/// The bridge, the uploads and these stay inside `MaxSessions` with room for
+/// a relay.
+const COMMANDS_AT_ONCE: usize = 3;
 
 /// One SSH server on the way to Herdr: a jump host, or the host itself.
 #[derive(Debug)]
@@ -118,8 +124,9 @@ struct Job {
 const UPLOAD_QUEUE: usize = 4;
 
 impl Exec {
-    /// Blocks for at most `timeout` after the channel opens: call it from a
-    /// background thread, never from async code.
+    /// Blocks for at most `timeout` after the channel opens, plus the wait
+    /// for a free command slot: call it from a background thread, never from
+    /// async code. A command still running at `timeout` is stopped on the host.
     pub fn run(&self, command: String, timeout: Duration, limit: usize) -> Result<Output> {
         let (reply, outcome) = tokio::sync::oneshot::channel();
         self.jobs
@@ -506,19 +513,47 @@ pub fn run(route: Route, command: &str, timeout: Duration, limit: usize) -> Resu
             tokio::time::timeout(SETUP_TIMEOUT, start(route, command.to_owned()))
                 .await
                 .map_err(|_| Error::Timeout)??;
-        let collected = tokio::time::timeout(timeout, collect(channel, limit)).await;
+        let collected = collect(channel, timeout, limit).await;
         for handle in handles.iter().rev() {
             let _ = handle.disconnect(Disconnect::ByApplication, "", "en").await;
         }
-        collected.map_err(|_| Error::CommandTimeout)
+        collected
     })
 }
 
-async fn collect(channel: russh::Channel<client::Msg>, limit: usize) -> Output {
-    drain(channel.split().0, limit).await
+/// Drains `channel` for at most `timeout`. A command still running then is
+/// sent `TERM` (OpenSSH signals its whole process group) and its channel is
+/// closed, so the host frees its session slot: dropping the halves sends
+/// nothing, and an open slot outlives the phone's interest in it.
+async fn collect(
+    channel: russh::Channel<client::Msg>,
+    timeout: Duration,
+    limit: usize,
+) -> Result<Output> {
+    let (mut read, write) = channel.split();
+    match tokio::time::timeout(timeout, drain(&mut read, limit)).await {
+        Ok(output) => Ok(output),
+        Err(_) => {
+            stop(&write).await;
+            Err(Error::CommandTimeout)
+        }
+    }
 }
 
-async fn drain(mut channel: russh::ChannelReadHalf, limit: usize) -> Output {
+/// How long [`stop`] leaves the session to send what it queued. russh
+/// carries a channel's messages and a session's (`disconnect`) on separate
+/// queues, so a disconnect sent at once could reach the host first, and the
+/// host's close reply is never surfaced to wait on.
+const STOP_FLUSH: Duration = Duration::from_millis(100);
+
+/// Ends a channel the phone gave up on: its command and the channel itself.
+async fn stop(write: &russh::ChannelWriteHalf<client::Msg>) {
+    let _ = write.signal(russh::Sig::TERM).await;
+    let _ = write.close().await;
+    tokio::time::sleep(STOP_FLUSH).await;
+}
+
+async fn drain(channel: &mut russh::ChannelReadHalf, limit: usize) -> Output {
     let mut tail = Vec::new();
     let mut exit_status = None;
     while let Some(message) = channel.wait().await {
@@ -559,18 +594,32 @@ async fn run_bridge(
     };
     let pumped = async {
         theirs.set_nonblocking(true)?;
-        let mut theirs = tokio::net::UnixStream::from_std(theirs)?;
-        let mut channel = channel.into_stream();
+        let (mut from_local, mut to_local) = tokio::net::UnixStream::from_std(theirs)?.into_split();
+        let (mut read, write) = channel.split();
         let _ = ready.send(Ok(()));
-        // Ends when either side closes: the worker dropping its end on
-        // disconnect, or the remote bridge exiting.
-        tokio::io::copy_bidirectional(&mut channel, &mut theirs).await
+        // Ends when either side ends: the worker dropping its end on
+        // disconnect, or the remote command exiting. Not both: a command that
+        // never reads stdin (`tern events`) would outlive the phone's end
+        // until its next line, keeping this thread and every hop up.
+        let mut to_remote = write.make_writer();
+        let (local_ended, outcome) = {
+            let mut from_remote = read.make_reader();
+            tokio::select! {
+                sent = tokio::io::copy(&mut from_local, &mut to_remote) => (true, sent),
+                got = tokio::io::copy(&mut from_remote, &mut to_local) => (false, got),
+            }
+        };
+        if local_ended {
+            stop(&write).await;
+        }
+        outcome.map(drop)
     };
     let handles = Arc::new(handles);
     let uploads = Arc::new(tokio::sync::Semaphore::new(UPLOADS_AT_ONCE));
-    // One command at a time; an upload runs beside them, so a long one
-    // never delays a check. A job still queued when the pump ends is
-    // dropped, which its caller sees as a closed connection.
+    let commands = Arc::new(tokio::sync::Semaphore::new(COMMANDS_AT_ONCE));
+    // Every job runs in its own task, so none waits for another's host
+    // command beyond the slots above. A job still queued when the pump ends
+    // is dropped, which its caller sees as a closed connection.
     let jobs = async {
         while let Some(job) = queue.recv().await {
             let Some(last) = handles.len().checked_sub(1) else {
@@ -602,8 +651,21 @@ async fn run_bridge(
                     });
                 }
                 None => {
-                    let outcome = exec(&handles[last], job.command, job.timeout, job.limit).await;
-                    let _ = job.reply.send(outcome);
+                    let handles = handles.clone();
+                    let commands = commands.clone();
+                    tokio::spawn(async move {
+                        let outcome =
+                            match tokio::time::timeout(SETUP_TIMEOUT, commands.acquire_owned())
+                                .await
+                            {
+                                Ok(Ok(_turn)) => {
+                                    exec(&handles[last], job.command, job.timeout, job.limit).await
+                                }
+                                Ok(Err(_)) => Err(Error::SshClosed),
+                                Err(_) => Err(Error::CommandTimeout),
+                            };
+                        let _ = job.reply.send(outcome);
+                    });
                 }
             }
         }
@@ -679,23 +741,25 @@ async fn exec(
     timeout: Duration,
     limit: usize,
 ) -> Result<Output> {
-    // The one job worker waits on this: a channel the host never opens must
-    // not hold every later command (Stop's key among them) behind it.
-    let channel = tokio::time::timeout(SETUP_TIMEOUT, async {
+    collect(open_exec(session, command).await?, timeout, limit).await
+}
+
+/// A session channel running `command`. A host that never opens one must not
+/// hold the command slot (and its caller) longer than [`SETUP_TIMEOUT`].
+async fn open_exec(session: &Session, command: String) -> Result<russh::Channel<client::Msg>> {
+    tokio::time::timeout(SETUP_TIMEOUT, async {
         let channel = session.channel_open_session().await?;
         channel.exec(true, command).await?;
         Ok::<_, Error>(channel)
     })
     .await
-    .map_err(|_| Error::CommandTimeout)??;
-    tokio::time::timeout(timeout, collect(channel, limit))
-        .await
-        .map_err(|_| Error::CommandTimeout)
+    .map_err(|_| Error::CommandTimeout)?
 }
 
 /// Run `command`, feeding it `input` until that closes, then collect its
 /// output. Each wait, for a chunk, for the host to take one, or for the
-/// output, may last `idle`.
+/// output, may last `idle`. On any failure the command is stopped and its
+/// channel closed, as [`collect`] does.
 async fn upload(
     session: &Session,
     command: String,
@@ -703,10 +767,28 @@ async fn upload(
     idle: Duration,
     limit: usize,
 ) -> Result<Output> {
-    let channel = session.channel_open_session().await?;
-    channel.exec(true, command).await?;
-    let (read, write) = channel.split();
-    let output = tokio::spawn(drain(read, limit));
+    let (mut read, write) = open_exec(session, command).await?.split();
+    let mut output = tokio::spawn(async move { drain(&mut read, limit).await });
+    let outcome = match feed(&write, &mut input, idle).await {
+        Ok(()) => tokio::time::timeout(idle, &mut output)
+            .await
+            .map_err(|_| Error::CommandTimeout)
+            .and_then(|joined| joined.map_err(|_| Error::SshClosed)),
+        Err(error) => Err(error),
+    };
+    if outcome.is_err() {
+        output.abort();
+        stop(&write).await;
+    }
+    outcome
+}
+
+/// Writes `input` to the command's stdin until it closes, then sends EOF.
+async fn feed(
+    write: &russh::ChannelWriteHalf<client::Msg>,
+    input: &mut tokio::sync::mpsc::Receiver<Vec<u8>>,
+    idle: Duration,
+) -> Result<()> {
     loop {
         let chunk = tokio::time::timeout(idle, input.recv())
             .await
@@ -717,10 +799,7 @@ async fn upload(
             .map_err(|_| Error::CommandTimeout)??;
     }
     write.eof().await?;
-    tokio::time::timeout(idle, output)
-        .await
-        .map_err(|_| Error::CommandTimeout)?
-        .map_err(|_| Error::SshClosed)
+    Ok(())
 }
 
 type Session = Handle<Verifier>;

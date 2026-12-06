@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import kotlin.coroutines.CoroutineContext
 
 /**
  * Which hosts are attached: connects, reconnects (on its own after a loss),
@@ -192,26 +193,8 @@ class ConnectionManager(
      * Install or update Herdr on [node]'s host, only because the user asked,
      * then reconnect. The node's connection shows the progress and any failure.
      */
-    fun setupHerdr(node: Node, passwords: Map<String, String>, dark: Boolean, remember: Boolean = false) {
-        val connection = _connections.value[node.id] ?: return
-        val current = nodes.get(node.id) ?: node
-        connection.settingUp()
-        scope.launch(Dispatchers.IO) {
-            val document = routeDocument(current, passwords, dark, remember).getOrElse {
-                return@launch connection.setupFailed(HerdrSetup(null, it.message.orEmpty()))
-            }
-            val setup = try {
-                HerdrSetup.parse(Native.setupHerdr(document))
-            } catch (e: IOException) {
-                HerdrSetup(null, e.message.orEmpty())
-            }
-            if (!setup.succeeded) return@launch connection.setupFailed(setup)
-            withContext(Dispatchers.Main) {
-                // Leaving the screen meanwhile disconnects; then there is nothing to resume.
-                if (_connections.value[node.id] === connection) reconnect(current, passwords, dark, remember)
-            }
-        }
-    }
+    fun setupHerdr(node: Node, passwords: Map<String, String>, dark: Boolean, remember: Boolean = false) =
+        hostJob(node, passwords, dark, remember) { document -> Native.setupHerdr(document) }
 
     /**
      * Start [node]'s server on its host (herdr-core's core or Tern's daemon),
@@ -219,27 +202,27 @@ class ConnectionManager(
      * shows the progress and any failure, as setting Herdr up does.
      */
     fun startServer(node: Node, passwords: Map<String, String>, dark: Boolean, remember: Boolean = false) {
-        val connection = _connections.value[node.id] ?: return
-        val current = nodes.get(node.id) ?: node
-        val server = when (current.backend) {
+        val server = when ((nodes.get(node.id) ?: node).backend) {
             Backend.Tern -> "tern"
             Backend.HerdrCore -> "herdr-core"
             else -> return
         }
+        hostJob(node, passwords, dark, remember) { document -> Native.startServer(document, server) }
+    }
+
+    private fun hostJob(node: Node, passwords: Map<String, String>, dark: Boolean, remember: Boolean, job: (String) -> String) {
+        val connection = _connections.value[node.id] ?: return
+        val current = nodes.get(node.id) ?: node
         connection.settingUp()
-        scope.launch(Dispatchers.IO) {
-            val document = routeDocument(current, passwords, dark, remember).getOrElse {
-                return@launch connection.setupFailed(HerdrSetup(null, it.message.orEmpty()))
-            }
-            val start = try {
-                HerdrSetup.parse(Native.startServer(document, server))
-            } catch (e: IOException) {
-                HerdrSetup(null, e.message.orEmpty())
-            }
-            if (!start.succeeded) return@launch connection.setupFailed(start)
-            withContext(Dispatchers.Main) {
-                if (_connections.value[node.id] === connection) reconnect(current, passwords, dark, remember)
-            }
+        scope.launch {
+            runHostJob(
+                connection, Dispatchers.IO,
+                document = { routeDocument(current, passwords, dark, remember) },
+                job = job,
+                // Leaving the screen meanwhile disconnects; then there is nothing to resume.
+                current = { _connections.value[node.id] === connection },
+                resume = { reconnect(current, passwords, dark, remember) },
+            )
         }
     }
 
@@ -296,4 +279,36 @@ class ConnectionManager(
      * (lab.7.3 J1).
      */
     private fun holdNotes() = notifications.hold(settings.settings.value.lockDetail)
+}
+
+/**
+ * One job the user asked for on the host (Herdr's setup, a server start)
+ * for [connection], which shows SettingUp meanwhile: [document] builds the
+ * route and [job] runs on it, both on [io]. A route that cannot be built or a
+ * job that fails ends in SetupFailed with its output; a success calls
+ * [resume] back on the caller's context, only while [current] says the
+ * connection is still the node's.
+ */
+internal suspend fun runHostJob(
+    connection: Connection,
+    io: CoroutineContext,
+    document: () -> Result<String>,
+    job: (String) -> String,
+    current: () -> Boolean,
+    resume: () -> Unit,
+) {
+    val outcome = withContext(io) {
+        document().fold(
+            onSuccess = { route ->
+                try {
+                    HerdrSetup.parse(job(route))
+                } catch (e: IOException) {
+                    HerdrSetup(null, e.message.orEmpty())
+                }
+            },
+            onFailure = { HerdrSetup(null, it.message.orEmpty()) },
+        )
+    }
+    if (!outcome.succeeded) return connection.setupFailed(outcome)
+    if (current()) resume()
 }

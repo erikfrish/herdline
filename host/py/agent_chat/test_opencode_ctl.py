@@ -395,14 +395,17 @@ class OpenCode(unittest.TestCase):
                 ('POST', '/api/session/ses_test/prompt'): (200, {'data': {'sessionID': 'ses_test', 'id': 'msg_test'}}),
             })
 
-            def send(records):
-                # The command's stdin carries the records; the script is fd 0.
+            def send(records, text='look'):
+                # The command's stdin carries the payload line, then the
+                # records; the script is fd 0.
                 script = Path(home) / 'ctl.py'
                 script.write_text(source)
-                body = json.dumps({'id': 'msg_test', 'text': 'look'})
+                body = json.dumps({'id': 'msg_test', 'text': text})
+                media = ' media' if records is not None else ''
+                given = body + '\n' + (json.dumps({'records': records, 'target': target}) if records is not None else '')
                 return subprocess.check_output(
-                    ['/bin/sh', '-c', '"$0" -B - opencode send ses_test "$1" media 3<&0 < "$2"', sys.executable, body, str(script)],
-                    input=json.dumps({'records': records, 'target': target}), env={'HOME': home, 'PATH': '/usr/bin:/bin', 'HERDLINE_PANE_ROOT': str(os.getppid())},
+                    ['/bin/sh', '-c', '"$0" -B - opencode send ses_test -%s 3<&0 < "$1"' % media, sys.executable, str(script)],
+                    input=given, env={'HOME': home, 'PATH': '/usr/bin:/bin', 'HERDLINE_PANE_ROOT': str(os.getppid())},
                     text=True, timeout=10).strip()
 
             try:
@@ -423,6 +426,12 @@ class OpenCode(unittest.TestCase):
                 # A record bound to another pane is never read.
                 self.assertEqual(send([{**record, 'pane': 'w1:p2'}]), 'media\tattachment_target')
                 self.assertNotIn('POST', [m for m, _, _, _ in service.seen])
+                # A message far past one command-line argument, all quotes
+                # and newlines, arrives whole.
+                service.seen.clear()
+                long_text = ("it's '$(x)'\n" * 20000)[:200000]
+                self.assertEqual(send(None, long_text), 'queued')
+                self.assertIn(json.dumps(long_text), json.dumps(service.seen[-1][2]))
             finally:
                 service.close()
 

@@ -737,6 +737,11 @@ def run(daemon, op, thread, rid, deliver, text_in, images, payload, home):
 def main():
     codex, op, thread, rid, deliver, text_in, images = sys.argv[1:8]
     payload = sys.argv[8] if len(sys.argv) > 8 else "{}"
+    if text_in == "-":
+        # The message comes on fd 3, never in the command line, which Linux
+        # caps at 128 KiB an argument.
+        with os.fdopen(3, "rb") as given:
+            text_in = given.read().decode("utf-8")
     home = os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")
     if not os.path.exists(os.path.join(home, "app-server-control", "app-server-control.sock")):
         out("nodaemon")

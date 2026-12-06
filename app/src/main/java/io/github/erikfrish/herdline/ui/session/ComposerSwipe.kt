@@ -76,14 +76,17 @@ internal fun barSwipeOutcome(dx: Float, velocity: Float, width: Float, hasPrevio
  * back. The drag locks to the horizontal only when it clearly is one (past touch slop and twice as far across as
  * down), so vertical drags, taps and long presses are untouched; a drag a child already consumed (text selection,
  * the field's cursor) is left alone, and so is a touch that starts inside the system gesture inset, which is the
- * system Back gesture's.
+ * system Back gesture's. A committed swipe waits off-screen until [current] (the shown tab's id) changes: names
+ * cannot tell two tabs of the same title apart.
  */
 internal fun Modifier.composerSwipe(
     enabled: Boolean,
+    current: String?,
     previous: String?,
     next: String?,
     onStep: (Int) -> Unit,
 ): Modifier = composed {
+    val currentNow by rememberUpdatedState(current)
     val enabledNow by rememberUpdatedState(enabled)
     val previousNow by rememberUpdatedState(previous)
     val nextNow by rememberUpdatedState(next)
@@ -133,11 +136,11 @@ internal fun Modifier.composerSwipe(
                                   // Out to the edge, the new tab's name filling the bar, and held there until the
                                   // tab has changed; a step that never lands springs back.
                                   val width = size.width.toFloat()
-                                  val before = previousNow to nextNow
+                                  val before = currentNow
                                   scope.launch {
                                     animate(drag, if (outcome == BarSwipe.Next) -width else width, animationSpec = tween(BAR_SWIPE_OUT_MS)) { v, _ -> drag = v }
                                     stepNow(if (outcome == BarSwipe.Next) 1 else -1)
-                                    if (changesWithin(BAR_SWIPE_HOLD_MS, before) { previousNow to nextNow }) drag = 0f
+                                    if (changesWithin(BAR_SWIPE_HOLD_MS, before) { currentNow }) drag = 0f
                                     else animate(drag, 0f, animationSpec = spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium)) { v, _ -> drag = v }
                                   }
                                 }

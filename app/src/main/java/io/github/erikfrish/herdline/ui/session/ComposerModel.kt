@@ -244,11 +244,24 @@ internal data class ComposerRefusal(val code: String, val link: Connection? = nu
  * null while the draft is frozen: while a delivery is [sending] or awaits
  * its answer, or its record is unsettled. A late IME commit after the tap
  * then changes nothing, so the attempted text stays exactly as it left.
+ * A [detached] delivery already took its text out of the editor (Chat's
+ * endpoint send, whose bubble holds it): the field is free meanwhile.
  * A change to the text, not a cursor move, takes in the Unlocked notice.
  */
-internal fun editedDraft(draft: Draft, sending: Boolean, text: String, start: Int, end: Int): Draft? =
-    if (sending || draft.unsettled) null
+internal fun editedDraft(draft: Draft, sending: Boolean, text: String, start: Int, end: Int, detached: Boolean = false): Draft? =
+    if (!detached && (sending || draft.unsettled)) null
     else draft.copy(text = text, selectionStart = start, selectionEnd = end).let { if (text != draft.text) acknowledged(it) else it }
+
+/**
+ * Whether [next], arriving [sinceClearMs] after a send emptied the field of
+ * [sent], is the keyboard committing the word it still held rather than the
+ * user typing: then the field stays empty. Only within [LATE_COMMIT_MS], and
+ * only for the sent text's own ending.
+ */
+internal fun lateCommit(sent: String, next: String, sinceClearMs: Long): Boolean =
+    sinceClearMs in 0..LATE_COMMIT_MS && next.isNotBlank() && sent.trimEnd().endsWith(next.trim())
+
+internal const val LATE_COMMIT_MS = 400L
 
 /**
  * The editor with [clip] put in place of its selection, the cursor after it;

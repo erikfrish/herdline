@@ -70,6 +70,38 @@ pub(super) struct Term {
     pub sent: (u16, u16),
 }
 
+impl Term {
+    /// One data frame of the terminal's stream: a first paint starts from a
+    /// blank screen, and an omp terminal's bytes pass its guard.
+    fn feed(&mut self, payload: &[u8], omp: bool) {
+        if first_paint(payload) {
+            self.vt.reset();
+            self.tracker.reset();
+            self.offset = 0;
+        }
+        if omp {
+            let mut bytes = Vec::new();
+            self.guard.filter(payload, &mut bytes);
+            self.vt.vt_write(&bytes);
+            self.tracker.feed(&bytes);
+        } else {
+            self.guard.reset();
+            self.vt.vt_write(payload);
+            self.tracker.feed(payload);
+        }
+    }
+}
+
+/// Whether `terminal` runs omp, by its hook's claim or its foreground.
+fn runs_omp(claims: &Claims, records: &HashMap<String, Value>, terminal: &str) -> bool {
+    claims
+        .current
+        .get(terminal)
+        .map(|(_, claim)| claim.identity.agent)
+        .or_else(|| records.get(terminal).and_then(restart::agent_in))
+        == Some(crate::agent::Agent::Omp)
+}
+
 /// One edit the phone makes, from the UI's request to its answer.
 #[derive(Debug, Clone)]
 pub(super) struct Flow {
@@ -575,16 +607,6 @@ impl Pump {
         self.stream(&terminal, frame)
     }
 
-    /// Whether `terminal` runs omp, by its hook's claim or its foreground.
-    fn runs_omp(&self, terminal: &str) -> bool {
-        self.claims
-            .current
-            .get(terminal)
-            .map(|(_, claim)| claim.identity.agent)
-            .or_else(|| self.records.get(terminal).and_then(restart::agent_in))
-            == Some(crate::agent::Agent::Omp)
-    }
-
     pub(super) fn credit(&self, channel: u32, len: usize) -> Result<()> {
         let len = u32::try_from(len).unwrap_or(u32::MAX);
         self.link.frame(channel, Kind::Credit, &len.to_le_bytes())
@@ -595,24 +617,9 @@ impl Pump {
         let channel = frame.channel;
         match frame.kind {
             Some(Kind::Data) => {
-                let omp = self.runs_omp(terminal);
+                let omp = runs_omp(&self.claims, &self.records, terminal);
                 if let Some(term) = self.terms.get_mut(terminal) {
-                    if first_paint(&frame.payload) {
-                        // A first paint: start over from a blank screen.
-                        term.vt.reset();
-                        term.tracker.reset();
-                        term.offset = 0;
-                    }
-                    if omp {
-                        let mut bytes = Vec::new();
-                        term.guard.filter(&frame.payload, &mut bytes);
-                        term.vt.vt_write(&bytes);
-                        term.tracker.feed(&bytes);
-                    } else {
-                        term.guard.reset();
-                        term.vt.vt_write(&frame.payload);
-                        term.tracker.feed(&frame.payload);
-                    }
+                    term.feed(&frame.payload, omp);
                     self.dirty_frame = true;
                 }
                 self.credit(channel, frame.payload.len())
@@ -1481,5 +1488,86 @@ mod first_paint_tests {
         assert!(!first_paint(b"hello\x18"));
         assert!(!first_paint(b"\x1b[1mbold\x18"));
         assert!(!first_paint(b"\x1b[H plain output"));
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod stream_tests {
+    use super::*;
+    use libghostty_vt::screen::Screen;
+
+    const LEAK: &[u8] = include_bytes!("omp_guard/attach-leak.raw");
+
+    fn term() -> Term {
+        Term {
+            vt: Terminal::new(Options {
+                cols: 80,
+                rows: 24,
+                max_scrollback: 100,
+            })
+            .unwrap(),
+            tracker: Tracker::default(),
+            guard: Guard::default(),
+            channel: Some(1),
+            observe: true,
+            ended: false,
+            offset: 0,
+            sent: (0, 0),
+        }
+    }
+
+    fn records(argv: &[&str]) -> HashMap<String, Value> {
+        HashMap::from([("t1".to_owned(), json!({"foreground": {"argv": argv}}))])
+    }
+
+    /// `payload` fed as the pump feeds a data frame of terminal `t1`.
+    fn feed(term: &mut Term, records: &HashMap<String, Value>, payload: &[u8]) {
+        term.feed(payload, runs_omp(&Claims::default(), records, "t1"));
+    }
+
+    fn text(term: &Term) -> String {
+        let frame = Reader::new().unwrap().read(&term.vt).unwrap();
+        frame.text((0, 0), (frame.cols - 1, frame.rows - 1))
+    }
+
+    #[test]
+    fn a_leaked_attach_is_repaired_only_for_an_omp_terminal() {
+        // An omp named only by its foreground, no hook claim.
+        let mut omp = term();
+        feed(&mut omp, &records(&["omp"]), LEAK);
+        assert_eq!(omp.vt.active_screen().unwrap(), Screen::Primary);
+        // A full-screen program's own modes are never filtered.
+        let mut vim = term();
+        feed(&mut vim, &records(&["vim", "notes"]), LEAK);
+        assert_eq!(vim.vt.active_screen().unwrap(), Screen::Alternate);
+    }
+
+    #[test]
+    fn a_terminal_that_stops_running_omp_is_not_filtered_any_more() {
+        let mut term = term();
+        feed(&mut term, &records(&["omp"]), b"\x1b[?7l");
+        // Inside an omp row a mode change is preview content...
+        feed(&mut term, &records(&["omp"]), b"\x1b[?1049h");
+        assert_eq!(term.vt.active_screen().unwrap(), Screen::Primary);
+        // ...but once a shell holds the terminal, the same span is its own.
+        feed(&mut term, &records(&["zsh"]), b"\x1b[?7l\x1b[?1049h\x1b[?7h");
+        assert_eq!(term.vt.active_screen().unwrap(), Screen::Alternate);
+    }
+
+    #[test]
+    fn a_first_paint_starts_from_a_blank_screen() {
+        let mut term = term();
+        let omp = records(&["omp"]);
+        feed(&mut term, &omp, b"old screen\r\n");
+        term.offset = 5;
+        feed(&mut term, &omp, b"\x1b]10;?\x1b\\\x18\x1b[Hnew");
+        let shown = text(&term);
+        assert!(shown.contains("new"), "{shown:?}");
+        assert!(!shown.contains("old"), "{shown:?}");
+        assert_eq!(term.offset, 0);
+        // Output that is not a first paint draws over what is there.
+        feed(&mut term, &omp, b" more");
+        assert!(text(&term).contains("new more"));
     }
 }

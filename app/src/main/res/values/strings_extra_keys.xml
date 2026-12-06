@@ -22,4 +22,6 @@
     <!-- The image key: picks a photo or file, uploads it to the host and types its path in the terminal. -->
     <string name="extra_key_spoken_image">Upload a photo or file</string>
     <string name="terminal_upload_progress">Uploading to the host…</string>
+    <!-- Typed text or a paste the host link did not take (busy, not ready, or the pane takes no input). -->
+    <string name="terminal_input_not_sent">Not sent: the terminal isn’t taking input right now.</string>
 </resources>

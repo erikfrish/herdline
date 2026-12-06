@@ -19,4 +19,5 @@
     <string name="extra_keys_main">常用按键</string>
     <string name="extra_key_spoken_image">上传照片或文件</string>
     <string name="terminal_upload_progress">正在上传到主机…</string>
+    <string name="terminal_input_not_sent">未发送：终端暂时不接受输入。</string>
 </resources>

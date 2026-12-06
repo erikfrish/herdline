@@ -34,6 +34,8 @@
     <string name="needs_input_named">%1$s 需要输入</string>
     <string name="more">更多选项</string>
     <string name="edit">编辑</string>
+    <string name="host_move_up">上移</string>
+    <string name="host_move_down">下移</string>
     <string name="delete">删除</string>
     <string name="duplicate">复制一份</string>
     <string name="save">保存</string>

@@ -470,7 +470,7 @@ fn codex_control_ops_reach_the_client_with_their_payload_and_a_queue_is_one_verb
         ("dialog_submit", "submit"),
         ("dialog_cancel", "cancel"),
     ] {
-        let step = codex_step(&request(op, json!({})), "", payload);
+        let step = codex_step(&request(op, json!({})), payload);
         assert!(
             step.contains(&format!(
                 "python3 - \"$codex\" {word} {} {} auto {} {} {} <<'HERDLINE_CODEX_CTL'",
@@ -485,7 +485,6 @@ fn codex_control_ops_reach_the_client_with_their_payload_and_a_queue_is_one_verb
     }
     let step = codex_step(
         &request("send", json!({"deliverAs": "queue", "text": "later"})),
-        "later",
         "{}",
     );
     assert!(step.contains(&format!(
@@ -509,18 +508,88 @@ fn the_codex_step_runs_the_daemon_client_with_quoted_arguments() {
         "deliverAs": "steer",
     }))
     .unwrap();
-    let step = codex_step(&request, &request.text, "{}");
+    let step = codex_step(&request, "{}");
     // The proxy only, never a server start or a second agent on the session.
     assert!(step.contains(r#"[codex, "app-server", "proxy"]"#));
     assert!(!step.contains("daemon start") && !step.contains("exec resume"));
+    // The message itself comes on stdin, never in the command line.
     assert!(step.contains(&format!(
-        r#"python3 - "$codex" send {} {} steer {} {} {} <<'HERDLINE_CODEX_CTL'"#,
+        r#"python3 - "$codex" send {} {} steer {} {} {} 3<&0 <<'HERDLINE_CODEX_CTL'"#,
         shell_quote(&codex().path),
         shell_quote(ID),
-        shell_quote("it's $(rm -rf ~)"),
+        shell_quote(STDIN),
         shell_quote("[]"),
         shell_quote("{}"),
     )));
+    assert!(!step.contains("rm -rf ~"));
+}
+
+#[test]
+fn a_login_shell_that_prints_before_the_gate_does_not_hide_its_word() {
+    assert_eq!(Some("accepted"), reply_line("Welcome!\n\naccepted\n"));
+    assert_eq!(
+        Some("dialogs\t[]"),
+        reply_line("nvm: using node 20\ndialogs\t[]\n")
+    );
+    assert_eq!(None, reply_line(" \n\n"));
+}
+
+/// A send of the longest, most quote-heavy message the composer admits
+/// reaches each engine's own script on the host, which reads it and answers
+/// in its own word: the text never rides in the one command-line argument
+/// Linux caps at 128 KiB, where it would fail before anything ran and read
+/// as `uncertain`. The host has no server or daemon, so nothing is sent.
+#[test]
+fn the_longest_quote_heavy_message_reaches_each_engines_script()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let home = tempfile::tempdir()?;
+    let bin = home.path().join(".local/bin");
+    std::fs::create_dir_all(&bin)?;
+    for (name, body) in [
+        (
+            "herdr",
+            "case \"$*\" in *process-info*) cat \"$HOME/proc.json\";; *) cat \"$HOME/pane.json\";; esac\necho",
+        ),
+        ("codex", "exit 1"),
+    ] {
+        let path = bin.join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n"))?;
+        std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
+    }
+    let exec = Exec::local(vec![
+        ("HOME".into(), home.path().display().to_string()),
+        ("PATH".into(), format!("{}:/usr/bin:/bin", bin.display())),
+    ]);
+    let text = "'".repeat(MAX_TEXT_BYTES);
+    for (instance, expected) in [
+        // No daemon: the send falls back to the pane, nothing sent.
+        (codex(), "absent"),
+        (opencode(), "needs_server"),
+        (
+            Identity {
+                agent: Agent::Kilo,
+                source: "herdr:kilo".to_owned(),
+                ..opencode()
+            },
+            "needs_server",
+        ),
+    ] {
+        let agent = instance.agent.name();
+        let pane = json!({"result": {"pane": {"agent": agent, "pane_id": "w1:p1", "terminal_id": "term_1",
+            "agent_session": {"agent": agent, "kind": "id", "source": instance.source, "value": instance.path}}}});
+        std::fs::write(home.path().join("pane.json"), pane.to_string())?;
+        let process = json!({"result": {"process_info": {"foreground_processes": [{"name": agent, "pid": 42}], "pane_id": "w1:p1", "shell_pid": 7}}});
+        std::fs::write(home.path().join("proc.json"), process.to_string())?;
+        let request: Request = serde_json::from_value(json!({
+            "op": "send", "node": "n", "session": "s", "boot": "b", "pane": "w1:p1",
+            "instance": instance, "id": ID, "text": text, "deliverAs": "steer",
+        }))?;
+        let answer: Value =
+            serde_json::from_str(&run(&exec, BackendSource::Herdr("lab"), request)?)?;
+        assert_ne!(answer["outcome"], "uncertain", "{agent}: {answer}");
+        assert!(answer.to_string().contains(expected), "{agent}: {answer}");
+    }
+    Ok(())
 }
 
 #[test]
@@ -779,8 +848,12 @@ fn claude_dialogs_come_from_the_hooks_sidecar_in_the_words_kotlin_reads() {
         (dialogs[1]["dialogId"].as_str(), dialogs[1]["kind"].as_str()),
         (Some(question), Some("form"))
     );
-    // Listing marks the phone attached, which is what lets the hook wait.
-    assert!(home.path().join(".herdline-chat/claude/attached").exists());
+    // Listing marks the phone attached to this pane, which is what lets its hook wait.
+    assert!(
+        home.path()
+            .join(".herdline-chat/claude/panes/w1_p1/attached")
+            .exists()
+    );
 
     // The answer lands once, as the hook reads it; a second one is `answered`.
     let word = claude_host(

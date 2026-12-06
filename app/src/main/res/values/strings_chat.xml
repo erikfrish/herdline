@@ -70,6 +70,12 @@
     </plurals>
     <string name="chat_reply_details">Show reply details</string>
     <string name="chat_message_actions">Message actions</string>
+    <!-- Under a message that just left the composer: on its way, taken by the agent, or refused (with Retry and Edit). -->
+    <string name="chat_outgoing_sending">Sending…</string>
+    <string name="chat_outgoing_sent">Sent</string>
+    <string name="chat_outgoing_failed">Not sent</string>
+    <string name="chat_outgoing_retry">Retry</string>
+    <string name="chat_outgoing_edit">Edit</string>
     <string name="chat_select_text">Select text</string>
     <string name="chat_select_done">Done selecting</string>
     <string name="chat_context_meter">%1$s · %2$s</string>

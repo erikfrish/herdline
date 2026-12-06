@@ -65,9 +65,11 @@ class Home:
         if attached:
             self.touch()
 
-    def touch(self):
-        open(os.path.join(self.base, 'attached'), 'a').close()
-        os.utime(os.path.join(self.base, 'attached'))
+    def touch(self, pane='w1_p1'):
+        folder = os.path.join(self.base, 'panes', pane)
+        os.makedirs(folder, exist_ok=True)
+        open(os.path.join(folder, 'attached'), 'a').close()
+        os.utime(os.path.join(folder, 'attached'))
 
     def folder(self):
         return os.path.join(self.base, 'panes', 'w1_p1')
@@ -85,17 +87,35 @@ class GuardTests(unittest.TestCase):
         home = Home(self)
         for env in ({'HOME': home.path}, {**home.env, 'HERDR_ENV': '0'}, {**home.env, 'HERDR_PANE_ID': ''}):
             self.assertIsNone(hook.run(PERMISSION, env, wait=0.5))
-        self.assertFalse(os.path.exists(home.folder()))
+        self.assertEqual(['attached'], os.listdir(home.folder()))
         stale = Home(self, attached=False)
         self.assertIsNone(hook.run(PERMISSION, stale.env, wait=0.5))
         old = time.time() - hook.ATTACH_TTL - 5
-        os.utime(os.path.join(home.base, 'attached'), (old, old))
+        os.utime(os.path.join(home.folder(), 'attached'), (old, old))
         self.assertIsNone(hook.run(PERMISSION, home.env, wait=0.5))
+
+    def test_a_phone_watching_one_pane_leaves_another_panes_prompt_to_claude(self):
+        # The phone reads pane A's dialogs; Claude in pane B asks: B's prompt is
+        # Claude's own at once, never filed where nobody reads it.
+        home = Home(self, attached=False)
+        home.ctl('dialogs')
+        slept = []
+        other = {**home.env, 'HERDR_PANE_ID': 'w1:p2'}
+        self.assertIsNone(hook.run(PERMISSION, other, wait=100, sleep=slept.append))
+        self.assertEqual([], slept)
+        self.assertFalse(os.path.exists(os.path.join(home.base, 'panes', 'w1_p2')))
+        # Pane A itself still waits for the phone.
+        clock = {'now': time.time()}
+        result = hook.run(PERMISSION, home.env, wait=1, clock=lambda: clock['now'],
+                          sleep=lambda s: (slept.append(s), clock.update(now=clock['now'] + s)))
+        self.assertIsNone(result)
+        self.assertTrue(slept)
 
     def test_a_core_terminal_is_filed_under_its_address_and_answered_there(self):
         # herdr-core exports no pane: the terminal address names it.
         home = Home(self)
         env = {'HOME': home.path, 'HC_TERMINAL_ID': 't41'}
+        home.touch('core_t41')
         result = {}
         thread = threading.Thread(target=lambda: result.update(out=hook.run(PERMISSION, env, wait=10)))
         thread.start()
@@ -168,7 +188,7 @@ class HandshakeTests(unittest.TestCase):
         self.assertEqual(['once', 'always', 'reject'], [o['value'] for o in dialog['form']['fields'][0]['options']])
         self.assertEqual({'hookSpecificOutput': {'hookEventName': 'PermissionRequest', 'decision': {'behavior': 'allow'}}}, out)
         # Settled requests leave nothing behind.
-        self.assertEqual([], os.listdir(home.folder()))
+        self.assertEqual(['attached'], os.listdir(home.folder()))
 
     def test_permission_always_carries_the_suggestions_and_reject_denies(self):
         home = Home(self)
@@ -229,7 +249,7 @@ class HandshakeTests(unittest.TestCase):
         started = time.time()
         self.assertIsNone(hook.run(PERMISSION, home.env, wait=0.5))
         self.assertLess(time.time() - started, 5)
-        self.assertEqual([], os.listdir(home.folder()))
+        self.assertEqual(['attached'], os.listdir(home.folder()))
         # And a phone that was never there to answer lists nothing afterwards.
         self.assertEqual(('dialogs', []), home.ctl('dialogs'))
 
@@ -243,23 +263,24 @@ class HandshakeTests(unittest.TestCase):
         result = hook.run(PERMISSION, home.env, wait=1000, clock=lambda: clock['now'], sleep=tick)
         # The marker's mtime is real time, so the fake clock ages it out.
         self.assertIsNone(result)
-        self.assertEqual([], os.listdir(home.folder()))
+        self.assertEqual(['attached'], os.listdir(home.folder()))
 
     def test_a_dead_hook_is_not_listed(self):
         home = Home(self)
-        os.makedirs(home.folder())
+        os.makedirs(home.folder(), exist_ok=True)
         request = {'id': 'per_' + '0' * 24, 'kind': 'permission', 'tool_name': 'Bash', 'options': ['once', 'reject'],
                    'created': time.time(), 'expires': time.time() + 100, 'hook_pid': 2 ** 22 + 12345}
         with open(os.path.join(home.folder(), request['id'] + '.json'), 'w') as out:
             json.dump(request, out)
         self.assertEqual(('dialogs', []), home.ctl('dialogs'))
-        self.assertEqual([], os.listdir(home.folder()))
+        self.assertEqual(['attached'], os.listdir(home.folder()))
 
-    def test_ctl_marks_the_phone_attached(self):
+    def test_ctl_marks_only_its_pane_attached(self):
         home = Home(self, attached=False)
-        self.assertFalse(hook.attached(home.base, time.time()))
+        self.assertFalse(hook.attached(home.folder(), time.time()))
         home.ctl('dialogs')
-        self.assertTrue(hook.attached(home.base, time.time()))
+        self.assertTrue(hook.attached(home.folder(), time.time()))
+        self.assertFalse(hook.attached(os.path.join(home.base, 'panes', 'w1_p2'), time.time()))
 
 
 class InstallerTests(unittest.TestCase):
@@ -340,6 +361,29 @@ class InstallerTests(unittest.TestCase):
             value['disableAllHooks'] = True
             spill(self.settings(home), json.dumps(value))
             self.assertEqual('disabled', self.run_installer(home, 'status')['state'])
+
+    def test_an_older_installed_script_is_outdated(self):
+        with tempfile.TemporaryDirectory() as home:
+            self.run_installer(home, 'install')
+            script = os.path.join(home, '.claude', 'hooks', 'herdline-claude-hook.py')
+            spill(script, slurp(script).replace('HERDLINE_INTEGRATION_VERSION=%d' % installer.VERSION,
+                                                'HERDLINE_INTEGRATION_VERSION=1'))
+            self.assertEqual('outdated', self.run_installer(home, 'status')['state'])
+
+    def test_a_symlinked_settings_file_stays_a_symlink(self):
+        with tempfile.TemporaryDirectory() as home:
+            dotfiles = os.path.join(home, 'dotfiles')
+            os.makedirs(dotfiles)
+            target = os.path.join(dotfiles, 'settings.json')
+            spill(target, '{"model": "opus"}\n')
+            os.makedirs(os.path.join(home, '.claude'))
+            os.symlink(target, self.settings(home))
+            self.run_installer(home, 'install')
+            self.assertTrue(os.path.islink(self.settings(home)))
+            self.assertIn('PermissionRequest', json.loads(slurp(target))['hooks'])
+            self.run_installer(home, 'uninstall')
+            self.assertTrue(os.path.islink(self.settings(home)))
+            self.assertEqual({'model': 'opus'}, json.loads(slurp(target)))
 
 
 if __name__ == '__main__':

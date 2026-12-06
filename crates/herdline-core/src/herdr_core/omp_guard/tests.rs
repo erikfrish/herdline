@@ -96,3 +96,33 @@ fn a_full_screen_paint_after_can_keeps_its_modes() {
     let raw = b"\x18\x1b[?1049h\x1b[?25l\x1b[Hhello\x1b[?7lrow\x1b[?7h";
     assert_eq!(filtered(raw), raw);
 }
+
+#[test]
+fn omp_own_modes_after_a_repaired_attach_are_kept() {
+    // A repaired attach, then a live omp row, then omp itself entering a
+    // full-screen view with a hidden cursor and mouse tracking.
+    let later: &[u8] = b"\x1b[?7lrow\x1b[?7h\x1b[?1049h\x1b[?25l\x1b[?1002h\x1b[Hview";
+    let mut guard = Guard::default();
+    let mut out = Vec::new();
+    guard.filter(include_bytes!("attach-leak.raw"), &mut out);
+    let repaired = out.len();
+    guard.filter(later, &mut out);
+    assert_eq!(&out[repaired..], later);
+    assert_eq!(screen(&out).active_screen().unwrap(), Screen::Alternate);
+}
+
+#[test]
+fn the_repair_ends_with_the_cluster_not_with_the_next_paint() {
+    // Text right after the cluster ends the repair even before any row.
+    let mut raw = include_bytes!("leaked-paint.raw").to_vec();
+    raw.extend_from_slice(b"\x1b[?1049h");
+    let out = filtered(&raw);
+    assert!(out.ends_with(b"\x1b[?1049h"));
+    assert_eq!(screen(&out).active_screen().unwrap(), Screen::Alternate);
+    // The cluster's own modes after its ?6h are still dropped.
+    let start = out.windows(10).position(|w| w == b"row before").unwrap();
+    let cluster = &out[start..out.windows(3).position(|w| w == b"alt").unwrap()];
+    for gone in [b"\x1b[?25l".as_slice(), b"\x1b[?1002h", b"\x1b[?6h", b"\x1b[?1049h"] {
+        assert!(!cluster.windows(gone.len()).any(|w| w == gone));
+    }
+}

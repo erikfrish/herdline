@@ -84,6 +84,38 @@ internal fun sentAfterIngress(outcome: IngressSend, before: SentRecord?, text: S
         is IngressSend.Refused, IngressSend.Absent -> before
     }
 
+/** What a Chat send's bubble, and the editor it left, do once the endpoint answered (see [bubbleAfter]). */
+internal enum class BubbleStep {
+    /** The agent took it: the bubble says Sent until the history shows it. */
+    Sent,
+
+    /** It waits in the agent's queue, which shows it with Withdraw: no bubble says it twice. */
+    Unsend,
+
+    /** Refused, nothing left: the bubble stays with Retry and Edit. */
+    Failed,
+
+    /** No endpoint after all: the text goes back into the empty editor and is typed into the pane from there. */
+    TypeIn,
+
+    /** No endpoint, but the user wrote meanwhile: the bubble stays failed with Edit only (Retry would ask the same endpoint). */
+    FailedNoRetry,
+
+    /** Doubt: the text goes back into an empty editor, held for Check and Unlock; the bubble waits for the history. */
+    Doubt,
+}
+
+/**
+ * The step for a Chat send's [outcome]: [typed] when it goes to the pane instead (no endpoint),
+ * [editorFree] when the editor it left is still empty, [queuedHere] when the agent's queue lists it.
+ */
+internal fun bubbleAfter(outcome: IngressSend, typed: Boolean, editorFree: Boolean, queuedHere: Boolean): BubbleStep = when {
+    outcome is IngressSend.Accepted -> if (queuedHere) BubbleStep.Unsend else BubbleStep.Sent
+    typed -> if (editorFree) BubbleStep.TypeIn else BubbleStep.FailedNoRetry
+    outcome is IngressSend.Refused -> BubbleStep.Failed
+    else -> BubbleStep.Doubt
+}
+
 /** What Check on an uncertain endpoint send learned from OMP's own record. */
 internal sealed interface IngressCheck {
     data object Accepted : IngressCheck
@@ -111,8 +143,13 @@ internal fun probeFor(read: ProbeRead?, instance: TranscriptIdentity?): IngressP
 internal fun confirmedPaneRoute(probe: IngressProbe?, checkedPane: Boolean): Boolean =
     probe == IngressProbe.Absent || (checkedPane && probe is IngressProbe.Unsupported)
 
-/** A pane route is selected explicitly for this stock OMP instance, never as a send-error fallback. */
-internal fun composerSendGate(reading: Boolean, probe: IngressProbe?, pane: ComposerCheck.Gate?, checkedPane: Boolean = false): ComposerCheck.Gate? {
+/**
+ * A pane route is selected explicitly for this stock OMP instance, never as a send-error fallback.
+ * [endpointExpected]: Chat's draft is bound to an instance of a program with an endpoint; until its
+ * first probe answers, Send goes on the endpoint's own answer instead of waiting for the probe (or
+ * the pane's check, which does not speak for the endpoint): only a real refusal holds it.
+ */
+internal fun composerSendGate(reading: Boolean, probe: IngressProbe?, pane: ComposerCheck.Gate?, checkedPane: Boolean = false, endpointExpected: Boolean = false): ComposerCheck.Gate? {
     if (!reading || checkedPane && probe is IngressProbe.Unsupported) return pane
     return when (probe) {
         is IngressProbe.Live -> ENDPOINT_READY
@@ -122,7 +159,8 @@ internal fun composerSendGate(reading: Boolean, probe: IngressProbe?, pane: Comp
             "server_discovery" -> ENDPOINT_SERVER_DISCOVERY
             else -> ENDPOINT_UNUSABLE
         }
-        IngressProbe.Absent, null -> pane
+        null -> if (endpointExpected && !checkedPane) ENDPOINT_READY else pane
+        IngressProbe.Absent -> pane
     }
 }
 

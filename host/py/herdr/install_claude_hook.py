@@ -10,8 +10,10 @@
 #   PreToolUse         matcher "AskUserQuestion"    timeout 300
 # Other hooks and keys are never touched. The settings file is backed up once
 # to settings.json.herdline-backup before the first change, and written
-# atomically. Uninstall removes exactly those handlers (and the matcher groups,
-# event keys and file they leave empty) and the script.
+# atomically next to the file it names, so a settings.json that is a symlink
+# (a dotfiles repo) stays one. Uninstall removes exactly those handlers (and the
+# matcher groups, event keys and file they leave empty) and the script. A script
+# older than VERSION is reported `outdated`.
 import base64
 import json
 import os
@@ -19,7 +21,7 @@ import stat
 import sys
 
 SCRIPT = 'herdline-claude-hook.py'
-VERSION = 1
+VERSION = 2  # the bundled script's HERDLINE_INTEGRATION_VERSION
 TIMEOUT = 300
 EVENTS = (('PermissionRequest', '*'), ('PreToolUse', 'AskUserQuestion'))
 
@@ -30,7 +32,22 @@ def paths(home):
 
 
 def handler(script):
-    return {'type': 'command', 'command': "python3 '%s'" % script, 'timeout': TIMEOUT}
+    quoted = "'" + script.replace("'", "'\\''") + "'"
+    return {'type': 'command', 'command': 'python3 ' + quoted, 'timeout': TIMEOUT}
+
+
+def script_version(script):
+    """The installed script's HERDLINE_INTEGRATION_VERSION, 0 when unreadable."""
+    try:
+        with open(script) as handle:
+            head = handle.read(512)
+    except OSError:
+        return 0
+    for line in head.splitlines():
+        if line.startswith('# HERDLINE_INTEGRATION_VERSION='):
+            value = line.partition('=')[2].strip()
+            return int(value) if value.isdigit() else 0
+    return 0
 
 
 def ours(entry):
@@ -145,6 +162,7 @@ def main(argv, stdin):
         sys.exit('usage: status | install - | uninstall')
     home = os.path.realpath(os.environ['HOME'])
     folder, settings, script = paths(home)
+    settings = os.path.realpath(settings)
     try:
         value, raw = load(settings)
     except (ValueError, OSError) as error:
@@ -152,7 +170,7 @@ def main(argv, stdin):
         return
     if action == 'status':
         state = installed(value or {}, script) if os.path.exists(script) or value else 'absent'
-        if state == 'installed' and not os.path.exists(script):
+        if state == 'installed' and script_version(script) < VERSION:
             state = 'outdated'
         if state == 'installed' and (value or {}).get('disableAllHooks') is True:
             state = 'disabled'

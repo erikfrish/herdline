@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # installed by herdline
 # HERDLINE_INTEGRATION_ID=claude
-# HERDLINE_INTEGRATION_VERSION=1
+# HERDLINE_INTEGRATION_VERSION=2
 #
 # Claude Code command hook for the Herdline phone app. Registered for
 # `PermissionRequest` (tool approvals) and `PreToolUse` with matcher
@@ -10,9 +10,10 @@
 #   * the session runs in a Herdr pane (HERDR_ENV=1 and HERDR_PANE_ID) or in a
 #     herdr-core terminal (HC_TERMINAL_ID, which names the terminal as
 #     `core:<address>`: the core exports no pane), and
-#   * a Herdline phone is attached: ~/.herdline-chat/claude/attached was
-#     touched in the last ATTACH_TTL seconds (the app touches it on every
-#     dialogs read).
+#   * a Herdline phone is attached to that pane:
+#     ~/.herdline-chat/claude/panes/<pane>/attached was touched in the last
+#     ATTACH_TTL seconds (the app touches it on every dialogs read of the
+#     pane, so a phone watching one pane never holds another pane's prompts).
 # When active it publishes the pending request as
 #   ~/.herdline-chat/claude/panes/<pane>/<id>.json
 # and waits for ~/.herdline-chat/claude/panes/<pane>/<id>.answer.json, written
@@ -26,8 +27,8 @@ import stat
 import sys
 import time
 
-VERSION = 1
-ATTACH_TTL = 60.0
+VERSION = 2
+ATTACH_TTL = 20.0  # several of the phone's dialogs reads, even on a slow link
 WAIT = 270.0  # inside the 300 s timeout the installer registers
 POLL = 0.2
 MAX_DETAIL = 4000
@@ -50,9 +51,9 @@ def pane_key(pane):
     return re.sub(r'[^A-Za-z0-9_-]', '_', pane)[:64]
 
 
-def attached(base, now):
+def attached(folder, now):
     try:
-        return now - os.stat(os.path.join(base, 'attached')).st_mtime <= ATTACH_TTL
+        return now - os.stat(os.path.join(folder, 'attached')).st_mtime <= ATTACH_TTL
     except OSError:
         return False
 
@@ -186,24 +187,23 @@ def output(event_name, request, kept, answer):
 
 def run(event, env, wait=WAIT, clock=time.time, sleep=time.sleep):
     """The hook's stdout object, or None to leave the decision to Claude."""
-    if pane_of(env) is None or not isinstance(event, dict):
+    pane = pane_of(env)
+    if pane is None or not isinstance(event, dict):
         return None
-    base = root(env)
-    if not attached(base, clock()):
+    folder = os.path.join(root(env), 'panes', pane_key(pane))
+    if not attached(folder, clock()):
         return None
     made = request_of(event, env, clock())
     if made is None:
         return None
     request, kept = made
-    folder = os.path.join(base, 'panes', pane_key(pane_of(env)))
-    os.makedirs(folder, mode=0o700, exist_ok=True)
     request['expires'] = request['created'] + wait
     path = os.path.join(folder, request['id'] + '.json')
     answer_path = os.path.join(folder, request['id'] + '.answer.json')
     write_json(path, request)
     try:
         deadline = clock() + wait
-        while clock() < deadline and attached(base, clock()):
+        while clock() < deadline and attached(folder, clock()):
             answer = read_answer(answer_path)
             if answer is not None:
                 result = output(event.get('hook_event_name'), request, kept, answer)

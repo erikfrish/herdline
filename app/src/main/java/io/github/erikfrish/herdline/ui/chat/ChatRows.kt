@@ -15,6 +15,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -73,7 +74,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -179,10 +179,29 @@ internal fun workingOn(items: List<ChatItem>): String? {
     }
 }
 
+/**
+ * A live row under the transcript (a question, an approval, the working or error row): it fades and
+ * glides in as the agent asks (P26: 200 ms emphasized-decelerate in, 150 ms out), the rows below
+ * making room; still with motion off.
+ */
 @Composable
-internal fun LiveGap(content: @Composable () -> Unit) {
-    Box(Modifier.padding(top = ChatSpace.turn)) { content() }
+internal fun androidx.compose.foundation.lazy.LazyItemScope.LiveGap(content: @Composable () -> Unit) {
+    val enter = if (io.github.erikfrish.herdline.ui.components.motionAllowed()) {
+        Modifier.animateItem(fadeInSpec = tween(200, easing = EmphasizedDecelerate), placementSpec = io.github.erikfrish.herdline.ui.components.glide(), fadeOutSpec = tween(150))
+    } else Modifier
+    Box(enter.padding(top = ChatSpace.turn)) { content() }
 }
+
+/** M3's emphasized-decelerate curve, for what enters the chat. */
+internal val EmphasizedDecelerate = androidx.compose.animation.core.CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+
+/**
+ * A row that opens, closes or grows (a tool, a run, Thinking) eases to its new height in 200 ms, short
+ * enough that a streaming run never lags behind the end the list follows; with motion off it jumps.
+ */
+@Composable
+internal fun Modifier.chatResize(): Modifier =
+    if (io.github.erikfrish.herdline.ui.components.motionAllowed()) animateContentSize(tween(200, easing = EmphasizedDecelerate)) else this
 
 /**
  * The recorded agent kind, then the tab title in a quieter style on the
@@ -405,12 +424,12 @@ internal fun LatestPill(count: Int, colors: ChatColors, modifier: Modifier, comp
 }
 
 /**
- * The user's own message: a bubble at the prose's end edge. [pale] while it
- * has left the editor but the history doesn't show it yet; [above] says how
- * OMP took it in, [below] what is still unknown about it.
+ * The user's own message: a bubble at the prose's end edge, drawn at [alpha] (pale while it has left the
+ * editor but the history doesn't show it yet); [above] says how OMP took it in, [below] where a send
+ * still on its way stands.
  */
 @Composable
-private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifier: Modifier = Modifier, pale: Boolean = false, tag: String = "chat:user", above: String? = null, below: String? = null, images: List<TranscriptImage> = emptyList(), actions: (@Composable (selecting: Boolean, toggleSelect: () -> Unit) -> Unit)? = null) {
+private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifier: Modifier = Modifier, alpha: () -> Float = { 1f }, tag: String = "chat:user", above: String? = null, below: (@Composable () -> Unit)? = null, images: List<TranscriptImage> = emptyList(), actions: (@Composable (selecting: Boolean, toggleSelect: () -> Unit) -> Unit)? = null) {
     // The row ends on the prose edge, so a bubble never sits far right of the reply.
     var actionsOpen by remember { mutableStateOf(false) }
     var selecting by remember { mutableStateOf(false) }
@@ -425,7 +444,7 @@ private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifie
             if (text.isNotBlank()) Box(
                 Modifier
                     .widthIn(max = bubbleWidth)
-                    .alpha(if (pale) 0.6f else 1f)
+                    .graphicsLayer { this.alpha = alpha() }
                     .clip(shape)
                     .background(colors.userBubble)
                     .border(1.dp, colors.bubbleEdge, shape)
@@ -446,23 +465,101 @@ private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifie
                     images.forEach { ChatImageThumb(it, colors) }
                 }
             }
-            below?.let { Text(it, style = ChatType.meta.copy(color = colors.muted), modifier = Modifier.padding(top = 4.dp).testTag("chat:outgoing_doubt")) }
+            below?.invoke()
             if (actionsOpen) actions?.invoke(selecting) { selecting = !selecting }
         }
     }
 }
 
-/** A send the history doesn't show yet: pale at once, and after a while it says so, quietly. */
+/**
+ * A send the history doesn't show yet, there the moment it left the editor: pale with a small progress
+ * while it is on its way, firmer with a check once the agent took it (and, after a while, that it waits
+ * for the step under way), or solid with Retry and Edit when it was refused. Nothing here blocks the
+ * composer; the phase changes in place, the alpha eased between them.
+ */
 @Composable
 internal fun OutgoingBubble(out: Outgoing, colors: ChatColors, dense: Boolean, modifier: Modifier) {
+    val phase = out.phase
+    val motion = io.github.erikfrish.herdline.ui.components.motionAllowed()
+    val alpha = animateFloatAsState(
+        when (phase) {
+            OutgoingPhase.Sending -> 0.6f
+            OutgoingPhase.Sent -> 0.8f
+            OutgoingPhase.Failed -> 1f
+        },
+        io.github.erikfrish.herdline.ui.components.motionSpec(motion, tween(200, easing = EmphasizedDecelerate)),
+        label = "outgoingAlpha",
+    )
+    UserBubble(out.text, colors, dense, modifier, alpha = { alpha.value }, tag = "chat:outgoing", below = { OutgoingStatus(out, phase, colors, motion) })
+}
+
+/** The one quiet line under a send on its way, by [phase]; it changes in place, never moving the bubble. */
+@Composable
+private fun OutgoingStatus(out: Outgoing, phase: OutgoingPhase, colors: ChatColors, motion: Boolean) {
     val doubtful by produceState(System.currentTimeMillis() - out.at >= OUTGOING_DOUBT_MS, out) {
         val left = OUTGOING_DOUBT_MS - (System.currentTimeMillis() - out.at)
         if (left > 0) kotlinx.coroutines.delay(left)
         value = true
     }
-    UserBubble(out.text, colors, dense, modifier, pale = true, tag = "chat:outgoing",
-        below = if (doubtful) stringResource(R.string.chat_outgoing_unconfirmed) else null)
+    // A quick answer never flashes a spinner: it shows only once the send has been on its way a moment.
+    val slow by produceState(System.currentTimeMillis() - out.at >= OUTGOING_SPINNER_MS, out) {
+        val left = OUTGOING_SPINNER_MS - (System.currentTimeMillis() - out.at)
+        if (left > 0) kotlinx.coroutines.delay(left)
+        value = true
+    }
+    val tick = rememberTick()
+    androidx.compose.animation.AnimatedContent(
+        phase,
+        transitionSpec = {
+            (fadeIn(tween(if (motion) 200 else 0, easing = EmphasizedDecelerate)) togetherWith fadeOut(tween(if (motion) 150 else 0)))
+                .using(androidx.compose.animation.SizeTransform(clip = false) { _, _ -> if (motion) tween(200, easing = EmphasizedDecelerate) else androidx.compose.animation.core.snap() })
+        },
+        contentAlignment = Alignment.CenterEnd,
+        label = "outgoingStatus",
+    ) { shown ->
+        val meta = ChatType.meta.copy(color = colors.muted)
+        when (shown) {
+            OutgoingPhase.Sending -> Row(
+                Modifier.padding(top = 4.dp).heightIn(min = 16.dp).testTag("chat:outgoing_sending"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (slow) CircularProgressIndicator(Modifier.size(10.dp), strokeWidth = 1.5.dp, color = colors.muted)
+                Text(stringResource(R.string.chat_outgoing_sending), style = meta)
+            }
+            OutgoingPhase.Sent -> Row(
+                Modifier.padding(top = 4.dp).heightIn(min = 16.dp).testTag("chat:outgoing_sent"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (doubtful) {
+                    Text(stringResource(R.string.chat_outgoing_unconfirmed), style = meta, modifier = Modifier.testTag("chat:outgoing_doubt"))
+                } else {
+                    Icon(Icons.Default.Check, null, Modifier.size(12.dp), tint = colors.muted)
+                    Text(stringResource(R.string.chat_outgoing_sent), style = meta)
+                }
+            }
+            OutgoingPhase.Failed -> Row(Modifier.testTag("chat:outgoing_failed"), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.chat_outgoing_failed), style = ChatType.meta.copy(color = colors.err), modifier = Modifier.padding(end = 4.dp))
+                out.onRetry?.let { retry -> OutgoingAction(stringResource(R.string.chat_outgoing_retry), colors, "chat:outgoing_retry") { tick(); retry() } }
+                out.onEdit?.let { edit -> OutgoingAction(stringResource(R.string.chat_outgoing_edit), colors, "chat:outgoing_edit") { tick(); edit() } }
+            }
+        }
+    }
 }
+
+@Composable
+private fun OutgoingAction(label: String, colors: ChatColors, tag: String, onClick: () -> Unit) {
+    Box(
+        Modifier.heightIn(min = 48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp).testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = ChatType.action.copy(color = colors.accentText))
+    }
+}
+
+/** How long a send waits for its answer before its bubble shows a progress. */
+internal const val OUTGOING_SPINNER_MS = 300L
 
 @Composable
 internal fun ChatRow(item: ChatItem, colors: ChatColors, expanded: MutableMap<String, Boolean>, dense: Boolean, onPrefill: ((String) -> Unit)? = null) {
@@ -511,7 +608,7 @@ private fun Aside(
     italic: Boolean,
     content: @Composable () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().animateContentSize()) {
+    Column(Modifier.fillMaxWidth().chatResize()) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onToggle),
             verticalAlignment = Alignment.CenterVertically,
@@ -539,7 +636,7 @@ private fun Barred(color: Color, width: androidx.compose.ui.unit.Dp, modifier: M
 
 @Composable
 private fun CompactionDivider(colors: ChatColors, open: Boolean, onToggle: () -> Unit, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().animateContentSize()) {
+    Column(Modifier.fillMaxWidth().chatResize()) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onToggle),
             verticalAlignment = Alignment.CenterVertically,
@@ -729,14 +826,16 @@ private fun ToolRow(item: ChatItem.Tool, colors: ChatColors, expanded: MutableMa
         // running, so spawned children show even while the tool row is collapsed.
         if (item.subagents.isNotEmpty()) {
             // Only the children's list resizes as they come and go; the body below has its own motion.
-            Box(Modifier.fillMaxWidth().animateContentSize()) {
+            Box(Modifier.fillMaxWidth().chatResize()) {
                 SubagentSection(if (open) item.subagents else item.subagents.filter { it.alive }, colors, expanded, item.key)
             }
         }
+        val motion = io.github.erikfrish.herdline.ui.components.motionAllowed()
         AnimatedVisibility(
             open,
-            enter = fadeIn(tween(150, delayMillis = 50)) + expandVertically(),
-            exit = fadeOut(tween(100)) + shrinkVertically(),
+            // P26: 200 ms emphasized-decelerate in, 150 ms out; still with motion off.
+            enter = if (motion) fadeIn(tween(150, delayMillis = 50)) + expandVertically(tween(200, easing = EmphasizedDecelerate)) else androidx.compose.animation.EnterTransition.None,
+            exit = if (motion) fadeOut(tween(100)) + shrinkVertically(tween(150)) else androidx.compose.animation.ExitTransition.None,
         ) {
             Column(Modifier.padding(start = ToolBodyIndent, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (result != null && result.answers.isNotEmpty()) {
@@ -927,7 +1026,7 @@ internal fun ToolGroupRow(group: ChatLine.ToolGroup, colors: ChatColors, expande
     val tools = group.tools
     val names = tools.map { it.name }.filter { it.isNotBlank() }.distinct().joinToString(", ")
     val counts = pluralStringResource(R.plurals.chat_tool_group, tools.size, tools.size) + " · " + names
-    Column(Modifier.fillMaxWidth().animateContentSize().testTag("chat:tools")) {
+    Column(Modifier.fillMaxWidth().chatResize().testTag("chat:tools")) {
         if (start == null) {
             RunRow(open = false, colors, onClick = { expanded[group.key] = true }) {
                 Column(Modifier.weight(1f)) {
@@ -1004,7 +1103,7 @@ private fun WorkedRun(group: ChatLine.ToolGroup, answer: ChatItem.Assistant, ope
     }.joinToString(", ")
     val state = stringResource(if (open) R.string.chat_state_expanded else R.string.chat_state_collapsed)
     val rule = colors.rule
-    Column(Modifier.fillMaxWidth().animateContentSize().testTag("chat:worked")) {
+    Column(Modifier.fillMaxWidth().chatResize().testTag("chat:worked")) {
         RunRow(
             open,
             colors,

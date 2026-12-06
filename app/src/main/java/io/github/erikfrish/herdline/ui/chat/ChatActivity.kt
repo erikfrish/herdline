@@ -1,6 +1,5 @@
 package io.github.erikfrish.herdline.ui.chat
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -117,7 +116,7 @@ private fun ActivityHeader(label: String, open: Boolean, colors: ChatColors, tag
 @Composable
 private fun TodoLine(phases: List<TranscriptTodoPhase>, summary: TodoSummary, colors: ChatColors) {
     var open by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().animateContentSize()) {
+    Column(Modifier.fillMaxWidth().chatResize()) {
         ActivityHeader(todoLine(summary), open, colors, "chat:activity:todo") { open = !open }
         if (open) {
             Column(
@@ -147,7 +146,7 @@ private fun TodoLine(phases: List<TranscriptTodoPhase>, summary: TodoSummary, co
 private fun SubagentsLine(subagents: List<Subagent>, colors: ChatColors) {
     var open by rememberSaveable { mutableStateOf(false) }
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
-    Column(Modifier.fillMaxWidth().animateContentSize()) {
+    Column(Modifier.fillMaxWidth().chatResize()) {
         ActivityHeader(pluralStringResource(R.plurals.chat_activity_subagents, subagents.size, subagents.size), open, colors, "chat:activity:subagents") { open = !open }
         if (open) {
             Column(Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {

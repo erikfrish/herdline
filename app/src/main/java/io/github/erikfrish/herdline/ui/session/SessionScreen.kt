@@ -13,11 +13,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -368,21 +366,20 @@ fun SessionScreen(
         if (needed.isEmpty()) reconnect(emptyMap()) else askPasswords = needed
     }
 
-    // Set while the passwords dialog collects sign-ins for installing or updating Herdr.
-    var setupAfterPasswords by remember { mutableStateOf(false) }
-    fun setupHerdr() {
+    // Set while the passwords dialog collects sign-ins for a job on the host: Herdr's setup or a server start.
+    var jobAfterPasswords by remember { mutableStateOf<HostJob?>(null) }
+    fun runHostJob(job: HostJob, passwords: Map<String, String> = emptyMap(), remember: Boolean = false) = when (job) {
+        HostJob.SetupHerdr -> app.setupHerdr(node, passwords, dark, remember)
+        HostJob.StartServer -> app.startServer(node, passwords, dark, remember)
+    }
+    fun askHostJob(job: HostJob) {
         val needed = app.passwordsToAsk(app.nodes.get(node.id) ?: node)
         if (needed.isEmpty()) {
-            app.setupHerdr(node, emptyMap(), dark)
+            runHostJob(job)
         } else {
-            setupAfterPasswords = true
+            jobAfterPasswords = job
             askPasswords = needed
         }
-    }
-
-    fun startServer() {
-        val needed = app.passwordsToAsk(app.nodes.get(node.id) ?: node)
-        if (needed.isEmpty()) app.startServer(node, emptyMap(), dark) else askPasswords = needed
     }
 
     // Automatic password fallback: a typed rejection of an implicit device
@@ -777,7 +774,7 @@ fun SessionScreen(
     // The pane Terminal shows, as herdr-core reports it: no terminal at all, or watched without control.
     val desktopRecord = desktopPane?.let { p -> view?.panes?.firstOrNull { it.id == p } }
     val ternPane = node.backend == Backend.Tern
-    val paneUnsupported = desktopRecord?.unsupported.takeIf { !chatMode }
+    val paneUnsupported = unsupportedShown(desktopRecord, chatMode)
     // Opening a core terminal is the user's request to type and size it.
     val paneInteractive = desktopRecord?.interactive.takeIf { paneUnsupported == null }
     // herdr-core sizes a pane only for an interactive viewer. In Chat that is only a Fit tap on the pane read here,
@@ -1440,7 +1437,7 @@ fun SessionScreen(
                                 // Before the session's mode is known it is laid out but not drawn: a pane that opens in
                                 // Chat never shows its terminal on the way in. A retained or remembered look draws it.
                                 modifier = Modifier.fillMaxSize().clipToBounds()
-                                    .alpha(if (ready || retained != null || look?.chat == false) 1f else 0f)
+                                    .alpha(if (terminalDrawn(ready, retained != null, look?.chat)) 1f else 0f)
                                     .testTag("terminal"),
                                 factory = { ctx ->
                                     TerminalView(ctx).also { view ->
@@ -1574,7 +1571,7 @@ fun SessionScreen(
                         if (chatSurface != null) SideEffect { chatSeen = true }
                         androidx.compose.animation.AnimatedVisibility(
                             visible = chatSurface != null,
-                            enter = if (chatSeen) fadeIn(tween(150, easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f))) else EnterTransition.None,
+                            enter = chatEnters(chatSeen),
                             exit = fadeOut(tween(100)),
                         ) {
                             val leaving = transition.targetState != EnterExitState.Visible
@@ -1622,7 +1619,7 @@ fun SessionScreen(
                         // and before the outage strip in source order: off the link, Not connected and its
                         // Retry are what the user needs, and the card's tap-eating surface would cover them.
                         // Only once the mode is known: before it, a pane that opens in Chat would flash this card.
-                        if (state is Connection.State.Connected && (ready || retained != null)) paneUnsupported?.let { reason ->
+                        if (state is Connection.State.Connected && sessionModeKnown(ready, retained != null)) paneUnsupported?.let { reason ->
                             // The ⋮ menu's rule: the pane of a split closes alone, a tab's only pane closes with its tab.
                             val record = desktopRecord
                             val split = record != null && (view?.panes?.count { it.tab == record.tab } ?: 0) > 1
@@ -1723,9 +1720,8 @@ fun SessionScreen(
                                     app.nodes.trust(trusted.host, trusted.fingerprint)
                                     retry()
                                 },
-                                onSetup = ::setupHerdr,
-                                onStartServer = ::startServer,
-                                core = node.backend == Backend.HerdrCore,
+                                onHostJob = ::askHostJob,
+                                backend = node.backend,
                                 onLeave = { onMenu(false) },
                             )
                         }
@@ -1903,7 +1899,7 @@ fun SessionScreen(
                                 // Zoom is shared with the desktop: only ever turn it on here, never toggle it off by surprise.
                                 if (target != null && targetTab?.zoomed == false) connection.toggleZoom(target)
                             },
-                            modifier = Modifier.composerSwipe(navigationEnabled, previousTab, nextTab) { step(it) }.onSizeChanged { composerPx = it.height }.navigationBarsPadding(),
+                            modifier = Modifier.composerSwipe(navigationEnabled, tab?.id, previousTab, nextTab) { step(it) }.onSizeChanged { composerPx = it.height }.navigationBarsPadding(),
                             hideKeyboardReachesSend = reach.hideKeyboard,
                             portraitReachesSend = reach.portrait,
                             side = sideComposer != null,
@@ -1956,13 +1952,14 @@ fun SessionScreen(
             onConnect = { secrets, remember ->
                 askPasswords = null
                 askKeyRejectedBy = null
-                if (setupAfterPasswords) app.setupHerdr(node, secrets, dark, remember) else reconnect(secrets, remember)
-                setupAfterPasswords = false
+                val job = jobAfterPasswords
+                if (job != null) runHostJob(job, secrets, remember) else reconnect(secrets, remember)
+                jobAfterPasswords = null
             },
             onDismiss = {
                 askPasswords = null
                 askKeyRejectedBy = null
-                setupAfterPasswords = false
+                jobAfterPasswords = null
             },
         )
     }

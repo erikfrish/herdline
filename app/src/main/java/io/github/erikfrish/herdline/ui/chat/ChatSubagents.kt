@@ -1,6 +1,5 @@
 package io.github.erikfrish.herdline.ui.chat
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -250,7 +249,7 @@ internal fun subagentDuration(ms: Long?): String {
 @Composable
 internal fun SubagentSection(subagents: List<Subagent>, colors: ChatColors, expanded: MutableMap<String, Boolean>, key: String) {
     if (subagents.isEmpty()) return
-    Column(Modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth().chatResize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         subagents.forEach { child -> SubagentRow(child, colors, expanded, "$key:sub:" + child.id) }
     }
 }

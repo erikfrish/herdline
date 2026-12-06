@@ -85,6 +85,23 @@ fn session_of(file: &str) -> Option<&str> {
         .filter(|id| crate::transcript::session_id(id))
 }
 
+/// A foreground that sent Tern surfaces in its own output: where its
+/// environment could not be read, that proves an omp native, held until the
+/// foreground changes. An environment read wins, as a classic omp may paint a
+/// transcript's escape bytes raw. Whether it changed.
+pub(super) fn surfaced_native(process: Option<&mut Process>) -> bool {
+    match process {
+        Some(process) if host::base(&process.name) == "omp" && process.screen.is_none() => {
+            process.screen = Some(model::Screen {
+                native: true,
+                choice: None,
+            });
+            true
+        }
+        _ => false,
+    }
+}
+
 struct Screen {
     text: String,
     frame: RenderFrame,
@@ -496,20 +513,10 @@ impl Pump {
         }
         let surfaced = live.surfaced();
         self.lost(lost);
-        // Where a pane's environment could not be read, surfaces in its own output are the
-        // proof its omp is native: held until its foreground changes. An environment read
-        // wins, as a classic omp may paint a transcript's escape bytes raw.
         let mut changed = false;
         for id in surfaced {
-            if let Some((_, Some(process))) = self.foreground.get_mut(&id)
-                && host::base(&process.name) == "omp"
-                && process.screen.is_none()
-            {
-                process.screen = Some(model::Screen {
-                    native: true,
-                    choice: None,
-                });
-                changed = true;
+            if let Some((_, process)) = self.foreground.get_mut(&id) {
+                changed |= surfaced_native(process.as_mut());
             }
         }
         if changed {

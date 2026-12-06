@@ -155,7 +155,10 @@ fun chatStatus(connected: Boolean, pane: String, agent: Agent?, running: Boolean
 /**
  * One row of the chat list; [key] stays the same across reads. [timestamp]
  * is the entry's own time (epoch ms) when the transcript records one.
+ * Immutable values: every read builds them anew, so rows compare them by
+ * equality and an unchanged row skips while a reply streams below it.
  */
+@androidx.compose.runtime.Immutable
 sealed interface ChatItem {
     val key: String
     val timestamp: Long?

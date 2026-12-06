@@ -45,6 +45,8 @@ import io.github.erikfrish.herdline.data.SentState
 import io.github.erikfrish.herdline.data.attachmentsState
 import io.github.erikfrish.herdline.core.isChatAgent
 import io.github.erikfrish.herdline.ui.chat.ChatMemory
+import io.github.erikfrish.herdline.ui.chat.Outgoing
+import io.github.erikfrish.herdline.ui.chat.OutgoingPhase
 import io.github.erikfrish.herdline.ui.chat.historyEnd
 import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
@@ -135,6 +137,19 @@ internal class ComposerController(
     // Between the tap and the native answer, which may read the host first.
     var sending by mutableStateOf(false)
         private set
+
+    // A Chat endpoint send whose text left the editor with the tap: its bubble speaks for it, and the field is
+    // the user's again meanwhile. A Send or Steer tapped before it answers goes right after it is accepted.
+    var flight by mutableStateOf<String?>(null)
+        private set
+    private var afterFlight: (() -> Unit)? = null
+
+    /** The editor is free while the delivery under way already left it ([flight]). */
+    val detached: Boolean get() = flight != null
+
+    // What the last send took out of the field, and when: the keyboard's late commit of its word is not typing.
+    private var clearedText = ""
+    private var clearedAt = Long.MIN_VALUE
 
     // Deliveries Send started here: each one flicks its icon, a refused tap none.
     var sends by mutableIntStateOf(0)
@@ -274,10 +289,11 @@ internal class ComposerController(
     // the state when it arrives: a frozen draft ignores it (lab.8.1 M1).
     fun edit(next: TextFieldValue) {
         if (!inputs.sessionReady) return
+        if (value.text.isEmpty() && lateCommit(clearedText, next.text, SystemClock.uptimeMillis() - clearedAt)) return
         // The first text of an empty draft binds it to the instance in the pane now, not to what
         // the pane showed when the draft last followed it (still unread on a fresh install).
         val from = draft.takeIf { it.blank }?.let { it.followed(inputs.boot, inputs.agent, inputs.instance) ?: it } ?: draft
-        val edited = editedDraft(from, waiting, next.text, next.selection.start, next.selection.end) ?: return
+        val edited = editedDraft(from, waiting, next.text, next.selection.start, next.selection.end, detached) ?: return
         value = next
         refusalNotice = null
         // An ended steer's notice goes with the user's next edit.
@@ -525,16 +541,22 @@ internal class ComposerController(
     }
 
     /**
-     * Sends the draft through Chat's OMP endpoint as [deliverAs]. Only an
-     * instance that publishes no endpoint, known before anything left, runs
-     * [typeIn] instead; every other answer stands, and doubt is uncertain.
+     * Sends the draft, or the failed send [again], through Chat's OMP endpoint as [deliverAs]. Only an
+     * instance that publishes no endpoint, known before anything left, runs [typeIn] instead (with the text
+     * back in the editor); every other answer stands, and doubt is uncertain.
+     *
+     * In Chat the text and files leave the editor with the tap: the bubble shows them Sending, and the
+     * field is the user's again at once ([flight]). The answer moves the bubble on: Sent, or Failed with
+     * Retry and Edit. Only doubt brings the text back into an empty editor, held there as before, so
+     * Check and Unlock still speak for exactly the text that may have landed.
      */
-    private fun endpointSend(deliverAs: String, typeIn: () -> Unit) {
+    private fun endpointSend(deliverAs: String, typeIn: () -> Unit, again: Outgoing? = null) {
         val target = composerTarget() ?: return
         val instance = target.instance ?: return
-        val staged = draft.attachments.mapNotNull { it.staged }
-        val carried = draft.attachments.map { it.id }.toSet()
-        val text = value.text
+        val files = again?.files ?: draft.attachments
+        val staged = files.mapNotNull { it.staged }
+        val carried = files.map { it.id }.toSet()
+        val text = again?.text ?: value.text
         val before = draft.sent
         val via = connection
         val id = UUID.randomUUID().toString()
@@ -542,15 +564,23 @@ internal class ComposerController(
         refusalNotice = null
         sending = true
         now.onDeliveryStart()
-        // Chat shows the message at once; a refusal, where nothing left, takes it back.
-        val outbox = now.outbox
-        val posted = outbox?.takeIf { now.reading }?.post(key.pane, text)
+        val outbox = now.outbox?.takeIf { now.reading }
+        val posted = outbox?.post(key.pane, text, files)
+        // The bubble holds the send now: the editor empties at once and stays the user's.
+        val left = if (posted != null && again == null) {
+            value = TextFieldValue("")
+            clearedText = text
+            clearedAt = SystemClock.uptimeMillis()
+            draft.copy(text = "", selectionStart = 0, selectionEnd = 0, attachments = draft.attachments.filterNot { it.id in carried })
+        } else draft
+        if (posted != null) flight = id
         // As for the pane route: on disk before the request may leave, so a
         // restart before the answer reads back unconfirmed, with the id Check asks for.
         // The text and files this request carries are kept by its id with it: a
         // withdrawal restores exactly them, never the queue's display text (QA m43 C3).
-        save(draft.copy(sent = SentRecord(text, ingressReceipt(id), true, SentState.Queued, System.currentTimeMillis())).queuedWith(id, text, draft.attachments))
-        val ahead = draft
+        save(left.copy(sent = SentRecord(text, ingressReceipt(id), true, SentState.Queued, System.currentTimeMillis())).queuedWith(id, text, files))
+        // On disk the text stays in the editor until the answer: a restart before it reads back held there, as before the tap.
+        val ahead = if (posted != null && again == null) draft.copy(text = text, selectionStart = text.length, selectionEnd = text.length, attachments = draft.attachments + files) else draft
         scope.launch {
             val outcome = afterWriteAhead({ withContext(Dispatchers.IO) { store.writeAhead(key, ahead) } }, IngressSend.Refused(WRITE_AHEAD_FAILED)) {
                 via.ingressSend(target, id, text, staged, deliverAs)
@@ -559,30 +589,80 @@ internal class ComposerController(
             if (outcome is IngressSend.Accepted) {
                 // OMP holds it: the text and its files leave the editor. Nothing
                 // was typed into the pane, so the terminal is not brought up.
-                write(if (value.text == text) "" else value.text)
+                if (posted == null) write(if (value.text == text) "" else value.text)
                 // Its record, by request id, was written ahead (PHOTO-STEER-W). A steer
                 // the server lists nowhere waits by this record and the server's word only.
                 val kept = draft.copy(sent = sent, attachments = draft.attachments.filterNot { it.id in carried })
                 save(if (deliverAs == "steer" && agentNamed(instance.agent, Harness.unlistedSteerAgents)) kept.waitingSteer(id, instance.path) else kept)
                 outcome.state?.let { probeEpoch++; probeRead = ProbeRead(instance, IngressProbe.Live(it, (probe as? IngressProbe.Live)?.basic)) }
-                // Waiting in the agent's queue, it is shown there (with Withdraw); a pale bubble would say it twice.
-                if (outcome.state?.queued?.any { it.requestId == id } == true) posted?.let { outbox?.unsend(key.pane, it) }
             } else {
                 // Refused: nothing is queued, so nothing can be withdrawn. Uncertain keeps its record.
                 save(draft.copy(sent = sent, queued = if (outcome is IngressSend.Refused) draft.queued - id else draft.queued))
             }
             sending = false
+            flight = null
+            val next = afterFlight
+            afterFlight = null
             // An OMP whose hooks lack Send refuses before anything left: typed into the
             // pane as one with no endpoint is, even when the tap raced the first probe.
             val typed = outcome == IngressSend.Absent ||
                 outcome is IngressSend.Refused && outcome.reason == REASON_UNSUPPORTED && agentNamed(target.agent, setOf("omp"))
-            if (outcome is IngressSend.Refused || outcome == IngressSend.Absent) posted?.let { outbox?.unsend(key.pane, it) }
+            // Waiting in the agent's queue, it is shown there (with Withdraw); a pale bubble would say it twice.
+            val queuedHere = (outcome as? IngressSend.Accepted)?.state?.queued?.any { it.requestId == id } == true
+            if (posted != null) when (bubbleAfter(outcome, typed, editorFree = !holdsDraft, queuedHere)) {
+                BubbleStep.Sent -> posted.phase = OutgoingPhase.Sent
+                BubbleStep.Unsend -> outbox.unsend(key.pane, posted)
+                BubbleStep.Failed -> failedBubble(posted, canRetry = true)
+                // The pane route posts its own bubble once the text is back in the editor.
+                BubbleStep.TypeIn -> {
+                    restore(text, files)
+                    outbox.unsend(key.pane, posted)
+                }
+                BubbleStep.FailedNoRetry -> failedBubble(posted, canRetry = false)
+                // Back where Check and Unlock speak for it, held; the bubble waits for the history.
+                BubbleStep.Doubt -> restore(text, files)
+            }
             when {
-                typed -> typeIn()
+                typed -> if (posted == null || value.text == text) typeIn()
                 outcome is IngressSend.Refused -> ComposerRefusal.endpoint(outcome, via, connection)?.let { refusalNotice = it }
+                // A tap made while this one was on its way goes now, in the order it was made.
+                outcome is IngressSend.Accepted -> next?.invoke()
                 else -> {}
             }
         }
+    }
+
+    /**
+     * Puts [text] and [files] back into the editor when it is still empty, as before the tap; false when the
+     * user wrote something meanwhile, which is never overwritten.
+     */
+    private fun restore(text: String, files: List<DraftAttachment>): Boolean {
+        if (holdsDraft) return false
+        value = TextFieldValue(text, TextRange(text.length))
+        putDraft(draft.copy(text = text, selectionStart = text.length, selectionEnd = text.length, attachments = files, updatedAt = System.currentTimeMillis()))
+        return true
+    }
+
+    /** [out] was refused: its bubble stays, offering Retry (where the endpoint can take it again) and Edit. */
+    private fun failedBubble(out: Outgoing, canRetry: Boolean) {
+        out.failed(retry = if (canRetry) ({ retry(out) }) else null, edit = { takeBack(out) })
+    }
+
+    /** Retry on a failed bubble: the same text and files, through the endpoint again, whatever the editor holds. */
+    fun retry(out: Outgoing) {
+        if (waiting || withdrawing != null || draft.unsettled || binding != Binding.Bound) return
+        if (!endpointRoute(inputs.reading, draft.instance, submit = true, checkedPane = checkedPane)) return takeBack(out)
+        inputs.outbox?.unsend(key.pane, out)
+        endpointSend(if (queueVerb) "queue" else "auto", { typeIn(submit = true) }, again = out)
+    }
+
+    /** Edit on a failed bubble: its text and files back into the editor, after anything typed since. */
+    fun takeBack(out: Outgoing) {
+        if (waiting || draft.unsettled) return
+        val text = if (value.text.isBlank()) out.text else value.text.trimEnd() + "\n\n" + out.text
+        value = TextFieldValue(text, TextRange(text.length))
+        save(draft.copy(text = text, selectionStart = text.length, selectionEnd = text.length, attachments = (draft.attachments + out.files).distinctBy { it.id }))
+        inputs.outbox?.unsend(key.pane, out)
     }
 
     /** The slash command the field holds, when Chat's composer sends it as one (see [slashRun]); else null. */
@@ -698,8 +778,19 @@ internal class ComposerController(
     private fun mayStart(): Boolean =
         !(waiting || withdrawing != null || !draft.mayDeliver(binding))
 
+    /**
+     * Chat's previous send is still on its way, already out of the editor: a tap now goes the moment
+     * that one is accepted, with what the editor holds then, never alongside it. True when it was kept.
+     */
+    private fun deferred(tap: () -> Unit): Boolean {
+        if (!detached) return false
+        if (holdsDraft) afterFlight = tap
+        return true
+    }
+
     /** Insert (no Enter) or Send (Enter): through the endpoint in Chat, else typed into the pane. */
     fun deliver(submit: Boolean) {
+        if (submit && deferred { deliver(submit = true) }) return
         if (!mayStart()) return
         if (!attachReady()) return
         // omp's own editor holds the mirrored text: emptied first, so the delivery does not double it.
@@ -709,17 +800,25 @@ internal class ComposerController(
             commandSend(command)
         } else if (endpointRoute(inputs.reading, draft.instance, submit, checkedPane)) {
             // The verb the button showed: Queue while a queueing runtime works.
-            endpointSend(if (queueVerb) "queue" else "auto") { typeIn(submit) }
+            endpointSend(if (queueVerb) "queue" else "auto", { typeIn(submit) })
         } else {
             typeIn(submit)
         }
     }
 
-    /** Send: a delivery with Enter, counted when the tap started one. */
-    fun send() {
-        val was = sending
-        deliver(submit = true)
-        sends = sendsAfterTap(sends, was, sending)
+    /** Send: a delivery with Enter, counted when the tap started one or was kept for after the one on its way. */
+    fun send() = counted { deliver(submit = true) }
+
+    private fun counted(tap: () -> Unit) {
+        if (detached) {
+            val kept = afterFlight
+            tap()
+            if (afterFlight != null && afterFlight !== kept) sends++
+            return
+        }
+        val was = sending || steer.active
+        tap()
+        sends = sendsAfterTap(sends, was, sending || steer.active)
     }
 
     /**
@@ -770,6 +869,7 @@ internal class ComposerController(
      * [pasteSteer]. Its own tap only; Send never becomes it.
      */
     private fun steerStart() {
+        if (deferred(::steerStart)) return
         val viewed = inputs.viewed
         if (draftBusy || !draft.mayDeliver(binding) || (holdsDraft && viewed != null && viewed != key.pane)) return
         inputs.clearTspEditor()
@@ -785,11 +885,7 @@ internal class ComposerController(
     }
 
     /** The slot's Steer: one tap, one steer; it flicks as Send does. */
-    fun steerTap() {
-        val was = sending || steer.active
-        steerStart()
-        sends = sendsAfterTap(sends, was, sending || steer.active)
-    }
+    fun steerTap() = counted(::steerStart)
 
     /**
      * Check on an uncertain endpoint send: OMP's own durable record for its

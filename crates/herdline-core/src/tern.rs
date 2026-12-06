@@ -87,6 +87,13 @@ const SHELL_QUIET: u32 = 2;
 const RESTART_EXIT_WAIT: Duration = Duration::from_secs(10);
 const RESTART_START_WAIT: Duration = Duration::from_secs(20);
 
+fn queue_full() -> Error {
+    Error::CoreError {
+        kind: "busy".to_owned(),
+        message: "queue_full".to_owned(),
+    }
+}
+
 /// The line typed into a pane's shell to run `command`: with the omp's own
 /// `PI_TUI_NATIVE` when it had one (`choice`), so it keeps its screen, and with
 /// the staged runtime's `XDG_RUNTIME_DIR` when there is one.
@@ -282,6 +289,9 @@ struct Shared {
     stop: AtomicBool,
     /// Tern's own last line was `the session daemon stopped`.
     daemon_stopped: AtomicBool,
+    /// Input was refused on a full queue: every later input is refused too
+    /// until the pump has drained it, so no keystroke lands past a gap.
+    refusing: AtomicBool,
 }
 
 impl Shared {
@@ -489,6 +499,7 @@ impl Core {
             closer: Mutex::default(),
             stop: AtomicBool::default(),
             daemon_stopped: AtomicBool::default(),
+            refusing: AtomicBool::default(),
         });
         (shared, events, commands, commands_rx)
     }
@@ -496,10 +507,7 @@ impl Core {
     fn send(&self, command: Command) -> Result<()> {
         match self.commands.try_send(command) {
             Ok(()) => Ok(()),
-            Err(TrySendError::Full(_)) => Err(Error::CoreError {
-                kind: "busy".to_owned(),
-                message: "queue_full".to_owned(),
-            }),
+            Err(TrySendError::Full(_)) => Err(queue_full()),
             Err(TrySendError::Disconnected(_)) => Err(Error::NotReady),
         }
     }
@@ -655,14 +663,31 @@ impl Core {
         Ok(json!({"instance": self.current_identity(pane)}).to_string())
     }
 
+    /// Input is refused from the first that finds the queue full until the
+    /// pump has drained it: what the user typed reaches the pane whole up to
+    /// the first refusal, never with a hole in the middle.
     fn input(&self, pane: Option<&str>, events: Vec<ClientPaneInputEvent>) -> Result<()> {
         if events.is_empty() {
             return Ok(());
         }
-        self.send(Command::Input {
+        let refusing = &self.shared.refusing;
+        if refusing.load(Ordering::Acquire) {
+            if !self.commands.is_empty() {
+                return Err(queue_full());
+            }
+            refusing.store(false, Ordering::Release);
+        }
+        match self.commands.try_send(Command::Input {
             pane: pane.map(str::to_owned),
             events,
-        })
+        }) {
+            Ok(()) => Ok(()),
+            Err(TrySendError::Full(_)) => {
+                refusing.store(true, Ordering::Release);
+                Err(queue_full())
+            }
+            Err(TrySendError::Disconnected(_)) => Err(Error::NotReady),
+        }
     }
 
     pub fn key(
@@ -1045,6 +1070,16 @@ impl Core {
             Ok(plan) => plan,
             Err(reason) => return refused(reason),
         };
+        // Typed after a draft, `/exit` would be part of it: refuse before anything is
+        // staged or typed. Read from the pane as the phone draws it, without omp's ghost
+        // text; a pane not shown is not read.
+        let drafted = self.shared.out.shown().frame().cloned().and_then(|frame| {
+            crate::composer::lit_pane_rows(&frame, pane)
+                .map(|rows| restart::draft_in(plan.agent, &rows))
+        });
+        if drafted == Some(true) {
+            return refused(Reason::EditorNotEmpty);
+        }
         let spec = match self.provision_omp() {
             Ok(spec) => spec,
             Err(error) => {
@@ -1073,15 +1108,6 @@ impl Core {
             None if restart::names_session(plan.agent, &plan.argv) => String::new(),
             None => return refused(Reason::SessionUnknown),
         };
-        // Typed after a draft, `/exit` would be part of it: refuse instead. Read from the
-        // pane as the phone draws it, without omp's ghost text; a pane not shown is not read.
-        let drafted = self.shared.out.shown().frame().cloned().and_then(|frame| {
-            crate::composer::lit_pane_rows(&frame, pane)
-                .map(|rows| restart::draft_in(plan.agent, &rows))
-        });
-        if drafted == Some(true) {
-            return refused(Reason::EditorNotEmpty);
-        }
         let quit = [
             host::InputOp::Text(plan.quit().to_owned()),
             host::InputOp::Keys(vec!["Enter".to_owned()]),

@@ -261,6 +261,53 @@ fn a_native_omp_pane_is_a_chat_only_panel_and_a_classic_one_a_terminal() {
 }
 
 #[test]
+fn a_native_omp_says_why_it_has_no_terminal_instead_of_a_blank_one() {
+    let native = model::Process {
+        screen: Some(model::Screen {
+            native: true,
+            choice: None,
+        }),
+        ..process("omp", "/w")
+    };
+    // No session Chat can read: the phone's Terminal would be a blank grid.
+    let view = build(&HashMap::from([(OMP.to_owned(), Some(native))]), &HashSet::new());
+    let omp = pane(&view, OMP);
+    assert_eq!(omp["chat"], view::CHAT_OFF);
+    assert_eq!(omp["unsupported"], "mod_panel", "the reason herdr-core gives a mod panel");
+    assert_eq!(omp["interactive"], false);
+    // A classic omp draws on the grid and stays a terminal.
+    let classic = build(
+        &HashMap::from([(OMP.to_owned(), Some(process("omp", "/w")))]),
+        &HashSet::new(),
+    );
+    assert_eq!(pane(&classic, OMP)["unsupported"], Value::Null);
+    assert_eq!(pane(&classic, OMP)["interactive"], true);
+}
+
+#[test]
+fn surfaces_in_the_stream_make_an_omp_native_only_where_its_environment_is_unread() {
+    let kind_after_surfaces = |mut process: model::Process| {
+        let changed = super::pump::surfaced_native(Some(&mut process));
+        let view = build(&HashMap::from([(OMP.to_owned(), Some(process))]), &HashSet::new());
+        (changed, pane(&view, OMP)["kind"].clone())
+    };
+    // The environment could not be read: the surfaces are the proof.
+    assert_eq!(kind_after_surfaces(process("omp", "/w")), (true, json!("mod")));
+    // A classic omp, by its environment, painting escape bytes raw stays a terminal.
+    let classic = model::Process {
+        screen: Some(model::Screen {
+            native: false,
+            choice: None,
+        }),
+        ..process("omp", "/w")
+    };
+    assert_eq!(kind_after_surfaces(classic), (false, json!("terminal")));
+    // Only an omp foreground.
+    assert_eq!(kind_after_surfaces(process("zsh", "/w")), (false, json!("terminal")));
+    assert!(!super::pump::surfaced_native(None));
+}
+
+#[test]
 fn the_foreground_environment_is_read_beside_its_process_report() {
     let host = Host::new();
     let child = |env: &[(&str, &str)]| {
@@ -419,7 +466,7 @@ case "$1" in
   inspect) [ -f "$HOME/down" ] && {{ echo "tern inspect: no Tern is running (no session daemon on x)" >&2; exit 1; }}
            cat "${{HOME}}/inspect.json" 2>/dev/null || cat "$F/inspect.json";;
   process) cat "$HOME/fg-$2.json" 2>/dev/null || cat "$F/process/$2.json" 2>/dev/null || {{ echo "no such block" >&2; exit 1; }};;
-  capture) f="$F/capture/$2.ansi.txt"; [ "$3" = --surfaces ] && f="$F/capture/$2.surfaces.txt"
+  capture) f="$F/capture/$2.ansi.txt"; [ "$3" = --surfaces ] && f="$F/capture/$2.surfaces.txt"; [ -f "$HOME/screen-$2.txt" ] && f="$HOME/screen-$2.txt"
            cat "$f" 2>/dev/null;;
   send) printf '%s\n' "$*" >> "$HOME/calls.log";;
   run) printf '%s\n' "$*" >> "$HOME/calls.log"; [ -f "$HOME/after-run.json" ] && cp "$HOME/after-run.json" "$HOME/fg-$2.json"; true;;
@@ -1109,5 +1156,135 @@ fn a_restart_is_refused_with_its_reason_where_it_cannot_be_done() {
     assert_eq!(said(SHELL_PANE)["reason"], "not_omp");
     // omp started by bun is not a command a restart can type again.
     assert_eq!(said("not a pane")["reason"], "not_omp");
+    core.disconnect();
+}
+
+#[test]
+fn a_restart_types_nothing_into_a_box_that_holds_a_draft() {
+    use crate::composer::tests::{EMPTY, ONE_LINE};
+    let host = Host::new();
+    // An idle omp started from a shell: everything a restart asks of it but the box.
+    let mut listing: Value = serde_json::from_str(&read("inspect.json")).unwrap();
+    for info in listing["panes"].as_array_mut().unwrap() {
+        if info["pane"].as_u64() == OMP.parse().ok() {
+            info["working"] = json!(false);
+        }
+    }
+    std::fs::write(host.path().join("inspect.json"), listing.to_string()).unwrap();
+    let report = json!({"pane": 1, "child": {"pid": 100, "name": "zsh", "argv": ["zsh"]},
+        "group": 200, "foreground": {"pid": 200, "name": "omp", "argv": ["omp"], "cwd": "/w"}});
+    std::fs::write(host.path().join(format!("fg-{OMP}.json")), report.to_string()).unwrap();
+    let screen = host.path().join(format!("screen-{OMP}.txt"));
+    std::fs::write(&screen, ONE_LINE).unwrap();
+    let core = connected(&host);
+    core.set_visible(true);
+    let shown = |core: &Core, what: &str| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < deadline {
+            if core.next_event(Duration::from_millis(100)).is_some()
+                && let Some(frame) = core.take_frame()
+                && frame.text((0, 0), (frame.cols - 1, frame.rows - 1)).contains(what)
+            {
+                return;
+            }
+        }
+        panic!("{what} never shown");
+    };
+    shown(&core, "draft line one");
+    let said = || -> Value { serde_json::from_str(&core.restart_agent(OMP).unwrap()).unwrap() };
+    assert_eq!(said()["reason"], "editor_not_empty");
+    assert!(calls(&host).iter().all(|call| !call.starts_with("send ")), "{:?}", calls(&host));
+    // The box emptied: the draft no longer refuses (this host stages no runtime, so the
+    // restart stops there, still before anything is typed).
+    std::fs::write(&screen, EMPTY).unwrap();
+    shown(&core, "Connected to MCP");
+    assert_eq!(said()["reason"], "did_not_start");
+    assert!(calls(&host).iter().all(|call| !call.starts_with("send ")));
+    core.disconnect();
+}
+
+/// A host whose commands wait while the gate is shut: the pump stuck in one.
+struct Gated {
+    host: LocalRunner,
+    open: std::sync::Mutex<bool>,
+    turn: std::sync::Condvar,
+    /// A command is waiting at the shut gate.
+    held: std::sync::atomic::AtomicBool,
+}
+
+impl Runner for Gated {
+    fn run(
+        &self,
+        command: String,
+        timeout: Duration,
+        limit: usize,
+    ) -> crate::Result<crate::ssh::Output> {
+        let mut open = self.open.lock().unwrap();
+        while !*open {
+            self.held.store(true, std::sync::atomic::Ordering::Release);
+            open = self.turn.wait(open).unwrap();
+        }
+        drop(open);
+        self.host.run(command, timeout, limit)
+    }
+}
+
+impl Gated {
+    fn set(&self, open: bool) {
+        *self.open.lock().unwrap() = open;
+        self.turn.notify_all();
+    }
+}
+
+#[test]
+fn typing_refused_on_a_full_queue_reaches_the_pane_as_a_prefix_without_gaps() {
+    let host = Host::new();
+    let gate = Arc::new(Gated {
+        host: host.runner(),
+        open: std::sync::Mutex::new(true),
+        turn: std::sync::Condvar::new(),
+        held: std::sync::atomic::AtomicBool::new(false),
+    });
+    let core = Core::connect_with(
+        gate.clone(),
+        lines(&host),
+        session::options(80, 24, 9, 18),
+        Theme::DARK,
+    )
+    .unwrap();
+    wait_for(&core, "snapshot", |e| matches!(e, UiEvent::Snapshot));
+    gate.set(false);
+    // The pump is stuck in a host command, as on a slow link.
+    core.text_input(Some(OMP), "k00").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !gate.held.load(std::sync::atomic::Ordering::Acquire) {
+        assert!(Instant::now() < deadline, "the pump never ran a command");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let said: Vec<bool> = (1..100)
+        .map(|i| core.text_input(Some(OMP), &format!("k{i:02}")).is_ok())
+        .collect();
+    let accepted = said.iter().take_while(|ok| **ok).count() + 1;
+    assert!(accepted < 100, "the queue never filled");
+    assert!(said[accepted - 1..].iter().all(|ok| !ok), "{said:?}");
+    gate.set(true);
+    let prefix: String = (0..accepted).map(|i| format!("k{i:02}")).collect();
+    let typed = |host: &Host| -> String {
+        calls(host)
+            .iter()
+            .filter_map(|call| call.strip_prefix(&format!("send {OMP} text -- ")))
+            .collect()
+    };
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while typed(&host).len() < prefix.len() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(typed(&host), prefix);
+    // Drained: typing goes in again.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while core.text_input(Some(OMP), "after").is_err() {
+        assert!(Instant::now() < deadline, "typing never accepted again");
+        std::thread::sleep(Duration::from_millis(50));
+    }
     core.disconnect();
 }

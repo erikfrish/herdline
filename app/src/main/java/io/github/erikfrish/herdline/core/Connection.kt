@@ -240,7 +240,16 @@ class Connection internal constructor(
 
     private fun pump(session: Long) {
         while (!closed && id == session) {
-            val json = link.nextEvent(session, 500) ?: continue
+            val json = try {
+                link.nextEvent(session, 500)
+            } catch (e: IOException) {
+                // A native failure (a panic turned into IOException) ends this link, never the app.
+                if (!closed && id == session) {
+                    _state.value = State.Disconnected(e.message?.takeIf { it.isNotBlank() } ?: State.Disconnected.UNNAMED)
+                    finish(session)
+                }
+                return
+            } ?: continue
             // One unreadable event is that event's loss, never the link's.
             val done = try {
                 handle(session, json)
@@ -451,17 +460,18 @@ class Connection internal constructor(
         live().takeIf { it != 0L }?.let { link.chord(it, pane, codepoint, metaState) }
     }
 
-    fun text(pane: String?, text: String) {
-        if (!takesInput(pane)) return
-        live().takeIf { it != 0L }?.let { link.text(it, pane, text) }
+    /** Typed [text] for [pane]; false when it was not sent (no input there, no link, or the core refused it). */
+    fun text(pane: String?, text: String): Boolean {
+        if (!takesInput(pane)) return false
+        val session = live().takeIf { it != 0L } ?: return false
+        return link.text(session, pane, text)
     }
 
     /** One bracketed paste of [text], no Enter; only while [pane] takes input. False when it was not sent. */
     fun paste(pane: String?, text: String): Boolean {
         if (!takesInput(pane)) return false
         val session = live().takeIf { it != 0L } ?: return false
-        link.paste(session, pane, text)
-        return true
+        return link.paste(session, pane, text)
     }
 
     /** The visible core terminal, or null when leaving it or the foreground. */

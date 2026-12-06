@@ -76,9 +76,51 @@ class ConnectionLifecycleTest {
         link.frameFails = true
         link.events.add("""{"type":"frame"}""") // parser failure that is not a JSONException
         link.events.add("""{"type":"bell"}""")
-        withTimeout(5_000) { while (got.none { it is Connection.Event.Bell }) delay(5) }
-        assertEquals(3, got.count { it is Connection.Event.Problem })
+        // The collector appends on another thread: read the list under its lock.
+        withTimeout(5_000) { while (synchronized(got) { got.none { it is Connection.Event.Bell } }) delay(5) }
+        assertEquals(3, synchronized(got) { got.count { it is Connection.Event.Problem } })
         collector.cancel()
         c.close()
+    }
+
+    @Test fun aNativeFailureInTheEventPumpEndsTheLinkNotTheApp() {
+        val link = object : FakeNativeLink() {
+            val disconnected = LinkedBlockingQueue<Long>()
+            override fun nextEvent(session: Long, timeoutMs: Int): String? = throw java.io.IOException("native call panicked")
+            override fun disconnect(session: Long) { disconnected.add(session) }
+        }
+        val uncaught = java.util.concurrent.atomic.AtomicReference<Throwable?>()
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> uncaught.set(e) }
+        try {
+            val c = Connection(node, link)
+            c.start("{}")
+            assertEquals(7L, link.disconnected.poll(2, TimeUnit.SECONDS))
+            assertEquals(Connection.State.Disconnected("native call panicked"), c.state.value)
+            assertFalse(c.isClosed)
+            assertEquals(null, uncaught.get())
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(previous)
+        }
+    }
+
+    @Test fun typedTextOrAPasteTheCoreRefusesIsReportedAsNotSent() {
+        var takes = false
+        val link = object : FakeNativeLink() {
+            override fun nextEvent(session: Long, timeoutMs: Int): String? { Thread.sleep(20); return null }
+            override fun text(session: Long, pane: String?, text: String) = takes
+            override fun paste(session: Long, pane: String?, text: String) = takes
+        }
+        val c = Connection(node, link)
+        // No session yet: nothing can be sent.
+        assertFalse(c.paste(null, "make"))
+        c.start("{}")
+        assertFalse(c.text(null, "ls"))
+        assertFalse(c.paste(null, "rm -rf build/tmp"))
+        takes = true
+        assertTrue(c.text(null, "ls"))
+        assertTrue(c.paste(null, "rm -rf build/tmp"))
+        c.close()
+        assertFalse(c.paste(null, "make"))
     }
 }

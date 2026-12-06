@@ -9,6 +9,8 @@ import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.Window
 import android.view.WindowManager
+import android.widget.Toast
+import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -119,6 +121,7 @@ import io.github.erikfrish.herdline.core.ShellView
 import io.github.erikfrish.herdline.core.Tab
 import io.github.erikfrish.herdline.core.Viewport
 import io.github.erikfrish.herdline.core.paneTitle
+import io.github.erikfrish.herdline.data.Backend
 import io.github.erikfrish.herdline.ui.chat.ChatType
 import io.github.erikfrish.herdline.ui.chat.chatColors
 import io.github.erikfrish.herdline.ui.components.ChatIcon
@@ -149,10 +152,36 @@ private const val SETUP_OUTPUT_LINES = 40
 internal val BellHaptic =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
 
-private fun pasteClipboard(context: android.content.Context, connection: Connection, pane: String?) {
-    val clip = context.getSystemService(ClipboardManager::class.java).primaryClip ?: return
+/**
+ * When the terminal says typed input was not sent: every refusal buzzes, but the "Not sent" note shows only on
+ * the first refusal of a streak (held-down typing would stack them) and again only after an input was accepted;
+ * a refused paste, one deliberate act, always shows it.
+ */
+internal class RefusalNotes {
+    private var streak = false
+
+    /** Typed text was sent ([sent]) or refused; true when the note shows now. */
+    fun typed(sent: Boolean): Boolean = note(sent, always = false)
+
+    /** A paste was sent ([sent]) or refused; true when the note shows now. */
+    fun pasted(sent: Boolean): Boolean = note(sent, always = true)
+
+    private fun note(sent: Boolean, always: Boolean): Boolean {
+        if (sent) {
+            streak = false
+            return false
+        }
+        val first = !streak
+        streak = true
+        return first || always
+    }
+}
+
+/** The clipboard's text pasted into [pane]; false when there was text and it was not sent. */
+private fun pasteClipboard(context: android.content.Context, connection: Connection, pane: String?): Boolean {
+    val clip = context.getSystemService(ClipboardManager::class.java).primaryClip ?: return true
     val text = (0 until clip.itemCount).joinToString("") { clip.getItemAt(it).coerceToText(context) }
-    if (text.isNotEmpty()) connection.paste(pane, text)
+    return text.isEmpty() || connection.paste(pane, text)
 }
 
 internal fun terminalListener(
@@ -168,6 +197,19 @@ internal fun terminalListener(
     onUsed: () -> Unit,
 ) = object : TerminalView.Listener {
     private fun pane() = view.frame?.panes?.firstOrNull { it.focused }?.id
+
+    private val notes = RefusalNotes()
+
+    /** The latest "not sent" note, replaced by the next so they never queue up. */
+    private var refusedNote: Toast? = null
+
+    /** Typed text or a paste the core did not take: a buzz each time, and the note when [RefusalNotes] says. */
+    private fun refused(note: Boolean) {
+        view.performHapticFeedback(BellHaptic)
+        if (!note) return
+        refusedNote?.cancel()
+        refusedNote = Toast.makeText(view.context, R.string.terminal_input_not_sent, Toast.LENGTH_SHORT).also { it.show() }
+    }
 
     override fun onGrid(cols: Int, rows: Int, cellWidth: Int, cellHeight: Int) {
         app.settings.lastGrid = intArrayOf(cols, rows, cellWidth, cellHeight)
@@ -202,7 +244,9 @@ internal fun terminalListener(
     override fun onText(text: String) {
         if (!ready()) return
         onUsed()
-        connection.text(pane(), text)
+        val sent = connection.text(pane(), text)
+        val note = notes.typed(sent)
+        if (!sent) refused(note)
     }
 
     override fun onChord(codepoint: Int, metaState: Int) {
@@ -222,7 +266,9 @@ internal fun terminalListener(
     override fun onPaste() {
         if (!ready()) return
         onUsed()
-        pasteClipboard(view.context, connection, pane())
+        val sent = pasteClipboard(view.context, connection, pane())
+        val note = notes.pasted(sent)
+        if (!sent) refused(note)
     }
 
     override fun onFontSize(sp: Float) {
@@ -644,6 +690,33 @@ private fun PaneAction(icon: ImageVector, label: String, on: Boolean, accent: Co
     }
 }
 
+/** A job the user can run on the host from the state card. */
+internal enum class HostJob { SetupHerdr, StartServer }
+
+/** What the state card offers to run on the host besides Reconnect, and with which [label]. */
+internal enum class HostAction(val job: HostJob, @StringRes val label: Int) {
+    InstallHerdr(HostJob.SetupHerdr, R.string.install_herdr),
+    UpdateHerdr(HostJob.SetupHerdr, R.string.update_herdr),
+    RetrySetup(HostJob.SetupHerdr, R.string.try_again),
+    StartServer(HostJob.StartServer, R.string.start_server_tern),
+    RetryStart(HostJob.StartServer, R.string.try_again),
+}
+
+/**
+ * The host job [state] offers on a [backend] node, or null: Tern's daemon is started only where SSH reached a
+ * host with none running, and a failed start is retried as a start; Herdr is installed or updated only where that
+ * is the fix, never on herdr-core (the user keeps it on the host) or Tern.
+ */
+internal fun hostAction(state: Connection.State, backend: Backend?): HostAction? = when {
+    state is Connection.State.Disconnected && state.reason == Connection.State.Disconnected.TERN_NOT_RUNNING -> HostAction.StartServer
+    backend == Backend.Tern -> HostAction.RetryStart.takeIf { state is Connection.State.SetupFailed }
+    backend == Backend.HerdrCore -> null
+    state is Connection.State.Incompatible && state.daemonOutdated -> HostAction.UpdateHerdr
+    state is Connection.State.HerdrMissing -> HostAction.InstallHerdr
+    state is Connection.State.SetupFailed -> HostAction.RetrySetup
+    else -> null
+}
+
 @Composable
 internal fun StateCard(
     state: Connection.State,
@@ -655,13 +728,13 @@ internal fun StateCard(
     onRetry: () -> Unit,
     onSignIn: () -> Unit,
     onTrust: (Connection.State.UntrustedHostKey) -> Unit,
-    onSetup: () -> Unit,
-    /** Start the node's server on the host (Tern's daemon when none runs), then reconnect. */
-    onStartServer: () -> Unit,
-    /** The node runs herdr-core: the user installs and updates it on the host; no Install or Update here. */
-    core: Boolean,
+    /** Run [HostJob] on the host only because the user tapped it (see [hostAction]), then reconnect. */
+    onHostJob: (HostJob) -> Unit,
+    backend: Backend?,
     onLeave: () -> Unit,
 ) {
+    val core = backend == Backend.HerdrCore
+    val tern = backend == Backend.Tern
     val (title, body) = when (state) {
         is Connection.State.Connecting, is Connection.State.Connected -> return
         is Connection.State.Disconnected -> stringResource(R.string.disconnected) to coreReasonText(state.reason)
@@ -684,8 +757,12 @@ internal fun StateCard(
         is Connection.State.HerdrMissing -> stringResource(R.string.herdr_missing_title) to stringResource(R.string.herdr_missing_text)
         is Connection.State.CoreMissing -> stringResource(R.string.hc_missing_title) to stringResource(R.string.hc_missing_text)
         is Connection.State.TernMissing -> stringResource(R.string.tern_missing_title) to stringResource(R.string.tern_missing_text)
-        is Connection.State.SettingUp -> stringResource(R.string.herdr_setup_running_title) to stringResource(R.string.herdr_setup_running_text)
-        is Connection.State.SetupFailed -> stringResource(R.string.herdr_setup_failed_title) to stringResource(
+        is Connection.State.SettingUp -> if (tern) {
+            stringResource(R.string.tern_start_running_title) to stringResource(R.string.tern_start_running_text)
+        } else {
+            stringResource(R.string.herdr_setup_running_title) to stringResource(R.string.herdr_setup_running_text)
+        }
+        is Connection.State.SetupFailed -> stringResource(if (tern) R.string.tern_start_failed_title else R.string.herdr_setup_failed_title) to stringResource(
             R.string.herdr_setup_failed_text,
             state.exitStatus?.toString() ?: stringResource(R.string.unknown_exit_status),
         )
@@ -744,33 +821,18 @@ internal fun StateCard(
                     modifier = Modifier.testTag("session:setup_output"),
                 )
             }
-            // Installing or updating Herdr is offered only where it is the fix, and runs only on this tap;
-            // never for herdr-core, which the user keeps on the host (capability herdr.setup: core_managed).
-            val setupLabel = when {
-                core -> null
-                state is Connection.State.Incompatible && state.daemonOutdated -> R.string.update_herdr
-                state is Connection.State.HerdrMissing -> R.string.install_herdr
-                state is Connection.State.SetupFailed -> R.string.try_again
-                else -> null
-            }
-            setupLabel?.let {
+            // A job on the host runs only on this tap: Herdr's install or update where it is the fix, Tern's
+            // daemon where SSH reached the host and none runs (see hostAction).
+            val hostAction = hostAction(state, backend)
+            hostAction?.let {
                 GlassButton(
-                    stringResource(it),
-                    onClick = onSetup,
+                    stringResource(it.label),
+                    onClick = { onHostJob(it.job) },
                     primary = true,
                     accent = accent,
-                    modifier = Modifier.fillMaxWidth().testTag("session:setup_herdr"),
-                )
-            }
-            // SSH reached the host and its server is not running: one tap starts it there, then reconnects.
-            val startable = state is Connection.State.Disconnected && state.reason == Connection.State.Disconnected.TERN_NOT_RUNNING
-            if (startable) {
-                GlassButton(
-                    stringResource(R.string.start_server_tern),
-                    onClick = onStartServer,
-                    primary = true,
-                    accent = accent,
-                    modifier = Modifier.fillMaxWidth().testTag("session:start_server"),
+                    modifier = Modifier.fillMaxWidth().testTag(
+                        if (it.job == HostJob.StartServer) "session:start_server" else "session:setup_herdr",
+                    ),
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
@@ -787,7 +849,7 @@ internal fun StateCard(
                 GlassButton(
                     label,
                     onClick = action,
-                    primary = setupLabel == null && !startable,
+                    primary = hostAction == null,
                     accent = if (warning) MaterialTheme.colorScheme.error else accent,
                     modifier = Modifier.weight(1.4f).testTag("session:primary_action"),
                 )

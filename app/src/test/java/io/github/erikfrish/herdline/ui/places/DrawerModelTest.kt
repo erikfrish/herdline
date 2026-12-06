@@ -75,6 +75,24 @@ class DrawerModelTest {
     }
 
     @Test
+    fun hostsFollowTheSavedOrderWhetherAttachedOrNot() {
+        // Saved: twin, talos, lab. lab and twin are attached, talos is not: the drawer still lists twin, talos, lab.
+        val m = model(
+            lab to view("api" to listOf(T("a", listOf(AgentStatus.Idle)))),
+            twin to view("ops" to listOf(T("c", listOf(AgentStatus.Idle)))),
+        )
+        val r = drawerRows(m, listOf(idleHost(other, "talos")), null, DrawerFolds(), "", order = listOf(twin, other, lab))
+        assertEquals(listOf("c", "b", "a"), r.filterIsInstance<DrawerRow.Host>().map { it.host.nodeId })
+        // Each host's own rows come right under its header.
+        r.forEachIndexed { i, row ->
+            if (row is DrawerRow.Host) {
+                val next = r[i + 1]
+                assertEquals(row.host.nodeId, (next as? DrawerRow.Space)?.host?.nodeId ?: (next as DrawerRow.Note).host.nodeId)
+            }
+        }
+    }
+
+    @Test
     fun needsYouLeadsOnlyWhenSomethingAsksAndListsAgentsFromEveryHost() {
         assertTrue(rows(one).none { it is DrawerRow.NeedsHeader })
         val m = model(

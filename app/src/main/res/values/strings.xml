@@ -35,6 +35,9 @@
     <string name="needs_input_named">%1$s needs input</string>
     <string name="more">More options</string>
     <string name="edit">Edit</string>
+    <!-- A host card's menu and TalkBack actions: moves the host one place in the user's order of hosts. -->
+    <string name="host_move_up">Move up</string>
+    <string name="host_move_down">Move down</string>
     <string name="delete">Delete</string>
     <string name="duplicate">Duplicate</string>
     <string name="save">Save</string>
