@@ -203,9 +203,23 @@ pub(in crate::transcript) fn page(
 /// the host script's `CHILD_HEAD + CHILD_TAIL`.
 const CHILDREN_ROOM: usize = MAX_RUNNING * (16 + 64) * 1024;
 
+/// Where [`page`] reads from, for [`crate::watch`]: the bound session's
+/// record. A running child's own record is not watched; what it adds shows
+/// on the next read the session's own record or Chat's fallback poll makes.
+pub(in crate::transcript) fn watch(
+    exec: &Exec,
+    source: BackendSource<'_>,
+    pane: &str,
+    expect: &Identity,
+) -> Result<Vec<u8>> {
+    host_page::watch_with(exec, TAG, PYTHON, source, pane, expect)
+}
+
+const TAG: &str = "HERDLINE_GEMINI_PY";
+
 fn script(source: BackendSource<'_>, pane: &str, expect: &Identity, stamp: u64) -> String {
     host_page::script(
-        "HERDLINE_GEMINI_PY",
+        TAG,
         PYTHON,
         source,
         pane,

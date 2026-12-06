@@ -3,4 +3,6 @@
     <string name="terminal_tap_to_type">轻点终端即可输入</string>
     <string name="terminal_waiting">正在等待终端…</string>
     <string name="terminal_show_keyboard">显示键盘</string>
+    <string name="terminal_zoom_size">%1$d · %2$d×%3$d</string>
+    <string name="terminal_zoom_spoken">字号 %1$d，%2$d 列 × %3$d 行</string>
 </resources>

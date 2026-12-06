@@ -82,7 +82,8 @@ internal fun bumps(before: AgentStatus?, now: AgentStatus): Boolean =
  * column with `slot = 24.dp`; motion is drawn only (graphicsLayer), never
  * laid out. On a selected row pass that row's content colour as [tint]. The
  * spoken status is its state description, which a merged row or tab reads
- * with its own label.
+ * with its own label. Each new non-null [ringOn] bumps the shape once more,
+ * whatever its status did: the drawer's Needs-you rows on each open.
  */
 @Composable
 fun StatusGlyph(
@@ -92,6 +93,7 @@ fun StatusGlyph(
     slot: Dp = size,
     tint: Color = Color.Unspecified,
     offline: Boolean = false,
+    ringOn: Any? = null,
 ) {
     val spoken = if (offline) stringResource(R.string.connection_lost) else statusSpoken(status)
     val text = LocalThemeTokens.current.statusText
@@ -114,6 +116,12 @@ fun StatusGlyph(
             bump.animateTo(1f, tween(180))
         } else {
             bump.snapTo(1f)
+        }
+    }
+    LaunchedEffect(ringOn, motion) {
+        if (ringOn != null && motion) {
+            bump.animateTo(1.4f, tween(120))
+            bump.animateTo(1f, tween(180))
         }
     }
     Box(

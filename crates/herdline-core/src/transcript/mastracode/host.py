@@ -327,6 +327,7 @@ def main():
     # (sdk/src/index.ts:930-940): no thread yet, never the latest one.
     if sid=='session-init': return {'error':'missing'}
     db=store(running,environment())
+    if opts.get('watch'): return watching(db)
     try: conn=connect(db)
     except LookupError: return {'error':'missing'}
     if any(not need<=columns(conn,table) for table,need in NEED.items()): raise Refused('mastracode_store_layout')

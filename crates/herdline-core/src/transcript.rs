@@ -1509,13 +1509,14 @@ pub(crate) fn tern_instance(exec: &Exec, core: &Core) -> Result<Option<Identity>
 
 /// What tells a read of `expect` that there is more: the session file that
 /// read comes from, resolved and confined on the host exactly as it is (one
-/// short command, nothing of the file read), or for OpenCode and Kilo,
-/// which keep history in their own server, that server's event stream
-/// behind the same instance gate their controls use. None for any other
-/// agent with a store of its own: nothing tells it. A pane that holds
-/// another instance now is an error, never its file. An OMP or Pi with a
-/// known pid is watched with its live reply too, which its ingress endpoint
-/// pushes when the extension is loaded there.
+/// short command, nothing of the file read); for an agent with a store of
+/// its own on disk, the file, database or folder its reader names in a
+/// watch read ([`Agent::store_watch`]); or for OpenCode and Kilo, which keep
+/// history in their own server, that server's event stream behind the same
+/// instance gate their controls use. A pane that holds another instance
+/// now, or a session nothing is written for yet, is an error, never a
+/// file. An OMP or Pi with a known pid is watched with its live reply too,
+/// which its ingress endpoint pushes when the extension is loaded there.
 pub(crate) fn watch_path(
     exec: &Exec,
     source: BackendSource<'_>,
@@ -1523,7 +1524,10 @@ pub(crate) fn watch_path(
     expect: &Identity,
 ) -> Result<Option<crate::watch::Target>> {
     if matches!(expect.agent.reader(), Reader::Store(_)) {
-        return Ok(crate::agent_chat::watch_script(source, expect).map(crate::watch::Target::Script));
+        return match expect.agent.store_watch() {
+            Some(watch) => watch(exec, source, pane, expect).map(|path| Some(crate::watch::Target::File(path))),
+            None => Ok(crate::agent_chat::watch_script(source, expect).map(crate::watch::Target::Script)),
+        };
     }
     let script = script(source, pane, Some(Fetch::Watch { path: &expect.path }));
     let output = exec.run(sh(&script), TIMEOUT, HEADER_ROOM + PATH_LIMIT)?;
@@ -1729,6 +1733,7 @@ enum Reader {
 }
 
 type StorePage = fn(&Exec, BackendSource<'_>, &str, &Identity, Read, bool) -> Result<Response>;
+type StoreWatch = fn(&Exec, BackendSource<'_>, &str, &Identity) -> Result<Vec<u8>>;
 
 impl Agent {
     fn reader(self) -> Reader {
@@ -1744,6 +1749,24 @@ impl Agent {
             Self::Kimi => Reader::Store(kimi::page),
             Self::Gemini => Reader::Store(gemini::binding::page),
             Self::Letta => Reader::Store(letta::page),
+        }
+    }
+
+    /// For an agent whose store is files on the host, where its reader
+    /// reads from, which the host watcher follows: a JSONL file, a SQLite
+    /// database (its `-wal` too), or a folder. None for OpenCode and Kilo,
+    /// told by their server's event stream, and for a [`Reader::Lines`] agent.
+    fn store_watch(self) -> Option<StoreWatch> {
+        match self {
+            Self::Omp | Self::Pi | Self::Claude | Self::Codex | Self::OpenCode | Self::Kilo => None,
+            Self::Qwen => Some(qwen::watch),
+            Self::Hermes => Some(host_page::watch::<hermes::Hermes>),
+            Self::Grok => Some(host_page::watch::<grok::Grok>),
+            Self::Copilot => Some(host_page::watch::<copilot::Copilot>),
+            Self::MastraCode => Some(host_page::watch::<mastracode::MastraCode>),
+            Self::Kimi => Some(kimi::watch),
+            Self::Gemini => Some(gemini::binding::watch),
+            Self::Letta => Some(letta::watch),
         }
     }
 

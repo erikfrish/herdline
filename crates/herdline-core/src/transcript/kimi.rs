@@ -224,9 +224,21 @@ pub(super) fn page(
     answer(&output, expect, reset)
 }
 
+/// Where [`page`] reads from, for [`crate::watch`]: the main agent's wire journal.
+pub(super) fn watch(
+    exec: &Exec,
+    source: BackendSource<'_>,
+    pane: &str,
+    expect: &Identity,
+) -> Result<Vec<u8>> {
+    host_page::watch_with(exec, TAG, PYTHON, source, pane, expect)
+}
+
+const TAG: &str = "HERDLINE_KIMI_PY";
+
 fn script(source: BackendSource<'_>, pane: &str, expect: &Identity, stamp: u64) -> String {
     host_page::script(
-        "HERDLINE_KIMI_PY",
+        TAG,
         PYTHON,
         source,
         pane,

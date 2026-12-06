@@ -3,6 +3,7 @@ package io.github.erikfrish.herdline.ui.chat
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import io.github.erikfrish.herdline.core.LiveReply
+import io.github.erikfrish.herdline.core.LiveToolRun
 import io.github.erikfrish.herdline.core.TranscriptBlock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -179,5 +180,63 @@ class ChatLiveTest {
             assertEquals("at $at", MdFreeze().parse(text.substring(0, at), code, link).first, blocks)
         }
         assertEquals(markdownBlocks(text), freeze.parse(text, code, link).first)
+    }
+
+    private fun run(state: LiveToolRun.State, out: String, ms: Long? = null) = LiveToolRun("c1", state, out, ms)
+
+    @Test
+    fun a_message_whose_tool_still_runs_is_held_until_the_tool_ends_even_when_first_seen_finished() {
+        val ended = reply(1, 7, "Run it", ended = true, tool = true)
+        // A reader that joins while the call runs: the message is finished, its call is not.
+        var held = heldReplies(emptyList(), ended.copy(tools = listOf(run(LiveToolRun.State.Running, ""))), now = 10)
+        assertEquals(listOf<Long?>(null), held.map { it.endedAt })
+        held = heldReplies(held, ended.copy(rev = 2, tools = listOf(run(LiveToolRun.State.Running, "line 1"))), now = 20)
+        assertEquals(listOf<Long?>(null), held.map { it.endedAt })
+        assertEquals(listOf(7L), prunedReplies(held, now = 20 + LIVE_HOLD_MS * 4).map { it.reply.ts })
+        // Its hold starts when the call ends.
+        held = heldReplies(held, ended.copy(rev = 3, tools = listOf(run(LiveToolRun.State.Done, "line 1\nline 2", 900))), now = 30)
+        assertEquals(listOf(30L), held.map { it.endedAt })
+        // Ended first, then its calls start: it is held again while they run.
+        var later = heldReplies(emptyList(), reply(1, 8, "Go"), now = 0)
+        later = heldReplies(later, reply(2, 8, "Go", ended = true, tool = true), now = 5)
+        later = heldReplies(later, reply(3, 8, "Go", ended = true, tool = true).copy(tools = listOf(run(LiveToolRun.State.Running, ""))), now = 6)
+        assertEquals(listOf<Long?>(null), later.map { it.endedAt })
+    }
+
+    @Test
+    fun a_tool_s_output_reaches_its_row_alone_and_never_changes_the_list() {
+        val one = reply(1, 7, "Run it", ended = true, tool = true)
+        val a = listOf(HeldReply(one.copy(tools = listOf(run(LiveToolRun.State.Running, "line 1"))), null))
+        val b = listOf(HeldReply(one.copy(rev = 2, tools = listOf(run(LiveToolRun.State.Running, "line 1\nline 2"))), null))
+        // The list sees the same shape, so it neither recomposes nor moves...
+        assertEquals(liveShape(a), liveShape(b))
+        // ...while the row reads the run by its call id, whichever entry holds the call.
+        val text = liveTexts(b)[liveToolKey("c1")]
+        assertEquals(LiveToolRun("c1", LiveToolRun.State.Running, "line 1\nline 2", null), liveToolRun("c1", text))
+        val done = liveTexts(listOf(HeldReply(one.copy(tools = listOf(run(LiveToolRun.State.Error, "boom\n", 5))), 40)))
+        assertEquals(LiveToolRun("c1", LiveToolRun.State.Error, "boom\n", null), liveToolRun("c1", done[liveToolKey("c1")]))
+        assertEquals(null, liveToolRun("c1", null))
+    }
+
+    @Test
+    fun the_watch_s_tool_runs_parse_and_a_bad_one_is_left_out() {
+        val parsed = LiveReply.parse(
+            org.json.JSONObject(
+                """{"rev": 4, "ts": 7, "ended": true, "blocks": [], "tools": [
+                    {"id": "c1", "state": "running", "out": "line 1"},
+                    {"id": "c2", "state": "error", "out": "", "ms": 1200},
+                    {"id": "c3", "state": "paused", "out": ""},
+                    {"state": "done", "out": ""}
+                ]}""",
+            ),
+        )
+        assertEquals(
+            listOf(
+                LiveToolRun("c1", LiveToolRun.State.Running, "line 1", null),
+                LiveToolRun("c2", LiveToolRun.State.Error, "", 1200),
+            ),
+            parsed.tools,
+        )
+        assertEquals(emptyList<LiveToolRun>(), LiveReply.parse(org.json.JSONObject("""{"rev": 1, "ts": 7, "blocks": []}""")).tools)
     }
 }

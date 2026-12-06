@@ -58,6 +58,11 @@ import androidx.compose.ui.platform.LocalContext
 import io.github.erikfrish.herdline.data.NewTabMemory
 import io.github.erikfrish.herdline.data.newTabChoice
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import io.github.erikfrish.herdline.core.ShellView
+import io.github.erikfrish.herdline.ui.components.rememberHaptics
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import io.github.erikfrish.herdline.R
@@ -79,14 +84,24 @@ import io.github.erikfrish.herdline.ui.glass.GlassField
 import io.github.erikfrish.herdline.ui.glass.MenuShape
 import io.github.erikfrish.herdline.ui.glass.menuColor
 
-/** Renames ask for a label; closing anything Herdr runs, or leaving the host, asks first. */
+/**
+ * Renames ask for a label; closing anything Herdr runs, or leaving the host, asks first. A confirmed close
+ * answers with `sent` once the view no longer has what it closed, on [outlives], a scope the prompt does not end.
+ */
 @Composable
 internal fun PromptDialog(
     prompt: Prompt, connection: Connection, onDisconnect: () -> Unit,
     onCreated: (Connection.CreatedTab, String?) -> Unit, onDone: () -> Unit,
+    outlives: CoroutineScope,
 ) {
+    val haptics = rememberHaptics()
+    fun closing(id: String, close: (String) -> Unit) {
+        close(id)
+        outlives.cueWhenGone(connection, id, haptics::sent)
+        onDone()
+    }
     when (prompt) {
-        is Prompt.NewTab -> key(connection, prompt.workspaceId) { NewTabSheet(connection, prompt.workspaceId, prompt.kind, onDone, onCreated) }
+        is Prompt.NewTab -> key(connection, prompt.workspaceId) { NewTabSheet(connection, prompt.workspaceId, prompt.kind, prompt.quick, onDone, onCreated) }
         is Prompt.NewWorkspace -> key(connection) { NewWorkspaceDialog(connection, prompt.current, onDone, onCreated) }
         is Prompt.RenameTab -> RenameDialog(stringResource(R.string.rename_tab), prompt.label, onDone) {
             connection.renameTab(prompt.id, it)
@@ -98,21 +113,21 @@ internal fun PromptDialog(
             title = stringResource(R.string.close_tab_title, prompt.label),
             text = stringResource(R.string.close_tab_text),
             confirm = stringResource(R.string.close),
-            onConfirm = { connection.closeTab(prompt.id); onDone() },
+            onConfirm = { closing(prompt.id, connection::closeTab) },
             onDismiss = onDone,
         )
         is Prompt.ClosePane -> ConfirmDialog(
             title = stringResource(R.string.close_pane_title),
             text = stringResource(R.string.close_pane_text),
             confirm = stringResource(R.string.close),
-            onConfirm = { connection.closePane(prompt.id); onDone() },
+            onConfirm = { closing(prompt.id, connection::closePane) },
             onDismiss = onDone,
         )
         is Prompt.CloseWorkspace -> ConfirmDialog(
             title = stringResource(R.string.close_workspace_title, prompt.label),
             text = stringResource(R.string.close_workspace_text),
             confirm = stringResource(R.string.close),
-            onConfirm = { connection.closeWorkspace(prompt.id); onDone() },
+            onConfirm = { closing(prompt.id, connection::closeWorkspace) },
             onDismiss = onDone,
         )
         is Prompt.Disconnect -> ConfirmDialog(
@@ -125,6 +140,21 @@ internal fun PromptDialog(
     }
 }
 
+/** How long a close may take to leave the view before it no longer says `sent`. */
+private const val CLOSE_CUE_MS = 10_000L
+
+/** Whether [view] no longer has the workspace, tab or pane [id]. */
+internal fun lacks(view: ShellView, id: String): Boolean =
+    view.workspaces.none { it.id == id } && view.tabs.none { it.id == id } && view.panes.none { it.id == id }
+
+/** Plays [cue] once [connection]'s view no longer has [id], if that comes within [CLOSE_CUE_MS]. */
+internal fun CoroutineScope.cueWhenGone(connection: Connection, id: String, cue: () -> Unit) {
+    launch {
+        withTimeoutOrNull(CLOSE_CUE_MS) { connection.view.first { it != null && lacks(it, id) } } ?: return@launch
+        cue()
+    }
+}
+
 /** The New tab launcher that stages Herdline's Chat extensions and starts OMP with them. */
 internal const val HERDLINE_OMP = "herdline-omp"
 
@@ -134,14 +164,17 @@ internal const val OMP_NATIVE = "omp-native"
 /**
  * Creates exactly once, then opens the reply's pane before any explicitly selected agent starts; starts on [kind] if
  * offered, else on the program last created with on this host, else omp. The host's last listing draws at once and the
- * fresh one only confirms it, so neither the choice nor the button moves under the finger.
+ * fresh one only confirms it, so neither the choice nor the button moves under the finger. [quick] (I5) creates at
+ * once with that program and the default name, the sheet unseen; only a failure shows it, with its reason.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NewTabSheet(
-    connection: Connection, workspace: String, kind: String?, onDone: () -> Unit,
+    connection: Connection, workspace: String, kind: String?, quick: Boolean, onDone: () -> Unit,
     onCreated: (Connection.CreatedTab, String?) -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
+    val haptics = rememberHaptics()
     val memory = NewTabMemory.get(LocalContext.current)
     val host = connection.node.id
     var label by remember { mutableStateOf("") }
@@ -154,7 +187,6 @@ private fun NewTabSheet(
     var creating by remember { mutableStateOf(false) }
     var attempted by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<HostError?>(null) }
-    val scope = rememberCoroutineScope()
     LaunchedEffect(connection) {
         connection.agentLaunchers()
             .onSuccess { found ->
@@ -168,12 +200,6 @@ private fun NewTabSheet(
     // Where herdr-app's omp-native panel can be made, it is "omp", as a native omp in Tern is; the omp
     // with Chat in a terminal pane is the other choice. On Tern the one omp is native itself.
     val native = launchers.any { it.kind == OMP_NATIVE }
-    @Composable
-    fun launcherLabel(launcher: AgentLauncher): String = when (launcher.kind) {
-        HERDLINE_OMP -> stringResource(if (native) R.string.new_tab_omp_terminal else R.string.new_tab_omp)
-        OMP_NATIVE -> stringResource(R.string.new_tab_omp)
-        else -> launcher.label
-    }
     val create = {
         if (!attempted) {
             attempted = true
@@ -181,13 +207,16 @@ private fun NewTabSheet(
             scope.launch {
                 connection.createTab(workspace, label).onSuccess { created ->
                     memory.chose(host, selected)
+                    haptics.sent()
                     onCreated(created, selected)
                     onDone()
-                }.onFailure { failure -> error = failure.hostError }
+                }.onFailure { failure -> haptics.failed(); error = failure.hostError }
                 creating = false
             }
         }
     }
+    if (quick) LaunchedEffect(Unit) { create() }
+    if (quick && error == null) return
     AppSheet(stringResource(R.string.new_tab), onDone, dismissible = !creating) {
         Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding()) {
             Column(
@@ -209,7 +238,7 @@ private fun NewTabSheet(
                 Column(Modifier.selectableGroup().heightIn(min = if (discovering && launchers.isEmpty()) 144.dp else 0.dp).testTag("new_tab:program")) {
                     StartOption(stringResource(R.string.new_tab_shell), selected == null, !attempted, "new_tab:shell") { picked = true; selected = null }
                     launchers.forEach { launcher ->
-                        StartOption(launcherLabel(launcher), selected == launcher.kind, !attempted, "new_tab:kind:${launcher.kind}") { picked = true; selected = launcher.kind }
+                        StartOption(launcherLabel(launcher, native), selected == launcher.kind, !attempted, "new_tab:kind:${launcher.kind}") { picked = true; selected = launcher.kind }
                     }
                 }
                 Text(
@@ -237,6 +266,24 @@ private fun NewTabSheet(
             )
         }
     }
+}
+
+/** A launcher's name in the New tab sheet: where herdr-app's omp-native panel exists, it is "omp". */
+@Composable
+private fun launcherLabel(launcher: AgentLauncher, native: Boolean): String = when (launcher.kind) {
+    HERDLINE_OMP -> stringResource(if (native) R.string.new_tab_omp_terminal else R.string.new_tab_omp)
+    OMP_NATIVE -> stringResource(R.string.new_tab_omp)
+    else -> launcher.label
+}
+
+/** The program a quick New tab on [host] starts (I5): the sheet's own first choice there, by its name. */
+@Composable
+internal fun quickTabProgram(host: String): String {
+    val memory = NewTabMemory.get(LocalContext.current)
+    val launchers = remember(host) { memory.launchers(host) }
+    val kind = remember(host, launchers) { newTabChoice(null, memory.lastKind(host), launchers.map { it.kind }) }
+    val native = launchers.any { it.kind == OMP_NATIVE }
+    return launchers.firstOrNull { it.kind == kind }?.let { launcherLabel(it, native) } ?: stringResource(R.string.new_tab_shell)
 }
 
 /** One start choice of the New tab sheet: a whole-row radio, so Shell and every launcher read as options. */

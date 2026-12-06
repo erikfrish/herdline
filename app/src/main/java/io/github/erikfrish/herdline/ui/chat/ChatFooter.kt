@@ -29,6 +29,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import io.github.erikfrish.herdline.ui.components.enter
+import io.github.erikfrish.herdline.ui.components.exit
+import io.github.erikfrish.herdline.ui.components.Press
+import io.github.erikfrish.herdline.ui.components.pressScale
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -242,10 +248,17 @@ internal fun WorkingStrip(working: WorkingFooterState, cached: Boolean, colors: 
             delay(1000)
         }
     }
-    val what = when {
-        ended != null -> stringResource(R.string.status_done)
-        else -> working.activity?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_working)
+    val activity = working.activity?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_working)
+    // E1: each step holds the line for STEP_DWELL_MS; a newer one replaces the one waiting, so a burst reads as steps.
+    var step by remember { mutableStateOf(activity) }
+    var stepAt by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(activity) {
+        if (activity == step) return@LaunchedEffect
+        delay(dwellLeft(stepAt, android.os.SystemClock.uptimeMillis()))
+        step = activity
+        stepAt = android.os.SystemClock.uptimeMillis()
     }
+    val what = if (ended != null) stringResource(R.string.status_done) else step
     val face = when {
         ended != null -> WorkFace.Done
         working.waiting -> WorkFace.Waiting
@@ -264,8 +277,8 @@ internal fun WorkingStrip(working: WorkingFooterState, cached: Boolean, colors: 
                 targetState = what,
                 transitionSpec = {
                     if (motion) {
-                        (slideInVertically(tween(220)) { it / 2 } + fadeIn(tween(220))) togetherWith
-                            (slideOutVertically(tween(160)) { -it / 2 } + fadeOut(tween(160)))
+                        (slideInVertically(enter()) { it / 2 } + fadeIn(enter())) togetherWith
+                            (slideOutVertically(exit()) { -it / 2 } + fadeOut(exit()))
                     } else {
                         fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                     }
@@ -282,12 +295,16 @@ internal fun WorkingStrip(working: WorkingFooterState, cached: Boolean, colors: 
             // Only while the composer's button is Steer: an empty composer already offers Stop.
             working.onStop?.takeIf { draftTyped && !working.stopping && ended == null }?.let { stop ->
                 val label = stringResource(R.string.chat_stop_run)
+                val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                 Box(
-                    Modifier.heightIn(min = 48.dp).clip(CircleShape).clickable(onClickLabel = label, role = androidx.compose.ui.semantics.Role.Button, onClick = stop).testTag("chat:stop_pill"),
+                    Modifier.heightIn(min = 48.dp).clip(CircleShape)
+                        .clickable(interactionSource = press, indication = androidx.compose.material3.ripple(), onClickLabel = label, role = androidx.compose.ui.semantics.Role.Button, onClick = stop)
+                        .testTag("chat:stop_pill"),
                     contentAlignment = Alignment.Center,
                 ) {
+                    // The pill's face squashes under the finger, as the composer's Stop does (A2).
                     Row(
-                        Modifier.heightIn(min = 32.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape).padding(horizontal = 12.dp),
+                        Modifier.heightIn(min = 32.dp).pressScale(press, Press.Button).background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape).padding(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(Modifier.size(10.dp).background(MaterialTheme.colorScheme.onSurface, androidx.compose.foundation.shape.RoundedCornerShape(2.dp)))
@@ -308,6 +325,12 @@ internal fun WorkingStrip(working: WorkingFooterState, cached: Boolean, colors: 
             modifier = Modifier.padding(bottom = 4.dp).testTag(if (working.stopping && working.problem == null) "chat:stopping" else "chat:stop:problem"))
     }
 }
+
+/** The least time one step of the agent's activity holds the working line (E1). */
+internal const val STEP_DWELL_MS = 400L
+
+/** How long a new step waits before it may replace the one shown since [shownAt]: what is left of its [STEP_DWELL_MS]. */
+internal fun dwellLeft(shownAt: Long, now: Long): Long = (shownAt + STEP_DWELL_MS - now).coerceAtLeast(0L)
 
 /**
  * The lines over the editor: completion, the running turn while one runs, and the

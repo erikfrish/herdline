@@ -63,11 +63,12 @@ pub struct Answer {
     pub live: Option<Value>,
 }
 
-/// What tells a pane's changes: its session file, or for an agent that keeps
-/// history in its own server, a host script (gated on the pane's instance)
-/// that prints a line for each server event naming the session; for OMP and
-/// Pi, the file and the reply process `pid` writes for `session` (the session
-/// file its ingress sidecar names).
+/// What tells a pane's changes: its session file (a SQLite database with
+/// its `-wal`; a path ending in `/`, every file in that folder), or for an
+/// agent that keeps history in its own server, a host script (gated on the
+/// pane's instance) that prints a line for each server event naming the
+/// session; for OMP and Pi, the file and the reply process `pid` writes for
+/// `session` (the session file its ingress sidecar names).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
     File(Vec<u8>),

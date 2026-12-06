@@ -6,6 +6,10 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.TweenSpec
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.unit.dp
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -32,6 +36,33 @@ fun <T> jelly(visibilityThreshold: T? = null): SpringSpec<T> =
 
 /** Movement and colour: Jelly's speed, barely any overshoot (about 1.5%). */
 fun <T> glide(): SpringSpec<T> = spring(dampingRatio = 0.8f, stiffness = 700f)
+
+/** M3's emphasized-decelerate curve: what enters, and (forward, as herdr-mobile does) what leaves. */
+val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+
+/** How long something entering takes. */
+const val ENTER_MS = 200
+
+/** How long something leaving takes. */
+const val EXIT_MS = 150
+
+/** How long a one-shot draw-in (a check, a ring) takes. */
+const val SETTLE_MS = 240
+
+/** Something arriving: 200 ms, emphasized-decelerate. */
+fun <T> enter(delayMillis: Int = 0): TweenSpec<T> = tween(ENTER_MS, delayMillis, EmphasizedDecelerate)
+
+/** Something leaving: 150 ms on the same curve. */
+fun <T> exit(): TweenSpec<T> = tween(EXIT_MS, easing = EmphasizedDecelerate)
+
+/** A one-shot draw-in: 240 ms. */
+fun <T> settle(delayMillis: Int = 0): TweenSpec<T> = tween(SETTLE_MS, delayMillis, EmphasizedDecelerate)
+
+/** How far a floating thing (a pill, a banner) comes from. */
+val Travel = 16.dp
+
+/** How far a card comes up from the composer. */
+val Rise = 24.dp
 
 /**
  * The still switch every animated value goes through: [spec] while motion is

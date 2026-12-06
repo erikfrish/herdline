@@ -125,4 +125,17 @@ class TabSwipeModelTest {
         now = LANDING_MS + 1
         assertEquals("a tab that came too late is another change", 0, state.takeLanding())
     }
+
+    @Test
+    fun theUnderlineLeansTowardThePulledNeighbourUpToThirtyPercentAndNotWhereThereIsNone() = runBlocking(Frames) {
+        val state = TabSwipeState(this, {}, commit, clock = { 0L })
+        state.has = { it == 1 }
+        state.drag(-32f)
+        assertEquals(0.15f, state.lean, 1e-4f)
+        state.drag(-200f)
+        assertEquals("capped at the commit distance", LEAN_SHARE, state.lean, 1e-4f)
+        state.drag(40f)
+        assertEquals("no tab that way: no lean", 0f, state.lean, 0f)
+        assertEquals(-0.15f, leanOf(32f, commit), 1e-4f)
+    }
 }

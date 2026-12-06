@@ -204,7 +204,9 @@ private fun ScopeSelector(picker: TspPicker, c: TspColors, onScope: (String) -> 
             onClick = { open = true },
         )
         GlassMenu(open, { open = false }) {
-            val pick = { id: String -> open = false; onScope(id) }
+            val tick = io.github.erikfrish.herdline.ui.components.rememberTick()
+            // A tick only when the scope changes (A3).
+            val pick = { id: String -> if (id != (current?.id ?: "all")) tick(); open = false; onScope(id) }
             DropdownMenuItem(text = { Text(androidx.compose.ui.res.stringResource(io.github.erikfrish.herdline.R.string.tsp_scope_all)) }, onClick = { pick("all") }, trailingIcon = { if (current == null) Icon(Icons.Default.Check, null, Modifier.size(18.dp)) })
             for (s in picker.scopes) DropdownMenuItem(
                 text = { Text(s.label + (s.count?.let { "  $it" } ?: "")) },
@@ -256,9 +258,10 @@ private fun factWidth(c: TspColumn) = if (c.format == "price") 92.dp else 44.dp
 
 @Composable
 private fun PickerRow(item: TspPickerItem, columns: List<TspColumn>, c: TspColors, onPick: () -> Unit) {
+    val tick = io.github.erikfrish.herdline.ui.components.rememberTick()
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedCornerShape(12.dp)).background(if (item.selected) c.hover else Color.Transparent)
-            .alpha(if (item.disabled) 0.45f else 1f).clickable(enabled = !item.disabled, onClick = onPick)
+            .alpha(if (item.disabled) 0.45f else 1f).clickable(enabled = !item.disabled) { if (!item.selected) tick(); onPick() }
             .heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
     ) {

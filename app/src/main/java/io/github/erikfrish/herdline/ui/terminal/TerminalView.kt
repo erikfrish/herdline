@@ -65,6 +65,8 @@ class TerminalView(context: Context) : View(context) {
         fun onCopy(startColumn: Int, startRow: Int, endColumn: Int, endRow: Int)
         fun onPaste()
         fun onFontSize(sp: Float)
+        /** A pinch is on: the whole size and the grid it gives ([ZoomShown]); null once it ended. */
+        fun onZoom(shown: ZoomShown?) {}
         /** Ctrl or Alt latched by the extra-keys row was used up. */
         fun onModifiersConsumed()
         /**
@@ -761,9 +763,13 @@ class TerminalView(context: Context) : View(context) {
 
     private val zoom = ZoomSteps(MIN_FONT_SP, MAX_FONT_SP)
 
+    /** What a pinch shows now: the whole size and the grid last reported at it. */
+    private fun zoomShown() = ZoomShown(Math.round(fontSizeSp), lastGrid[0], lastGrid[1])
+
     private val scaler = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
             zoom.start(fontSizeSp)
+            listener?.onZoom(zoomShown())
             return true
         }
 
@@ -771,7 +777,12 @@ class TerminalView(context: Context) : View(context) {
             fontSizeSp *= detector.scaleFactor
             zoom.move(fontSizeSp)?.let { haptic(it) }
             listener?.onFontSize(fontSizeSp)
+            listener?.onZoom(zoomShown())
             return true
+        }
+
+        override fun onScaleEnd(detector: ScaleGestureDetector) {
+            listener?.onZoom(null)
         }
     })
 
@@ -1095,3 +1106,6 @@ class TerminalView(context: Context) : View(context) {
         private const val KeyCharacterMapCombining = android.view.KeyCharacterMap.COMBINING_ACCENT
     }
 }
+
+/** What the pinch-zoom pill says (H2): the font's whole size, and the columns × rows the grid takes at it. */
+data class ZoomShown(val sizeSp: Int, val cols: Int, val rows: Int)

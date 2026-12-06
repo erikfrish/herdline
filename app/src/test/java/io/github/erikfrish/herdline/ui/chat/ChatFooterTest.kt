@@ -41,4 +41,10 @@ class ChatFooterTest {
         assertEquals("$0.00", replyCost(0.0, Locale.US))
         assertNotEquals("$0.00", replyCost(0.0001, Locale.US))
     }
+
+    @Test fun aNewStepWaitsOnlyForWhatIsLeftOfTheShownOnesDwell() {
+        assertEquals(300L, dwellLeft(shownAt = 1_000, now = 1_100))
+        assertEquals(0L, dwellLeft(shownAt = 1_000, now = 1_000 + STEP_DWELL_MS))
+        assertEquals("long shown: at once", 0L, dwellLeft(shownAt = 0, now = 5_000))
+    }
 }

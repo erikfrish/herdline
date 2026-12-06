@@ -333,6 +333,14 @@ export class Ingress {
 		if (this.#published) this.#live.end(message);
 	}
 
+	/** OMP's `tool_execution_*` events: a call of the message just written running, its output, its end. */
+	toolExecution(event: { type: string; toolCallId?: unknown; partialResult?: unknown; result?: unknown; isError?: unknown }): void {
+		if (!this.#published) return;
+		if (event.type === "tool_execution_start") this.#live.toolStarted(event.toolCallId);
+		else if (event.type === "tool_execution_update") this.#live.toolUpdated(event.toolCallId, event.partialResult);
+		else if (event.type === "tool_execution_end") this.#live.toolEnded(event.toolCallId, event.result, event.isError);
+	}
+
 	/** A user message reached message_end: the one Herdline sent with this id is in the session. */
 	messageEnded(requestId: string): void {
 		this.#journal.ended(requestId);
@@ -391,6 +399,9 @@ export function install(pi: ExtensionAPI, options: IngressOptions): Ingress {
 	pi.on("ui_dialog_open", (_event, ctx) => ingress.dialogsChanged(ctx));
 	pi.on("ui_dialog_close", (_event, ctx) => ingress.dialogsChanged(ctx));
 	pi.on("message_update", event => ingress.messageUpdated(event.message));
+	pi.on("tool_execution_start", event => ingress.toolExecution(event));
+	pi.on("tool_execution_update", event => ingress.toolExecution(event));
+	pi.on("tool_execution_end", event => ingress.toolExecution(event));
 	pi.on("message_end", event => {
 		if (event.message.role === "assistant") ingress.assistantEnded(event.message);
 		const message = event.message;

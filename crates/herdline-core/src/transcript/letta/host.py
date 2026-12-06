@@ -1,5 +1,7 @@
 import base64, hashlib, json, os, re, stat, subprocess, sys
 expect, report = json.loads(sys.argv[1]), sys.argv[2]
+# A watch read: the folder this read would come from, for watch.rs.
+WATCH = sys.argv[3:] == ['watch']
 MAX_FILE = 32 * 1024 * 1024
 MAX_META = 1024 * 1024
 MAX_ROWS = 65535
@@ -129,6 +131,11 @@ def main():
     folder = os.path.join(conversations, base64.urlsafe_b64encode(key.encode()).decode().rstrip('='))
     if os.path.realpath(folder) != folder: raise Refused('unconfined')
     private_directory(folder)
+    if WATCH:
+        # A trailing slash: the watcher follows every file in the folder, the
+        # record and manifest as well as the messages.
+        print(json.dumps({'watch':folder+'/'}))
+        return
     manifest_bytes = read_file(folder, 'manifest.json', MAX_META)
     manifest = json.loads(manifest_bytes)
     if manifest.get('schema_version') != 2 or manifest.get('message_format') != 'pi-session-entry-jsonl' or manifest.get('provider_stack') != 'pi-ai': raise Refused('format')

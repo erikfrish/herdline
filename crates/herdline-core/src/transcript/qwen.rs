@@ -43,9 +43,21 @@ pub(super) fn page(
     answer(&output, expect, reset)
 }
 
+/// Where [`page`] reads from, for [`crate::watch`]: the session journal.
+pub(super) fn watch(
+    exec: &Exec,
+    source: BackendSource<'_>,
+    pane: &str,
+    expect: &Identity,
+) -> Result<Vec<u8>> {
+    host_page::watch_with(exec, TAG, PYTHON, source, pane, expect)
+}
+
+const TAG: &str = "HERDLINE_QWEN_PY";
+
 fn script(source: BackendSource<'_>, pane: &str, expect: &Identity, stamp: u64) -> String {
     host_page::script(
-        "HERDLINE_QWEN_PY",
+        TAG,
         PYTHON,
         source,
         pane,
@@ -750,5 +762,37 @@ mod tests {
             ),
             Err(Error::TranscriptUnconfined)
         ));
+    }
+
+    /// FIXTURE-ONLY. The watch the phone asks for: the journal this read
+    /// opens, in the project's chats or once archived, through a fake Herdr.
+    #[test]
+    fn the_watch_follows_the_journal_the_read_opens() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = tempfile::tempdir().unwrap();
+        let home = std::fs::canonicalize(home.path()).unwrap();
+        let cwd = "/tmp/proj-a";
+        let bin = home.join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        let pane = json!({"result":{"pane":{"pane_id":"p1","terminal_id":"t1","agent_status":"idle",
+            "foreground_cwd":cwd,"agent_session":{"agent":"qwen","kind":"id","value":SID,"source":"herdr:qwen"}}}});
+        std::fs::write(home.join("pane.json"), pane.to_string()).unwrap();
+        std::fs::write(
+            home.join("proc.json"),
+            json!({"result":{"process_info":{"foreground_processes":[{"name":"qwen","pid":42}]}}}).to_string(),
+        )
+        .unwrap();
+        let herdr = bin.join("herdr");
+        std::fs::write(&herdr, "#!/bin/sh\ncase \"$*\" in *process-info*) cat \"$HOME/proc.json\";; *) cat \"$HOME/pane.json\";; esac\necho\n").unwrap();
+        std::fs::set_permissions(&herdr, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let watch = || host_page::watch_on(&home, &bin, &[], &identity(42));
+        assert!(matches!(watch(), Err(Error::NoTranscript)));
+        let chats = chats(&home.join(".qwen"), cwd);
+        let file = chats.join(format!("{SID}.jsonl"));
+        std::fs::write(&file, fixture_a(cwd)).unwrap();
+        assert_eq!(watch().unwrap(), host_page::watched_file(&file));
+        let archived = chats.join("archive").join(format!("{SID}.jsonl"));
+        std::fs::rename(&file, &archived).unwrap();
+        assert_eq!(watch().unwrap(), host_page::watched_file(&archived));
     }
 }

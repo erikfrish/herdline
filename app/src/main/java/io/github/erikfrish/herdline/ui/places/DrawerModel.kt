@@ -206,3 +206,13 @@ fun drawerRows(
 /** The index of [nodeId]'s group in [rows], where the drawer opens when the header's ▾ asks for this host. */
 fun List<DrawerRow>.hostIndex(nodeId: String): Int =
     indexOfFirst { (it is DrawerRow.Host && it.host.nodeId == nodeId) || (it is DrawerRow.Space && it.host.nodeId == nodeId) }.coerceAtLeast(0)
+
+/**
+ * The row the drawer opens at: [nodeId]'s group when the header asked for that host; else, with nothing in Needs
+ * you, one row above the place on screen, so "where am I" is in view with its context; else the top.
+ */
+fun List<DrawerRow>.openIndex(nodeId: String?): Int = when {
+    nodeId != null -> hostIndex(nodeId)
+    any { it is DrawerRow.NeedsHeader } -> 0
+    else -> (indexOfFirst { (it is DrawerRow.Tab && it.current) || (it is DrawerRow.Pane && it.current) } - 1).coerceAtLeast(0)
+}

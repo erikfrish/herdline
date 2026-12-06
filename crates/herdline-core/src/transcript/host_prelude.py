@@ -7,6 +7,13 @@ def dump(value): return json.dumps(value,separators=(',',':'),ensure_ascii=False
 
 def inside(root,path): return os.path.commonpath([root,path])==root
 
+# A watch read (options `{"watch":true}`): where this read would come from,
+# for the host watcher (watch.rs) to follow. A path not there yet is no
+# watch: the phone asks again.
+def watching(path):
+    if not os.path.lexists(path): return {'error':'missing'}
+    return {'watch':path}
+
 # Herdr's pane and process reports, as Rust's `script()` prints them: `@@pane`,
 # the pane JSON, `@@proc`, the process JSON. 65536 is Rust's HEADER_ROOM.
 # `lenient` reads an unreadable process report as an empty one.

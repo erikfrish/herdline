@@ -148,6 +148,7 @@ def main():
     sid=got['path']
     if not ID.match(sid): return {'changed':True}
     path=locate(environment(),sid)
+    if opts.get('watch'): return watching(path)
     try: data=load(path)
     except LookupError: return {'error':'missing'}
     size=len(data)

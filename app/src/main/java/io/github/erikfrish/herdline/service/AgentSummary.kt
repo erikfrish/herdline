@@ -16,6 +16,8 @@ internal data class AgentSummary(
     val unknown: Int,
     val connected: Int,
     val unavailable: Int,
+    /** The one working agent (daemon and pane) when exactly one works, for the Now Bar's running clock; else null. */
+    val soleWorker: String? = null,
 ) {
     val available: Boolean get() = connected > 0
     val partial: Boolean get() = unavailable > 0
@@ -39,6 +41,7 @@ internal fun agentSummary(nodes: List<NodeSnapshot>): AgentSummary {
     var connected = 0
     var unavailable = 0
     val seen = HashSet<Pair<String, String>>()
+    var worker: String? = null
     for (node in nodes) {
         val view = node.view
         if (!node.connected || view == null) {
@@ -52,7 +55,7 @@ internal fun agentSummary(nodes: List<NodeSnapshot>): AgentSummary {
         for (agent in view.agents) {
             if (!seen.add(Pair(daemon, agent.pane))) continue
             when (agent.status) {
-                AgentStatus.Working -> working++
+                AgentStatus.Working -> { working++; worker = "$daemon/${agent.pane}" }
                 AgentStatus.Blocked -> waiting++
                 AgentStatus.Idle -> idle++
                 AgentStatus.Done -> done++
@@ -60,5 +63,23 @@ internal fun agentSummary(nodes: List<NodeSnapshot>): AgentSummary {
             }
         }
     }
-    return AgentSummary(working, waiting, idle, done, unknown, connected, unavailable)
+    return AgentSummary(working, waiting, idle, done, unknown, connected, unavailable, worker.takeIf { working == 1 })
+}
+
+/**
+ * When the Now Bar's clock started (K2): while exactly one agent works and none waits, the moment that agent
+ * was first seen working, so the system can tick "Working · 4:12" with no updates; else null.
+ */
+internal class WorkClock {
+    private var worker: String? = null
+    private var since = 0L
+
+    fun since(summary: AgentSummary, now: Long): Long? {
+        val sole = summary.soleWorker?.takeIf { summary.available && summary.waiting == 0 }
+        if (sole != worker) {
+            worker = sole
+            since = now
+        }
+        return if (sole == null) null else since
+    }
 }

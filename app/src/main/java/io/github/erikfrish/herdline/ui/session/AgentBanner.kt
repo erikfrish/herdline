@@ -1,10 +1,21 @@
 package io.github.erikfrish.herdline.ui.session
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import io.github.erikfrish.herdline.ui.components.enter
+import io.github.erikfrish.herdline.ui.components.exit
+import io.github.erikfrish.herdline.ui.components.glide
+import io.github.erikfrish.herdline.ui.components.motionAllowed
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -38,6 +49,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -111,11 +124,21 @@ internal data class BannerQueue(val notes: List<AgentNote> = emptyList()) {
     )
 }
 
+/** How often a completion's hairline steps toward its time-out: small enough to read as a smooth shrink. */
+private const val HAIRLINE_STEP_MS = 50L
+
 /** How long a completion stays before the reader's accessibility timeout stretches it. */
 private const val FINISHED_MILLIS = 8_000L
 
-/** M3's emphasized-decelerate curve, for the slide in. */
-private val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+/** How far a downward pull on the banner gives against its rubber band. */
+private val BANNER_GIVE = 24.dp
+
+/**
+ * Whether a banner let go at [offset] (negative is up) with [velocity] (px/s) leaves: past 40% of its
+ * [height] upward, or flicked up faster than [flingPx]; else it springs back.
+ */
+internal fun bannerLeaves(offset: Float, height: Float, velocity: Float, flingPx: Float): Boolean =
+    offset < -0.4f * height || velocity < -flingPx
 
 /**
  * [note]'s banner over the top edge of the box it is placed in (BN-1),
@@ -148,7 +171,7 @@ internal fun BoxScope.AgentBannerSlot(
         val visible = remember { MutableTransitionState(false).apply { targetState = true } }
         AnimatedVisibility(
             visibleState = visible,
-            enter = slideInVertically(tween(200, easing = EmphasizedDecelerate)) { -it },
+            enter = slideInVertically(enter()) { -it },
             modifier = Modifier.align(Alignment.TopCenter).padding(top = below),
         ) {
             AgentBanner(note, openable, openLabel, onOpen) { onDismiss(note.id) }
@@ -163,15 +186,45 @@ private fun AgentBanner(note: AgentNote, openable: Boolean, openLabel: String?, 
     var pressed by remember { mutableStateOf(false) }
     val swipe = rememberSwipeToDismissBoxState(positionalThreshold = { it * 0.4f })
     val accessibility = LocalAccessibilityManager.current
-    // Only a completion times out; the time starts again once a press lets go.
-    if (note.kind == NoteKind.Finished) {
-        LaunchedEffect(pressed) {
-            if (pressed) return@LaunchedEffect
-            delay(accessibility?.calculateRecommendedTimeoutMillis(FINISHED_MILLIS, containsIcons = true, containsText = true, containsControls = true) ?: FINISHED_MILLIS)
-            dismiss()
+    val motion = motionAllowed()
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val givePx = with(density) { BANNER_GIVE.toPx() }
+    val gapPx = with(density) { 16.dp.toPx() }
+    // Where the finger has the banner: up 1:1, down against a rubber band; [pull] is the raw drag.
+    val lift = remember { Animatable(0f) }
+    var pull by remember { mutableStateOf(0f) }
+    var height by remember { mutableStateOf(0) }
+    var leaving by remember { mutableStateOf(false) }
+    // Every way out (✕, Open, the time, an upward drag or flick) slides up out of sight, then goes.
+    val leave: () -> Unit = {
+        if (!leaving) {
+            leaving = true
+            if (!motion) dismiss() else scope.launch {
+                lift.animateTo(-(height + gapPx), exit())
+                dismiss()
+            }
         }
     }
-    val flingPx = with(LocalDensity.current) { 600.dp.toPx() }
+    // Only a completion times out; its hairline shrinks over the time, both paused while pressed. Timed by
+    // delays, never an awaited animation: a running animation keeps the UI from ever being idle for the
+    // banner's whole life. The hairline reads [left] in the draw phase only.
+    var spent by remember { mutableLongStateOf(0L) }
+    val left = remember { mutableFloatStateOf(1f) }
+    if (note.kind == NoteKind.Finished) {
+        val total = accessibility?.calculateRecommendedTimeoutMillis(FINISHED_MILLIS, containsIcons = true, containsText = true, containsControls = true) ?: FINISHED_MILLIS
+        LaunchedEffect(pressed) {
+            if (pressed) return@LaunchedEffect
+            while (spent < total) {
+                val step = if (motion) minOf(HAIRLINE_STEP_MS, total - spent) else total - spent
+                delay(step)
+                spent += step
+                left.floatValue = 1f - spent.toFloat() / total
+            }
+            leave()
+        }
+    }
+    val flingPx = with(density) { 600.dp.toPx() }
     val tokens = LocalThemeTokens.current
     val dismissLabel = stringResource(R.string.banner_dismiss)
     val location = if (closed) stringResource(R.string.banner_pane_closed) else note.location
@@ -180,7 +233,7 @@ private fun AgentBanner(note: AgentNote, openable: Boolean, openLabel: String?, 
     val pane = note.pane.takeIf { openable && !closed }
     val open = {
         if (pane != null) {
-            if (onOpen(pane)) dismiss() else closed = true
+            if (onOpen(pane)) leave() else closed = true
         }
     }
     val openAction = pane?.let { stringResource(R.string.banner_open_action, openLabel ?: note.title) }
@@ -192,6 +245,8 @@ private fun AgentBanner(note: AgentNote, openable: Boolean, openLabel: String?, 
             .padding(8.dp)
             .widthIn(max = 560.dp)
             .fillMaxWidth()
+            .graphicsLayer { translationY = lift.value }
+            .onSizeChanged { height = it.height }
             .testTag("banner"),
     ) {
         Surface(
@@ -203,9 +258,19 @@ private fun AgentBanner(note: AgentNote, openable: Boolean, openLabel: String?, 
             modifier = Modifier
                 .fillMaxWidth()
                 .draggable(
-                    rememberDraggableState {},
+                    rememberDraggableState { delta ->
+                        if (!leaving) {
+                            pull += delta
+                            val shown = if (pull < 0f) pull else rubber(pull, givePx)
+                            scope.launch { lift.snapTo(shown) }
+                        }
+                    },
                     Orientation.Vertical,
-                    onDragStopped = { velocity -> if (velocity < -flingPx) dismiss() },
+                    onDragStopped = { velocity ->
+                        pull = 0f
+                        if (bannerLeaves(lift.value, height.toFloat(), velocity, flingPx)) leave()
+                        else if (!leaving) lift.animateTo(0f, if (motion) glide() else snap())
+                    },
                 )
                 .pointerInput(Unit) {
                     awaitEachGesture {
@@ -220,41 +285,51 @@ private fun AgentBanner(note: AgentNote, openable: Boolean, openLabel: String?, 
                     liveRegion = LiveRegionMode.Polite
                     customActions = listOfNotNull(
                         openAction?.let { label -> CustomAccessibilityAction(label) { open(); true } },
-                        CustomAccessibilityAction(dismissLabel) { dismiss(); true },
+                        CustomAccessibilityAction(dismissLabel) { leave(); true },
                     )
                 },
         ) {
-            Row(
-                Modifier.heightIn(min = 64.dp).padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // The shape carries the kind; the colour only repeats it. material-icons-core has no
-                // Error glyph, so attention uses the app's own needs-input diamond, as its notification does.
-                val (glyph, tint) = when (note.kind) {
-                    NoteKind.Finished -> rememberVectorPainter(Icons.Default.CheckCircle) to tokens.statusText.of(AgentStatus.Done)
-                    NoteKind.Attention -> painterResource(R.drawable.ic_needs_input) to tokens.statusText.of(AgentStatus.Blocked)
-                    NoteKind.Problem -> rememberVectorPainter(Icons.Default.Warning) to MaterialTheme.colorScheme.error
-                }
-                Icon(glyph, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
-                Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.Center) {
-                    Text(note.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (!location.isNullOrBlank()) {
-                        Text(
-                            location,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+            Box {
+                Row(
+                    Modifier.heightIn(min = 64.dp).padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // The shape carries the kind; the colour only repeats it. material-icons-core has no
+                    // Error glyph, so attention uses the app's own needs-input diamond, as its notification does.
+                    val (glyph, tint) = when (note.kind) {
+                        NoteKind.Finished -> rememberVectorPainter(Icons.Default.CheckCircle) to tokens.statusText.of(AgentStatus.Done)
+                        NoteKind.Attention -> painterResource(R.drawable.ic_needs_input) to tokens.statusText.of(AgentStatus.Blocked)
+                        NoteKind.Problem -> rememberVectorPainter(Icons.Default.Warning) to MaterialTheme.colorScheme.error
+                    }
+                    Icon(glyph, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+                    Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.Center) {
+                        Text(note.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (!location.isNullOrBlank()) {
+                            Text(
+                                location,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (pane != null) {
+                        TextButton(onClick = open, modifier = Modifier.heightIn(min = 48.dp).testTag("banner:open")) {
+                            Text(stringResource(R.string.banner_open))
+                        }
+                    }
+                    IconButton(onClick = leave, modifier = Modifier.testTag("banner:dismiss")) {
+                        Icon(Icons.Default.Close, dismissLabel, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                if (pane != null) {
-                    TextButton(onClick = open, modifier = Modifier.heightIn(min = 48.dp).testTag("banner:open")) {
-                        Text(stringResource(R.string.banner_open))
-                    }
-                }
-                IconButton(onClick = { dismiss() }, modifier = Modifier.testTag("banner:dismiss")) {
-                    Icon(Icons.Default.Close, dismissLabel, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                // A completion says it will go: its time left, as a hairline along the bottom; none with motion off.
+                if (note.kind == NoteKind.Finished && motion) {
+                    val hairline = MaterialTheme.colorScheme.outline
+                    Box(
+                        Modifier.align(Alignment.BottomStart).fillMaxWidth().height(1.dp)
+                            .drawBehind { drawRect(hairline, size = size.copy(width = size.width * left.floatValue)) },
+                    )
                 }
             }
         }

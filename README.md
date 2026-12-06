@@ -1,7 +1,7 @@
 # Herdline
 
 <p align="center">
-  <img src="docs/media/hero.webp" alt="Herdline on Android: agent chat with a Stop button, an approval card for a command, the terminal with its key bar, and the offline state with a kept draft; light and dark themes" width="100%">
+  <img src="docs/media/hero.webp" alt="Herdline on Android: an agent reply streaming in with a Stop button, an approval card for a shell command, the terminal with its key bar, and a swipe-card question from the agent; light and dark themes" width="100%">
 </p>
 
 [![Latest release](https://img.shields.io/github/v/release/erikfrish/herdline?include_prereleases&label=release&color=D05A2A)](https://github.com/erikfrish/herdline/releases)
@@ -45,12 +45,22 @@ moment no longer waits until you are back at your desk.
   <tr>
     <td align="center" width="33%"><img src="docs/media/screens/hosts.webp" alt="Hosts screen with two SSH hosts" width="240"><br><sub>All your hosts</sub></td>
     <td align="center" width="33%"><img src="docs/media/screens/slash.webp" alt="Slash command menu in Chat" width="240"><br><sub>Slash commands run in OMP</sub></td>
-    <td align="center" width="33%"><img src="docs/media/screens/tabs.webp" alt="Tabs list of a Herdr workspace" width="240"><br><sub>Workspaces and tabs</sub></td>
+    <td align="center" width="33%"><img src="docs/media/screens/tabs.webp" alt="Drawer with a host's workspaces, tabs and agent states" width="240"><br><sub>Workspaces and tabs</sub></td>
   </tr>
   <tr>
     <td align="center"><img src="docs/media/screens/appearance.webp" alt="Appearance settings with colour themes" width="240"><br><sub>Themes, Material You, OLED</sub></td>
     <td align="center"><img src="docs/media/screens/terminal-settings.webp" alt="Terminal settings with a live font preview" width="240"><br><sub>Terminal fonts with live preview</sub></td>
-    <td align="center"><img src="docs/media/screens/tablet.webp" alt="Tablet layout: tab sidebar and chat column" width="240"><br><sub>Tablets and foldables</sub></td>
+    <td align="center"><img src="docs/media/screens/tablet.webp" alt="Tablet layout: the drawer over a centered chat column" width="240"><br><sub>Tablets and foldables</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/media/screens/chat.webp" alt="Chat with a tool row, a markdown reply and a code block" width="240"><br><sub>Markdown chat with tool rows</sub></td>
+    <td align="center"><img src="docs/media/screens/streaming.webp" alt="A reply streaming in while the agent works, with a Stop button" width="240"><br><sub>Live replies, Stop any time</sub></td>
+    <td align="center"><img src="docs/media/screens/approval.webp" alt="Approval card for a shell command the agent wants to run" width="240"><br><sub>Approve or deny tool calls</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/media/screens/booldeck.webp" alt="Swipe-card question from the agent with Skip and Fix" width="240"><br><sub>Answer agent questions</sub></td>
+    <td align="center"><img src="docs/media/screens/tab-peek.webp" alt="Peek card for the next tab during a sideways swipe" width="240"><br><sub>Swipe between tabs</sub></td>
+    <td align="center"><img src="docs/media/screens/terminal.webp" alt="Terminal with git output and the key bar" width="240"><br><sub>Full terminal with a key bar</sub></td>
   </tr>
 </table>
 

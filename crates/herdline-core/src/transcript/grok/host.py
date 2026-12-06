@@ -295,6 +295,7 @@ def main():
     try: real=find(home,sessions,sid)
     except LookupError: return {'error':'missing'}
     registered(home,sessions,got['pid'],sid)
+    if opts.get('watch'): return watching(real)
     data=load(real)
     size=len(data)
     rows=rows_of(live(list(lines(data))))

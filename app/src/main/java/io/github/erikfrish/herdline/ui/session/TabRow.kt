@@ -71,6 +71,9 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.util.lerp
 import io.github.erikfrish.herdline.ui.components.glide
 import io.github.erikfrish.herdline.ui.components.motionAllowed
+import io.github.erikfrish.herdline.ui.components.enter
+import io.github.erikfrish.herdline.ui.components.exit
+import kotlin.math.abs
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -218,6 +221,8 @@ internal fun TabRow(
     unseen: Set<String>,
     // The host is unreachable: its tabs' dots all show the offline ring, not a status that cannot be known.
     hostOffline: Boolean = false,
+    // A tab swipe's pull toward a neighbour (TabSwipeState.lean), read at draw time: the underline leans that way.
+    lean: () -> Float = { 0f },
 ) {
     val list = rememberLazyListState()
     val haptics = rememberHaptics()
@@ -286,7 +291,11 @@ internal fun TabRow(
                         drawContent()
                         val inset = 10.dp.toPx()
                         fun edges(id: String?) = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == id }?.let { (it.offset + inset) to (it.offset + it.size - inset) }
-                        edges(selectedId)?.let { to ->
+                        edges(selectedId)?.let { at ->
+                            // While a swipe drags, the underline leans toward the neighbour it pulls in (I1).
+                            val pull = if (allowed && from.value == null) lean() else 0f
+                            val toward = if (pull == 0f) null else tabs.getOrNull(selected + if (pull > 0f) 1 else -1)?.let { edges(it.id) }
+                            val to = toward?.let { n -> lerp(at.first, n.first, abs(pull)) to lerp(at.second, n.second, abs(pull)) } ?: at
                             val was = edges(from.value) ?: to
                             val forward = to.first > was.first
                             val s = lerp(was.first, to.first, if (forward) trail.value else lead.value)
@@ -311,12 +320,14 @@ internal fun TabRow(
             ) {
                 itemsIndexed(tabs, key = { _, t -> t.id }) { _, t ->
                     val chosen = t.id == selectedId
+                    // Tabs that come or go fade, and the others glide to their new places (I3).
+                    val arrive = if (allowed) Modifier.animateItem(fadeInSpec = enter(), placementSpec = glide(), fadeOutSpec = exit()) else Modifier
                     val text by animateColorAsState(if (chosen) MaterialTheme.colorScheme.onSurface else muted, label = "tabText")
                     var menu by remember { mutableStateOf(false) }
                     val held = heldPane(t)
                     val mark = t.id in unseen
                     val state = listOfNotNull(tabState(t), statusSpoken(t.status), changedState.takeIf { mark }, held?.let { heldState }).joinToString(", ")
-                    Box(Modifier.fillMaxHeight()) {
+                    Box(arrive.fillMaxHeight()) {
                         Row(
                             Modifier
                                 .fillMaxHeight()

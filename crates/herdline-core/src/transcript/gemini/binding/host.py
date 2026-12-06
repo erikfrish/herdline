@@ -184,6 +184,7 @@ def main():
         if len(found)>1: raise Refuse('gemini_session_ambiguous')
         slug,path,handle,st,head=found[0]
         if not owner(tmp,slug,head): raise Refuse('gemini_session_foreign')
+        if opts.get('watch'): return reply(watching(path))
         folder,kids=children(os.path.dirname(path),sid)
         seen=''.join('%s:%d:%d:%d;'%(kid,s.st_ino,s.st_size,s.st_mtime_ns) for kid,s in kids)
         stamp=int(hashlib.sha256(('%d:%d:%d:%d:%s:%s'%(st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,path,seen)).encode()).hexdigest()[:13],16) or 1

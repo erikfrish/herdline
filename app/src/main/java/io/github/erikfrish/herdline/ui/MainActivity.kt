@@ -675,12 +675,24 @@ private fun IdleSession(node: Node?, needsYou: () -> Int, connecting: Boolean, l
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
         if (connecting && node != null) {
+            // B2: a Chat last shown breathes its loading skeleton at the bottom, as the live screen's Loading
+            // phase does, so the hand-over continues one picture instead of a blank body.
+            if (look?.title != null && look.chat == true) {
+                Box(Modifier.weight(1f).fillMaxWidth().navigationBarsPadding()) {
+                    io.github.erikfrish.herdline.ui.chat.ChatSkeleton(
+                        io.github.erikfrish.herdline.ui.chat.chatColors(io.github.erikfrish.herdline.ui.theme.sessionAccent(settings.accent, node.color)),
+                        motionAllowed(),
+                        Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+                return@Column
+            }
             Spacer(Modifier.weight(1f))
             if (terminalLook && settings.showExtraKeys) {
                 Box(Modifier.navigationBarsPadding()) {
                     ExtraKeysRow(
                         keys = remember(settings.extraKeys) { extraKeysFrom(settings.extraKeys) },
-                        latched = 0, onLatch = {}, onKey = { _, _ -> }, onText = {},
+                        latched = 0, locked = 0, onLatch = { _, _ -> }, onKey = { _, _ -> }, onText = {},
                         compact = LocalCompact.current,
                         rowsOf = extraKeyRowCount(
                             landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE,

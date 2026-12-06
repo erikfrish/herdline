@@ -136,6 +136,7 @@ def main():
     running=os.path.realpath(running)
     if not cwd.startswith('/') or os.path.realpath(cwd)!=running: return {'error':'foreign'},b''
     path=os.path.join(sdir,'agents','main','wire.jsonl')
+    if opts.get('watch'): return watching(path),b''
     try: fd,st=regular(path,MAX_FILE)
     except LookupError: return {'error':'missing'},b''
     try:

@@ -2,7 +2,17 @@ package io.github.erikfrish.herdline.ui.chat
 
 import io.github.erikfrish.herdline.ui.components.StatusStrip
 import io.github.erikfrish.herdline.ui.components.StripSeverity
+import io.github.erikfrish.herdline.ui.components.EmphasizedDecelerate
+import io.github.erikfrish.herdline.ui.components.Press
+import io.github.erikfrish.herdline.ui.components.Rise
+import io.github.erikfrish.herdline.ui.components.enter
+import io.github.erikfrish.herdline.ui.components.exit
+import io.github.erikfrish.herdline.ui.components.jelly
 import io.github.erikfrish.herdline.ui.components.pressScale
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.material3.minimumInteractiveComponentSize
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -119,7 +129,9 @@ import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.core.IngressChildren
 import io.github.erikfrish.herdline.core.MarkerKind
 import io.github.erikfrish.herdline.core.StopRefused
+import io.github.erikfrish.herdline.core.LiveToolRun
 import io.github.erikfrish.herdline.core.TranscriptBlock
+import androidx.compose.foundation.verticalScroll
 import io.github.erikfrish.herdline.core.TranscriptDetachment
 import io.github.erikfrish.herdline.core.TranscriptImage
 import io.github.erikfrish.herdline.core.TranscriptSteer
@@ -195,10 +207,10 @@ internal fun workingOn(items: List<ChatItem>): String? {
 internal fun androidx.compose.foundation.lazy.LazyItemScope.LiveGap(content: @Composable () -> Unit) {
     // No fade on the way out: a removed row fading where it stood is drawn over the rows that glide
     // into its place at the list's bottom (the settled approval line over its tool row).
-    val enter = if (io.github.erikfrish.herdline.ui.components.motionAllowed()) {
-        Modifier.animateItem(fadeInSpec = tween(200, easing = EmphasizedDecelerate), placementSpec = io.github.erikfrish.herdline.ui.components.glide(), fadeOutSpec = null)
+    val arrive = if (io.github.erikfrish.herdline.ui.components.motionAllowed()) {
+        Modifier.animateItem(fadeInSpec = enter(), placementSpec = io.github.erikfrish.herdline.ui.components.glide(), fadeOutSpec = null)
     } else Modifier
-    Box(enter.padding(top = ChatSpace.turn)) { content() }
+    Box(arrive.padding(top = ChatSpace.turn)) { content() }
 }
 
 /**
@@ -210,19 +222,13 @@ internal fun androidx.compose.foundation.lazy.LazyItemScope.RisingGap(content: @
     LiveGap { Box(Modifier.riseIn(Rise)) { content() } }
 }
 
-/** How far a card comes up from the composer. */
-internal val Rise = 24.dp
-
-/** M3's emphasized-decelerate curve, for what enters the chat. */
-internal val EmphasizedDecelerate = androidx.compose.animation.core.CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
-
 /**
  * A row that opens, closes or grows (a tool, a run, Thinking) eases to its new height in 200 ms, short
  * enough that a streaming run never lags behind the end the list follows; with motion off it jumps.
  */
 @Composable
 internal fun Modifier.chatResize(): Modifier =
-    if (io.github.erikfrish.herdline.ui.components.motionAllowed()) animateContentSize(tween(200, easing = EmphasizedDecelerate)) else this
+    if (io.github.erikfrish.herdline.ui.components.motionAllowed()) animateContentSize(enter()) else this
 
 /**
  * The recorded agent kind, then the tab title in a quieter style on the
@@ -322,7 +328,19 @@ private fun QuietAction(icon: androidx.compose.ui.graphics.vector.ImageVector, l
             .semantics { contentDescription = label }.testTag(tag),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, null, Modifier.size(15.dp), tint = colors.muted)
+        // Copy's check pops in as the Send face does, so "done" looks the same everywhere; Copy fades back.
+        val motion = io.github.erikfrish.herdline.ui.components.motionAllowed()
+        AnimatedContent(
+            icon,
+            transitionSpec = {
+                when {
+                    !motion -> androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                    targetState == Icons.Default.Check -> (scaleIn(jelly(0.001f), 0.6f) + fadeIn(tween(120))) togetherWith fadeOut(tween(100))
+                    else -> fadeIn(exit()) togetherWith fadeOut(exit())
+                }
+            },
+            label = "quietIcon",
+        ) { Icon(it, null, Modifier.size(15.dp), tint = colors.muted) }
     }
 }
 
@@ -397,13 +415,15 @@ internal fun EmptyChat(colors: ChatColors, modifier: Modifier) {
 @Composable
 internal fun JumpToLatest(colors: ChatColors, modifier: Modifier, onClick: () -> Unit) {
     val spoken = stringResource(R.string.chat_jump_latest)
+    val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Box(
         modifier
             .size(CompactPillSize)
+            .pressScale(press, Press.Button)
             .clip(CircleShape)
             .background(colors.surf)
             .border(1.dp, colors.border, CircleShape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(interactionSource = press, indication = androidx.compose.material3.ripple(), role = Role.Button, onClick = onClick)
             .semantics { contentDescription = spoken }
             .testTag("chat:jump_latest"),
         contentAlignment = Alignment.Center,
@@ -417,24 +437,28 @@ internal fun JumpToLatest(colors: ChatColors, modifier: Modifier, onClick: () ->
 internal fun LatestPill(count: Int, colors: ChatColors, modifier: Modifier, compact: Boolean, onClick: () -> Unit) {
     val spoken = pluralStringResource(R.plurals.chat_latest_new, count, count)
     val shape = if (compact) MaterialTheme.shapes.medium else CircleShape
+    val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val frame = modifier
         // A floor, not a size: at large font scales the count needs more than 48 dp and must not clip.
         .then(if (compact) Modifier.sizeIn(minWidth = CompactPillSize, minHeight = CompactPillSize) else Modifier.minimumInteractiveComponentSize().height(PillHeight))
+        .pressScale(press, Press.Button)
         .clip(shape)
         .background(colors.surf)
         .border(1.dp, colors.border, shape)
-        .clickable(role = Role.Button, onClick = onClick)
+        .clickable(interactionSource = press, indication = androidx.compose.material3.ripple(), role = Role.Button, onClick = onClick)
         .semantics { contentDescription = spoken }
         .testTag("chat:latest")
     if (compact) {
         Column(frame, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(16.dp), tint = colors.accentText)
-            Text(
-                if (count > 99) "99+" else count.toString(),
-                style = ChatType.button.copy(color = colors.accentText),
-                maxLines = 1,
-                modifier = Modifier.clearAndSetSemantics {},
-            )
+            RollingCount(count) {
+                Text(
+                    if (it > 99) "99+" else it.toString(),
+                    style = ChatType.button.copy(color = colors.accentText),
+                    maxLines = 1,
+                    modifier = Modifier.clearAndSetSemantics {},
+                )
+            }
         }
     } else {
         Row(
@@ -443,9 +467,23 @@ internal fun LatestPill(count: Int, colors: ChatColors, modifier: Modifier, comp
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(16.dp), tint = colors.accentText)
-            Text(spoken, style = ChatType.button.copy(color = colors.accentText), modifier = Modifier.clearAndSetSemantics {})
+            RollingCount(count) { Text(pluralStringResource(R.plurals.chat_latest_new, it, it), style = ChatType.button.copy(color = colors.accentText), modifier = Modifier.clearAndSetSemantics {}) }
         }
     }
+}
+
+/** A count that changes rolls: the new number slides up a third of its height in 150 ms while the old one leaves; still with motion off. */
+@Composable
+private fun RollingCount(count: Int, content: @Composable (Int) -> Unit) {
+    val motion = io.github.erikfrish.herdline.ui.components.motionAllowed()
+    AnimatedContent(
+        count,
+        transitionSpec = {
+            if (motion) (slideInVertically(tween(150, easing = EmphasizedDecelerate)) { it / 3 } + fadeIn(tween(150))) togetherWith (slideOutVertically(tween(150)) { -it / 3 } + fadeOut(tween(100)))
+            else androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+        },
+        label = "latestCount",
+    ) { content(it) }
 }
 
 /**
@@ -461,6 +499,9 @@ private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifie
     var selecting by remember { mutableStateOf(false) }
     val tick = rememberTick()
     val haptics = io.github.erikfrish.herdline.ui.components.rememberHaptics()
+    val motion = io.github.erikfrish.herdline.ui.components.motionAllowed()
+    // The bubble squashes under the finger that holds it (D5), as a card does.
+    var down by remember { mutableStateOf(false) }
     val actionsLabel = stringResource(R.string.chat_message_actions)
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
         // The small corner points at the end edge, where the turn sits; it mirrors in RTL.
@@ -471,6 +512,7 @@ private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifie
             if (text.isNotBlank()) Box(
                 Modifier
                     .widthIn(max = bubbleWidth)
+                    .pressScale(down, Press.Panel)
                     .graphicsLayer { this.alpha = alpha() }
                     .clip(shape)
                     .background(colors.userBubble)
@@ -479,7 +521,12 @@ private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifie
                         // One gesture, one menu: the bubble's own actions answer a long press, and its text is
                         // selectable only after "Select text", so the system toolbar never opens over them.
                         if (actions == null || selecting) m
-                        else m.pointerInput(Unit) { detectTapGestures(onLongPress = { haptics.hold(); actionsOpen = !actionsOpen }) }
+                        else m.pointerInput(Unit) {
+                            detectTapGestures(
+                                onPress = { down = true; tryAwaitRelease(); down = false },
+                                onLongPress = { haptics.hold(); actionsOpen = !actionsOpen },
+                            )
+                        }
                             .semantics { onLongClick(actionsLabel) { actionsOpen = !actionsOpen; true } }
                     }
                     .padding(horizontal = 16.dp, vertical = 10.dp)
@@ -493,7 +540,12 @@ private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifie
                 }
             }
             below?.invoke()
-            if (actionsOpen) actions?.invoke(selecting) { selecting = !selecting }
+            // The actions open in place under the bubble, and close the same way back.
+            AnimatedVisibility(
+                actionsOpen && actions != null,
+                enter = if (motion) expandVertically(io.github.erikfrish.herdline.ui.components.glide()) + fadeIn(tween(120)) else androidx.compose.animation.EnterTransition.None,
+                exit = if (motion) shrinkVertically(exit()) + fadeOut(tween(100)) else androidx.compose.animation.ExitTransition.None,
+            ) { actions?.invoke(selecting) { selecting = !selecting } }
         }
     }
 }
@@ -514,7 +566,7 @@ internal fun OutgoingBubble(out: Outgoing, colors: ChatColors, dense: Boolean, m
             OutgoingPhase.Sent, OutgoingPhase.Unconfirmed -> 0.8f
             OutgoingPhase.Failed -> 1f
         },
-        io.github.erikfrish.herdline.ui.components.motionSpec(motion, tween(200, easing = EmphasizedDecelerate)),
+        io.github.erikfrish.herdline.ui.components.motionSpec(motion, enter()),
         label = "outgoingAlpha",
     )
     UserBubble(out.text, colors, dense, modifier, alpha = { alpha.value }, tag = "chat:outgoing", below = { OutgoingStatus(out, phase, colors, motion) })
@@ -538,8 +590,8 @@ private fun OutgoingStatus(out: Outgoing, phase: OutgoingPhase, colors: ChatColo
     androidx.compose.animation.AnimatedContent(
         phase,
         transitionSpec = {
-            (fadeIn(tween(if (motion) 200 else 0, easing = EmphasizedDecelerate)) togetherWith fadeOut(tween(if (motion) 150 else 0)))
-                .using(androidx.compose.animation.SizeTransform(clip = false) { _, _ -> if (motion) tween(200, easing = EmphasizedDecelerate) else androidx.compose.animation.core.snap() })
+            (fadeIn(if (motion) enter() else tween(0)) togetherWith fadeOut(if (motion) exit() else tween(0)))
+                .using(androidx.compose.animation.SizeTransform(clip = false) { _, _ -> if (motion) enter() else androidx.compose.animation.core.snap() })
         },
         contentAlignment = Alignment.CenterEnd,
         label = "outgoingStatus",
@@ -808,8 +860,11 @@ private fun ToolGlyph(state: ToolState, colors: ChatColors, waiting: Boolean = f
         }
         when (state) {
             ToolState.Running -> {
+                // On the shared working beat, as the footer's dots and every working glyph; still with motion off.
                 val spoken = stringResource(R.string.chat_tool_running)
-                CircularProgressIndicator(Modifier.size(12.dp).semantics { contentDescription = spoken }, strokeWidth = 1.5.dp, color = colors.working)
+                Box(Modifier.semantics { contentDescription = spoken }) {
+                    io.github.erikfrish.herdline.ui.components.StatusGlyph(AgentStatus.Working, 8.dp, tint = colors.working)
+                }
             }
             ToolState.Failed -> Icon(Icons.Default.Close, stringResource(R.string.chat_tool_failed), Modifier.size(14.dp), tint = colors.err)
             ToolState.Denied -> Icon(Icons.Default.Lock, stringResource(R.string.chat_tool_denied), Modifier.size(14.dp), tint = colors.blocked)
@@ -832,10 +887,17 @@ private val ToolBodyIndent = 24.dp
  */
 @Composable
 private fun ToolRow(item: ChatItem.Tool, colors: ChatColors, expanded: MutableMap<String, Boolean>) {
-    val state = toolState(item)
-    val result = item.result
+    // While the history has no result, OMP's run of the call as the live reply relays it: its output
+    // as it grows, then how it ended, drawn as the result will be so the result takes over unchanged.
+    val run = if (item.result == null) item.call?.callId?.let { liveToolRun(it, LocalLiveText.current[liveToolKey(it)]) } else null
+    val result = item.result ?: run?.takeIf { it.state != LiveToolRun.State.Running }?.let {
+        TranscriptBlock.ToolResult(it.callId, item.name, it.out, it.state == LiveToolRun.State.Error, emptyList(), false)
+    }
+    val live = run?.out?.takeIf { run.state == LiveToolRun.State.Running && it.isNotBlank() }
+    val state = toolState(item.copy(result = result))
     val exit = remember(result) { result?.let(::exitCode)?.takeIf { it != 0 } }
-    val open = expanded[item.key] ?: (state == ToolState.Failed)
+    // A call whose output streams opens to show it, and folds again when it ends well.
+    val open = expanded[item.key] ?: (state == ToolState.Failed || live != null)
     val toggle = { expanded[item.key] = !open }
     val summary = if (item.name == ASK_TOOL && state == ToolState.Running) stringResource(R.string.chat_waiting_answer) else item.summary()
     val spoken = listOfNotNull(
@@ -881,10 +943,9 @@ private fun ToolRow(item: ChatItem.Tool, colors: ChatColors, expanded: MutableMa
                 state == ToolState.Denied -> StatusLabel(stringResource(R.string.chat_tool_denied), colors.blocked, compact = true)
                 else -> Unit
             }
-            // One glyph turned, not two swapped: the turn shows the change and the
-            // spoken state carries it, never the motion alone.
-            val turn by animateFloatAsState(if (open) 180f else 0f, tween(250), label = "toolChevron")
-            Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(16.dp).graphicsLayer { rotationZ = turn }, tint = colors.dim)
+            // The shared disclosure arrow, turned on the glide (still with motion off); the
+            // spoken state carries the change, never the motion alone.
+            DisclosureArrow(open, 16.dp, colors.dim)
         }
         // Under the tail: every child when the row is open; else the ones still
         // running, so spawned children show even while the tool row is collapsed.
@@ -897,13 +958,15 @@ private fun ToolRow(item: ChatItem.Tool, colors: ChatColors, expanded: MutableMa
         val motion = io.github.erikfrish.herdline.ui.components.motionAllowed()
         AnimatedVisibility(
             open,
-            // P26: 200 ms emphasized-decelerate in, 150 ms out; still with motion off.
-            enter = if (motion) fadeIn(tween(150, delayMillis = 50)) + expandVertically(tween(200, easing = EmphasizedDecelerate)) else androidx.compose.animation.EnterTransition.None,
-            exit = if (motion) fadeOut(tween(100)) + shrinkVertically(tween(150)) else androidx.compose.animation.ExitTransition.None,
+            // P26: the shared enter (200 ms emphasized-decelerate) and exit (150 ms); still with motion off.
+            enter = if (motion) fadeIn(enter(delayMillis = 50)) + expandVertically(enter()) else androidx.compose.animation.EnterTransition.None,
+            exit = if (motion) fadeOut(exit()) + shrinkVertically(exit()) else androidx.compose.animation.ExitTransition.None,
         ) {
             Column(Modifier.padding(start = ToolBodyIndent, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (result != null && result.answers.isNotEmpty()) {
                     ChatFormAnswers(result.answers, result.timedOut, colors)
+                } else if (live != null) {
+                    ToolOutput(live, colors, follow = true)
                 } else if (result != null && result.text.isNotBlank()) {
                     val all = expanded["more:" + item.key] == true
                     val (tail, earlier) = remember(result.text) { outputTail(result.text, TOOL_TAIL_LINES) }
@@ -943,7 +1006,7 @@ private val ToolOutputPadV = 8.dp
  * or a drag opens nothing.
  */
 @Composable
-private fun ToolOutput(text: String, colors: ChatColors) {
+private fun ToolOutput(text: String, colors: ChatColors, follow: Boolean = false) {
     val links = remember(text) { outputLinks(text) }
     val linkStyle = TextLinkStyles(SpanStyle(color = colors.accentText, textDecoration = TextDecoration.Underline))
     val shown = remember(text, links, linkStyle) {
@@ -985,13 +1048,30 @@ private fun ToolOutput(text: String, colors: ChatColors) {
             runCatching { uri.openUri(text.substring(link.first, link.last + 1)) }
         }
     }
-    Box(Modifier.fillMaxWidth().clip(shape).background(colors.codeBg).border(1.dp, colors.border, shape)) {
+    // Following, the frame holds the tail's lines and scrolls; it keeps to the end while the reader
+    // is at it, and stays where they scrolled to otherwise.
+    val vertical = if (follow) {
+        val scroll = rememberScrollState()
+        val atEnd = remember { booleanArrayOf(true) }
+        LaunchedEffect(scroll) {
+            androidx.compose.runtime.snapshotFlow { scroll.maxValue }.collect { if (atEnd[0] && it != Int.MAX_VALUE) scroll.scrollTo(it) }
+        }
+        LaunchedEffect(scroll) {
+            androidx.compose.runtime.snapshotFlow { scroll.isScrollInProgress }.collect { moving -> if (!moving) atEnd[0] = scroll.value >= scroll.maxValue - 4 }
+        }
+        Modifier.verticalScroll(scroll)
+    } else {
+        Modifier
+    }
+    val tall = with(androidx.compose.ui.platform.LocalDensity.current) { (ChatType.toolOutput.lineHeight * TOOL_TAIL_LINES).toDp() } + ToolOutputPadV * 2
+    Box(Modifier.fillMaxWidth().then(if (follow) Modifier.heightIn(max = tall) else Modifier).clip(shape).background(colors.codeBg).border(1.dp, colors.border, shape)) {
         Text(
             shown,
             style = ChatType.toolOutput.copy(color = colors.text),
             softWrap = false,
             onTextLayout = { layout = it },
             modifier = Modifier
+                .then(vertical)
                 .horizontalScroll(rememberScrollState())
                 .then(near)
                 .padding(horizontal = ToolOutputPadH, vertical = ToolOutputPadV),
@@ -1022,7 +1102,8 @@ private fun Disclosure(label: String, colors: ChatColors, open: Boolean? = null,
 @Composable
 internal fun DisclosureArrow(open: Boolean, size: Dp, tint: Color, description: String? = null) {
     val down = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 90f else -90f
-    val turn by animateFloatAsState(if (open) down else 0f, tween(250), label = "disclosure")
+    val motion = io.github.erikfrish.herdline.ui.components.motionAllowed()
+    val turn by animateFloatAsState(if (open) down else 0f, io.github.erikfrish.herdline.ui.components.motionSpec(motion, io.github.erikfrish.herdline.ui.components.glide()), label = "disclosure")
     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, description, Modifier.size(size).graphicsLayer { rotationZ = turn }, tint = tint)
 }
 

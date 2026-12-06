@@ -14,6 +14,8 @@ use std::time::Duration;
 /// The most one page's reply may carry.
 pub(super) const PAGE_ROOM: usize = 2 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(60);
+/// The most a watch read answers: one path, quoted.
+const WATCH_ROOM: usize = 16 * 1024;
 
 pub(super) trait HostReader {
     /// The here-document delimiter that wraps [`Self::PYTHON`].
@@ -124,6 +126,44 @@ pub(super) fn page<R: HostReader>(
     response::<R>(&reply, expect, reset)
 }
 
+/// Where a read of `R` comes from, for [`crate::watch`]: see [`watch_with`].
+pub(super) fn watch<R: HostReader>(
+    exec: &Exec,
+    source: BackendSource<'_>,
+    pane: &str,
+    expect: &Identity,
+) -> Result<Vec<u8>> {
+    watch_with(exec, R::TAG, R::PYTHON, source, pane, expect)
+}
+
+/// The file a read of `expect` comes from, or ending in `/` the folder
+/// whose every file it reads, as `python` answers a watch read
+/// (`{"watch":true}`) after the same identity check and store lookup as a
+/// page, reading nothing of the history. Another instance in the pane, a
+/// session not written yet or a refused store is no transcript: the phone
+/// asks again later and polls meanwhile.
+pub(super) fn watch_with(
+    exec: &Exec,
+    tag: &str,
+    python: &str,
+    source: BackendSource<'_>,
+    pane: &str,
+    expect: &Identity,
+) -> Result<Vec<u8>> {
+    let script = script(tag, python, source, pane, expect, &json!({"watch": true}));
+    watched(&run(exec, &script, TIMEOUT, WATCH_ROOM)?)
+}
+
+/// The path in a watch read's answer: its first line, `{"watch": path}`.
+pub(super) fn watched(bytes: &[u8]) -> Result<Vec<u8>> {
+    let head = bytes.split(|&byte| byte == b'\n').next().unwrap_or_default();
+    let reply: Value = serde_json::from_slice(head).map_err(|_| Error::NoTranscript)?;
+    match reply["watch"].as_str() {
+        Some(path) if path.starts_with('/') => Ok(path.as_bytes().to_vec()),
+        _ => Err(Error::NoTranscript),
+    }
+}
+
 /// The host's answer as a page, or the typed reason there is none.
 pub(super) fn response<R: HostReader>(
     reply: &Value,
@@ -157,6 +197,32 @@ pub(super) fn response<R: HostReader>(
         todos: None,
         context: None,
     })
+}
+
+/// What the watch of `expect` follows on a fake host: `home`'s shell, with
+/// the fake `herdr` in `bin` and these other variables, as the phone asks
+/// for it ([`super::watch_path`]).
+#[cfg(test)]
+pub(super) fn watch_on(
+    home: &std::path::Path,
+    bin: &std::path::Path,
+    env: &[(String, String)],
+    expect: &Identity,
+) -> Result<Option<crate::watch::Target>> {
+    let mut vars = vec![
+        ("HOME".to_owned(), home.display().to_string()),
+        ("PATH".to_owned(), format!("{}:/usr/bin:/bin", bin.display())),
+    ];
+    vars.extend(env.iter().cloned());
+    let exec = Exec::local(vars);
+    super::watch_path(&exec, BackendSource::Herdr("lab"), &expect.pane_id, expect)
+}
+
+/// [`watch_on`]'s answer for a file there: it, as the host resolves it.
+#[cfg(test)]
+pub(super) fn watched_file(path: &std::path::Path) -> Option<crate::watch::Target> {
+    let real = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    Some(crate::watch::Target::File(real.into_os_string().into_encoded_bytes()))
 }
 
 #[cfg(test)]

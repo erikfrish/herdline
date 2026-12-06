@@ -144,6 +144,8 @@
     <string name="new_workspace_created">Workspace %1$s was created.</string>
     <string name="new_workspace_open">Open</string>
     <string name="new_tab">New tab</string>
+    <!-- TalkBack action, and what a long press on "New tab" does: a tab at once with the program last used on this host. -->
+    <string name="new_tab_quick">New tab with %1$s</string>
     <string name="tab_name">Name</string>
     <string name="tab_name_hint">Leave blank to number it</string>
     <string name="create">Create</string>

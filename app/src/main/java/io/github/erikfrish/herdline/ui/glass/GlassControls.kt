@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.ui.theme.HerdlineShapes
 import io.github.erikfrish.herdline.ui.components.pressScale
+import io.github.erikfrish.herdline.ui.components.rememberTick
 import io.github.erikfrish.herdline.ui.theme.contrast
 import io.github.erikfrish.herdline.ui.theme.ensureContrast
 import io.github.erikfrish.herdline.ui.theme.onColor
@@ -286,12 +287,14 @@ fun GlassSegmented(
     modifier: Modifier = Modifier,
     tag: String = "segment",
 ) {
+    val tick = rememberTick()
     SingleChoiceSegmentedButtonRow(modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
         options.forEachIndexed { index, label ->
             val press = remember { MutableInteractionSource() }
             SegmentedButton(
                 selected = index == selected,
-                onClick = { onSelect(index) },
+                // A tick only for a real change: re-tapping the chosen segment is silent (A3).
+                onClick = { if (index != selected) tick(); onSelect(index) },
                 shape = SegmentedButtonDefaults.itemShape(index, options.size),
                 modifier = Modifier.fillMaxHeight().pressScale(press, 0.92f).testTag("$tag:$label"),
                 interactionSource = press,

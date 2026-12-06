@@ -7,7 +7,9 @@ the pane's instance) and takes each line it prints as a change, `d <id>`
 stops either. stdout lines: `r` once running, `c <id>` when the file
 changed, was replaced or a new file appeared beside it (a new session in the
 same folder), or the script printed; `g <id>` once that script ended. Each
-`a` is answered with one `c`, so the phone reads once the watch holds.
+`a` is answered with one `c`, so the phone reads once the watch holds. A
+SQLite database's writes land in its `<name>-wal` first: a change there is
+one of the file too. A path ending in `/` is a folder, any change in it one.
 Changes within a few milliseconds of each other go out as one line. Exits
 when stdin closes, stopping every script. Inotify on Linux; elsewhere a stat
 poll.
@@ -59,7 +61,7 @@ LIVE_RETRY = 2.0
 # A push longer than this without its newline is a broken endpoint.
 LIVE_LINE = 1 << 21
 
-files = {}  # id -> (folder, name), both bytes
+files = {}  # id -> (folder, name), both bytes; name None for the whole folder
 folders = {}  # folder -> inotify watch descriptor
 watched = {}  # watch descriptor -> folder
 stats = {}  # id -> last stat snapshot (poll mode)
@@ -188,11 +190,21 @@ INO = inotify()
 
 
 def snapshot(folder, name):
-    try:
-        s = os.stat(os.path.join(folder, name))
-        found = (s.st_ino, s.st_size, s.st_mtime_ns)
-    except OSError:
-        found = None
+    def stat_of(path):
+        try:
+            s = os.stat(path)
+            return (s.st_ino, s.st_size, s.st_mtime_ns)
+        except OSError:
+            return None
+
+    if name is None:
+        try:
+            names = sorted(os.listdir(folder))
+        except OSError:
+            names = []
+        found = tuple((n, stat_of(os.path.join(folder, n))) for n in names)
+    else:
+        found = stat_of(os.path.join(folder, name)), stat_of(os.path.join(folder, name + b"-wal"))
     try:
         listed = os.stat(folder).st_mtime_ns
     except OSError:
@@ -202,6 +214,8 @@ def snapshot(folder, name):
 
 def watch(id_, path):
     folder, name = os.path.split(os.path.normpath(path))
+    if path.endswith(b"/"):
+        folder, name = os.path.normpath(path), None
     files[id_] = (folder, name)
     if INO is not None and folder not in folders:
         fd, add, _ = INO
@@ -304,7 +318,7 @@ def events(changed):
             if folder is None:
                 continue
             for id_, (f, n) in files.items():
-                if f == folder and (mask & (GONE | APPEARED) or name == n):
+                if f == folder and (mask & (GONE | APPEARED) or n is None or name == n or name == n + b"-wal"):
                     changed.add(id_)
             if mask & IN_IGNORED:
                 watched.pop(wd, None)

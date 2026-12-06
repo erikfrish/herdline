@@ -277,6 +277,25 @@ fn each_pane_reads_only_the_session_its_launcher_reported() {
 }
 
 #[test]
+fn the_watch_follows_the_record_of_the_bound_session_and_moves_on_a_restart() {
+    let host = Host::new();
+    let one = host.session("app", &name(SID), &chat(SID, "old"));
+    let two = host.session("app", &name(OTHER), &chat(OTHER, "new"));
+    let bin = host.path(".local/bin");
+    let mut env = host.env.clone();
+    env.push(("XDG_RUNTIME_DIR".into(), host.path("run").display().to_string()));
+    let watch = |expect: &Identity| host_page::watch_on(host.home.path(), &bin, &env, expect);
+    host.bind("w1:p1", SID, 42, GEN);
+    let old = host.identity().unwrap().unwrap();
+    assert_eq!(watch(&old).unwrap(), host_page::watched_file(&one));
+    // A restart into another session: the old identity is not watched, the new one's record is.
+    host.bind("w1:p1", OTHER, 43, NEW_GEN);
+    assert!(watch(&old).is_err());
+    let new = host.identity().unwrap().unwrap();
+    assert_eq!(watch(&new).unwrap(), host_page::watched_file(&two));
+}
+
+#[test]
 fn a_restart_in_the_same_pane_refuses_the_old_tokens_until_the_new_session_reports() {
     let host = Host::new();
     host.session("app", &name(SID), &chat(SID, "old"));

@@ -585,3 +585,18 @@ fn only_the_persons_own_abort_reads_as_stopped_by_you() {
     assert_eq!(stop("timeout"), Marker::Stopped);
     assert_eq!(stop(""), Marker::Stopped);
 }
+
+#[test]
+fn the_watch_follows_the_log_this_session_reads_once_it_exists() {
+    let host = Host::new(SID, "copilot");
+    let bin = host.home.path().join(".local/bin");
+    let watch =
+        |expect: &Identity| host_page::watch_on(host.home.path(), &bin, &host.env.borrow(), expect);
+    // Nothing written yet: no watch, the phone asks again later.
+    assert!(matches!(watch(&host.expect(SID)), Err(Error::NoTranscript)));
+    host.write(SID, &[start(SID)]);
+    host.write(OTHER, &[start(OTHER)]);
+    assert_eq!(watch(&host.expect(SID)).unwrap(), host_page::watched_file(&host.log(SID)));
+    // A pane that holds another session now is never watched for this one.
+    assert!(matches!(watch(&host.expect(OTHER)), Err(Error::NoTranscript)));
+}

@@ -111,30 +111,25 @@ class SteerSlotTest {
     }
 
     @Test
-    fun `after our own Stop OMP's idle gives Send back while Herdr still reads working`() {
-        // F-A1: the Stop was taken, OMP reads idle, Herdr's status lags; the slot sat on a disabled Steer ~2.5 s.
-        val idle = IngressProbe.Live(IngressState(idle = true, queued = emptyList()))
-        assertTrue(endpointGates(idle, endpointSteer = false, probedWorking = false).rereading)
-        val gates = endpointGates(idle, endpointSteer = false, probedWorking = false, stopEnded = true)
-        assertFalse(gates.rereading)
-        assertEquals(Slot(SlotFace.Send, enabled = true, words = null), slot(gates, chatCheck))
-        // The composer's probe was polled before the Stop and still reads the turn: OMP's own idle (Chat's read) wins.
-        val stale = IngressProbe.Live(IngressState(idle = false, queued = emptyList()))
-        assertEquals(SlotFace.Send, slot(endpointGates(stale, endpointSteer = true, stopEnded = true), chatCheck).face)
+    fun `a running read Herdr already reads over is asked again soon, not at the poll's pace`() {
+        // F-A1: our Stop during an approval; Herdr reads idle at 0.1 s, OMP at 0.3 s. The composer's read from the
+        // approval wait still said running, so Steer held the slot until the next 5 s poll (~3 s after the tap).
+        val running = IngressProbe.Live(IngressState(idle = false, queued = emptyList()))
+        assertEquals(PROBE_SETTLE_MS, probePollMs(running, AgentStatus.Idle, reads = 1))
+        assertEquals(PROBE_SETTLE_MS, probePollMs(running, AgentStatus.Done, reads = PROBE_SETTLE_READS))
+        // An OMP that keeps running while Herdr reads idle is believed after a few reads: no 4 Hz poll for good.
+        assertEquals(INSTANCE_POLL_MS, probePollMs(running, AgentStatus.Idle, reads = PROBE_SETTLE_READS + 1))
     }
 
     @Test
-    fun `a probe read mid-turn gives way once Herdr reads the turn over, not while it asks`() {
-        // F-A1: Herdr idle after the Stop, the composer's probe still from mid-turn: Send at once, not at the next poll.
-        val stale = IngressProbe.Live(IngressState(idle = false, queued = emptyList()))
-        fun gates(paneIdle: Boolean) = slotGates(
-            free = true, sendGate = composerSendGate(reading = true, stale, chatCheck.chatSend), check = chatCheck, paneWorking = false,
-            endpoint = true, endpointSteer = true, probe = stale, probedWorking = true, bound = true, staged = false, steers = true,
-            paneSteer = null, paneIdle = paneIdle,
-        )
-        assertEquals(SlotFace.Send, slot(gates(paneIdle = true), chatCheck).face)
-        // Blocked on a question is no turn over: Steer stays.
-        assertEquals(SlotFace.Steer, slot(gates(paneIdle = false), chatCheck).face)
+    fun `reads that agree, or a turn waiting on the user, keep the poll's pace`() {
+        val running = IngressProbe.Live(IngressState(idle = false, queued = emptyList()))
+        val idle = IngressProbe.Live(IngressState(idle = true, queued = emptyList()))
+        // An approval or a question still runs the turn: OMP's running is no stale read there.
+        assertEquals(INSTANCE_POLL_MS, probePollMs(running, AgentStatus.Blocked, reads = 1))
+        assertEquals(INSTANCE_POLL_MS, probePollMs(running, AgentStatus.Working, reads = 1))
+        assertEquals(INSTANCE_POLL_MS, probePollMs(idle, AgentStatus.Idle, reads = 1))
+        assertEquals(INSTANCE_POLL_MS, probePollMs(IngressProbe.Absent, AgentStatus.Idle, reads = 1))
     }
 
     @Test
@@ -221,7 +216,7 @@ class SteerSlotTest {
         steer = ComposerCheck.Gate(false, "not_visible"),
     )
 
-    private fun endpointGates(probe: IngressProbe, endpointSteer: Boolean, probedWorking: Boolean = true, check: ComposerCheck = chatCheck, stopEnded: Boolean = false) = slotGates(
+    private fun endpointGates(probe: IngressProbe, endpointSteer: Boolean, probedWorking: Boolean = true, check: ComposerCheck = chatCheck) = slotGates(
         free = true,
         sendGate = composerSendGate(reading = true, probe, check.chatSend),
         check = check,
@@ -234,7 +229,6 @@ class SteerSlotTest {
         staged = false,
         steers = true,
         paneSteer = paneSteerGate(check, chat = true).takeIf { probe !is IngressProbe.Live },
-        stopEnded = stopEnded,
     )
 
     private fun paneGates(check: ComposerCheck, paneWorking: Boolean = true, steers: Boolean = true, staged: Boolean = false, chat: Boolean = false) = slotGates(

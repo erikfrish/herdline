@@ -102,6 +102,7 @@ internal fun PromptHost(app: HerdlineApp, prompt: Pair<String, Prompt>?, snackba
     // Above the early return: the scope outlives the prompt, so the start's failure still reaches the snackbar.
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val haptics = io.github.erikfrish.herdline.ui.components.rememberHaptics()
     val (nodeId, shown) = prompt ?: return
     val connection = app.connection(nodeId)
     if (connection == null) {
@@ -111,11 +112,13 @@ internal fun PromptHost(app: HerdlineApp, prompt: Pair<String, Prompt>?, snackba
     PromptDialog(
         shown, connection,
         onDisconnect = onDone,
+        outlives = scope,
         onCreated = { created, kind ->
             onDone()
             onOpen(nodeId, created.pane)
             if (kind != null) scope.launch {
                 connection.startAgent(created, kind).onFailure { error ->
+                    haptics.failed()
                     snackbar.showSnackbar(startFailureText(context, error))
                 }
             }

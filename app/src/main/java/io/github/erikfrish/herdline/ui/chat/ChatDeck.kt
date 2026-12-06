@@ -486,7 +486,6 @@ private fun DeckDots(verdicts: List<Verdict>, cards: Int, colors: ChatColors) {
 private fun DeckSummary(summary: String, lines: List<DeckLine>, colors: ChatColors, key: String) {
     var open by rememberSaveable(key) { mutableStateOf(false) }
     val state = stringResource(if (open) R.string.deck_hide_answers else R.string.deck_show_answers)
-    val turn by animateFloatAsState(if (open) 180f else 0f, tween(200), label = "deckChevron")
     Row(
         Modifier
             .fillMaxWidth()
@@ -497,7 +496,7 @@ private fun DeckSummary(summary: String, lines: List<DeckLine>, colors: ChatColo
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(summary, style = ChatType.body.copy(color = colors.text, fontWeight = FontWeight.Medium), modifier = Modifier.weight(1f))
-        Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp).graphicsLayer { rotationZ = turn }, tint = colors.dim)
+        DisclosureArrow(open, 18.dp, colors.dim)
     }
     if (open) {
         Column(Modifier.fillMaxWidth().testTag("deck:lines"), verticalArrangement = Arrangement.spacedBy(ChatSpace.xs)) {

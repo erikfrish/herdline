@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import io.github.erikfrish.herdline.ui.glass.menuColor
 import io.github.erikfrish.herdline.ui.glass.MenuShape
+import io.github.erikfrish.herdline.ui.components.EmphasizedDecelerate
 import io.github.erikfrish.herdline.ui.components.AgentChoiceRow
 import io.github.erikfrish.herdline.ui.components.ChoiceColors
 import io.github.erikfrish.herdline.ui.components.Haptic

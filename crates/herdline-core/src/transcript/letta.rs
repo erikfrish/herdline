@@ -82,16 +82,34 @@ pub(super) fn page(
 ) -> Result<Response> {
     let output = host_page::run(
         exec,
-        &script(source, pane, expect),
+        &script(source, pane, expect, ""),
         Duration::from_secs(60),
         ROOM,
     )?;
     response(&serde_json::from_slice(&output)?, expect, read, reset)
 }
 
-fn script(source: BackendSource<'_>, pane: &str, expect: &Identity) -> String {
+/// Where [`page`] reads from, for [`crate::watch`]: the conversation's
+/// folder, whose every file a read takes.
+pub(super) fn watch(
+    exec: &Exec,
+    source: BackendSource<'_>,
+    pane: &str,
+    expect: &Identity,
+) -> Result<Vec<u8>> {
+    let output = host_page::run(
+        exec,
+        &script(source, pane, expect, " watch"),
+        Duration::from_secs(60),
+        16 * 1024,
+    )?;
+    host_page::watched(&output)
+}
+
+/// `mode` is empty for a page, ` watch` for [`watch`].
+fn script(source: BackendSource<'_>, pane: &str, expect: &Identity, mode: &str) -> String {
     format!(
-        "python3 - {} {} <<'HERDLINE_LETTA_LOCAL'\n{}\nHERDLINE_LETTA_LOCAL",
+        "python3 - {} {}{mode} <<'HERDLINE_LETTA_LOCAL'\n{}\nHERDLINE_LETTA_LOCAL",
         shell_quote(&serde_json::to_string(expect).unwrap_or_default()),
         shell_quote(&super::report_script(source, pane)),
         PYTHON

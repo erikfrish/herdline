@@ -1,6 +1,7 @@
 package io.github.erikfrish.herdline.ui.chat
 
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.DragInteraction
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -82,7 +84,10 @@ import io.github.erikfrish.herdline.ui.chat.tsp.TspCardView
 import io.github.erikfrish.herdline.ui.chat.tsp.TspNotices
 import io.github.erikfrish.herdline.ui.chat.tsp.TspSheets
 import io.github.erikfrish.herdline.ui.chat.tsp.rememberTspColors
+import io.github.erikfrish.herdline.ui.components.EmphasizedDecelerate
+import io.github.erikfrish.herdline.ui.components.exit
 import io.github.erikfrish.herdline.ui.components.glide
+import io.github.erikfrish.herdline.ui.components.jelly
 import io.github.erikfrish.herdline.ui.components.motionAllowed
 import io.github.erikfrish.herdline.ui.glass.GlassButton
 import io.github.erikfrish.herdline.ui.session.Outage
@@ -282,8 +287,6 @@ internal class ChatKept {
     var link by mutableStateOf(LinkWatch())
     /** The composer holds text, so its one button is Steer and Stop moves to the working line. */
     var draftTyped by mutableStateOf(false)
-    /** Our own Stop ended the turn: the host took it and the program reads idle (afterStop), whatever Herdr still says. */
-    var stopEnded by mutableStateOf(false)
     /** Chat sends the history doesn't show yet, oldest first. */
     val outbox = mutableStateListOf<Outgoing>()
     /** History rows of user messages that replaced a pale bubble: drawn in place, never faded in a second time. Plain, not state. */
@@ -541,8 +544,6 @@ private fun ChatContent(
     LaunchedEffect(herdrStatus) { if (herdrStatus != AgentStatus.Blocked && herdrStatus != AgentStatus.Working) stopTaken = false }
     val serverRun = serverRunning?.takeIf { it.first == history?.identity }?.second
     val status = afterStop(chatStatus(linkLive, pane, view?.agentIn(pane), serverRun), stopTaken, serverRun)
-    // The composer's slot takes OMP's idle over Herdr's stale Working too (slotGates).
-    androidx.compose.runtime.SideEffect { kept.stopEnded = stopTaken && serverRun == false }
     val busy by rememberUpdatedState(status == AgentStatus.Working || status == AgentStatus.Blocked)
     // B4: what this pane's Chat saw of the link, so its loss says Reconnecting. The link alone, never a session
     // that is not ready for another reason (a pane being read anew, a stopped agent): those are no outage.
@@ -1110,7 +1111,7 @@ private fun ChatContent(
             follow = true
             // The bubble is laid out on the next frame; then the end includes it.
             androidx.compose.runtime.withFrameNanos { }
-            if (motion) list.animateScrollToItem((list.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
+            if (motion) list.glideTo((list.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
             // A bubble taller than the list still ends at its own end.
             list.scrollToEnd()
         }
@@ -1426,26 +1427,70 @@ private fun ChatContent(
             }
             }
             if (tspView.available) TspNotices(tspView, Modifier.align(Alignment.BottomCenter))
-            if (pill || away) {
-                // Dense: the reader is mid-list, so no padding keeps the lines read clear of a centred pill.
-                // It moves to the end gutter instead, where it covers at most a long line's trailing end.
-                val place = when {
-                    away -> Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 12.dp)
-                    dense -> Modifier.align(Alignment.BottomEnd).padding(end = DensePillEnd, bottom = DensePillGap)
-                    else -> Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
+            // The arrow or the pill as last shown, so it leaves where and as it stood.
+            val floating = pill || away
+            var lastAway by remember { mutableStateOf(away) }
+            var lastFresh by remember { mutableStateOf(fresh) }
+            if (floating) {
+                lastAway = away
+                lastFresh = fresh
+            }
+            // Dense: the reader is mid-list, so no padding keeps the lines read clear of a centred pill.
+            // It moves to the end gutter instead, where it covers at most a long line's trailing end.
+            val place = when {
+                lastAway -> Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 12.dp)
+                dense -> Modifier.align(Alignment.BottomEnd).padding(end = DensePillEnd, bottom = DensePillGap)
+                else -> Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
+            }
+            val jump = {
+                follow = true
+                scope.launch {
+                    val last = (list.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+                    if (motion) list.glideTo(last) else list.scrollToItem(last)
                 }
-                val jump = {
-                    follow = true
-                    scope.launch { list.animateScrollToItem((list.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)) }
-                    Unit
+                Unit
+            }
+            // D3: pops in on Jelly, leaves quickly; the bare arrow grows into the counted pill rather than swapping.
+            androidx.compose.animation.AnimatedVisibility(
+                floating,
+                place,
+                enter = if (motion) androidx.compose.animation.scaleIn(jelly(), 0.8f) + androidx.compose.animation.fadeIn(tween(120)) else androidx.compose.animation.EnterTransition.None,
+                exit = if (motion) androidx.compose.animation.scaleOut(exit(), 0.9f) + androidx.compose.animation.fadeOut(tween(100)) else androidx.compose.animation.ExitTransition.None,
+                label = "latestPill",
+            ) {
+                androidx.compose.animation.AnimatedContent(
+                    !lastAway,
+                    contentAlignment = Alignment.Center,
+                    transitionSpec = {
+                        if (motion) {
+                            (androidx.compose.animation.fadeIn(tween(120)) togetherWith androidx.compose.animation.fadeOut(tween(100)))
+                                .using(androidx.compose.animation.SizeTransform(clip = false) { _, _ -> glide() })
+                        } else androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                    },
+                    label = "latestMorph",
+                ) { counted ->
+                    if (counted) LatestPill(lastFresh, colors, Modifier, compact = dense, onClick = jump) else JumpToLatest(colors, Modifier, onClick = jump)
                 }
-                if (pill) LatestPill(fresh, colors, place, compact = dense, onClick = jump) else JumpToLatest(colors, place, onClick = jump)
             }
         }
     }
 }
 
 private const val CONTROL_REFRESH_MS = 20_000L
+
+/**
+ * Where a jump to [last] first snaps to, from [first] with [visible] items on screen: two items short of the
+ * end when it is more than two screens away (D4), so the glide that follows is a short one; null when it is near.
+ */
+internal fun farJumpStart(first: Int, visible: Int, last: Int): Int? =
+    (last - 2).takeIf { last - first > 2 * visible.coerceAtLeast(1) && it > first }
+
+/** Glides to [last]; a far end snaps near it first ([farJumpStart]) rather than scrolling every item between. */
+private suspend fun LazyListState.glideTo(last: Int) {
+    farJumpStart(firstVisibleItemIndex, layoutInfo.visibleItemsInfo.size, last)?.let { scrollToItem(it) }
+    animateScrollToItem(last)
+}
+
 private const val ASK_POLL_MS = 2_000L
 
 /** Agents running Herdline's own hook, whose endpoint carries models, thinking, context and dialogs. */

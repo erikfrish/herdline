@@ -3,4 +3,8 @@
     <string name="terminal_tap_to_type">Tap the terminal to type</string>
     <string name="terminal_waiting">Waiting for the terminal…</string>
     <string name="terminal_show_keyboard">Show keyboard</string>
+    <!-- The pinch-zoom pill: font size · the columns × rows the grid takes at it. -->
+    <string name="terminal_zoom_size">%1$d · %2$d×%3$d</string>
+    <!-- How TalkBack reads that pill. -->
+    <string name="terminal_zoom_spoken">Font size %1$d, %2$d columns by %3$d rows</string>
 </resources>

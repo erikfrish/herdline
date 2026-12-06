@@ -107,6 +107,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isContainer
 import androidx.compose.ui.semantics.semantics
@@ -224,8 +225,8 @@ import org.json.JSONObject
 private val MergedHeaderHeight: Dp = 480.dp
 /** What a confirmation or text dialog is for. */
 sealed interface Prompt {
-    /** [kind]: the program the form starts on, when this host offers it. */
-    data class NewTab(val workspaceId: String, val kind: String? = null) : Prompt
+    /** [kind]: the program the form starts on, when this host offers it. [quick]: made at once, the form unseen (I5). */
+    data class NewTab(val workspaceId: String, val kind: String? = null, val quick: Boolean = false) : Prompt
     /** `current` is the workspace on screen, the form's Current workspace source. */
     data class NewWorkspace(val current: String?) : Prompt
     data class RenameTab(val id: String, val label: String) : Prompt
@@ -290,6 +291,13 @@ fun SessionScreen(
     // When each pane-less banner arrived, by its id: a pane notification just after it shows it was Herdr's echo.
     val bareBanners = remember { HashMap<Long, Long>() }
     var latched by remember { mutableIntStateOf(0) }
+    // Modifiers a double tap locked on: a key that uses the latch leaves these latched (H4).
+    var lockedKeys by remember { mutableIntStateOf(0) }
+    // H2: the pinch on now, and the last one's values while its pill fades.
+    var zoomNow by remember { mutableStateOf<io.github.erikfrish.herdline.ui.terminal.ZoomShown?>(null) }
+    // The mode a tap asked for, the header pill's or the keys' Chat cap (H6): either glides the pill.
+    val modeTap = remember { mutableStateOf<Boolean?>(null) }
+    var zoomLast by remember { mutableStateOf<io.github.erikfrish.herdline.ui.terminal.ZoomShown?>(null) }
     var menu by remember { mutableStateOf(false) }
     var prompt by remember { mutableStateOf<Prompt?>(null) }
     var askPasswords by remember { mutableStateOf<List<Node>?>(null) }
@@ -1263,7 +1271,7 @@ fun SessionScreen(
                                     // 4 dp gaps: at 308 dp ←, the place, the chip, the two 40 dp mode glyphs and ⋮ fit one row.
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         if (headerMode != null && displayReading?.let { chatOnly(displayView, it) } != true) {
-                                            ModeSwitch(chat = headerMode, chatAvailable = headerMode || chatPane != null || look?.chatOk == true, onMode = ::chooseMode)
+                                            ModeSwitch(chat = headerMode, chatAvailable = headerMode || chatPane != null || look?.chatOk == true, tappedTo = modeTap, onMode = ::chooseMode)
                                         }
                                         Box {
                                             GlassIconButton(
@@ -1317,6 +1325,7 @@ fun SessionScreen(
                                             },
                                             unseen = unseenTabs,
                                             hostOffline = state is Connection.State.Disconnected,
+                                            lean = { swipe.lean },
                                             onTab = ::chooseTab,
                                             onRename = { prompt = Prompt.RenameTab(it.id, it.label) },
                                             onClose = { prompt = Prompt.CloseTab(it.id, it.label) },
@@ -1385,8 +1394,12 @@ fun SessionScreen(
                                         }
                                     }
                                 }
-                                val place = @Composable { modifier: Modifier ->
-                                    if (headerMode == null) {
+                                val placeMotion = motionAllowed()
+                                val place = @Composable { outer: Modifier ->
+                                  // B4: "Connecting…" hands over to the tab name in a 150 ms crossfade, not a cut.
+                                  androidx.compose.animation.Crossfade(headerMode == null, outer, tween(if (placeMotion) 150 else 0), label = "headerPlace") { connecting ->
+                                    val modifier = Modifier.fillMaxWidth()
+                                    if (connecting) {
                                         if (state is Connection.State.Connecting || state is Connection.State.Connected) {
                                             Text(stringResource(R.string.connecting), modifier, style = MaterialTheme.typography.titleSmall)
                                         } else {
@@ -1410,6 +1423,7 @@ fun SessionScreen(
                                             modifier = modifier.then(headerGestures).semantics { customActions = tabActions },
                                         )
                                     }
+                                  }
                                 }
                                 if (typingShort) {
                                     // Nothing: the keyboard is up in a short window (see typingShort).
@@ -1528,10 +1542,11 @@ fun SessionScreen(
                                             ready = { inputReady },
                                             onCell = { cellPx = it },
                                             drew = { drawnViewport = it },
-                                            onLatchCleared = { latched = it },
+                                            onLatchCleared = { latched = lockedKeys; view.latchedMeta = lockedKeys },
                                             // A tap on a pane in the mirror is a choice on this phone: read there, as Terminal focuses it.
                                             onPaneTapped = { readHere(it) },
                                             onUsed = { typedOnce = true },
+                                            zoomed = { zoomNow = it; if (it != null) zoomLast = it },
                                         )
                                         terminal = view
                                     }
@@ -1606,6 +1621,36 @@ fun SessionScreen(
                                     .padding(horizontal = 12.dp, vertical = 2.dp)
                                     .testTag("session:tap_to_type"),
                             )
+                        }
+                        // H2: a pinch shows the size it lands on and the grid that gives, opaque, in the upper third;
+                        // it fades in over 100 ms and goes 400 ms after the pinch ends.
+                        val zoomPinching = zoomNow != null
+                        var zoomVisible by remember { mutableStateOf(false) }
+                        LaunchedEffect(zoomPinching) {
+                            if (zoomPinching) zoomVisible = true else { delay(400); zoomVisible = false }
+                        }
+                        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().fillMaxHeight(1f / 3f), contentAlignment = Alignment.Center) {
+                            val zoomMotion = motionAllowed()
+                            androidx.compose.animation.AnimatedVisibility(
+                                zoomVisible,
+                                enter = if (zoomMotion) androidx.compose.animation.fadeIn(tween(100)) else EnterTransition.None,
+                                exit = if (zoomMotion) fadeOut(tween(150)) else ExitTransition.None,
+                            ) {
+                                zoomLast?.let { z ->
+                                    val spoken = stringResource(R.string.terminal_zoom_spoken, z.sizeSp, z.cols, z.rows)
+                                    Text(
+                                        stringResource(R.string.terminal_zoom_size, z.sizeSp, z.cols, z.rows),
+                                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                                            .clearAndSetSemantics { contentDescription = spoken; liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }
+                                            .testTag("session:zoom"),
+                                    )
+                                }
+                            }
                         }
                         if (chatMode && closed) {
                             // S5: the pane read here closed; Chat says so and never falls back to the desktop.
@@ -1777,7 +1822,7 @@ fun SessionScreen(
                         Box(Modifier.align(Alignment.TopCenter).onSizeChanged { outagePx = it.height }) {
                             androidx.compose.animation.AnimatedVisibility(
                                 visible = stripShown,
-                                enter = EnterTransition.None,
+                                enter = if (motionAllowed()) androidx.compose.animation.fadeIn(tween(150)) else EnterTransition.None,
                                 exit = if (motionAllowed()) fadeOut(tween(150)) else ExitTransition.None,
                             ) {
                                 (stripNow ?: stripLast)?.let { words ->
@@ -1940,9 +1985,12 @@ fun SessionScreen(
                                 ExtraKeysRow(
                                     keys = remember(settings.extraKeys) { extraKeysFrom(settings.extraKeys) },
                                     latched = latched,
+                                    locked = lockedKeys,
                                     keyboardShown = imeVisible,
                                     onToggleKeyboard = { if (imeVisible) terminal?.hideKeyboard() else { rawKeys = true; terminal?.showKeyboard() } },
-                                    onLatch = { latched = it; terminal?.latchedMeta = it },
+                                    // H6: one thumb back to Chat, exactly as the header's Chat segment.
+                                    onChat = if (chatPane != null) { { modeTap.value = true; chooseMode(true) } } else null,
+                                    onLatch = { now, lock -> latched = now; lockedKeys = lock; terminal?.latchedMeta = now },
                                     onKey = { code, repeat -> terminal?.sendKey(code, 0, 0, repeat) },
                                     onText = { typedOnce = true; terminal?.sendText(it) },
                                     compact = LocalCompact.current,
@@ -2069,6 +2117,7 @@ fun SessionScreen(
         PromptDialog(
             current, connection,
             onDisconnect = { app.disconnect(node.id); onLeave() },
+            outlives = scope,
             onCreated = { created, kind ->
                 choices++
                 terminalOpening = null
@@ -2084,6 +2133,7 @@ fun SessionScreen(
                     notice.cancel()
                     if (agentStarting == created.pane) agentStarting = null
                     result.onFailure { error ->
+                        haptics.failed()
                         snackbar.showSnackbar(startFailureText(context, error), duration = SnackbarDuration.Long)
                     }
                 }

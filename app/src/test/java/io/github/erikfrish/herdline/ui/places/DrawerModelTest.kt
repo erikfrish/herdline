@@ -157,4 +157,21 @@ class DrawerModelTest {
         assertEquals(r.indexOfFirst { it is DrawerRow.Host && it.host.nodeId == "b" }, r.hostIndex("b"))
         assertEquals(0, r.hostIndex("missing"))
     }
+
+    @Test
+    fun theDrawerOpensOneRowAboveHereUnlessSomethingAsks() {
+        val tabs = (0 until 30).map { T("t$it", listOf(AgentStatus.Idle)) }
+        val m = model(lab to view("api" to tabs))
+        val pane = m.hosts.single().spaces.single().tabs[20].panes.single().id
+        val r = rows(m, here = Here("a", pane))
+        val current = r.indexOfFirst { it is DrawerRow.Tab && it.current }
+        assertEquals(current - 1, r.openIndex(null))
+        // Nothing on screen: the top. A host asked for by the header: its group.
+        assertEquals(0, rows(m).openIndex(null))
+        assertEquals(r.hostIndex("a"), r.openIndex("a"))
+        // Something asking: the top, where Needs you is.
+        val asking = model(lab to view("api" to tabs + T("ask", listOf(AgentStatus.Blocked))))
+        val askPane = asking.hosts.single().spaces.single().tabs[20].panes.single().id
+        assertEquals(0, rows(asking, here = Here("a", askPane)).openIndex(null))
+    }
 }

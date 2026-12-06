@@ -11,6 +11,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.staticCompositionLocalOf
 import io.github.erikfrish.herdline.core.LiveReply
+import io.github.erikfrish.herdline.core.LiveToolRun
 import io.github.erikfrish.herdline.core.TranscriptBlock
 import io.github.erikfrish.herdline.ui.components.motionAllowed
 import kotlinx.coroutines.flow.first
@@ -33,15 +34,19 @@ internal data class HeldReply(val reply: LiveReply, val endedAt: Long?)
 /**
  * [held] with [update]: the reply it names takes its new state; any other one ended (a new message
  * starts after the last one ended). One seen only once finished is not drawn: the history has it,
- * or will at once. An update without a message (the endpoint closed) ends them all.
+ * or will at once. An update without a message (the endpoint closed) ends them all. A message whose
+ * tool calls still run has not ended yet: OMP runs them after it wrote it, so its hold starts when
+ * the last one ends.
  */
 internal fun heldReplies(held: List<HeldReply>, update: LiveReply, now: Long): List<HeldReply> {
     val ts = update.ts ?: return endedReplies(held, now)
     val known = held.indexOfFirst { it.reply.ts == ts }
-    if (known < 0 && update.ended) return endedReplies(held, now)
+    val running = update.tools.any { it.state == LiveToolRun.State.Running }
+    if (known < 0 && update.ended && !running) return endedReplies(held, now)
     val out = held.mapTo(ArrayList(held.size + 1)) { if (it.reply.ts != ts && it.endedAt == null) it.copy(endedAt = now) else it }
-    if (known >= 0) out[known] = HeldReply(update, out[known].endedAt ?: now.takeIf { update.ended })
-    else out += HeldReply(update, null)
+    val endedAt = if (running || !update.ended) null else (out.getOrNull(known)?.endedAt ?: now)
+    if (known >= 0) out[known] = HeldReply(update, endedAt)
+    else out += HeldReply(update, endedAt)
     return out.takeLast(HELD_MAX)
 }
 
@@ -167,26 +172,49 @@ internal val LocalLiveText = staticCompositionLocalOf<Map<String, String>> { emp
 internal val LocalRevealSnap = staticCompositionLocalOf { { false } }
 
 /**
- * [held] as the list draws it while replies are written: their text left out ([liveTexts] carries
- * it), so a change of text alone leaves this equal and the list untouched. A reply that ended keeps
- * its text: it is the row's last change.
+ * [held] as the list draws it while replies are written: their text and tool runs left out
+ * ([liveTexts] carries them), so a change of text or of a tool's output alone leaves this equal
+ * and the list untouched. A reply that ended keeps its text: it is the row's last change.
  */
 internal fun liveShape(held: List<HeldReply>): List<HeldReply> = held.map { one ->
-    if (one.reply.ended) one else one.copy(
+    one.copy(
         reply = one.reply.copy(
             rev = 0,
-            blocks = one.reply.blocks.map { if (it is TranscriptBlock.Text && it.text.isNotBlank()) it.copy(text = LIVE_TEXT) else it },
+            tools = emptyList(),
+            blocks = if (one.reply.ended) one.reply.blocks else one.reply.blocks.map { if (it is TranscriptBlock.Text && it.text.isNotBlank()) it.copy(text = LIVE_TEXT) else it },
         ),
     )
 }
 
-/** The text of every row of [held] still being written, by its key. */
+/** The text of every row of [held] still being written, by its key; and every tool run, by [liveToolKey]. */
 internal fun liveTexts(held: List<HeldReply>): Map<String, String> = buildMap {
     for (one in held) {
+        for (run in one.reply.tools) put(liveToolKey(run.callId), liveToolText(run))
         val ts = one.reply.ts ?: continue
         if (one.reply.ended) continue
         one.reply.blocks.forEachIndexed { index, block -> if (block is TranscriptBlock.Text) put(liveKey(ts, index.toString()), block.text) }
     }
+}
+
+/** Where [LocalLiveText] holds the run of the tool call [callId] ([liveToolText]). */
+internal fun liveToolKey(callId: String): String = "tool:$callId"
+
+/** A tool run as [LocalLiveText] holds it: its state's letter, then its output. */
+internal fun liveToolText(run: LiveToolRun): String = when (run.state) {
+    LiveToolRun.State.Running -> "r"
+    LiveToolRun.State.Done -> "d"
+    LiveToolRun.State.Error -> "e"
+} + run.out
+
+/** The run [text] ([liveToolText]) holds for the call [callId]; null for none. */
+internal fun liveToolRun(callId: String, text: String?): LiveToolRun? {
+    val state = when (text?.firstOrNull()) {
+        'r' -> LiveToolRun.State.Running
+        'd' -> LiveToolRun.State.Done
+        'e' -> LiveToolRun.State.Error
+        else -> return null
+    }
+    return LiveToolRun(callId, state, text.substring(1), null)
 }
 
 /** What a live row's item says until its own text is read: never drawn ([LocalLiveText] has it). */

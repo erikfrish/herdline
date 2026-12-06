@@ -71,11 +71,6 @@ internal data class SlotGates(val steerRoute: Boolean, val sendEnabled: Boolean,
  * wears Steer where the program steers, disabled and [SlotGates.rereading],
  * until a read made in the current state answers. Nothing goes meanwhile,
  * and nothing goes by itself when that read comes.
- *
- * [stopEnded]: our own Stop ended the turn, the host took it and OMP's own
- * server reads idle (Chat's afterStop). Herdr's Working and a probe polled
- * before the Stop are the stale reads then: no re-reading and no Steer, Send
- * is back on OMP's word (F-A1).
  */
 internal fun slotGates(
     free: Boolean,
@@ -90,17 +85,8 @@ internal fun slotGates(
     staged: Boolean,
     steers: Boolean,
     paneSteer: ComposerCheck.Gate?,
-    stopEnded: Boolean = false,
-    /** Herdr reads the pane idle or done: the turn is over, not only paused on a question. */
-    paneIdle: Boolean = false,
 ): SlotGates {
     val live = (probe as? IngressProbe.Live)?.takeIf { endpoint }
-    // The other way round: a probe asked mid-turn, once Herdr reads the turn over, is the stale read. After our
-    // own Stop that is the only one left; Send comes back without waiting for the next poll.
-    val turnOverSince = live != null && !live.state.idle && probedWorking && paneIdle
-    if (stopEnded || turnOverSince) {
-        return SlotGates(steerRoute = false, sendEnabled = free && sendGate?.ok == true, steerEnabled = false)
-    }
     val checkedBefore = live == null && check?.status.let { it != null && it != AgentStatus.Working }
     val probedBefore = live != null && live.state.idle && !probedWorking
     if (paneWorking && (checkedBefore || probedBefore)) {
@@ -115,6 +101,22 @@ internal fun slotGates(
         steerEnabled = free && bound && (endpointSteer || paneSteers),
     )
 }
+
+/**
+ * How long the composer waits before reading the endpoint again; Herdr's status turning reads it at once.
+ * OMP's last read says its turn runs while Herdr reads the pane [pane] idle or done: our Stop, or the turn's
+ * end, reached Herdr first and OMP's answer is the one about to turn (it reads idle ~0.3 s after a Stop
+ * that Herdr shows at 0.1 s). That read decides the slot (Steer while it runs), so it is read again soon,
+ * for at most [PROBE_SETTLE_READS] reads ([reads]: those made since Herdr's status last turned), never at
+ * the instance poll's pace that left Steer up ~3 s after the Stop.
+ */
+internal fun probePollMs(probe: IngressProbe?, pane: AgentStatus?, reads: Int): Long =
+    if (reads <= PROBE_SETTLE_READS && (probe as? IngressProbe.Live)?.state?.idle == false &&
+        (pane == AgentStatus.Idle || pane == AgentStatus.Done)
+    ) PROBE_SETTLE_MS else INSTANCE_POLL_MS
+
+internal const val PROBE_SETTLE_MS = 250L
+internal const val PROBE_SETTLE_READS = 12
 
 /** The pane's steer gate for this editor: Chat's on the host alone, Terminal's with the phone's draw. */
 internal fun paneSteerGate(check: ComposerCheck?, chat: Boolean): ComposerCheck.Gate? = if (chat) check?.chatSteer else check?.steer

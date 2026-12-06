@@ -154,8 +154,10 @@ private fun SheetHeading(text: String) {
 
 @Composable
 private fun CheckRow(label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
+    val tick = io.github.erikfrish.herdline.ui.components.rememberTick()
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected, role = Role.RadioButton, onClick = onClick)
+        // A tick only for a real change: re-picking the checked row is silent (A3).
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected, role = Role.RadioButton) { if (!selected) tick(); onClick() }
             .padding(horizontal = 24.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {

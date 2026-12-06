@@ -72,4 +72,17 @@ class AgentSummaryTest {
         // The card's Idle count holds the finished ones: an agent done with its turn is at rest.
         assertEquals(2, summary.atRest)
     }
+
+    @Test
+    fun theNowBarClockRunsOnlyForOneWorkerAndKeepsItsStartWhileThatAgentWorks() {
+        val one = agentSummary(listOf(node("a", true, view("b1", listOf("p1" to AgentStatus.Working, "p2" to AgentStatus.Idle)))))
+        val two = agentSummary(listOf(node("a", true, view("b1", listOf("p1" to AgentStatus.Working, "p2" to AgentStatus.Working)))))
+        val asking = agentSummary(listOf(node("a", true, view("b1", listOf("p1" to AgentStatus.Working, "p2" to AgentStatus.Blocked)))))
+        val clock = WorkClock()
+        assertEquals(100L, clock.since(one, 100))
+        assertEquals("the same agent still working keeps its start", 100L, clock.since(one, 500))
+        assertEquals("several working: the counts, no clock", null, clock.since(two, 600))
+        assertEquals(null, clock.since(asking, 700))
+        assertEquals("working alone again starts anew", 800L, clock.since(one, 800))
+    }
 }

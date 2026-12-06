@@ -53,6 +53,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import io.github.erikfrish.herdline.ui.components.rememberHaptics
+import io.github.erikfrish.herdline.ui.components.Press
+import io.github.erikfrish.herdline.ui.components.enter
+import io.github.erikfrish.herdline.ui.components.glide
+import io.github.erikfrish.herdline.ui.components.motionAllowed
+import io.github.erikfrish.herdline.ui.components.motionSpec
+import io.github.erikfrish.herdline.ui.components.pressScale
+import io.github.erikfrish.herdline.ui.chat.DisclosureArrow
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -160,20 +173,26 @@ fun DrawerContent(
     val questions = rememberQuestions(app, places.leaves)
     val state = rememberLazyListState()
     LaunchedEffect(openSeq) {
-        state.scrollToItem(if (scrollHost == null) 0 else rows.hostIndex(scrollHost))
+        state.scrollToItem(rows.openIndex(scrollHost))
     }
+    // The place just tapped, highlighted at once while the drawer closes (C2); each open starts clean.
+    val pick = remember(openSeq) { mutableStateOf<Pair<String, String>?>(null) }
+    val motion = motionAllowed()
     Column(modifier.fillMaxSize().statusBarsPadding().testTag("drawer")) {
         Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Box(Modifier.weight(1f)) { SearchField(query, { query = it }, stringResource(R.string.drawer_jump), tag = "drawer:jump") }
             ViewPill(view, hiddenTabs) { sheet = true }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
+        CompositionLocalProvider(LocalPick provides pick) {
         LazyColumn(Modifier.fillMaxSize().testTag("drawer:list"), state = state) {
             items(rows, key = { it.key }, contentType = { it::class }) { row ->
-                Box(Modifier.padding(horizontal = 8.dp)) {
+                // A fold or a question coming or going moves the rows, never snaps them (C1); nothing fades out over its replacement.
+                val glides = if (motion) Modifier.animateItem(fadeInSpec = enter(), placementSpec = glide(), fadeOutSpec = null) else Modifier
+                Box(glides.padding(horizontal = 8.dp)) {
                     when (row) {
                         is DrawerRow.NeedsHeader -> SectionLabel(stringResource(R.string.drawer_needs_you) + " · " + row.count, AgentStatus.Blocked)
-                        is DrawerRow.Needs -> LeafRow(row.leaf, here, showHost, questions[row.leaf.eventKey], null, actions, pins, "needs")
+                        is DrawerRow.Needs -> LeafRow(row.leaf, here, showHost, questions[row.leaf.eventKey], null, actions, pins, "needs", ringOn = openSeq)
                         is DrawerRow.Found -> LeafRow(row.leaf, here, showHost, null, query, actions, pins, "jump")
                         is DrawerRow.Host -> HostHeader(row, actions, { hostSheet = row.host.nodeId }) { host ->
                             folds = folds.copy(hosts = if (host in folds.hosts) folds.hosts - host else folds.hosts + host)
@@ -188,8 +207,16 @@ fun DrawerContent(
                             folds = folds.copy(tabs = folds.tabs + (k to !row.open))
                         }
                         is DrawerRow.Pane -> PaneItem(row, pins[row.host.nodeId].orEmpty(), actions)
-                        is DrawerRow.NewTab -> ActionRow(stringResource(R.string.new_tab), Icons.Default.Add, 28.dp, "drawer:new-tab:${row.space.id}") {
-                            actions.prompt(row.host.nodeId, Prompt.NewTab(row.space.id))
+                        is DrawerRow.NewTab -> {
+                            // I5: a long press makes the tab at once with the program last used on this host (hold, then sent).
+                            val quick = stringResource(R.string.new_tab_quick, io.github.erikfrish.herdline.ui.session.quickTabProgram(row.host.nodeId))
+                            ActionRow(
+                                stringResource(R.string.new_tab), Icons.Default.Add, 28.dp, "drawer:new-tab:${row.space.id}",
+                                longLabel = quick,
+                                onLong = { actions.prompt(row.host.nodeId, Prompt.NewTab(row.space.id, quick = true)) },
+                            ) {
+                                actions.prompt(row.host.nodeId, Prompt.NewTab(row.space.id))
+                            }
                         }
                         is DrawerRow.NewWorkspace -> ActionRow(stringResource(R.string.new_workspace), Icons.Default.Add, 0.dp, "drawer:new-workspace") {
                             actions.prompt(row.host.nodeId, Prompt.NewWorkspace(null))
@@ -202,6 +229,7 @@ fun DrawerContent(
                     }
                 }
             }
+        }
         }
         if (changed > 0 && query.isBlank()) UpdateOrderPill(changed, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) { held = fresh }
         }
@@ -248,8 +276,10 @@ private fun SectionLabel(text: String, status: AgentStatus) {
 @Composable
 private fun FooterItem(modifier: Modifier, label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tag: String, dot: Boolean, onClick: () -> Unit) {
     val spoken = if (dot) stringResource(R.string.settings_update_available) else label
+    val press = remember { MutableInteractionSource() }
     Column(
-        modifier.heightIn(min = 56.dp).clip(MaterialTheme.shapes.large).clickable(role = Role.Button, onClick = onClick)
+        modifier.heightIn(min = 56.dp).pressScale(press, Press.Button).clip(MaterialTheme.shapes.large)
+            .clickable(interactionSource = press, indication = ripple(), role = Role.Button, onClick = onClick)
             .semantics { contentDescription = spoken }.testTag(tag),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -261,11 +291,21 @@ private fun FooterItem(modifier: Modifier, label: String, icon: androidx.compose
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ActionRow(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, indent: Dp, tag: String, onClick: () -> Unit) {
+private fun ActionRow(
+    label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, indent: Dp, tag: String,
+    longLabel: String? = null, onLong: (() -> Unit)? = null, onClick: () -> Unit,
+) {
+    val haptics = rememberHaptics()
     Row(
         Modifier.fillMaxWidth().padding(start = indent).heightIn(min = 48.dp).clip(MaterialTheme.shapes.large)
-            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp).testTag(tag),
+            .combinedClickable(
+                role = Role.Button,
+                onLongClickLabel = longLabel,
+                onLongClick = onLong?.let { long -> { haptics.hold(); long() } },
+                onClick = onClick,
+            ).padding(horizontal = 12.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -274,9 +314,13 @@ private fun ActionRow(label: String, icon: androidx.compose.ui.graphics.vector.I
     }
 }
 
+/** The place a drawer tap just picked, as (node, pane): its row takes the selected look before the drawer has closed. */
+private val LocalPick = compositionLocalOf<MutableState<Pair<String, String>?>> { mutableStateOf(null) }
+
 /**
  * One drawer line: [leading] glyph, [title] over an optional [detail], and a ⋮ menu. A long press opens the same
- * menu. [selected] is the pane on screen (the secondary container, as M3 marks the current destination).
+ * menu. [selected] is the pane on screen (the secondary container, as M3 marks the current destination); [place]
+ * the (node, pane) a tap opens, which takes that look at once on the tap, the old row's fading as it comes.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -302,15 +346,24 @@ private fun Line(
     titleStyle: androidx.compose.ui.text.TextStyle = if (dense) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
     /** A tap opens what the row names (not a fold): it ticks when that is not what is open already. */
     picks: Boolean = true,
+    place: Pair<String, String>? = null,
 ) {
     val haptics = rememberHaptics()
     var open by remember { mutableStateOf(false) }
+    val pick = LocalPick.current
+    val shown = pick.value?.let { it == place } ?: selected
+    val fill by animateColorAsState(
+        if (shown) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0f),
+        motionSpec(motionAllowed(), glide()),
+        label = "lineSelected",
+    )
     Row(
         modifier.fillMaxWidth().padding(start = indent).heightIn(min = minHeight).clip(MaterialTheme.shapes.large)
-            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+            .background(fill)
             .combinedClickable(
                 onClick = {
                     if (picks && !selected) haptics.tick()
+                    if (picks && place != null) pick.value = place
                     onClick()
                 },
                 onLongClick = menu?.let { { haptics.hold(); open = true } },
@@ -334,8 +387,8 @@ private fun Line(
                 Text(
                     title,
                     style = titleStyle,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                    fontWeight = if (shown) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (shown) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
@@ -357,8 +410,8 @@ private fun Line(
 }
 
 @Composable
-private fun Glyph(status: AgentStatus, offline: Boolean = false, show: Boolean = true) {
-    if (show) StatusGlyph(status, 10.dp, slot = 24.dp, offline = offline) else Box(Modifier.size(24.dp))
+private fun Glyph(status: AgentStatus, offline: Boolean = false, show: Boolean = true, ringOn: Any? = null) {
+    if (show) StatusGlyph(status, 10.dp, slot = 24.dp, offline = offline, ringOn = ringOn) else Box(Modifier.size(24.dp))
 }
 
 /** A tab's glyph: its panes' worst state; a shell tab with nothing to report gets a neutral terminal mark, an idle agent an empty slot. */
@@ -380,7 +433,7 @@ internal fun askedDetail(host: String?, question: String?): String? =
 @Composable
 private fun LeafRow(
     leaf: PlaceLeaf, here: Here?, showHost: Boolean, question: String?, query: String?,
-    actions: DrawerActions, pins: Map<String, List<String>>, tagPrefix: String,
+    actions: DrawerActions, pins: Map<String, List<String>>, tagPrefix: String, ringOn: Any? = null,
 ) {
     val status = leaf.pane.status.toAgent()
     val key = leaf.pane.key
@@ -399,7 +452,8 @@ private fun LeafRow(
         indent = 0.dp,
         tag = "$tagPrefix:${leaf.pane.id}",
         onClick = { actions.openPane(leaf.nodeId, leaf.pane.id, key) },
-        leading = { Glyph(status, leaf.offline) },
+        place = leaf.nodeId to leaf.pane.id,
+        leading = { Glyph(status, leaf.offline, ringOn = ringOn) },
         pinned = pinned,
         menu = { close -> PinItem(pinned, close) { actions.pin(leaf.nodeId, key) } },
     )
@@ -437,10 +491,7 @@ private fun HostHeader(row: DrawerRow.Host, actions: DrawerActions, onView: () -
             if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (row.attached && host.status != PlaceStatus.Idle) StatusGlyph(host.status.toAgent(), 8.dp, slot = 20.dp, offline = host.offline)
-        Icon(
-            if (row.collapsed) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp, null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp),
-        )
+        DisclosureArrow(!row.collapsed, 20.dp, MaterialTheme.colorScheme.onSurfaceVariant)
         Box {
             IconButton(onClick = { open = true }, modifier = Modifier.testTag("drawer:host:${host.nodeId}:menu")) {
                 Icon(Icons.Default.MoreVert, stringResource(R.string.host_actions, host.label), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -499,10 +550,7 @@ private fun SpaceHeader(row: DrawerRow.Space, showHost: Boolean, actions: Drawer
             elidePlace(space.label), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1, overflow = TextOverflow.StartEllipsis, modifier = Modifier.weight(1f, fill = false),
         )
-        Icon(
-            if (row.collapsed) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp, null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp),
-        )
+        DisclosureArrow(!row.collapsed, 18.dp, MaterialTheme.colorScheme.onSurfaceVariant)
         Box(Modifier.weight(1f))
         if (space.status != PlaceStatus.Idle) StatusGlyph(space.status.toAgent(), 8.dp, slot = 20.dp, offline = host.offline)
         Box {
@@ -538,16 +586,13 @@ private fun TabItem(row: DrawerRow.Tab, pins: List<String>, actions: DrawerActio
         tag = "tab-row:${tab.id}",
         onClick = { if (split) toggle() else entry?.let { actions.openPane(host.nodeId, it.id, tab.key) } },
         picks = !split,
+        place = if (split) null else entry?.let { host.nodeId to it.id },
         leading = { TabGlyph(status, agentTab, host.offline) },
         pinned = pinned,
         menuLabel = stringResource(R.string.tab_actions, tab.title),
         trailing = if (split) {
             {
-                Icon(
-                    if (row.open) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                    stringResource(if (row.open) R.string.switcher_collapse else R.string.switcher_expand),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp),
-                )
+                DisclosureArrow(row.open, 20.dp, MaterialTheme.colorScheme.onSurfaceVariant, stringResource(if (row.open) R.string.switcher_collapse else R.string.switcher_expand))
             }
         } else null,
         menu = { close ->
@@ -568,6 +613,7 @@ private fun PaneItem(row: DrawerRow.Pane, pins: List<String>, actions: DrawerAct
         indent = 32.dp,
         tag = "pane:${pane.id}",
         onClick = { actions.openPane(host.nodeId, pane.id, pane.key) },
+        place = host.nodeId to pane.id,
         leading = { Glyph(status, host.offline, show = pane.status != PlaceStatus.Idle || host.offline) },
         pinned = pinned,
         titleStyle = MaterialTheme.typography.bodyMedium,

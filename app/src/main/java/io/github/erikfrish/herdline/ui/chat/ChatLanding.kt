@@ -1,5 +1,6 @@
 package io.github.erikfrish.herdline.ui.chat
 
+import io.github.erikfrish.herdline.ui.components.EmphasizedDecelerate
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing

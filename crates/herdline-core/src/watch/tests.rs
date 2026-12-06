@@ -133,6 +133,49 @@ fn a_quiet_file_waits_out_the_poll() {
 }
 
 #[test]
+fn a_sqlite_store_is_changed_by_a_write_to_its_wal_and_not_by_a_readers_shm() {
+    let dir = temp();
+    let db = dir.path().join("state.db");
+    fs::write(&db, "SQLite format 3\0").unwrap();
+    let (wal, shm) = (dir.path().join("state.db-wal"), dir.path().join("state.db-shm"));
+    fs::write(&wal, "").unwrap();
+    fs::write(&shm, "").unwrap();
+    let (watches, exec) = (Watches::default(), exec());
+    let since = held(&watches, &exec, "p1", "a", &db);
+    // A reader's marks in the shared memory file are no new row.
+    append(&shm, "mark");
+    let quiet = watches.poll(&exec, "p1", "a", since, Duration::from_millis(300), || unreachable!());
+    assert_eq!(quiet.rev, since);
+    // The writer's commit lands in the WAL, the database untouched until a checkpoint.
+    append(&wal, "frame");
+    assert!(next(&watches, &exec, "p1", "a", since).push);
+}
+
+#[test]
+fn a_folder_watch_hears_an_in_place_write_to_any_file_in_it() {
+    let dir = temp();
+    let folder = dir.path().join("conversation");
+    fs::create_dir(&folder).unwrap();
+    let record = folder.join("conversation.json");
+    fs::write(&record, "{}").unwrap();
+    fs::write(folder.join("messages.jsonl"), "{}\n").unwrap();
+    let mut target = folder.as_os_str().as_encoded_bytes().to_vec();
+    target.push(b'/');
+    let (watches, exec) = (Watches::default(), exec());
+    let first = watches.poll(&exec, "p1", "a", 0, WAIT, || Ok(Some(Target::File(target))));
+    assert!(first.push && first.rev > 0, "{first:?}");
+    let since = settled(&watches, &exec, "p1", "a", first.rev);
+    // The record (which messages are in context) is rewritten in place, not replaced.
+    fs::OpenOptions::new().write(true).open(&record).unwrap().write_all(b"{\"a\":1}").unwrap();
+    assert!(next(&watches, &exec, "p1", "a", since).push);
+    // A change beside the folder is not one in it.
+    let since = settled(&watches, &exec, "p1", "a", since);
+    fs::write(dir.path().join("other.json"), "{}").unwrap();
+    let quiet = watches.poll(&exec, "p1", "a", since, Duration::from_millis(300), || unreachable!());
+    assert_eq!(quiet.rev, since);
+}
+
+#[test]
 fn a_burst_of_writes_is_one_answer_with_nothing_left_behind() {
     let dir = temp();
     let file = dir.path().join("s.jsonl");

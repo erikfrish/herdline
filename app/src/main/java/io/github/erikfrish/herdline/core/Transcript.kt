@@ -84,15 +84,35 @@ data class TranscriptWatch(val rev: Long, val push: Boolean, val live: LiveReply
  * The message an OMP is writing now, as the host's watch relays it (`watch.rs`): [ts] is its own
  * timestamp, as the session file will record it, null once there is none (the endpoint closed);
  * [blocks] are read as a transcript entry's, so each keeps its index when the message lands.
+ * [tools] are its tool calls as OMP runs them, in the order they started.
  */
-data class LiveReply(val rev: Long, val ts: Long?, val ended: Boolean, val blocks: List<TranscriptBlock>) {
+data class LiveReply(val rev: Long, val ts: Long?, val ended: Boolean, val blocks: List<TranscriptBlock>, val tools: List<LiveToolRun> = emptyList()) {
     companion object {
         fun parse(json: JSONObject) = LiveReply(
             rev = json.getLong("rev"),
             ts = json.longOrNull("ts"),
             ended = json.optBoolean("ended"),
             blocks = json.optJSONArray("blocks").objects().mapNotNull(TranscriptBlock::parse),
+            tools = json.optJSONArray("tools").objects().mapNotNull(LiveToolRun::parse),
         )
+    }
+}
+
+/** One tool call as OMP runs it: by its call id, the newest end of its output, and once it ended how long it took. */
+data class LiveToolRun(val callId: String, val state: State, val out: String, val ms: Long?) {
+    enum class State { Running, Done, Error }
+
+    companion object {
+        fun parse(json: JSONObject): LiveToolRun? {
+            val id = json.optString("id").takeIf { it.isNotEmpty() } ?: return null
+            val state = when (json.optString("state")) {
+                "running" -> State.Running
+                "done" -> State.Done
+                "error" -> State.Error
+                else -> return null
+            }
+            return LiveToolRun(id, state, json.optString("out"), json.longOrNull("ms"))
+        }
     }
 }
 

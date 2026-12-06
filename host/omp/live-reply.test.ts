@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import * as net from "node:net";
-import { ARG_CHARS, LIVE_MS, type LiveUpdate, LiveReply, PUSH_CHARS } from "./live-reply";
+import { ARG_CHARS, LIVE_MS, type LiveTool, type LiveUpdate, LiveReply, OUT_CHARS, PUSH_CHARS, TOOLS_MAX } from "./live-reply";
 import { cleanup, ID, setup } from "./test-fakes";
 
 afterEach(async () => {
@@ -10,24 +10,27 @@ afterEach(async () => {
 type Block = { [key: string]: unknown };
 
 /** What a reader that applies every push in order holds, as the core does. */
-function replay(updates: LiveUpdate[]): { ts?: number; blocks: Block[]; ended: boolean } {
+function replay(updates: LiveUpdate[]): { ts?: number; blocks: Block[]; ended: boolean; tools: Record<string, LiveTool> } {
 	let ts: number | undefined;
 	let blocks: Block[] = [];
 	let ended = false;
+	let tools: Record<string, LiveTool> = {};
 	for (const update of updates) {
 		if (update.ts !== ts || update.reset) {
 			ts = update.ts;
 			blocks = [];
 			ended = false;
+			tools = {};
 		}
 		for (const part of update.parts ?? []) {
 			if (part.type === "toolCall") blocks[part.i] = { type: "toolCall", id: part.id, name: part.name, arguments: part.args };
 			else if (part.set !== undefined) blocks[part.i] = { type: part.type, [part.type]: part.set };
 			else blocks[part.i] = { type: part.type, [part.type]: String(blocks[part.i]?.[part.type] ?? "") + part.add };
 		}
+		for (const tool of update.tools ?? []) tools[tool.id] = tool;
 		if (update.end) ended = true;
 	}
-	return { ts, blocks, ended };
+	return { ts, blocks, ended, tools };
 }
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -118,17 +121,100 @@ describe("the live reply", () => {
 		message.content[0].text = "Hi there";
 		live.update(message);
 		live.end(message);
-		expect(replay(pushed)).toEqual({ ts: 5, blocks: [{ type: "text", text: "Hi there" }], ended: true });
+		expect(replay(pushed)).toEqual({ ts: 5, blocks: [{ type: "text", text: "Hi there" }], ended: true, tools: {} });
 		expect(live.snapshot()).toEqual({ ts: 5, reset: true, parts: [{ i: 0, type: "text", set: "Hi there" }], end: true });
 		live.update(assistant(6, [{ type: "text", text: "Next" }]));
 		live.flush();
-		expect(replay(pushed)).toEqual({ ts: 6, blocks: [{ type: "text", text: "Next" }], ended: false });
+		expect(replay(pushed)).toEqual({ ts: 6, blocks: [{ type: "text", text: "Next" }], ended: false, tools: {} });
 		// Only assistant messages with a timestamp.
 		live.update({ role: "user", timestamp: 8, content: [{ type: "text", text: "no" }] });
 		live.flush();
 		expect(replay(pushed).ts).toBe(6);
 		live.clear();
 		expect(live.snapshot()).toBeUndefined();
+	});
+
+	test("a tool call runs live: started, its output as it grows, then done with its duration; a late reader gets it", async () => {
+		const pushed: LiveUpdate[] = [];
+		const live = new LiveReply(update => pushed.push(update), 1000);
+		const call = { type: "toolCall", id: "c1", name: "bash", arguments: { command: "seq 3" } };
+		live.end(assistant(5, [{ type: "text", text: "Run it" }, call]));
+		const before = pushed.length;
+		live.toolStarted("c1");
+		live.flush();
+		expect(pushed.slice(before)).toEqual([{ ts: 5, tools: [{ id: "c1", state: "running", out: "" }] }]);
+		live.toolUpdated("c1", { content: [{ type: "text", text: "1\n" }] });
+		live.toolUpdated("c1", { content: [{ type: "text", text: "1\n2\n" }] });
+		live.flush();
+		expect(pushed.at(-1)).toEqual({ ts: 5, tools: [{ id: "c1", state: "running", out: "1\n2\n" }] });
+		await sleep(2);
+		live.toolEnded("c1", { content: [{ type: "text", text: "1\n2\n3\n" }] }, false);
+		live.flush();
+		const ended = pushed.at(-1)?.tools?.[0] as LiveTool;
+		expect(ended).toMatchObject({ id: "c1", state: "done", out: "1\n2\n3\n" });
+		expect(ended.ms).toBeGreaterThanOrEqual(2);
+		// After its end nothing more of it goes.
+		live.toolUpdated("c1", { content: [{ type: "text", text: "late" }] });
+		const count = pushed.length;
+		live.flush();
+		expect(pushed).toHaveLength(count);
+		expect(replay(pushed).tools).toEqual({ c1: ended });
+		expect(live.snapshot()?.tools).toEqual([ended]);
+		expect(live.snapshot()?.end).toBe(true);
+		// A failed call says so; a call with no id is no call.
+		live.toolStarted("c2");
+		live.toolEnded("c2", { content: [{ type: "text", text: "boom" }] }, true);
+		live.toolStarted("");
+		live.flush();
+		expect(pushed.at(-1)?.tools).toEqual([expect.objectContaining({ id: "c2", state: "error", out: "boom" })]);
+		// The next message forgets the calls of this one.
+		live.update(assistant(6, [{ type: "text", text: "After" }]));
+		live.flush();
+		expect(replay(pushed).tools).toEqual({});
+		expect(live.snapshot()?.tools).toBeUndefined();
+		// With no message held, a call belongs to none.
+		live.clear();
+		live.toolStarted("c3");
+		live.flush();
+		expect(live.snapshot()).toBeUndefined();
+	});
+
+	test("a tool's output is its last characters, without terminal escapes or half a surrogate pair; calls are bounded", () => {
+		const pushed: LiveUpdate[] = [];
+		const live = new LiveReply(update => pushed.push(update), 1000);
+		live.end(assistant(5, [{ type: "text", text: "Go" }]));
+		const long = `${"x".repeat(OUT_CHARS * 3)}\u001b[31m😀${"y".repeat(OUT_CHARS - 2)}\u001b[0m\n`;
+		live.toolUpdated("c1", { content: [{ type: "text", text: "head" }, { type: "image", data: "…" }, { type: "text", text: long }] });
+		live.flush();
+		const out = (pushed.at(-1)?.tools?.[0] as LiveTool).out;
+		expect(out.length).toBeLessThanOrEqual(OUT_CHARS);
+		expect(out.endsWith(`${"y".repeat(OUT_CHARS - 2)}\n`)).toBe(true);
+		expect(out).not.toContain("\u001b");
+		expect(/^[\udc00-\udfff]/.test(out)).toBe(false);
+		for (let i = 0; i < TOOLS_MAX + 5; i++) live.toolStarted(`t${i}`);
+		live.flush();
+		expect(Object.keys(replay(pushed).tools)).toHaveLength(TOOLS_MAX);
+		live.clear();
+	});
+
+	test("a tool's output in bursts is one push per interval, read as it is when the push goes", async () => {
+		const pushed: LiveUpdate[] = [];
+		const live = new LiveReply(update => pushed.push(update), 40);
+		live.end(assistant(5, [{ type: "text", text: "Go" }]));
+		await sleep(50);
+		const before = pushed.length;
+		live.toolStarted("c1");
+		let text = "";
+		for (let i = 0; i < 20; i++) live.toolUpdated("c1", { content: [{ type: "text", text: (text += `line ${i}\n`) }] });
+		await sleep(5);
+		// The first goes at once (a timer of no wait), with all that came before it.
+		expect(pushed.slice(before)).toEqual([{ ts: 5, tools: [{ id: "c1", state: "running", out: text }] }]);
+		for (let i = 20; i < 40; i++) live.toolUpdated("c1", { content: [{ type: "text", text: (text += `line ${i}\n`) }] });
+		await sleep(5);
+		expect(pushed).toHaveLength(before + 1);
+		await sleep(60);
+		expect(pushed.slice(before + 1)).toEqual([{ ts: 5, tools: [{ id: "c1", state: "running", out: text }] }]);
+		live.clear();
 	});
 });
 
@@ -171,4 +257,8 @@ test("over the socket: only a subscribed client gets live pushes, first the repl
 		{ live: { ts: 11, end: true } },
 	]);
 	expect(plain.lines).toEqual([]);
+	await s.fire("tool_execution_start", { type: "tool_execution_start", toolCallId: "c1", toolName: "bash", args: {} });
+	await s.fire("tool_execution_update", { type: "tool_execution_update", toolCallId: "c1", toolName: "bash", args: {}, partialResult: { content: [{ type: "text", text: "line 1" }] } });
+	await sleep(LIVE_MS + 30);
+	expect(reader.lines.slice(4)).toEqual([{ live: { ts: 11, tools: [{ id: "c1", state: "running", out: "line 1" }] } }]);
 });

@@ -57,7 +57,7 @@ import io.github.erikfrish.herdline.core.ShellView
 import io.github.erikfrish.herdline.core.Tab
 import io.github.erikfrish.herdline.ui.EDGE_SWIPE_DP
 import io.github.erikfrish.herdline.core.tabTitle
-import io.github.erikfrish.herdline.ui.chat.EmphasizedDecelerate
+import io.github.erikfrish.herdline.ui.components.EmphasizedDecelerate
 import io.github.erikfrish.herdline.ui.components.Haptics
 import io.github.erikfrish.herdline.ui.components.StatusGlyph
 import io.github.erikfrish.herdline.ui.components.SwipeIntent
@@ -210,6 +210,12 @@ internal class TabSwipeState(
     var committing by mutableStateOf(false)
         private set
 
+    /**
+     * How far the strip's underline leans toward the neighbour the finger pulls in (I1): a signed share,
+     * positive toward the next tab, of [LEAN_SHARE] of the way; none once a swipe has committed.
+     */
+    val lean: Float get() = if (committing || !has(stepOf(drag))) 0f else leanOf(drag, commitPx)
+
     private var landing = 0
     private var landingAt = 0L
     private var settle: Job? = null
@@ -273,6 +279,12 @@ internal class TabSwipeState(
         return step
     }
 }
+
+/** The most the strip's underline leans toward a neighbour while a swipe drags, a share of the way there. */
+internal const val LEAN_SHARE = 0.3f
+
+/** The underline's lean for a drag of [dx]: `min(|dx| / commit, 1) × 30%`, toward the tab the drag pulls in (+1 next). */
+internal fun leanOf(dx: Float, commitPx: Float): Float = stepOf(dx) * (abs(dx) / commitPx).coerceAtMost(1f) * LEAN_SHARE
 
 @Composable
 internal fun rememberTabSwipeState(haptics: Haptics): TabSwipeState {

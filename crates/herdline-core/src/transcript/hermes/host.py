@@ -162,7 +162,10 @@ def main():
     if got!=expect or got['agent']!='hermes' or got['kind']!='id' or not got['pid']: return {'changed':True}
     sid=got['path']
     if not ID.match(sid): return {'changed':True}
-    conn=connect(store(environment()))
+    db=store(environment())
+    # Hermes is a live writer in WAL mode: the watcher follows the -wal too.
+    if opts.get('watch'): return watching(db)
+    conn=connect(db)
     try: versions=[row[0] for row in conn.execute('SELECT version FROM schema_version').fetchall()]
     except sqlite3.DatabaseError: versions=[]
     if versions!=[opts['schema']]: return {'version':versions[0] if len(versions)==1 and isinstance(versions[0],int) else None}

@@ -190,6 +190,8 @@ internal fun terminalListener(
     onPaneTapped: (String) -> Unit,
     /** Any key, text or scroll the user sent from the terminal: they found their way in. */
     onUsed: () -> Unit,
+    /** A pinch's size and grid while it lasts; null once it ended (H2). */
+    zoomed: (io.github.erikfrish.herdline.ui.terminal.ZoomShown?) -> Unit = {},
 ) = object : TerminalView.Listener {
     private fun pane() = view.frame?.panes?.firstOrNull { it.focused }?.id
 
@@ -275,6 +277,8 @@ internal fun terminalListener(
     }
 
     override fun onModifiersConsumed() = onLatchCleared(0)
+
+    override fun onZoom(shown: io.github.erikfrish.herdline.ui.terminal.ZoomShown?) = zoomed(shown)
 }
 
 /**
@@ -492,7 +496,13 @@ internal fun PlaceButton(
  * one 25 ms after; anything else ([indicatorSnaps]) puts it there at once.
  */
 @Composable
-internal fun ModeSwitch(chat: Boolean, chatAvailable: Boolean, onMode: (Boolean) -> Unit) {
+internal fun ModeSwitch(
+    chat: Boolean,
+    chatAvailable: Boolean,
+    // The mode a tap asked for, hoisted so a tap elsewhere for the same switch (the keys' Chat cap, H6) glides it too.
+    tappedTo: androidx.compose.runtime.MutableState<Boolean?> = remember { mutableStateOf(null) },
+    onMode: (Boolean) -> Unit,
+) {
     val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     val pill = MaterialTheme.colorScheme.secondaryContainer
     val allowed = motionAllowed()
@@ -503,7 +513,6 @@ internal fun ModeSwitch(chat: Boolean, chatAvailable: Boolean, onMode: (Boolean)
     val end = remember { Animatable(0f) }
     // Effect-only bookkeeping: the geometry the pill was last put on, and the mode a tap asked for.
     val placed = remember { mutableStateOf<SegmentGeometry?>(null) }
-    val tappedTo = remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(geometry, chat) {
         val now = geometry ?: return@LaunchedEffect
         val to = if (chat) now.chat else now.terminal

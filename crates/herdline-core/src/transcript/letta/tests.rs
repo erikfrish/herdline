@@ -110,7 +110,7 @@ impl Host {
     fn read(&self, read: Read) -> Result<Response> {
         let result = Command::new("/bin/sh")
             .arg("-c")
-            .arg(script(BackendSource::Herdr("qa"), "w1:p1", &self.expect))
+            .arg(script(BackendSource::Herdr("qa"), "w1:p1", &self.expect, ""))
             .env_clear()
             .env("HOME", self.home.path())
             .env(
@@ -237,6 +237,23 @@ fn paging_is_stable_and_a_rewrite_resets_instead_of_appending() {
     let reset = host.read(Read::After { offset: tail.end }).unwrap();
     assert!(reset.reset);
     assert_eq!(words(&reset), ["fresh"]);
+}
+
+#[test]
+fn the_watch_follows_the_whole_conversation_folder_of_the_running_letta() {
+    let host = Host::new("conv-a");
+    let bin = host.home.path().join("bin");
+    let watch = || host_page::watch_on(host.home.path(), &bin, &[], &host.expect);
+    let mut folder = host.folder.clone().into_os_string().into_encoded_bytes();
+    folder.push(b'/');
+    assert_eq!(watch().unwrap(), Some(crate::watch::Target::File(folder)));
+    fs::write(
+        host.home.path().join("process.json"),
+        json!({"result":{"process_info":{"foreground_processes":[{"pid":43,"name":"letta"}]}}})
+            .to_string(),
+    )
+    .unwrap();
+    assert!(watch().is_err());
 }
 
 #[test]

@@ -69,4 +69,15 @@ class AgentBannerTest {
         // The same pane in Terminal keeps it.
         assertEquals(listOf(1L, 2L), queue.settle(viewedPane = "p1", blocked = setOf("p1", "p2")).notes.map { it.id })
     }
+
+    @Test
+    fun aBannerLetGoLeavesOnlyPastFortyPercentUpOrOnAnUpwardFlick() {
+        val height = 200f
+        val fling = 1000f
+        assertEquals(true, bannerLeaves(-81f, height, 0f, fling))
+        assertEquals(false, bannerLeaves(-79f, height, 0f, fling))
+        // A slow short pull springs back; a flick up leaves from anywhere; a pull down never leaves.
+        assertEquals(true, bannerLeaves(-10f, height, -1500f, fling))
+        assertEquals(false, bannerLeaves(20f, height, 1500f, fling))
+    }
 }

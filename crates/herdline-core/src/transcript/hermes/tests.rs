@@ -613,3 +613,17 @@ fn an_omh_tui_is_hermes_only_by_its_argv() {
 fn omh_tui_proof(process: &Value) -> bool {
     super::omh_tui(process)
 }
+
+#[test]
+fn the_watch_follows_the_database_the_read_opens() {
+    let host = Host::new(SID);
+    let bin = host.home.path().join(".local/bin");
+    let watch = || host_page::watch_on(host.home.path(), &bin, &host.env.borrow(), &host.expect(SID));
+    assert!(matches!(watch(), Err(Error::NoTranscript)));
+    let db = host.store(&host.root(), json!({"version": [SCHEMA_VERSION], "sessions": [session(SID)], "messages": []}));
+    assert_eq!(watch().unwrap(), host_page::watched_file(&db));
+    // HERMES_HOME moves the store, and the watch with it.
+    let moved = host.store(&host.home.path().join("elsewhere"), json!({"version": [SCHEMA_VERSION], "sessions": [session(SID)], "messages": []}));
+    host.env.replace(vec![("HERMES_HOME".into(), host.home.path().join("elsewhere").display().to_string())]);
+    assert_eq!(watch().unwrap(), host_page::watched_file(&moved));
+}

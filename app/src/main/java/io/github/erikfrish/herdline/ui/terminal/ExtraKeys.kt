@@ -32,7 +32,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,6 +43,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.StrokeCap
+import io.github.erikfrish.herdline.ui.components.Haptic
 import io.github.erikfrish.herdline.ui.components.Press
 import io.github.erikfrish.herdline.ui.components.pressScale
 import io.github.erikfrish.herdline.ui.components.rememberHaptics
@@ -198,6 +202,20 @@ private fun defaultLines(columns: Int, linesPerPage: Int): List<List<String>>? =
 }
 
 /**
+ * [pages] with [chat], the cap that goes back to Chat (H6), at the end: on the last line if it has room, else on a
+ * new line of the last page if the page has room, else on a page of its own. No other key moves.
+ */
+internal fun withChatKey(pages: KeyPages, chat: ExtraKey, columns: Int, linesPerPage: Int): KeyPages {
+    val page = pages.lastOrNull() ?: return listOf(listOf(listOf(chat)))
+    val line = page.last()
+    return when {
+        line.size < columns -> pages.dropLast(1) + listOf(page.dropLast(1) + listOf(line + chat))
+        page.size < linesPerPage -> pages.dropLast(1) + listOf(page + listOf(listOf(chat)))
+        else -> pages + listOf(listOf(listOf(chat)))
+    }
+}
+
+/**
  * [keys] as pages of [linesPerPage] lines of at most [columns] keys. The
  * default set takes its hand-placed lines where it has them; any other set,
  * the user's own order included, fills line after line in saved order, so
@@ -300,7 +318,8 @@ private val CapHeight = 44.dp
  * ([extraKeyPages]); every key the user has enabled is on some page. Ctrl, Alt
  * and ⇧ latch for the next key or character, as on Termux, and show it:
  * `secondaryContainer` with a dot, and TalkBack reads them as a switch, On or
- * Off, so the next key is never silently Ctrl+key. Return is `primaryContainer`.
+ * Off, so the next key is never silently Ctrl+key. A double tap locks one on
+ * until it is tapped again ([latchTap]): a bar instead of the dot, read Locked. Return is `primaryContainer`.
  * Arrows and paging keys repeat while held and stop at the moment the cap is
  * released. The ⌨ key shows the keyboard, or hides it while it is up.
  */
@@ -308,7 +327,9 @@ private val CapHeight = 44.dp
 fun ExtraKeysRow(
     keys: List<ExtraKey>,
     latched: Int,
-    onLatch: (Int) -> Unit,
+    /** The modifiers a double tap locked: still latched after a key uses them. */
+    locked: Int,
+    onLatch: (latched: Int, locked: Int) -> Unit,
     onKey: (keyCode: Int, repeat: Boolean) -> Unit,
     onText: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -321,6 +342,8 @@ fun ExtraKeysRow(
     keyboardShown: Boolean = false,
     /** The ⌨ key: hide the keyboard while it is up, else show it. */
     onToggleKeyboard: () -> Unit = {},
+    /** Back to Chat, as the header's Chat segment does; a Chat cap ends the keys only where this is set (H6). */
+    onChat: (() -> Unit)? = null,
 ) {
     val outline = MaterialTheme.colorScheme.outlineVariant
     val scope = rememberCoroutineScope()
@@ -338,7 +361,13 @@ fun ExtraKeysRow(
     ) {
         val panelWidth = maxWidth.value
         val columns = keyColumns(panelWidth, rowsOf)
-        val pages = remember(keys, columns, rowsOf) { extraKeyPages(keys, columns, rowsOf) }
+        val chatNow by rememberUpdatedState(onChat)
+        val chatLabel = stringResource(R.string.chat)
+        val chatKey = remember(chatLabel) { ExtraKey.Action(chatLabel) { chatNow?.invoke() } }
+        val chatShown = onChat != null
+        val pages = remember(keys, columns, rowsOf, chatShown, chatKey) {
+            extraKeyPages(keys, columns, rowsOf).let { if (chatShown) withChatKey(it, chatKey, columns, rowsOf) else it }
+        }
         if (pages.isEmpty()) return@BoxWithConstraints
         val layout = capLayout(panelWidth, columns)
         val lineWidth = (layout.width * columns + layout.gap * (columns - 1)).dp
@@ -376,6 +405,7 @@ fun ExtraKeysRow(
                                         key = key,
                                         shown = shown(key),
                                         latched = latched,
+                                        locked = locked,
                                         // On a page that swipes, a first send waits for the release or the hold, so a swipe only pages.
                                         pages = paged,
                                         keyboardShown = keyboardShown,
@@ -426,10 +456,11 @@ private fun RowScope.KeyCap(
     key: ExtraKey,
     shown: String,
     latched: Int,
+    locked: Int,
     pages: Boolean,
     keyboardShown: Boolean,
     rowHeight: Dp,
-    onLatch: (Int) -> Unit,
+    onLatch: (latched: Int, locked: Int) -> Unit,
     onKey: (keyCode: Int, repeat: Boolean) -> Unit,
     onText: (String) -> Unit,
     onAttach: () -> Unit,
@@ -440,7 +471,19 @@ private fun RowScope.KeyCap(
     val colors = MaterialTheme.colorScheme
     val latchOn = stringResource(R.string.extra_key_latch_on)
     val latchOff = stringResource(R.string.extra_key_latch_off)
+    val lockedLabel = stringResource(R.string.extra_key_locked)
     val active = key is ExtraKey.Modifier && latched and key.meta != 0
+    val lock = key is ExtraKey.Modifier && locked and key.meta != 0
+    // When this cap last latched by a tap, for the double tap that locks it.
+    var lastTap by remember { mutableLongStateOf(0L) }
+    val tapModifier: (Long?) -> Unit = { now ->
+        val meta = (key as ExtraKey.Modifier).meta
+        val doubled = now != null && now - lastTap <= LOCK_TAP_MS && latched and meta != 0 && locked and meta == 0
+        val tap = latchTap(latched, locked, meta, doubled)
+        lastTap = if (now != null && tap.latched and meta != 0 && tap.locked and meta == 0) now else 0L
+        if (now != null) haptics.play(tap.cue)
+        onLatch(tap.latched, tap.locked)
+    }
     val enter = key is ExtraKey.Key && key.keyCode == KeyEvent.KEYCODE_ENTER
     var down by remember { mutableStateOf(false) }
     val (rest, ink) = when {
@@ -463,7 +506,7 @@ private fun RowScope.KeyCap(
             if (key is ExtraKey.Modifier) {
                 role = Role.Switch
                 toggleableState = ToggleableState(active)
-                stateDescription = if (active) latchOn else latchOff
+                stateDescription = if (lock) lockedLabel else if (active) latchOn else latchOff
             } else {
                 role = Role.Button
             }
@@ -471,7 +514,7 @@ private fun RowScope.KeyCap(
                 when (key) {
                     is ExtraKey.Key -> onKey(key.keyCode, false)
                     is ExtraKey.Text -> onText(key.text)
-                    is ExtraKey.Modifier -> onLatch(latched xor key.meta)
+                    is ExtraKey.Modifier -> tapModifier(null)
                     is ExtraKey.Action -> key.run()
                     is ExtraKey.Attach -> onAttach()
                     is ExtraKey.Keyboard -> onToggleKeyboard()
@@ -533,11 +576,10 @@ private fun RowScope.KeyCap(
             haptics.tick()
             onText(key.text)
         }
-        is ExtraKey.Modifier -> hit.press(key to latched, { down = it }) {
-            haptics.tick()
-            onLatch(latched xor key.meta)
+        is ExtraKey.Modifier -> hit.press(key to (latched to locked), { down = it }) {
+            tapModifier(android.os.SystemClock.uptimeMillis())
         }
-        is ExtraKey.Action -> hit.press(key, { down = it }) { key.run() }
+        is ExtraKey.Action -> hit.press(key, { down = it }) { haptics.tick(); key.run() }
         is ExtraKey.Attach -> hit.press(key, { down = it }) { onAttach() }
         is ExtraKey.Keyboard -> hit.press(key to keyboardShown, { down = it }) { onToggleKeyboard() }
     }
@@ -551,8 +593,12 @@ private fun RowScope.KeyCap(
                 .background(fill)
                 .drawBehind {
                     if (!active) return@drawBehind
-                    // The latch's non-colour mark: a dot under the label, drawn only, so the cap keeps its size.
-                    drawCircle(latchDot, 2.dp.toPx(), Offset(size.width / 2, size.height - 6.dp.toPx()))
+                    // The latch's non-colour mark, drawn only, so the cap keeps its size: a dot, or a bar when locked.
+                    if (lock) {
+                        val half = 6.dp.toPx()
+                        val y = size.height - 6.dp.toPx()
+                        drawLine(latchDot, Offset(size.width / 2 - half, y), Offset(size.width / 2 + half, y), 2.dp.toPx(), StrokeCap.Round)
+                    } else drawCircle(latchDot, 2.dp.toPx(), Offset(size.width / 2, size.height - 6.dp.toPx()))
                 },
             contentAlignment = Alignment.Center,
         ) {
@@ -587,4 +633,20 @@ private fun Modifier.press(key: Any, onPressed: (Boolean) -> Unit, onTap: () -> 
             if (released) onTap()
         },
     )
+}
+
+/** A second tap this soon after the one that latched a modifier locks it (H4). */
+internal const val LOCK_TAP_MS = 300L
+
+/** The modifiers after a tap on [meta]'s cap, and the word it says. */
+internal data class LatchTap(val latched: Int, val locked: Int, val cue: Haptic)
+
+/**
+ * A tap on [meta]'s cap: a locked one releases (tick); a [doubled] tap, the second within [LOCK_TAP_MS] of the
+ * one that latched it, locks it on until tapped again (hold); else it latches for the next key or unlatches (tick).
+ */
+internal fun latchTap(latched: Int, locked: Int, meta: Int, doubled: Boolean): LatchTap = when {
+    locked and meta != 0 -> LatchTap(latched and meta.inv(), locked and meta.inv(), Haptic.Tick)
+    doubled -> LatchTap(latched or meta, locked or meta, Haptic.Hold)
+    else -> LatchTap(latched xor meta, locked, Haptic.Tick)
 }

@@ -122,6 +122,9 @@ class ConnectionService : Service() {
     /** The process's agent notifications, owned by [HerdlineApp]. */
     private val notes: AgentNotifications get() = (application as HerdlineApp).notifications
 
+    /** When the Now Bar's running clock started (K2). */
+    private val workClock = WorkClock()
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -430,6 +433,8 @@ class ConnectionService : Service() {
         notes.promotionRequested = promote
         // The Settings preview shows the Attached content, never this dashboard.
         preview.value = null
+        // K2: one agent working and none waiting: the system ticks its working time between updates.
+        val since = workClock.since(summary, System.currentTimeMillis())
         fun face() = NotificationCompat.Builder(this, if (promote) AgentNotifications.CHANNEL_LIVE else AgentNotifications.CHANNEL_QUIET)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -437,7 +442,7 @@ class ConnectionService : Service() {
             .setContentIntent(open)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setShowWhen(false)
+            .apply { if (since != null) setWhen(since).setUsesChronometer(true).setShowWhen(true) else setShowWhen(false) }
             .setRequestPromotedOngoing(promote)
         fun render(builder: NotificationCompat.Builder) = AgentSummaryNotification.build(
             this, builder, summary, title, scope, working, waiting, idle, detail, chip, spoken,

@@ -579,3 +579,17 @@ fn a_plan_row_without_items_still_reads_as_its_text() {
         }]
     );
 }
+
+#[test]
+fn the_watch_follows_the_updates_this_session_reads_and_never_a_left_one() {
+    let host = Host::new(SID, "grok");
+    let bin = host.home.path().join(".local/bin");
+    let watch = || host_page::watch_on(host.home.path(), &bin, &host.env.borrow(), &expect());
+    assert!(matches!(watch(), Err(Error::NoTranscript)));
+    let file = host.file("%2Fw");
+    append(&file, &[chunk("user_message_chunk", "one")]);
+    assert_eq!(watch().unwrap(), host_page::watched_file(&file));
+    // After a /new the registry names another session: this file is not the pane's.
+    host.registry(&json!([{"session_id": "0195f3a2-0000-7000-8000-000000000000", "pid": 42, "cwd": "/w", "opened_at": "2026-11-12T10:00:00Z"}]).to_string());
+    assert!(watch().is_err());
+}

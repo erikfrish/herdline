@@ -3,6 +3,8 @@
     <!-- How TalkBack reads a latched (On) or released (Off) Ctrl / Alt extra key. -->
     <string name="extra_key_latch_on">On</string>
     <string name="extra_key_latch_off">Off</string>
+    <!-- How TalkBack reads a Ctrl / Alt / Shift extra key a double tap locked on until tapped again. -->
+    <string name="extra_key_locked">Locked</string>
     <!-- How TalkBack reads the extra keys whose caps show only a glyph (← ↓ ↑ → ↵ ⌫ ⇧ ⌨). Keys with a printed name (Ctrl, Home, …) are read as printed. -->
     <string name="extra_key_spoken_left">Arrow left</string>
     <string name="extra_key_spoken_down">Arrow down</string>

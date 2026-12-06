@@ -41,6 +41,9 @@ def main():
         except OSError: return reply({'error':'unconfined'})
         break
     else: return reply({'error':'missing'})
+    if opts.get('watch'):
+        os.close(fd)
+        return reply(watching(path))
     with os.fdopen(fd,'rb') as handle:
         st=os.fstat(fd)
         if not stat.S_ISREG(st.st_mode) or st.st_ino==0: return reply({'error':'unconfined'})

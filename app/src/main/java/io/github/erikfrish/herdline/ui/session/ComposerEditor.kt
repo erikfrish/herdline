@@ -335,15 +335,18 @@ internal fun Editor(
     // pace, also while nothing is queued: a steer queued at the desktop must
     // show here too. A failed read shows nothing rather than an old queue.
     // Read again at once when Herdr's status turns: until then the slot
-    // holds on the earlier read (slotGates), so the wait is one read, not a poll.
+    // holds on the earlier read (slotGates), so the wait is one read, not a poll;
+    // a read of a turn Herdr already reads over is asked again soon (probePollMs).
     val probeTarget = controller.composerTarget()?.takeIf { reading && it.instance != null && agentNamed(it.agent, Harness.endpointAgents) }
-    LaunchedEffect(probeTarget, connection, paneWorking) {
+    val paneStatus = view?.agentIn(key.pane)?.status
+    LaunchedEffect(probeTarget, connection, paneStatus) {
         val target = probeTarget ?: return@LaunchedEffect
         val instance = target.instance ?: return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var reads = 0
             while (true) {
                 controller.pollProbe(target, instance, paneWorking)
-                delay(INSTANCE_POLL_MS)
+                delay(probePollMs(controller.probe, paneStatus, ++reads))
             }
         }
     }
@@ -487,8 +490,6 @@ internal fun Editor(
         // The endpoint's steer where the program has one; the pane's paste is OMP's alone.
         steers = if (endpoint) agentNamed(draft.agent, Harness.steerAgents) else check?.program == "omp",
         paneSteer = paneSteer,
-        stopEnded = chatKept?.stopEnded == true,
-        paneIdle = view?.agentIn(key.pane)?.status.let { it == AgentStatus.Idle || it == AgentStatus.Done },
     )
     val sendEnabled = gates.sendEnabled
     val steerEnabled = gates.steerEnabled
