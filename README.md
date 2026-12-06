@@ -4,8 +4,8 @@
   <img src="docs/media/hero.webp" alt="Herdline on Android: agent chat with a Stop button, an approval card for a command, the terminal with its key bar, and the offline state with a kept draft; light and dark themes" width="100%">
 </p>
 
-[![Latest release](https://img.shields.io/github/v/release/erikfrish/herdline?include_prereleases&label=release&color=00696A)](https://github.com/erikfrish/herdline/releases)
-[![License: Apache-2.0](https://img.shields.io/github/license/erikfrish/herdline?color=8A5A00)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/erikfrish/herdline?include_prereleases&label=release&color=D05A2A)](https://github.com/erikfrish/herdline/releases)
+[![License: Apache-2.0](https://img.shields.io/github/license/erikfrish/herdline?color=6A361D)](LICENSE)
 [![Android 10+](https://img.shields.io/badge/Android-10%2B%20(API%2029)-3DDC84?logo=android&logoColor=white)](app/build.gradle.kts)
 
 **Herd your coding agents from your phone.** Herdline is a native Android client for
@@ -58,7 +58,7 @@ moment no longer waits until you are back at your desk.
 
 <p>
   <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fapp%2F%257B%2522id%2522%253A%2522io.github.erikfrish.herdline%2522%252C%2522url%2522%253A%2522https%253A%252F%252Fgithub.com%252Ferikfrish%252Fherdline%2522%252C%2522author%2522%253A%2522erikfrish%2522%252C%2522name%2522%253A%2522Herdline%2522%252C%2522additionalSettings%2522%253A%2522%257B%255C%2522includePrereleases%255C%2522%253Atrue%257D%2522%257D"><img src="branding/crook/badge_obtainium.png" alt="Get it on Obtainium" height="64"></a>
-  <a href="https://github.com/erikfrish/herdline/releases"><img src="https://img.shields.io/badge/Download-APK-00696A?style=for-the-badge&logo=android&logoColor=white" alt="Download the APK" height="64"></a>
+  <a href="https://github.com/erikfrish/herdline/releases"><img src="https://img.shields.io/badge/Download-APK-D05A2A?style=for-the-badge&logo=android&logoColor=white" alt="Download the APK" height="64"></a>
 </p>
 
 1. Tap **Get it on Obtainium** (prereleases are switched on in the imported

@@ -26,8 +26,11 @@ enum class LockDetail {
     val showsNames: Boolean get() = this == NamesOnly || this == Full
 }
 
-/** Launcher icon variants, each an activity alias. */
+/** Launcher icon variants, each an activity alias. [DEFAULT_ICON_VARIANT] is the one the manifest enables. */
 enum class IconVariant { Default, Mono, Contrast, Ember, Signal, Pasture, Meadow, Dusk }
+
+/** The black-and-white crook; its alias is the only launcher entry the manifest enables. */
+val DEFAULT_ICON_VARIANT = IconVariant.Contrast
 
 /** How the drawer lists tabs: today's tree, dense rows, a grid of cards with a pane map, or one sideways rail per workspace. */
 enum class DrawerLayout { List, Compact, Cards, Rails }
@@ -101,7 +104,7 @@ data class Settings(
     /** Attached card fields (host, counts); privacy still caps them. */
     val notificationFields: List<String> = NotificationFields.DEFAULT,
     val lockDetail: LockDetail = LockDetail.Hidden,
-    val iconVariant: IconVariant = IconVariant.Default,
+    val iconVariant: IconVariant = DEFAULT_ICON_VARIANT,
 ) {
     /**
      * These settings with the fields of [scope] back at their defaults and

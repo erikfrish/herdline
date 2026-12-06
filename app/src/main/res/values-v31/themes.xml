@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Part of Bellterm, Copyright (c) 2026 Terry Wang, Apache-2.0. Modified for Herdline, 2026: renamed to the Herdline package and identity; Android 12+ splash. -->
 <!-- Same theme as values/themes.xml plus the splash: the first screen's page with the
-     Default launcher tile on it (the icon is the 108dp foreground, masked to its 72dp circle).
+     default Contrast tile on it (the icon is the 108dp foreground, masked to its 72dp circle).
      page_background resolves per night qualifier, which follows the in-app Light/Dark choice
      through UiModeManager.setApplicationNightMode. -->
 <resources>
@@ -9,6 +9,6 @@
         <item name="android:windowBackground">@color/page_background</item>
         <item name="android:windowSplashScreenBackground">@color/page_background</item>
         <item name="android:windowSplashScreenIconBackgroundColor">@color/splash_icon_background</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_glyph</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_glyph_light</item>
     </style>
 </resources>

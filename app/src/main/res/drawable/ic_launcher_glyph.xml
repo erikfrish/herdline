@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The crook and prompt in Herdline teal and brass: Default icon foreground and the splash icon. -->
+<!-- The crook in its three strand colours: Default icon foreground. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:pathData="@string/launcher_crook" android:strokeColor="@color/launcher_hook" android:strokeWidth="7"
-        android:strokeLineCap="round" android:strokeLineJoin="round" />
-    <path android:pathData="@string/launcher_prompt" android:strokeColor="@color/launcher_ink" android:strokeWidth="5"
-        android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:fillColor="@color/launcher_strand" android:pathData="@string/launcher_crook_strand" />
+    <path android:fillColor="@color/launcher_hook" android:pathData="@string/launcher_crook_hook" />
+    <path android:fillColor="@color/launcher_ink" android:pathData="@string/launcher_crook_ink" />
 </vector>

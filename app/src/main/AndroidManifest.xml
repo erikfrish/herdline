@@ -50,7 +50,7 @@
         <!-- Launcher entries, one per icon variant; IconVariants enables exactly one. -->
         <activity-alias
             android:name=".ui.LauncherDefault"
-            android:enabled="true"
+            android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
             android:roundIcon="@mipmap/ic_launcher"
@@ -74,7 +74,7 @@
         </activity-alias>
         <activity-alias
             android:name=".ui.LauncherContrast"
-            android:enabled="false"
+            android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_contrast"
             android:roundIcon="@mipmap/ic_launcher_contrast"

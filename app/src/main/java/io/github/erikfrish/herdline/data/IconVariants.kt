@@ -31,7 +31,7 @@ object IconVariants {
             val wanted = if (each == variant) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
             val current = packages.getComponentEnabledSetting(component)
             val effective = if (current == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT) {
-                if (each == IconVariant.Default) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                if (each == DEFAULT_ICON_VARIANT) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
             } else {
                 current
             }
