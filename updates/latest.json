@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10252,
-    "versionName": "0.6.198",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.198/herdline-0.6.198.apk",
-    "sha256": "ca90e9e8afd06fe973c46c1f86e19f773e8ec94db909fc84a4d70806a5c9872b",
-    "size": 31325306,
+    "versionCode": 10253,
+    "versionName": "0.6.199",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.199/herdline-0.6.199.apk",
+    "sha256": "909dfd880da5dc1fbcb18e1c5c7e202fc135e0508fd82f9a2215cc71ab53178c",
+    "size": 31349230,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- An OMP tab that omp-native switched to the terminal view now opens in Chat, and Restart works on it.\n- Stop from Chat works on stock OMP with the hook: it goes through the hook instead of reading the screen.\n- Restart only resumes the session it can prove is this agent's; it no longer guesses a file that might belong to another agent.\n- After a restart Chat reconnects on its own, without \"Detached\" and a Check tap.",
-      "zh": "- 由 omp-native 切换到终端视图的 OMP 标签页现在可在 Chat 中打开,并可重启。\n- 带钩子的原版 OMP 上 Chat 的停止可用:通过钩子而不是读取屏幕。\n- 重启只恢复能证明属于该代理的会话,不再猜测可能属于其他代理的文件。\n- 重启后 Chat 会自动重新连接,不再显示\"已分离\"并要求点\"检查\"。"
+      "en": "- Read-only Chat on an OMP started without the hook now has Restart with Chat: one tap brings the same session back with full Chat (or starts a new one if nothing was written yet).\n- Native OMP tabs: no false \"Working\" before the first turn; a steer OMP hands back on Stop returns to your composer; no stale \"Queued\" bubble.\n- Opening a host: the list stays put and the session appears in one smooth step, without the blank terminal flash.\n- Disconnect from a host card stays disconnected; opening a tab from a notification no longer leaves the keyboard up; tabs you named keep their name.\n- A host that asks for a verification code now says so instead of a generic sign-in error.",
+      "zh": "- 未带钩子启动的 OMP 的只读 Chat 现在有\"用 Chat 重启\":一键以完整 Chat 恢复同一会话(若尚未写入则开始新会话)。\n- 原生 OMP 标签页:首次运行前不再误显示\"工作中\";停止时 OMP 退回的引导消息会回到你的输入框;不再残留\"已排队\"气泡。\n- 打开主机:列表保持不动,会话一步平滑出现,不再闪现空白终端。\n- 从主机卡片断开后保持断开;从通知打开标签页不再留着键盘;你命名的标签页保留名称。\n- 主机要求验证码时会明确提示,而不是笼统的登录错误。"
     }
   }
 }
