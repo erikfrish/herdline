@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
@@ -765,6 +766,23 @@ fun SessionScreen(
             }
         }
     }
+    // Classic Herdr sizes a pane for the client that last typed into or focused it: a settled new Terminal grid
+    // (a rotation, the keyboard, a split) focuses it again, as a Fit tap does, so the pane never waits for a key.
+    var terminalGrid by remember(connection) { mutableStateOf<IntSize?>(null) }
+    val gridClaim = remember(connection) { GridClaim() }
+    val claimPane = claimsGrid(node.backend == Backend.Herdr, terminalReady, ready && !chatMode, desktopPane)
+    LaunchedEffect(claimPane) {
+        if (claimPane == null) {
+            gridClaim.reset()
+            terminalGrid = null
+        }
+    }
+    LaunchedEffect(terminalGrid, claimPane) {
+        val grid = terminalGrid ?: return@LaunchedEffect
+        val pane = claimPane ?: return@LaunchedEffect
+        delay(GRID_CLAIM_MS)
+        if (gridClaim.changed(pane, grid.width, grid.height)) connection.focusPane(pane)
+    }
     // Tern reads its screens from the host only while a terminal is on screen.
     if (ternPane && !chatMode && live) {
         LifecycleResumeEffect(connection, view?.boot) {
@@ -1034,8 +1052,10 @@ fun SessionScreen(
     /** ☰ opens the drawer at its top; the title's ▾ opens it at this host. */
     fun openDrawer(atHost: Boolean) {
         // Held before the keyboard starts to go, not on the next effect pass. The drawer takes the typing (its
-        // Jump field), so the terminal lets go of focus too and nothing refocuses it behind the drawer.
-        terminal?.holdGrid = true
+        // Jump field), so the terminal lets go of focus too and nothing refocuses it behind the drawer. Only a
+        // keyboard that is up can go: without one, nothing would ever end the hold, and the grid would keep
+        // its rows through a rotation.
+        if (imeVisible) terminal?.holdGrid = true
         terminal?.release()
         onMenu(atHost)
     }
@@ -1334,9 +1354,11 @@ fun SessionScreen(
                         // A reconnect is a new Connection: rebuild the view so its
                         // listener never feeds a closed one.
                         key(connection) {
-                            // The window's size, the keyboard as it animates and the pane bar: what may resize the grid.
+                            // The window's size, the keyboard as it animates, the pane bar, and the header and status
+                            // bar a short window hides while typing: what may resize the grid.
                             val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
-                            val windowKey = sessionWindowKey(windowPx, imeBottom, orientation, paneBar)
+                            val statusTop = WindowInsets.statusBars.getTop(LocalDensity.current)
+                            val windowKey = sessionWindowKey(windowPx, imeBottom, orientation, paneBar, typingShort, statusTop)
                             // Chat's own layout: the pane read and its composer's pane resolved, the keyboard
                             // all the way down and no sheet holding the grid. Its grid goes once from that one.
                             val chatSettled = ready && chatMode && !imeVisible && imeBottom == 0 && 
@@ -1383,6 +1405,7 @@ fun SessionScreen(
                                             onPaneTapped = { navigator.readHere(it) },
                                             onUsed = { typedOnce = true },
                                             zoomed = { zoomNow = it; if (it != null) zoomLast = it },
+                                            onTerminalGrid = { cols, rows -> terminalGrid = IntSize(cols, rows) },
                                         )
                                         terminal = view
                                     }

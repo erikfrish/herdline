@@ -192,6 +192,8 @@ internal fun terminalListener(
     onUsed: () -> Unit,
     /** A pinch's size and grid while it lasts; null once it ended (H2). */
     zoomed: (io.github.erikfrish.herdline.ui.terminal.ZoomShown?) -> Unit = {},
+    /** A grid sent while Terminal owns it (not Chat's one grid): columns, rows. */
+    onTerminalGrid: (Int, Int) -> Unit = { _, _ -> },
 ) = object : TerminalView.Listener {
     private fun pane() = view.frame?.panes?.firstOrNull { it.focused }?.id
 
@@ -212,6 +214,7 @@ internal fun terminalListener(
         app.settings.lastGrid = intArrayOf(cols, rows, cellWidth, cellHeight)
         onCell(cellHeight)
         connection.resize(cols, rows, cellWidth, cellHeight)
+        if (view.sharesGrid) onTerminalGrid(cols, rows)
     }
 
     override fun onViewport(viewport: Viewport?) = drew(viewport)

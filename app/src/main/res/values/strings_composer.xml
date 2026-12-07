@@ -225,6 +225,8 @@
     <string name="restart_reason_hook_not_staged">Not restarted: the new hook could not be put on the host.</string>
     <string name="restart_reason_hook_not_loaded">The agent restarted, but its Herdline hook did not come up. Check the terminal.</string>
     <string name="restart_reason_hook_unsupported">The agent restarted, but this OMP is too old for the hook. Update OMP, then restart it.</string>
+    <string name="restart_reason_env_unrepeatable">Not restarted: the agent was started with environment variables Herdline can\'t repeat. Restart it in the terminal.</string>
+    <string name="restart_reason_agent_exited">The agent exited after the restart. Check the terminal.</string>
     <string name="restart_reason_failed">Couldn\'t restart the session.</string>
     <string name="composer_hint_steer">Steer the current run…</string>
 </resources>

@@ -9,7 +9,7 @@ import org.json.JSONObject
  * agent is OMP or Pi, idle or done, started from a shell, and only answers ok once the agent's ingress
  * endpoint is up; a refusal fails as [HostError.Refused] with its reason code (`not_omp`, `busy`,
  * `unknown_command`, `launcher_started`, `did_not_exit`, `did_not_start`, `session_unknown`, `editor_not_empty`,
- * `hook_not_staged`, `hook_not_loaded`, `hook_unsupported`).
+ * `hook_not_staged`, `hook_not_loaded`, `hook_unsupported`, `env_unrepeatable`, `agent_exited`).
  * Waits on the host for up to about 60 seconds, off the caller's thread.
  */
 suspend fun Connection.restartAgent(pane: String): Result<Boolean> = withContext(io) {

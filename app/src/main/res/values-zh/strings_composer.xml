@@ -107,6 +107,8 @@
     <string name="restart_reason_hook_not_staged">未重启：无法把新的钩子放到主机上。</string>
     <string name="restart_reason_hook_not_loaded">智能体已重启，但 Herdline 钩子没有启动，请查看终端。</string>
     <string name="restart_reason_hook_unsupported">智能体已重启，但此 OMP 版本过旧，不支持该钩子。请更新 OMP 后再重启。</string>
+    <string name="restart_reason_env_unrepeatable">未重启：智能体启动时带有 Herdline 无法重现的环境变量。请在终端中重启它。</string>
+    <string name="restart_reason_agent_exited">智能体重启后已退出。请查看终端。</string>
     <string name="restart_reason_failed">无法重启会话。</string>
     <string name="composer_hint_steer">引导当前运行…</string>
 </resources>

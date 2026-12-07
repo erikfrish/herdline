@@ -69,12 +69,15 @@ class OlderHookRestartTest {
 
     @Test
     fun aRestartThatCannotLoadTheHookIsNotOfferedAgain() {
-        // The hook could not be staged, or the agent came back without its endpoint: another try fails the same way.
-        for (code in listOf("hook_not_staged", "hook_not_loaded", "hook_unsupported")) {
+        // The hook could not be staged, the agent came back without its endpoint, or its environment can't be
+        // kept: another try fails the same way.
+        for (code in listOf("hook_not_staged", "hook_not_loaded", "hook_unsupported", "env_unrepeatable")) {
             assertTrue(code, restartGivesUp(code))
             assertTrue(code, restartReasonRes(code) != restartReasonRes("failed"))
         }
+        // An agent that exited after the restart says so; a new one started by hand may be offered again.
+        assertTrue(restartReasonRes("agent_exited") != restartReasonRes("failed"))
         // A busy agent or a draft in its box clears up: the offer comes back.
-        for (code in listOf("busy", "editor_not_empty", "did_not_exit", "failed")) assertFalse(code, restartGivesUp(code))
+        for (code in listOf("busy", "editor_not_empty", "did_not_exit", "agent_exited", "failed")) assertFalse(code, restartGivesUp(code))
     }
 }

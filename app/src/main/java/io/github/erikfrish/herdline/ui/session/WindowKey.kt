@@ -26,8 +26,18 @@ data class PaneRequest(val pane: String, val tab: String?, val seq: Int)
  * What TerminalView takes as its window (its `windowKey`): a new key refits
  * the grid to the view, while any other height change is transient chrome and
  * keeps the grid's rows. The pane bar is in it (OBS-Z1): it stays while the
- * tab is split, and kept rows under it would hide Herdr's top row. Nothing
- * here depends on the grid, so the refit it asks for cannot change it.
+ * tab is split, and kept rows under it would hide Herdr's top row. So are the
+ * header and the status bar a short window hides while typing ([typingShort],
+ * [statusTopPx]): both come back after the keyboard is down, the status bar
+ * a few frames later, and rows kept from the taller view would cut off the
+ * grid's top row. Nothing here depends on the grid, so the refit it asks for
+ * cannot change it.
  */
-internal fun sessionWindowKey(windowPx: Pair<Int, Int>, imeBottomPx: Int, orientation: Int, paneBar: Boolean): List<Any> =
-    listOf(windowPx, imeBottomPx, orientation, paneBar)
+internal fun sessionWindowKey(
+    windowPx: Pair<Int, Int>,
+    imeBottomPx: Int,
+    orientation: Int,
+    paneBar: Boolean,
+    typingShort: Boolean,
+    statusTopPx: Int,
+): List<Any> = listOf(windowPx, imeBottomPx, orientation, paneBar, typingShort, statusTopPx)

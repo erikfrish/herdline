@@ -311,6 +311,16 @@ impl restart::Steps for Steps<'_> {
     fn missing_file(&self, file: &str) -> bool {
         restart::missing_file(Some(self.exec), file, CALL_WAIT)
     }
+
+    /// Herdr reports only the argv: the environment a `FOO=1 omp` or a
+    /// wrapper's `env` gave the agent comes from the host's `/proc`.
+    fn launcher(
+        &self,
+        plan: &restart::Plan,
+        hook: &restart::Hook,
+    ) -> std::result::Result<Option<String>, Reason> {
+        restart::launch(Some(self.exec), plan, hook)
+    }
 }
 
 #[cfg(test)]
@@ -384,6 +394,7 @@ mod tests {
             agent: Agent::Omp,
             argv: vec!["omp".into()],
             shell: 10,
+            pid: 20,
         };
         for foreground in [&[][..], &[(10, &["-bash"][..])]] {
             let report = parse_report(&report(foreground)).unwrap();

@@ -1453,6 +1453,16 @@ impl restart::Steps for Restart<'_> {
     fn missing_file(&self, file: &str) -> bool {
         restart::missing_file(self.core.exec().ok().as_ref(), file, READ_WAIT)
     }
+
+    /// The core's record holds only the argv: the environment the agent
+    /// was started with comes from the host's `/proc`.
+    fn launcher(
+        &self,
+        plan: &restart::Plan,
+        hook: &restart::Hook,
+    ) -> std::result::Result<Option<String>, restart::Reason> {
+        restart::launch(self.core.exec().ok().as_ref(), plan, hook)
+    }
 }
 
 impl Drop for Core {

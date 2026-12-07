@@ -213,12 +213,15 @@ internal fun restartReasonRes(code: String): Int = when (code) {
     "hook_not_staged" -> R.string.restart_reason_hook_not_staged
     "hook_not_loaded" -> R.string.restart_reason_hook_not_loaded
     "hook_unsupported" -> R.string.restart_reason_hook_unsupported
+    "env_unrepeatable" -> R.string.restart_reason_env_unrepeatable
+    "agent_exited" -> R.string.restart_reason_agent_exited
     else -> R.string.restart_reason_failed
 }
 
 /**
  * Whether a restart refused for [code] would only fail the same way again: the hook could not be staged,
- * or the agent came back without its endpoint. The restart offer is then not made again for the pane.
+ * the agent came back without its endpoint, or its environment cannot be kept. The restart offer is then
+ * not made again for the pane.
  */
 internal fun restartGivesUp(code: String): Boolean =
-    code == "hook_not_staged" || code == "hook_not_loaded" || code == "hook_unsupported"
+    code == "hook_not_staged" || code == "hook_not_loaded" || code == "hook_unsupported" || code == "env_unrepeatable"

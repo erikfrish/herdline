@@ -7,9 +7,11 @@
 //! ([`drive`]); each backend only says how its host types a line and shows
 //! the pane ([`Steps`]).
 //!
-//! Only the argv is typed again: environment the agent was started with (a
-//! `FOO=1 omp` prefix, an exported variable since unset) is not in its argv
-//! and is not replayed; the new process gets the shell's environment now.
+//! The agent comes back with the environment it ran with: where the host
+//! shows it (`/proc`), a one-shot launcher replays it exactly, so a
+//! `FOO=1 omp` prefix or a wrapper's `env FOO=1` survives the restart
+//! ([`launch`]). Where the host shows none, only the argv is typed and the
+//! new process gets the shell's environment now.
 
 use super::identity::{after_flock, base};
 use crate::agent::Agent;
@@ -28,6 +30,10 @@ pub(crate) const STAGE_WAIT: Duration = Duration::from_secs(15);
 /// How long the agent that came back is given to publish its ingress endpoint.
 pub(crate) const HOOK_WAIT: Duration = Duration::from_secs(15);
 const HOOK_POLL: Duration = Duration::from_millis(500);
+/// One host command reading the agent's environment, or writing its launcher.
+const LAUNCH_WAIT: Duration = Duration::from_secs(10);
+/// The agent's argv and environment as `/proc` holds them.
+const ENVIRON_ROOM: usize = 512 * 1024;
 
 /// What a backend does for [`drive`], over its own host.
 pub(crate) trait Steps {
@@ -63,16 +69,34 @@ pub(crate) trait Steps {
     fn at_shell(&self) {}
     /// The command line was typed, whether or not the agent came back.
     fn relaunched(&self) {}
+    /// A launcher starting the agent again with the environment it runs
+    /// with now ([`launch`]), written before anything is typed; `Ok(None)`
+    /// where the host does not show it, and only the argv is typed. A
+    /// refusal ends the restart with nothing typed.
+    fn launcher(&self, _plan: &Plan, _hook: &Hook) -> Result<Option<String>, Reason> {
+        Ok(None)
+    }
+    /// Remove a launcher [`Steps::launcher`] wrote that may not have run.
+    fn discard(&self, launcher: &str) {
+        if let Some(exec) = self.exec() {
+            let _ = exec.run(
+                sh(&format!("exec rm -f -- {}", shell_quote(launcher))),
+                LAUNCH_WAIT,
+                64,
+            );
+        }
+    }
 }
 
 /// Restart by `plan`: refused while the agent's box holds a draft (`rows`,
 /// the pane as the phone draws it; the quit command typed after a draft
-/// would be part of it), else stage the current hook, quit, wait for the
-/// shell, type the command line again loading that hook, wait for the agent
-/// and then for its ingress endpoint. Only an endpoint that came up is a
-/// success: an agent back without it is refused (`hook_not_loaded`,
-/// `hook_unsupported`), so the app never offers the same restart in a loop.
-/// The JSON [`Reply`].
+/// would be part of it), else stage the current hook, write the launcher
+/// that keeps the agent's environment, quit, wait for the shell, type the
+/// command line again loading that hook, wait for the agent and then for its
+/// ingress endpoint. Only an endpoint that came up is a success: an agent
+/// back without it is refused (`hook_not_loaded`, `hook_unsupported`, or
+/// `agent_exited` once it is gone again), so the app never offers the same
+/// restart in a loop. The JSON [`Reply`].
 pub(crate) fn drive(steps: &impl Steps, plan: &Plan, rows: Option<&[String]>) -> String {
     let refused = |reason| Reply::Refused { reason }.json();
     if rows.is_some_and(|rows| draft_in(plan.agent, rows)) {
@@ -86,20 +110,37 @@ pub(crate) fn drive(steps: &impl Steps, plan: &Plan, rows: Option<&[String]>) ->
         Ok(current) => current,
         Err(reason) => return refused(reason),
     };
+    let launcher = match steps.launcher(plan, &hook) {
+        Ok(launcher) => launcher,
+        Err(reason) => return refused(reason),
+    };
     if !steps.type_line(plan.quit(), false) || !steps.reached(plan, true, EXIT_WAIT) {
+        if let Some(launcher) = &launcher {
+            steps.discard(launcher);
+        }
         return refused(Reason::DidNotExit);
     }
     steps.at_shell();
     let (argv, fresh) = relaunch(plan.agent, &hook.argv(plan.agent, &plan.argv), &current, |file| {
         steps.missing_file(file)
     });
-    let started = steps.type_line(&steps.line(&hook, &argv), true) && steps.reached(plan, false, START_WAIT);
+    let line = match &launcher {
+        Some(launcher) => launched_line(launcher, &argv),
+        None => steps.line(&hook, &argv),
+    };
+    let started = steps.type_line(&line, true) && steps.reached(plan, false, START_WAIT);
+    // Once the agent runs the launcher has removed itself; otherwise it may never run.
+    if let Some(launcher) = launcher.as_deref().filter(|_| !started) {
+        steps.discard(launcher);
+    }
     steps.relaunched();
     if !started {
         return refused(Reason::DidNotStart);
     }
     match steps.hooked(plan, &hook) {
         Ok(()) => Reply::Ok { fresh }.json(),
+        // No endpoint because the shell is back, the agent gone again: that, not the hook, is what to say.
+        Err(_) if steps.reached(plan, true, Duration::ZERO) => refused(Reason::AgentExited),
         Err(reason) => refused(reason),
     }
 }
@@ -258,6 +299,161 @@ pub(crate) fn missing_file(exec: Option<&Exec>, file: &str, wait: Duration) -> b
     })
 }
 
+/// The host command printing the argv and environment `/proc` holds for
+/// `pid`, NUL-separated as there, after a `@@environ <argv bytes> <env
+/// bytes>` line; exit 3 where the host shows no environment for it.
+pub(crate) fn environ_script(pid: u64) -> String {
+    format!(
+        r#"exec 2>/dev/null
+p=/proc/{pid}
+[ -r "$p/environ" ] || exit 3
+c=$(wc -c < "$p/cmdline") && e=$(wc -c < "$p/environ") || exit 1
+printf '@@environ %s %s\n' $c $e
+exec cat "$p/cmdline" "$p/environ"
+"#
+    )
+}
+
+/// The environment [`environ_script`]'s output shows, as `NAME=value`
+/// entries: `Ok(None)` when its argv is not `argv`, so the pid is not the
+/// agent planned; `env_unrepeatable` when it is cut short or holds an entry
+/// a launcher cannot pass on exactly (not UTF-8, no name).
+pub(crate) fn parse_environ(output: &[u8], argv: &[String]) -> Result<Option<Vec<String>>, Reason> {
+    const MARK: &[u8] = b"@@environ ";
+    let unrepeatable = Reason::EnvUnrepeatable;
+    // Text before the marker is the login shell's own (a `.bashrc` banner).
+    let at = (0..output.len())
+        .find(|&at| output[at..].starts_with(MARK) && (at == 0 || output[at - 1] == b'\n'))
+        .ok_or(unrepeatable)?;
+    let rest = &output[at + MARK.len()..];
+    let end = rest.iter().position(|&b| b == b'\n').ok_or(unrepeatable)?;
+    let sizes = std::str::from_utf8(&rest[..end]).map_err(|_| unrepeatable)?;
+    let (args, env) = sizes.split_once(' ').ok_or(unrepeatable)?;
+    let (args, env): (usize, usize) = (
+        args.parse().map_err(|_| unrepeatable)?,
+        env.parse().map_err(|_| unrepeatable)?,
+    );
+    let body = &rest[end + 1..];
+    if body.len() != args.checked_add(env).ok_or(unrepeatable)? {
+        return Err(unrepeatable);
+    }
+    let (cmdline, environ) = body.split_at(args);
+    let words = |bytes: &[u8]| -> Vec<Vec<u8>> {
+        let bytes = bytes.strip_suffix(b"\0").unwrap_or(bytes);
+        if bytes.is_empty() {
+            return Vec::new();
+        }
+        bytes.split(|&b| b == 0).map(<[u8]>::to_vec).collect()
+    };
+    if words(cmdline)
+        != argv
+            .iter()
+            .map(|arg| arg.as_bytes().to_vec())
+            .collect::<Vec<_>>()
+    {
+        return Ok(None);
+    }
+    words(environ)
+        .into_iter()
+        .map(|entry| {
+            let entry = String::from_utf8(entry).map_err(|_| unrepeatable)?;
+            if entry.find('=').is_some_and(|at| at > 0) {
+                Ok(entry)
+            } else {
+                Err(unrepeatable)
+            }
+        })
+        .collect::<Result<_, _>>()
+        .map(Some)
+}
+
+/// The one-shot launcher: it removes itself, then runs its arguments with
+/// exactly `env`, the hook's runtime directory (where it names one) in
+/// place of the agent's own, as the managed launch publishes there.
+pub(crate) fn launcher(env: &[String], runtime: Option<&str>) -> String {
+    const RUNTIME: &str = "XDG_RUNTIME_DIR=";
+    let mut words: Vec<String> = env
+        .iter()
+        .filter(|entry| runtime.is_none() || !entry.starts_with(RUNTIME))
+        .map(|entry| shell_quote(entry))
+        .collect();
+    if let Some(runtime) = runtime {
+        words.push(shell_quote(&format!("{RUNTIME}{runtime}")));
+    }
+    format!(
+        "#!/bin/sh\nrm -f -- \"$0\"\nexec env -i -- {} \"$@\"\n",
+        words.join(" ")
+    )
+}
+
+/// The host command writing its stdin to a new private launcher under
+/// `~/.herdline-chat/` and printing `@@launcher <path>`.
+const WRITE_LAUNCHER: &str = r#"exec 2>/dev/null
+umask 077
+d="$HOME/.herdline-chat"
+mkdir -p "$d" || exit 1
+f=$(mktemp "$d/restart-XXXXXX") || exit 1
+if cat > "$f" && chmod 700 "$f"; then printf '@@launcher %s\n' "$f"; else rm -f "$f"; exit 1; fi
+"#;
+
+/// The path [`WRITE_LAUNCHER`] printed, absolute only.
+fn launcher_path(output: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(output).ok()?;
+    text.lines()
+        .find_map(|line| line.strip_prefix("@@launcher "))
+        .filter(|path| path.starts_with('/'))
+        .map(str::to_owned)
+}
+
+/// Write the launcher that starts `plan`'s agent again with the environment
+/// it runs with now, read from the host's `/proc`; `Ok(None)` where the
+/// host shows none for the agent, and only its argv is typed again, as
+/// before. An environment shown but not kept refuses (`env_unrepeatable`):
+/// nothing has been typed yet, so the agent keeps running as it was.
+pub(crate) fn launch(
+    exec: Option<&Exec>,
+    plan: &Plan,
+    hook: &Hook,
+) -> Result<Option<String>, Reason> {
+    let Some(exec) = exec else {
+        return Ok(None);
+    };
+    let unrepeatable = |error: crate::Error| {
+        tracing::warn!(%error, "agent environment not kept for a restart");
+        Reason::EnvUnrepeatable
+    };
+    let output = exec
+        .run(sh(&environ_script(plan.pid)), LAUNCH_WAIT, ENVIRON_ROOM)
+        .map_err(unrepeatable)?;
+    match output.exit_status {
+        Some(0) => {}
+        Some(3) => return Ok(None),
+        _ => return Err(Reason::EnvUnrepeatable),
+    }
+    let Some(env) = parse_environ(&output.tail, &plan.argv)? else {
+        return Ok(None);
+    };
+    let written = exec
+        .run_stdin(
+            sh(WRITE_LAUNCHER),
+            launcher(&env, hook.runtime()).into_bytes(),
+            LAUNCH_WAIT,
+            4096,
+        )
+        .map_err(unrepeatable)?;
+    if written.exit_status != Some(0) {
+        return Err(Reason::EnvUnrepeatable);
+    }
+    launcher_path(&written.tail)
+        .map(Some)
+        .ok_or(Reason::EnvUnrepeatable)
+}
+
+/// The line running `argv` through `launcher`.
+fn launched_line(launcher: &str, argv: &[String]) -> String {
+    format!("{} {}", quote(launcher), command_line(argv))
+}
+
 /// Why a restart was not done, as the app reads it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -281,6 +477,11 @@ pub enum Reason {
     /// The agent came back with the hook, but lacks hooks it needs: an agent
     /// too old for it.
     HookUnsupported,
+    /// The agent's environment is shown but could not be kept for the
+    /// restart: nothing was typed.
+    EnvUnrepeatable,
+    /// The agent started again and then exited, back at its shell.
+    AgentExited,
 }
 
 /// The typed reply: `{"outcome":"ok"}` (with `"fresh":true` when the agent
@@ -312,6 +513,8 @@ pub struct Plan {
     pub argv: Vec<String>,
     /// The terminal program's (shell's) pid.
     pub shell: u64,
+    /// The foreground's pid: the agent, or the `flock` wrapping it.
+    pub pid: u64,
 }
 
 impl Plan {
@@ -365,7 +568,12 @@ pub fn plan(record: &Value, agent: Agent) -> Result<Plan, Reason> {
     if foreground == shell {
         return Err(Reason::LauncherStarted);
     }
-    Ok(Plan { agent, argv, shell })
+    Ok(Plan {
+        agent,
+        argv,
+        shell,
+        pid: foreground,
+    })
 }
 
 /// Whether the agent's input box, read from the pane's `rows` as drawn, holds
@@ -923,7 +1131,13 @@ mod tests {
     struct Fake {
         staged: bool,
         hooked: Result<(), Reason>,
+        /// What [`Steps::launcher`] answers.
+        launcher: Result<Option<String>, Reason>,
+        /// The agent is back at its shell once its endpoint was looked for.
+        exited: bool,
+        asked_hook: std::cell::Cell<bool>,
         typed: std::cell::RefCell<Vec<String>>,
+        discarded: std::cell::RefCell<Vec<String>>,
     }
 
     impl Fake {
@@ -931,7 +1145,11 @@ mod tests {
             Self {
                 staged,
                 hooked,
+                launcher: Ok(None),
+                exited: false,
+                asked_hook: Default::default(),
                 typed: Default::default(),
+                discarded: Default::default(),
             }
         }
     }
@@ -950,20 +1168,167 @@ mod tests {
             self.typed.borrow_mut().push(line.to_owned());
             true
         }
-        fn reached(&self, _plan: &Plan, _shell: bool, _wait: Duration) -> bool {
-            true
+        fn reached(&self, _plan: &Plan, shell: bool, _wait: Duration) -> bool {
+            !self.asked_hook.get() || shell == self.exited
         }
         fn missing_file(&self, _file: &str) -> bool {
             false
         }
         fn hooked(&self, _plan: &Plan, _hook: &Hook) -> Result<(), Reason> {
+            self.asked_hook.set(true);
             self.hooked
+        }
+        fn launcher(&self, _plan: &Plan, _hook: &Hook) -> Result<Option<String>, Reason> {
+            self.launcher.clone()
+        }
+        fn discard(&self, launcher: &str) {
+            self.discarded.borrow_mut().push(launcher.to_owned());
         }
     }
 
     #[test]
+    fn the_agent_comes_back_through_its_launcher_with_its_environment() {
+        let plan = plan(
+            &record("idle", 10, 20, &["omp", "--model", "m"]),
+            Agent::Omp,
+        )
+        .unwrap();
+        let mut fake = Fake::new(true, Ok(()));
+        fake.launcher = Ok(Some("/h/.herdline-chat/restart-Ab1".to_owned()));
+        assert_eq!(drive(&fake, &plan, None), r#"{"outcome":"ok"}"#);
+        // The launcher carries the runtime directory with the rest of the environment.
+        assert_eq!(
+            *fake.typed.borrow(),
+            [
+                "/exit",
+                "/h/.herdline-chat/restart-Ab1 omp --resume=/s/b.jsonl -e /c/core.ts -e /c/ingress.ts --model m"
+            ]
+        );
+        // It removed itself by running: nothing left to discard.
+        assert!(fake.discarded.borrow().is_empty());
+        // An environment that cannot be kept refuses before anything is typed.
+        let mut fake = Fake::new(true, Ok(()));
+        fake.launcher = Err(Reason::EnvUnrepeatable);
+        assert_eq!(
+            drive(&fake, &plan, None),
+            r#"{"outcome":"refused","reason":"env_unrepeatable"}"#
+        );
+        assert!(fake.typed.borrow().is_empty());
+    }
+
+    #[test]
+    fn an_agent_gone_again_after_the_restart_says_it_exited() {
+        let plan = plan(&record("idle", 10, 20, &["omp"]), Agent::Omp).unwrap();
+        let mut fake = Fake::new(true, Err(Reason::HookNotLoaded));
+        fake.exited = true;
+        assert_eq!(
+            drive(&fake, &plan, None),
+            r#"{"outcome":"refused","reason":"agent_exited"}"#
+        );
+    }
+
+    #[test]
+    fn the_environment_read_from_proc_is_replayed_exactly_by_the_launcher() {
+        use std::os::unix::fs::PermissionsExt;
+        let env = [
+            ("A", "1"),
+            ("QUOTED", "it's a $b; c"),
+            ("XDG_RUNTIME_DIR", "/run/old"),
+            ("EMPTY", ""),
+        ];
+        let mut agent = std::process::Command::new("sleep")
+            .arg("30")
+            .env_clear()
+            .envs(env)
+            .spawn()
+            .unwrap();
+        let read = std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg(environ_script(u64::from(agent.id())))
+            .output()
+            .unwrap();
+        agent.kill().unwrap();
+        let _ = agent.wait();
+        assert_eq!(read.status.code(), Some(0));
+        let argv = ["sleep".to_owned(), "30".to_owned()];
+        let mut found = parse_environ(&read.stdout, &argv).unwrap().unwrap();
+        found.sort();
+        let mut want: Vec<String> = env.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        want.sort();
+        assert_eq!(found, want);
+        // Another process's argv: not the agent planned, nothing replayed.
+        assert_eq!(parse_environ(&read.stdout, &["omp".to_owned()]), Ok(None));
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("restart-x");
+        std::fs::write(&path, launcher(&found, Some("/run/hook"))).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        // Started from a shell whose own environment differs: the agent gets exactly the old one.
+        let ran = std::process::Command::new(&path)
+            .args(["/bin/sh", "-c", "env"])
+            .env("SHELL_ONLY", "x")
+            .env("A", "changed")
+            .output()
+            .unwrap();
+        assert!(!path.exists(), "the launcher removes itself");
+        let mut shown: Vec<String> = String::from_utf8(ran.stdout)
+            .unwrap()
+            .lines()
+            .filter(|line| {
+                !line.starts_with("PWD=") && !line.starts_with("SHLVL=") && !line.starts_with("_=")
+            })
+            .map(str::to_owned)
+            .collect();
+        shown.sort();
+        assert_eq!(
+            shown,
+            [
+                "A=1",
+                "EMPTY=",
+                "QUOTED=it's a $b; c",
+                "XDG_RUNTIME_DIR=/run/hook"
+            ]
+        );
+    }
+
+    #[test]
+    fn an_environment_cut_short_or_not_text_is_not_replayed() {
+        let argv = ["omp".to_owned()];
+        let output = |body: &[u8], args: usize, env: usize| {
+            let mut out = format!("Welcome!\n@@environ {args} {env}\n").into_bytes();
+            out.extend_from_slice(body);
+            out
+        };
+        let good = b"omp\0A=1\0";
+        assert_eq!(
+            parse_environ(&output(good, 4, 4), &argv),
+            Ok(Some(vec!["A=1".to_owned()]))
+        );
+        assert_eq!(
+            parse_environ(&output(&good[..6], 4, 4), &argv),
+            Err(Reason::EnvUnrepeatable)
+        );
+        assert_eq!(
+            parse_environ(&good[..], &argv),
+            Err(Reason::EnvUnrepeatable)
+        );
+        assert_eq!(
+            parse_environ(&output(b"omp\0A=\xff\0", 4, 4), &argv),
+            Err(Reason::EnvUnrepeatable)
+        );
+        assert_eq!(
+            parse_environ(&output(b"omp\0=x\0", 4, 3), &argv),
+            Err(Reason::EnvUnrepeatable)
+        );
+    }
+
+    #[test]
     fn a_restart_stages_the_hook_first_and_comes_back_loading_it() {
-        let plan = plan(&record("idle", 10, 20, &["omp", "--model", "m"]), Agent::Omp).unwrap();
+        let plan = plan(
+            &record("idle", 10, 20, &["omp", "--model", "m"]),
+            Agent::Omp,
+        )
+        .unwrap();
         let fake = Fake::new(true, Ok(()));
         assert_eq!(drive(&fake, &plan, None), r#"{"outcome":"ok"}"#);
         assert_eq!(

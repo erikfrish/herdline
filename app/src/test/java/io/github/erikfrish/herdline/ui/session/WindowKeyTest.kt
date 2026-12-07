@@ -30,10 +30,22 @@ class WindowKeyTest {
     @Test
     fun the_pane_bar_coming_or_going_is_a_new_window() {
         val portrait = 1
-        val without = sessionWindowKey(1080 to 2400, 0, portrait, paneBar = false)
-        val with = sessionWindowKey(1080 to 2400, 0, portrait, paneBar = true)
+        val without = sessionWindowKey(1080 to 2400, 0, portrait, paneBar = false, typingShort = false, statusTopPx = 63)
+        val with = sessionWindowKey(1080 to 2400, 0, portrait, paneBar = true, typingShort = false, statusTopPx = 63)
         // The view arrives after the first grid and the bar takes 64 px: a refit, not chrome.
         assertNotEquals(without, with)
-        assertEquals(with, sessionWindowKey(1080 to 2400, 0, portrait, paneBar = true))
+        assertEquals(with, sessionWindowKey(1080 to 2400, 0, portrait, paneBar = true, typingShort = false, statusTopPx = 63))
+    }
+
+    @Test
+    fun the_header_and_status_bar_back_after_typing_short_are_a_new_window() {
+        val landscape = 2
+        // The keyboard is all the way down, but the header and then the status bar are still to come back.
+        val down = sessionWindowKey(2400 to 1080, 0, landscape, paneBar = false, typingShort = true, statusTopPx = 0)
+        val header = sessionWindowKey(2400 to 1080, 0, landscape, paneBar = false, typingShort = false, statusTopPx = 0)
+        val status = sessionWindowKey(2400 to 1080, 0, landscape, paneBar = false, typingShort = false, statusTopPx = 63)
+        // Each shortens the view: a refit to the rows that fit, never rows kept from the taller view.
+        assertNotEquals(down, header)
+        assertNotEquals(header, status)
     }
 }
