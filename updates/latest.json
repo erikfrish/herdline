@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10255,
-    "versionName": "0.6.201",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.201/herdline-0.6.201.apk",
-    "sha256": "ca404b1609e6a08734e8618d5434976e7e162da823f35e2997c468f7052cab70",
-    "size": 31401846,
+    "versionCode": 10256,
+    "versionName": "0.6.202",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.202/herdline-0.6.202.apk",
+    "sha256": "ed65523cc51c40f40b5d39e92cab5fae2e72fb00bb543c37bdd8afd164de844e",
+    "size": 31439998,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- omp tabs started from the phone are no longer closed by the desktop omp-native mod after two minutes (which also cancelled an open question).\n- If a phone omp tab's agent ends, the tab says \"omp ended\" with Restart (same session) and Close tab instead of an empty chat.\n- The first message to a new omp tab is sent even before omp has saved its session.\n- Switching from Chat to Terminal no longer jolts the chat list.",
-      "zh": "- 从手机启动的 omp 标签页不再在两分钟后被桌面 omp-native 模组关闭(此前也会取消打开的问题)。\n- 手机 omp 标签页的代理结束后,标签页会显示\"omp 已结束\",并提供重启(同一会话)和关闭标签页,而不是空白聊天。\n- 即使 omp 尚未保存会话,发往新 omp 标签页的第一条消息也会发送。\n- 从 Chat 切换到终端时聊天列表不再跳动。"
+      "en": "- omp tabs in the native view never show a Chat/Terminal switch, including after omp ends.\n- When an omp tab's agent ends, the phone stays on that tab and offers Restart.\n- A message you were typing in a new omp tab survives an app restart without asking to rebind.\n- omp tabs started without the Herdline hook now show their history.",
+      "zh": "- 原生视图中的 omp 标签页不再显示 Chat/终端切换,omp 结束后也不显示。\n- omp 标签页的代理结束后,手机会停留在该标签页并提供重启。\n- 在新 omp 标签页中正在输入的消息在应用重启后保留,无需重新绑定。\n- 未加载 Herdline 钩子启动的 omp 标签页现在也会显示历史记录。"
     }
   }
 }
