@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10251,
-    "versionName": "0.6.197",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.197/herdline-0.6.197.apk",
-    "sha256": "8456418d33e9ec947f2bf2a8f7d1553a78ebd77d0274b86a3ffef7e71ab137b3",
-    "size": 31287786,
+    "versionCode": 10252,
+    "versionName": "0.6.198",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.198/herdline-0.6.198.apk",
+    "sha256": "ca90e9e8afd06fe973c46c1f86e19f773e8ec94db909fc84a4d70806a5c9872b",
+    "size": 31325306,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Terminal follows rotation and the keyboard on classic Herdr even after a desktop client used the pane.\n- Landscape with the keyboard down no longer clips the top row.\n- Restart OMP keeps the environment the agent was started with (e.g. `FOO=1 omp`), and says plainly when the agent exits after a restart.",
-      "zh": "- 经典 Herdr:即使桌面客户端用过该窗格,终端也会随旋转和键盘调整尺寸。\n- 横屏收起键盘时不再裁掉顶行。\n- 重启 OMP 会保留代理启动时的环境变量(如 `FOO=1 omp`),重启后代理退出时会明确提示。"
+      "en": "- An OMP tab that omp-native switched to the terminal view now opens in Chat, and Restart works on it.\n- Stop from Chat works on stock OMP with the hook: it goes through the hook instead of reading the screen.\n- Restart only resumes the session it can prove is this agent's; it no longer guesses a file that might belong to another agent.\n- After a restart Chat reconnects on its own, without \"Detached\" and a Check tap.",
+      "zh": "- 由 omp-native 切换到终端视图的 OMP 标签页现在可在 Chat 中打开,并可重启。\n- 带钩子的原版 OMP 上 Chat 的停止可用:通过钩子而不是读取屏幕。\n- 重启只恢复能证明属于该代理的会话,不再猜测可能属于其他代理的文件。\n- 重启后 Chat 会自动重新连接,不再显示\"已分离\"并要求点\"检查\"。"
     }
   }
 }
