@@ -110,13 +110,26 @@ pub struct Agent<'a> {
     pub focused: bool,
 }
 
+/// Why an omp-native block shows nothing: no host runs its OMP any more.
+pub const NATIVE_ENDED: &str = "native_ended";
+
 /// Why a pane of `kind` whose terminal `record` the pump holds has no
 /// running terminal, or `None` when its program runs. A record missing
 /// is `terminal_lost`. A `finished` record ended for good. A `live` one
 /// with no pid waits for the core to start or restart its kept program.
-pub fn unsupported(kind: &str, record: Option<&serde_json::Value>) -> Option<&'static str> {
+/// A mod panel is always one the phone cannot draw; an omp-native one
+/// (`native`) without its host's record has nothing running it any more.
+pub fn unsupported(
+    kind: &str,
+    native: bool,
+    record: Option<&serde_json::Value>,
+) -> Option<&'static str> {
     if kind == "mod" {
-        return Some("mod_panel");
+        return Some(if native && record.is_none() {
+            NATIVE_ENDED
+        } else {
+            "mod_panel"
+        });
     }
     let Some(record) = record else {
         return Some("terminal_lost");

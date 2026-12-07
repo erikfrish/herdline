@@ -50,7 +50,9 @@ impl DocIndex {
     }
 
     /// Pair each omp-native block with the live terminal labelled with its
-    /// session, as records and the document change.
+    /// session, as records and the document change. The host terminal is the
+    /// block's, also where herdr-app placed it as a pane of its own (it
+    /// adopts a host labelled into a tab): the phone shows only the block.
     pub(super) fn pair_hosts(&mut self, records: &HashMap<String, Value>) {
         let hosts: HashMap<String, String> = records
             .iter()
@@ -68,13 +70,12 @@ impl DocIndex {
             }
         }
         for (pane, terminal) in &hosts {
-            self.pane_of
-                .entry(terminal.clone())
-                .or_insert_with(|| pane.clone());
+            self.pane_of.insert(terminal.clone(), pane.clone());
         }
         self.host_of = hosts;
     }
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests;

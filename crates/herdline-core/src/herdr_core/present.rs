@@ -236,7 +236,10 @@ impl Pump {
                     if word.is_some() {
                         tab_statuses.push(status);
                     }
-                    let unsupported = view::unsupported(kind, record);
+                    // An omp-native block with no host: its OMP has ended (exited, or its host was
+                    // ended); the block stays in the tab, and a Restart starts its host again.
+                    let native = doc::native_session(block).is_some();
+                    let unsupported = view::unsupported(kind, native, record);
                     let field = |key: &str| {
                         record
                             .and_then(|record| record[key].as_str())

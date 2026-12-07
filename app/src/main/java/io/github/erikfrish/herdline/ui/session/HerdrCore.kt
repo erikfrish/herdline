@@ -62,6 +62,7 @@ internal fun coreReasonRes(code: String): Int? = when (code) {
     ReasonCode.CORE_MANAGED -> R.string.hc_reason_core_managed
     ReasonCode.IDENTITY_UNKNOWN -> R.string.hc_reason_identity_unknown
     ReasonCode.MOD_PANEL -> R.string.hc_reason_mod_panel
+    ReasonCode.NATIVE_ENDED -> R.string.hc_reason_native_ended
     ReasonCode.TERMINAL_LOST -> R.string.hc_reason_terminal_lost
     ReasonCode.TERMINAL_FINISHED -> R.string.hc_reason_terminal_finished
     ReasonCode.TERMINAL_STARTING -> R.string.hc_reason_terminal_starting
@@ -118,10 +119,20 @@ internal fun hostEmpty(state: Connection.State, view: ShellView?): Boolean =
  * why, in place of a blank screen, and never an offer to type. It covers the
  * terminal, takes its taps, and changes no grid. A lost or ended terminal
  * offers what its words ask for: [close], labelled [closeLabel] (the pane of
- * a split, else its tab, as the ⋮ menu closes them).
+ * a split, else its tab, as the ⋮ menu closes them). An omp-native tab whose
+ * omp ended offers [restart] first, which starts it again on its session;
+ * [restarting] while that runs, [restartError] a refusal's restart reason code.
  */
 @Composable
-internal fun BoxScope.UnsupportedPaneCard(reason: String, accent: Color, @StringRes closeLabel: Int? = null, close: (() -> Unit)? = null) {
+internal fun BoxScope.UnsupportedPaneCard(
+    reason: String,
+    accent: Color,
+    @StringRes closeLabel: Int? = null,
+    close: (() -> Unit)? = null,
+    restart: (() -> Unit)? = null,
+    restarting: Boolean = false,
+    restartError: String? = null,
+) {
     Box(
         Modifier
             .matchParentSize()
@@ -137,8 +148,25 @@ internal fun BoxScope.UnsupportedPaneCard(reason: String, accent: Color, @String
             title = stringResource(unsupportedTitle(reason)),
             body = coreReasonText(reason),
         ) {
-            val dead = reason == ReasonCode.TERMINAL_LOST || reason == ReasonCode.TERMINAL_FINISHED
-            if (dead && close != null && closeLabel != null) {
+            if (reason == ReasonCode.NATIVE_ENDED && restart != null) {
+                GlassButton(
+                    stringResource(if (restarting) R.string.hc_native_restarting else R.string.hc_native_restart),
+                    onClick = restart,
+                    primary = true,
+                    enabled = !restarting,
+                    accent = accent,
+                    modifier = Modifier.testTag("session:pane_unsupported:restart"),
+                )
+                restartError?.let {
+                    Text(
+                        stringResource(restartReasonRes(it)),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
+            }
+            if (closesAtOnce(reason) && close != null && closeLabel != null) {
                 GlassButton(stringResource(closeLabel), onClick = close, accent = accent, modifier = Modifier.testTag("session:pane_unsupported:close"))
             }
         }
@@ -148,6 +176,7 @@ internal fun BoxScope.UnsupportedPaneCard(reason: String, accent: Color, @String
 @StringRes
 internal fun unsupportedTitle(reason: String): Int = when (reason) {
     ReasonCode.MOD_PANEL -> R.string.hc_mod_panel_title
+    ReasonCode.NATIVE_ENDED -> R.string.hc_native_ended_title
     ReasonCode.TERMINAL_FINISHED -> R.string.hc_terminal_finished_title
     ReasonCode.TERMINAL_STARTING -> R.string.hc_terminal_starting_title
     else -> R.string.hc_terminal_lost_title

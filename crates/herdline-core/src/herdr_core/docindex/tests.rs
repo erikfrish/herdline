@@ -36,3 +36,18 @@ fn a_live_labelled_terminal_hosts_its_native_block_and_stops_when_it_leaves() {
     assert!(index.host_of.is_empty());
     assert!(!index.pane_of.contains_key("t9"));
 }
+
+#[test]
+fn a_host_herdr_placed_as_a_pane_of_its_own_still_belongs_to_its_native_block() {
+    // herdr-app adopts a host labelled into the tab as a second block: notices and claims
+    // for that terminal go to the native block, the one pane the phone shows.
+    let mut doc = document();
+    doc["spaces"][0]["tabs"][0]["root"]["children"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id": "adopt:p:t9", "type": "block", "content": {"terminal": "t9"}}));
+    let mut index = DocIndex::default();
+    index.rebuild(&doc);
+    index.pair_hosts(&records(true));
+    assert_eq!(index.pane_of.get("t9").map(String::as_str), Some("p2"));
+}

@@ -14,6 +14,9 @@ import io.github.erikfrish.herdline.data.modeRun
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.constrainHeight
 
 /**
  * CT-1: the pane this phone reads ("Reading here"), kept apart from Herdr's
@@ -106,6 +109,16 @@ internal data class ChatCover(val on: Boolean = false, val blanked: Boolean = fa
 
 /** The longest Chat covers a terminal coming on screen: a pane that never paints shows as it is. */
 internal const val CHAT_COVER_MS = 1_200L
+
+/**
+ * Lays the content out [heightPx] tall from the top while set, whatever room it has now: Chat covering the
+ * terminal keeps the size it had, so the key bar taking the composer's place never moves its list (the
+ * re-pin to the end scrolled it up and back). Taller than the room, it runs under the parent's clip.
+ */
+internal fun Modifier.heldHeight(heightPx: Int?): Modifier = if (heightPx == null) this else layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints.copy(minHeight = heightPx, maxHeight = heightPx))
+    layout(placeable.width, constraints.constrainHeight(heightPx)) { placeable.place(0, 0) }
+}
 
 /** Acknowledging focus is not landing: wait for the matching frame within the same deadline. */
 internal suspend fun restoreTerminal(timeoutMs: Long, focus: suspend () -> Boolean, landed: Flow<Boolean>): Boolean =

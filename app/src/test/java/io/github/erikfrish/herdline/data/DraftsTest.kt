@@ -152,6 +152,29 @@ class DraftsTest {
     }
 
     @Test
+    fun aDraftWrittenToANativeHostBeforeItsOmpWroteASessionSendsAndTakesThatOmpsFirstSession() {
+        // The core's stand-in for an omp-native host whose OMP has no session yet.
+        val host = TranscriptIdentity("p7", "t7", null, "", source = "herdline-core:omp")
+        val typed = Draft(text = "hi", boot = "boot-1", agent = "omp")
+        val bound = requireNotNull(typed.boundAtFirstWrite("boot-1", "omp", InstanceRead.Read(host)))
+        assertTrue(bound.mayDeliver(bound.binding("boot-1", "omp", InstanceRead.Read(host))))
+        // The host gone (its link ended): nothing vouches for it.
+        assertFalse(bound.mayDeliver(bound.binding("boot-1", "omp", InstanceRead.Read(null))))
+        // That OMP's first session, on the same host terminal, is the one typed to.
+        val first = TranscriptIdentity("p7", "t7", 4300, "/h/.omp/agent/sessions/w/c.jsonl", source = "herdline-core:omp", start = 9)
+        val moved = requireNotNull(bound.followed("boot-1", "omp", InstanceRead.Read(first)))
+        assertEquals(first, moved.instance)
+        assertTrue(moved.mayDeliver(moved.binding("boot-1", "omp", InstanceRead.Read(first))))
+        // Another terminal, another run, or a delivery unsettled: it stays held.
+        assertNull(bound.followed("boot-1", "omp", InstanceRead.Read(first.copy(terminalId = "t8"))))
+        assertNull(bound.followed("boot-2", "omp", InstanceRead.Read(first)))
+        val inFlight = bound.copy(sent = SentRecord("hi", "r1", true, SentState.Queued, at = 5))
+        assertNull(inFlight.followed("boot-1", "omp", InstanceRead.Read(first)))
+        // A session-named draft never moves to another one this way.
+        assertNull(forAlice.followed("boot-1", "omp", InstanceRead.Read(first)))
+    }
+
+    @Test
     fun anUnsettledDeliveryHoldsSendAndInsert() {
         val uncertain = SentRecord("fix the build", "r7", submit = true, SentState.Uncertain, at = 5)
         assertFalse(written.copy(sent = uncertain).mayDeliver(Binding.Bound))

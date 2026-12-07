@@ -4,6 +4,7 @@
     <string name="hc_reason_core_managed">herdr-core 由你在主机上安装和更新，Herdline 从不代劳。</string>
     <string name="hc_reason_identity_unknown">herdr-core 不知道此窗格中运行的是哪个代理会话，因此聊天无法读取或发送。终端仍可使用。</string>
     <string name="hc_reason_mod_panel">此窗格是为桌面应用绘制的，只有桌面能显示它；它没有可供手机使用的终端。</string>
+    <string name="hc_reason_native_ended">此标签页中的 omp 已不再运行。重启会在同一会话上重新启动它，并保留历史记录。</string>
     <string name="hc_reason_terminal_lost">此窗格的终端已在主机上丢失，无处可输入。请关闭窗格。</string>
     <string name="hc_reason_terminal_finished">此窗格中的程序已结束，无处可输入。请关闭窗格，或打开新标签页。</string>
     <string name="hc_reason_terminal_starting">herdr-core 尚未启动此窗格的程序。程序运行后即可输入。</string>
@@ -27,6 +28,9 @@
     <string name="hc_incompatible_text">此主机上的 herdr-core 为 %1$s，Herdline 无法使用。\n\n请自行在主机上更新 herdr-core，然后点按“重新连接”。Herdline 不会更新它。</string>
 
     <string name="hc_mod_panel_title">仅限桌面的窗格</string>
+    <string name="hc_native_ended_title">omp 已结束</string>
+    <string name="hc_native_restart">重启</string>
+    <string name="hc_native_restarting">正在重启…</string>
     <string name="hc_terminal_lost_title">终端已丢失</string>
     <string name="hc_terminal_finished_title">终端已结束</string>
     <string name="hc_terminal_starting_title">正在等待终端</string>

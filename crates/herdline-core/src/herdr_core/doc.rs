@@ -271,7 +271,7 @@ pub fn target(doc: &Value, edit: &Edit) -> Option<Value> {
 }
 
 /// Block `pane`, wherever it is.
-fn find_block<'a>(doc: &'a Value, pane: &str) -> Option<&'a Value> {
+pub fn find_block<'a>(doc: &'a Value, pane: &str) -> Option<&'a Value> {
     spaces(doc)
         .iter()
         .flat_map(tabs)

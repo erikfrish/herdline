@@ -111,7 +111,7 @@ fn a_created_workspace_answers_its_ids_label_and_focus() {
 #[test]
 fn the_native_panel_runs_the_mods_host_like_the_desktop_does() {
     let spec = json!({"bun": "/h/.bun/bin/bun", "omp": "/h/.bun/bin/omp", "home": "/h"});
-    let (run, panel) = native_run(&spec, "ab12cd34", "/work").unwrap();
+    let (run, panel) = native_run(&spec, "ab12cd34", "/work", "s1", "t1").unwrap();
     let app = "/h/.config/herdr-app";
     assert_eq!(
         run["argv"],
@@ -131,7 +131,12 @@ fn the_native_panel_runs_the_mods_host_like_the_desktop_does() {
         ])
     );
     assert_eq!(run["name"], "omp-native-ab12cd34");
-    assert_eq!(run["labels"], json!({"omp-native": "ab12cd34"}));
+    // Labelled into its pane's tab, as the desktop labels a host it adopts: herdr-app then
+    // keeps it under the panel, where unlabelled its stray sweep ends it in two minutes.
+    assert_eq!(
+        run["labels"],
+        json!({"omp-native": "ab12cd34", "herdr.space": "s1", "herdr.tab": "t1"})
+    );
     assert_eq!(
         (run["no_parent"].as_bool(), run["rm"].as_bool()),
         (Some(true), Some(true))
@@ -141,8 +146,45 @@ fn the_native_panel_runs_the_mods_host_like_the_desktop_does() {
         json!({"mod": "omp-native", "props": {"id": "ab12cd34", "cwd": "/work"}})
     );
     // No cwd falls back to home; a relative tool path is refused.
-    assert_eq!(native_run(&spec, "x", "").unwrap().1["props"]["cwd"], "/h");
-    assert!(native_run(&json!({"bun": "bun", "omp": "/o", "home": "/h"}), "x", "").is_none());
+    assert_eq!(
+        native_run(&spec, "x", "", "s", "t").unwrap().1["props"]["cwd"],
+        "/h"
+    );
+    assert!(
+        native_run(
+            &json!({"bun": "bun", "omp": "/o", "home": "/h"}),
+            "x",
+            "",
+            "s",
+            "t"
+        )
+        .is_none()
+    );
+}
+
+#[test]
+fn a_restarted_native_host_resumes_the_session_its_old_host_left() {
+    let spec = json!({"bun": "/b", "omp": "/o", "home": "/h", "resume": "/h/.omp/s/x.jsonl"});
+    let argv = native_run(&spec, "ab12cd34", "/w", "s", "t").unwrap().0["argv"].clone();
+    let argv: Vec<&str> = argv
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    // Before omp's `--`, as the desktop's own startHost passes it to the host.
+    assert_eq!(
+        argv[argv.len() - 4..],
+        ["--resume", "/h/.omp/s/x.jsonl", "--", "/o"]
+    );
+    let relative = json!({"bun": "/b", "omp": "/o", "home": "/h", "resume": "x.jsonl"});
+    assert!(native_run(&relative, "ab12cd34", "/w", "s", "t").is_none());
+    // A desktop id longer than a core name leaves the host name cut as the desktop cuts it.
+    let long = native_run(&spec, "3aaed69f-d1fc-40aa-bb", "/w", "s", "t")
+        .unwrap()
+        .0;
+    assert_eq!(long["name"], "omp-native-3aaed69f-d1fc-40aa-bb"[..32]);
+    assert!(!native_id("../x") && !native_id("") && native_id("3aaed69f-d1fc-40"));
 }
 
 #[test]

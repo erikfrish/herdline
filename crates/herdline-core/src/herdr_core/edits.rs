@@ -38,13 +38,20 @@ fn core_name(name: &str) -> bool {
 /// The picker kind of herdr-app's omp-native mod.
 pub(super) const NATIVE_KIND: &str = "omp-native";
 
-/// The omp-native panel exactly as the desktop mod makes it (its `main.js`
+/// The omp-native panel as the desktop mod makes it (its `main.js`
 /// `startHost`): a background host `bun <app>/mods/omp-native/host.ts
 /// --state <app>/data/omp-native/<id>.json --blobs <app>/data/omp-native/blobs
-/// --appHome <app> -- <omp>` with no parent, removed on exit and labelled
-/// `omp-native=<id>`, plus the block content `{mod, props: {id, cwd}}` the
-/// view finds its host by. `spec` holds the absolute `bun`, `omp` and `home`.
-fn native_run(spec: &Value, id: &str, cwd: &str) -> Option<(Value, Value)> {
+/// --appHome <app> [--resume <session>] -- <omp>` with no parent, removed on
+/// exit and labelled `omp-native=<id>`, plus the block content `{mod, props:
+/// {id, cwd}}` the view finds its host by. `spec` holds the absolute `bun`,
+/// `omp` and `home`, and `resume`, the session file a restarted host resumes.
+///
+/// The host is labelled into its pane's tab (`herdr.space`, `herdr.tab`) at
+/// once, as the desktop mod's `adoptHost` labels a host it started: herdr-app
+/// then places it under the panel. Unlabelled, it is a host in no tab whose
+/// session no desktop pane has claimed (a desktop copy claims a pane only once
+/// it draws it), and herdr-app's stray sweep ends it two minutes in.
+fn native_run(spec: &Value, id: &str, cwd: &str, space: &str, tab: &str) -> Option<(Value, Value)> {
     let path = |key: &str| {
         spec[key]
             .as_str()
@@ -52,18 +59,28 @@ fn native_run(spec: &Value, id: &str, cwd: &str) -> Option<(Value, Value)> {
     };
     let (bun, omp, home) = (path("bun")?, path("omp")?, path("home")?);
     let app = format!("{}/.config/herdr-app", home.trim_end_matches('/'));
+    let mut argv = vec![
+        json!(bun),
+        json!(format!("{app}/mods/omp-native/host.ts")),
+        json!("--state"),
+        json!(format!("{app}/data/omp-native/{id}.json")),
+        json!("--blobs"),
+        json!(format!("{app}/data/omp-native/blobs")),
+        json!("--appHome"),
+        json!(app),
+        json!("--dark"),
+        json!("1"),
+    ];
+    match spec.get("resume") {
+        None | Some(Value::Null) => {}
+        Some(_) => argv.extend([json!("--resume"), json!(path("resume")?)]),
+    }
+    argv.extend([json!("--"), json!(omp)]);
     let run = json!({
-        "argv": [
-            bun,
-            format!("{app}/mods/omp-native/host.ts"),
-            "--state", format!("{app}/data/omp-native/{id}.json"),
-            "--blobs", format!("{app}/data/omp-native/blobs"),
-            "--appHome", app,
-            "--dark", "1",
-            "--", omp,
-        ],
-        "name": format!("omp-native-{id}"),
-        "labels": {"omp-native": id},
+        "argv": argv,
+        // The desktop's own name for it, cut to a core name's 32 as `startHost` cuts it.
+        "name": format!("omp-native-{id}").chars().take(32).collect::<String>(),
+        "labels": {"omp-native": id, "herdr.space": space, "herdr.tab": tab},
         "no_parent": true,
         "rm": true,
         "env": {"TERM": "xterm-256color", "COLORTERM": "truecolor", "TERM_PROGRAM": "herdr"},
@@ -71,6 +88,15 @@ fn native_run(spec: &Value, id: &str, cwd: &str) -> Option<(Value, Value)> {
     let cwd = if cwd.is_empty() { home } else { cwd };
     let panel = json!({"mod": "omp-native", "props": {"id": id, "cwd": cwd}});
     Some((run, panel))
+}
+
+/// A desktop session id as the mod makes them (`mx6ddl4e`, `3aaed69f-d1fc-40`):
+/// it names the host's files and terminal, so nothing else is taken.
+pub(super) fn native_id(id: &str) -> bool {
+    (1..=32).contains(&id.len())
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-' || c == b'_')
 }
 
 /// What Kotlin's `parseCreated` / `parseCreatedWorkspace` read from a
@@ -452,6 +478,7 @@ impl Pump {
                 return self.start_with_env(id, edit, focus, &ask.env);
             }
             "agent.start" => return self.launch(id, params),
+            "native.restart" => return self.restart_native(id, params),
             _ => self.refuse(&id, "unknown", "unknown_method"),
         }
         Ok(())
@@ -460,6 +487,37 @@ impl Pump {
     /// Begin an edit: a create first gets its terminal from the core.
     fn start(&mut self, ui: String, edit: Edit, focus: bool) -> Result<()> {
         self.start_with_env(ui, edit, focus, &[])
+    }
+
+    /// Start the host of `pane`'s omp-native block again once its host is
+    /// gone (OMP exited, or the host was ended): the block's own session id,
+    /// so the block pairs with the new host as it did with the old, and its
+    /// cwd; `native` as the launch takes it, with `resume`, the session file
+    /// the old host left, when it left one. Refused while a host is live.
+    fn restart_native(&mut self, ui: String, params: &Value) -> Result<()> {
+        let pane = word(params, "pane");
+        let block = doc::find_block(&self.doc, &pane);
+        let (Some(block), Some((space, tab))) = (block, self.place_of(&pane)) else {
+            self.refuse(&ui, "pane_changed", "pane_changed");
+            return Ok(());
+        };
+        let Some(id) = doc::native_session(block).filter(|id| native_id(id)) else {
+            self.refuse(&ui, "invalid", "not_native");
+            return Ok(());
+        };
+        if self.docs.host_of.contains_key(&pane) {
+            self.refuse(&ui, "pane_busy", "host_live");
+            return Ok(());
+        }
+        let cwd = block["content"]["props"]["cwd"]
+            .as_str()
+            .unwrap_or_default();
+        let Some((mut run, panel)) = native_run(&params["native"], id, cwd, &space, &tab) else {
+            self.refuse(&ui, "invalid", "invalid_params");
+            return Ok(());
+        };
+        run["cwd"] = panel["props"]["cwd"].clone();
+        self.call("terminal.run", run, Pending::Plain { ui })
     }
 
     /// [`Self::start`], with `env` over a created terminal's base env.
@@ -613,7 +671,8 @@ impl Pump {
         if kind == NATIVE_KIND {
             let cwd = self.cwd_of(&shell).unwrap_or_default();
             let id = doc::new_id("")?[..8].to_owned();
-            let Some((run_native, panel)) = native_run(&params["native"], &id, &cwd) else {
+            let Some((run_native, panel)) = native_run(&params["native"], &id, &cwd, &space, &tab)
+            else {
                 self.refuse(&ui, "invalid", "invalid_params");
                 return Ok(());
             };

@@ -43,6 +43,8 @@ class OlderHookRestartTest {
         assertTrue(olderHookOffer(true, "omp", IngressProbe.Absent, AgentStatus.Idle, steerRoute = false))
         assertTrue(olderHookOffer(true, "omp", IngressProbe.Absent, AgentStatus.Working, steerRoute = false))
         assertFalse(olderHookOffer(true, "omp", IngressProbe.Absent, AgentStatus.Working, steerRoute = true))
+        // An omp-native host before its OMP wrote a session: no endpoint yet, and none needed.
+        assertFalse(olderHookOffer(true, "omp", IngressProbe.Absent, AgentStatus.Idle, steerRoute = false, hostStandIn = true))
         assertFalse(olderHookOffer(true, "omp", null, AgentStatus.Idle, steerRoute = false))
         // A hook left on the session OMP rolled out of: offered even mid-turn, the restart itself refuses a busy OMP.
         assertTrue(olderHookOffer(true, "omp", IngressProbe.Unusable(SESSION_MOVED), AgentStatus.Working, steerRoute = false))

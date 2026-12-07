@@ -224,6 +224,9 @@ struct PaneIndex {
     /// Herdr may also place that terminal as a pane of its own, whose id then
     /// keys its instance; the block reads and sends through that instance.
     hosts: HashMap<String, String>,
+    /// Every omp-native block, live host or not, by pane: its desktop
+    /// session id, which a Restart starts the host again under.
+    natives: HashMap<String, String>,
     /// Panes whose live terminal runs an OMP without hook labels, by pane:
     /// their terminal address. Chat only reads these, through the probe.
     hookless: HashMap<String, String>,
@@ -415,10 +418,16 @@ impl Core {
     /// foreground sample with the same numeric PID. On hosts without the
     /// kernel proof, keep the existing claim for this link only. An OMP the
     /// omp-native host runs, whose prompts go through that host (fenced on
-    /// the OMP pid), is its confirmed claim until OMP writes its session
-    /// file: a first prompt need not wait for one.
+    /// the OMP pid), is its confirmed claim; before OMP writes its session
+    /// file the host itself stands in for it: no label names that OMP for the
+    /// host's report to check, so the live link authenticated to that very
+    /// host (its terminal and state file) vouches for it, and a first prompt
+    /// need not wait for a session.
     fn current_identity(&self, pane: &str) -> Option<transcript::Identity> {
         let core = self.native_instance(pane)?;
+        if core.unwritten() {
+            return self.host_link(pane, &core).map(|_| core.identity);
+        }
         if core.run.is_none() {
             return Some(core.identity);
         }
@@ -442,6 +451,14 @@ impl Core {
             .or_else(|| lock(&self.shared.index).waiting.get(pane).cloned())
     }
 
+    /// The pane's live link, when it is to the host of exactly `core`.
+    fn host_link(&self, pane: &str, core: &transcript::Core) -> Option<Arc<tsp::Link>> {
+        lock(&self.shared.tsp)
+            .get(pane)
+            .filter(|link| link.instance() == &tsp::Instance::of(core) && !link.dead())
+            .cloned()
+    }
+
     /// The first prompt of an OMP the omp-native host runs before it has a
     /// session, over the pane's live link: it has no pid to fence on, and the
     /// host says whether omp's composer took it. `Ok(false)`: written, never
@@ -460,10 +477,7 @@ impl Core {
         {
             return Err(Refusal::CoreImageNeedsIngress);
         }
-        let link = lock(&self.shared.tsp).get(pane).cloned();
-        let link = link
-            .filter(|link| link.instance() == &tsp::Instance::of(core) && !link.dead())
-            .ok_or(Refusal::InstanceUnknown)?;
+        let link = self.host_link(pane, core).ok_or(Refusal::InstanceUnknown)?;
         let prompted = link.prompt(
             receipt,
             &attach::with_files(text, attachments),
@@ -608,26 +622,31 @@ impl backend::Backend for Core {
     /// stop through the core's own interrupt. Blocks on the host.
     fn ingress(&self, request: &str) -> Result<String> {
         let request: ingress::Request = serde_json::from_str(request)?;
-        // Chat's send to an OMP the omp-native host has no session for yet.
-        if request.op == ingress::Op::Send
-            && request.session == self.shared.session
+        // An OMP the omp-native host runs, before it has a session: no endpoint names it yet.
+        if request.session == self.shared.session
             && let Some(core) = self
                 .native_instance(&request.pane)
                 .filter(|core| core.unwritten())
         {
-            return Ok(
-                match self.first_prompt(
-                    &request.pane,
-                    &core,
-                    &request.id,
-                    &request.text,
-                    &request.attachments,
-                ) {
-                    Ok(true) => ingress::accepted(&request.id),
-                    Ok(false) => ingress::uncertain(&request.id),
-                    Err(reason) => ingress::refused(reason),
-                },
-            );
+            // Chat's send: its host takes it.
+            if request.op == ingress::Op::Send {
+                return Ok(
+                    match self.first_prompt(
+                        &request.pane,
+                        &core,
+                        &request.id,
+                        &request.text,
+                        &request.attachments,
+                    ) {
+                        Ok(true) => ingress::accepted(&request.id),
+                        Ok(false) => ingress::uncertain(&request.id),
+                        Err(reason) => ingress::refused(reason),
+                    },
+                );
+            }
+            // The rest has no endpoint to ask, as for a draft bound to no instance: the
+            // composer's own route, which hands a first prompt to the host too.
+            return Ok(NoEndpoint::Absent.json());
         }
         chat::ingress(self, request)
     }
@@ -1360,7 +1379,12 @@ impl Core {
             None => lock(&self.shared.index).terminals.get(pane).cloned(),
         };
         let Some(terminal) = terminal else {
-            return refused(Reason::NotOmp);
+            // An omp-native block whose host is gone: start the host again.
+            let native = lock(&self.shared.index).natives.get(pane).cloned();
+            return match native {
+                Some(id) => self.restart_native(pane, &id),
+                None => refused(Reason::NotOmp),
+            };
         };
         let Some(records) = self.records() else {
             return refused(Reason::UnknownCommand);
@@ -1389,6 +1413,58 @@ impl Core {
         };
         let rows = self.shared.out.pane_rows(pane);
         Ok(restart::drive(&steps, &plan, rows.as_deref()))
+    }
+
+    /// Start the host of `pane`'s omp-native block `id` again once its host
+    /// is gone (its OMP exited, or the host was ended): through the pump's
+    /// `native.restart`, resuming the session the old host last tracked, else
+    /// on a new session (`fresh`). Answers once the new host is the block's.
+    fn restart_native(&self, pane: &str, id: &str) -> Result<String> {
+        use restart::{Reason, Reply};
+        let refused = |reason| Ok(Reply::Refused { reason }.json());
+        if !edits::native_id(id) {
+            return refused(Reason::NotOmp);
+        }
+        let host = self.core_host()?;
+        let omp = host.agents.iter().find(|(kind, _)| *kind == "omp");
+        let (Some(bun), Some((_, omp)), Some(home), true) =
+            (host.bun.as_ref(), omp, host.home.as_ref(), host.native_mod)
+        else {
+            return refused(Reason::UnknownCommand);
+        };
+        let output =
+            self.exec()?
+                .run(sh(&launchers::native_resume_command(id)), READ_WAIT, 8192)?;
+        let resume = launchers::parse_native_resume(&output)?;
+        let request = self.id("a");
+        let answer = self.post(
+            &request,
+            Command::Request {
+                id: request.clone(),
+                method: "native.restart".to_owned(),
+                params: json!({
+                    "pane": pane,
+                    "native": {"bun": bun, "omp": omp, "home": home, "resume": resume},
+                }),
+            },
+        )?;
+        let started = answer
+            .recv_timeout(START_WAIT)
+            .is_ok_and(|reply| reply["error"].is_null());
+        if !started {
+            return refused(Reason::DidNotStart);
+        }
+        let deadline = std::time::Instant::now() + restart::START_WAIT;
+        while !lock(&self.shared.index).hosts.contains_key(pane) {
+            if std::time::Instant::now() >= deadline || self.shared.stop.load(Ordering::Acquire) {
+                return refused(Reason::DidNotStart);
+            }
+            thread::sleep(RESTART_POLL);
+        }
+        Ok(Reply::Ok {
+            fresh: resume.is_none(),
+        }
+        .json())
     }
 }
 
@@ -1741,5 +1817,65 @@ mod tests {
             prepare(&record(&["omp", "--resume=/s/a.jsonl"])),
             Ok(String::new())
         );
+    }
+
+    /// A native tab's OMP before it writes a session: no label names it, so the
+    /// host's report cannot check it, and the live link to its host vouches for it
+    /// instead. Without that link, or once it ends, nothing does.
+    #[test]
+    fn an_unwritten_native_omp_is_its_hosts_while_the_link_to_that_host_lives() {
+        use std::os::unix::net::UnixStream;
+        let fake = Fake::new();
+        let backend: &dyn backend::Backend = &fake.core;
+        let record = json!({"address": TERMINAL, "state": "live", "labels": {"omp-native": "n1"},
+            "foreground": {"pid": 4241, "name": "bun", "argv": ["/usr/bin/bun",
+                "/h/.config/herdr-app/mods/omp-native/host.ts", "--state", "/s.json", "--", "/h/.bun/bin/omp"]}});
+        let claim = identity::pending_native(&record, PANE).unwrap();
+        let core = transcript::Core {
+            identity: claim.identity.clone(),
+            session_id: claim.session_id,
+            argv: claim.argv,
+            status: "idle".to_owned(),
+            session: "s".to_owned(),
+            run: Some(format!("{BOOT}+{}:1:2", "0".repeat(32))),
+            host_state: claim.host_state,
+            resolved: None,
+        };
+        lock(&fake.core.shared.index)
+            .waiting
+            .insert(PANE.to_owned(), core.clone());
+        assert_eq!(backend.instance_now(PANE).unwrap(), None);
+        let link = |of: &transcript::Core| {
+            let (client, host) = UnixStream::pair().unwrap();
+            let read = client.try_clone().unwrap();
+            let link =
+                tsp::Link::start(read, client, || {}, "tok", 0, tsp::Instance::of(of)).unwrap();
+            lock(&fake.core.shared.tsp).insert(PANE.to_owned(), Arc::new(link));
+            host
+        };
+        // A link to another host does not vouch for this one.
+        let mut other = core.clone();
+        other.identity.terminal_id = "t9".to_owned();
+        let _other = link(&other);
+        assert_eq!(backend.instance_now(PANE).unwrap(), None);
+        let host = link(&core);
+        assert_eq!(
+            backend.instance_now(PANE).unwrap(),
+            Some(claim.identity.clone())
+        );
+        // No endpoint names it yet: Chat takes the composer's route, never a held "unusable".
+        let state = json!({"op": "state", "node": "n", "session": "s", "boot": BOOT, "pane": PANE,
+            "instance": claim.identity, "id": "r1"});
+        let reply: Value =
+            serde_json::from_str(&backend.ingress(&state.to_string()).unwrap()).unwrap();
+        assert_eq!(reply["endpoint"], "absent", "{reply}");
+        drop(host);
+        let held = lock(&fake.core.shared.tsp).get(PANE).cloned().unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !held.dead() {
+            assert!(std::time::Instant::now() < deadline, "the link never ended");
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(backend.instance_now(PANE).unwrap(), None);
     }
 }

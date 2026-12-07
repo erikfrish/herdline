@@ -18,6 +18,13 @@ data class TranscriptIdentity(
     /** A hookless OMP Chat only reads: no composer, no send, no keys to its terminal. */
     val readOnlyProbe: Boolean get() = source == PROBE_SOURCE
 
+    /**
+     * An omp-native host standing in for its OMP before that OMP wrote a session (the core's
+     * `identity::pending_native`): no session file, no OMP pid. The core vouches for it only
+     * while its live link to that very host lasts.
+     */
+    val hostStandIn: Boolean get() = path.isEmpty() && pid == null && source.startsWith("herdline-core:")
+
     fun toJson(): JSONObject = JSONObject()
         .put("pane_id", paneId)
         .put("terminal_id", terminalId)

@@ -128,6 +128,40 @@ fn a_core_probe_without_the_mod_marker_has_no_native_panel_and_a_cut_one_errors(
 }
 
 #[test]
+fn a_native_restart_resumes_the_session_the_old_host_left_only_while_it_exists() {
+    use std::fs;
+    let home = tempfile::tempdir().unwrap();
+    let data = home.path().join(".config/herdr-app/data/omp-native");
+    fs::create_dir_all(&data).unwrap();
+    let run = || {
+        let out = std::process::Command::new("sh")
+            .args(["-c", &native_resume_command("ab12cd34")])
+            .env("HOME", home.path())
+            .output()
+            .unwrap();
+        parse_native_resume(&output(
+            out.status.code().map(|c| c as u32),
+            &String::from_utf8_lossy(&out.stdout),
+        ))
+        .unwrap()
+    };
+    // No host ever named a session: a new one.
+    assert_eq!(run(), None);
+    let session = home.path().join("s.jsonl");
+    fs::write(
+        data.join("ab12cd34.json.session"),
+        session.display().to_string(),
+    )
+    .unwrap();
+    // Named but deleted since: nothing to resume, never a path omp would refuse.
+    assert_eq!(run(), None);
+    fs::write(&session, "{}\n").unwrap();
+    assert_eq!(run(), Some(session.display().to_string()));
+    // A cut reply is an error, not "no session".
+    assert!(parse_native_resume(&output(Some(0), "RESUME /a.jsonl\n")).is_err());
+}
+
+#[test]
 fn every_supported_agent_has_a_label_and_is_probed_once() {
     let command = core_probe_command();
     for agent in Agent::ALL {

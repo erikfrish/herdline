@@ -1079,9 +1079,15 @@ impl Pump {
     /// session, as records and the document change.
     pub(super) fn index_hosts(&mut self) {
         self.docs.pair_hosts(&self.records);
-        lock(&self.shared.index)
-            .hosts
-            .clone_from(&self.docs.host_of);
+        let mut index = lock(&self.shared.index);
+        index.hosts.clone_from(&self.docs.host_of);
+        index.natives.clear();
+        index.natives.extend(
+            self.docs
+                .native_of
+                .iter()
+                .map(|(session, pane)| (pane.clone(), session.clone())),
+        );
     }
 
     fn replace_records(&mut self, terminals: &Value) {

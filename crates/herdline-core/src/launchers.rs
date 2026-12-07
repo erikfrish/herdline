@@ -145,6 +145,31 @@ pub fn parse_core_probe(output: &ssh::Output) -> Result<CoreHost> {
     Ok(host)
 }
 
+/// The session file the omp-native host of desktop session `id` last
+/// tracked: the host keeps it in `<app>/data/omp-native/<id>.json.session`,
+/// which outlives the host, as the desktop mod's `startHost` reads it. Said
+/// only while that session file is still there. `id` must be a checked
+/// desktop id (lowercase letters, digits, `-`, `_`): it is pasted as is.
+pub fn native_resume_command(id: &str) -> String {
+    format!(
+        r#"f="$HOME/.config/herdr-app/data/omp-native/{id}.json.session"; [ -f "$f" ] && s=$(head -c 4096 "$f") && [ -f "$s" ] && printf 'RESUME %s\n' "$s"; printf 'END\n'"#
+    )
+}
+
+/// Reads [`native_resume_command`]'s output: the absolute `.jsonl` it
+/// named, `None` where there is none to resume; a cut output is an error.
+pub fn parse_native_resume(output: &ssh::Output) -> Result<Option<String>> {
+    let text = String::from_utf8_lossy(&output.tail);
+    if output.exit_status != Some(0) || !text.lines().any(|line| line == "END") {
+        return Err(crate::Error::BadReply);
+    }
+    Ok(text
+        .lines()
+        .find_map(|line| line.strip_prefix("RESUME "))
+        .filter(|path| path.starts_with('/') && path.ends_with(".jsonl"))
+        .map(str::to_owned))
+}
+
 /// One probe must finish promptly and yields one short line per kind.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
 const OUTPUT_LIMIT: usize = 4096;

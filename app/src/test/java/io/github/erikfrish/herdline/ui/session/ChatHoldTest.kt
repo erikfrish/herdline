@@ -2,6 +2,7 @@ package io.github.erikfrish.herdline.ui.session
 
 import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.core.Pane
+import io.github.erikfrish.herdline.core.ReasonCode
 import io.github.erikfrish.herdline.core.ShellView
 import io.github.erikfrish.herdline.core.Tab
 import io.github.erikfrish.herdline.core.Workspace
@@ -42,5 +43,11 @@ class ChatHoldTest {
         assertFalse(chatHeld("p40", "p5", view, chatWanted = false))
         // Never held without having been read in Chat first.
         assertFalse(chatHeld(null, "p40", view, chatWanted = false))
+    }
+
+    @Test fun anEndedNativeOmpLeavesChatForItsRestartCard() {
+        // Device 0.6.200: the native omp's host was ended; Chat held its pane as an empty "Message …" box.
+        val ended = view.copy(panes = view.panes.map { if (it.id == "p40") it.copy(unsupported = ReasonCode.NATIVE_ENDED) else it })
+        assertFalse(chatHeld("p40", "p40", ended, chatWanted = false))
     }
 }

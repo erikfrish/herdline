@@ -20,17 +20,22 @@ fn a_pane_says_whether_its_program_runs_waits_or_ended() {
     let running = json!({"state": "live", "pid": 970});
     let waiting = json!({"state": "live", "pid": null, "reason": "stopped_by_restart"});
     let ended = json!({"state": "finished", "pid": 970, "reason": "stopped_by_restart"});
-    assert_eq!(unsupported("terminal", Some(&running)), None);
+    assert_eq!(unsupported("terminal", false, Some(&running)), None);
     assert_eq!(
-        unsupported("terminal", Some(&waiting)),
+        unsupported("terminal", false, Some(&waiting)),
         Some("terminal_starting")
     );
     assert_eq!(
-        unsupported("terminal", Some(&ended)),
+        unsupported("terminal", false, Some(&ended)),
         Some("terminal_finished")
     );
-    assert_eq!(unsupported("terminal", None), Some("terminal_lost"));
-    assert_eq!(unsupported("mod", Some(&running)), Some("mod_panel"));
+    assert_eq!(unsupported("terminal", false, None), Some("terminal_lost"));
+    assert_eq!(unsupported("mod", false, Some(&running)), Some("mod_panel"));
+    assert_eq!(unsupported("mod", false, None), Some("mod_panel"));
+    // An omp-native block reads through its host; with none left it says its OMP ended,
+    // never a desktop-only panel the phone has no use for.
+    assert_eq!(unsupported("mod", true, Some(&running)), Some("mod_panel"));
+    assert_eq!(unsupported("mod", true, None), Some(NATIVE_ENDED));
 }
 
 #[test]

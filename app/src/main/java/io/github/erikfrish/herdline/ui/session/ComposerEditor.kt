@@ -560,7 +560,7 @@ internal fun Editor(
             remoteDraftConfirmed = remoteDraftConfirmed(check),
             // Chat shows a confirmed message as its own bubble: no notice repeats it.
             sentShown = sentNoticeShown(draft.sent, value.text, noticeLive) && !(reading && draft.sent?.state == SentState.Confirmed),
-            olderHook = !controller.restartGaveUp && olderHookOffer(reading, draft.agent, probe, view?.agentIn(key.pane)?.status, steerRoute),
+            olderHook = !controller.restartGaveUp && olderHookOffer(reading, draft.agent, probe, view?.agentIn(key.pane)?.status, steerRoute, draft.instance?.hostStandIn == true),
             restart = controller.restart,
         ),
     )

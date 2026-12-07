@@ -728,6 +728,20 @@ fun SessionScreen(
             } else hintRestart = HintRestart.Refused(restartReason(done.exceptionOrNull()))
         }
     }
+    // An omp-native tab whose omp ended: its card's Restart has the core start its host again on the same
+    // session. The pane being restarted, and the last refusal with its pane; the view turns it live again.
+    var nativeRestarting by remember(connection) { mutableStateOf<String?>(null) }
+    var nativeRestartError by remember(connection) { mutableStateOf<Pair<String, String>?>(null) }
+    fun restartNative(pane: String) {
+        if (nativeRestarting != null) return
+        nativeRestarting = pane
+        nativeRestartError = null
+        scope.launch {
+            val done = connection.restartAgent(pane)
+            nativeRestarting = null
+            if (done.isFailure) nativeRestartError = pane to restartReason(done.exceptionOrNull())
+        }
+    }
     // Restart with Chat for a hookless OMP whose session is proved: from its read-only footer, or from the
     // Terminal hint of one proved on a session not written yet. The core's restart, after a confirm; once it
     // came back the pane is identified afresh, so Chat follows the new process with its hook.
@@ -1578,6 +1592,9 @@ fun SessionScreen(
                         // A fade only (graphicsLayer alpha): no size, focus or scroll change, and with
                         // animator scale 0 Compose's motion scale makes both ends instant. The first Chat of a
                         // screen appears at once: fading it in would show the terminal beneath on the way in.
+                        // Chat's height while it is on screen: covering the terminal, it keeps it (heldHeight).
+                        val chatPx = remember { intArrayOf(0) }
+                        val chatBg = io.github.erikfrish.herdline.ui.chat.chatColors(accent).bg
                         var chatSeen by remember(connection) { mutableStateOf(false) }
                         if (chatSurface != null) SideEffect { chatSeen = true }
                         androidx.compose.animation.AnimatedVisibility(
@@ -1589,7 +1606,13 @@ fun SessionScreen(
                             // Covering the terminal it is already a picture of the old view, as while it fades out.
                             val inert = leaving || chatSurface == null
                             val shown = shownChatPane
+                            val held = chatPx[0].takeIf { chatSurface == null && it > 0 }
                             if (shown != null) chatState.SaveableStateProvider(shown) {
+                              Box(
+                                  Modifier.fillMaxSize()
+                                      .onSizeChanged { if (chatSurface != null) chatPx[0] = it.height }
+                                      .then(if (held != null) Modifier.background(chatBg) else Modifier),
+                              ) {
                                 ChatView(
                                     connection,
                                     shown,
@@ -1598,7 +1621,7 @@ fun SessionScreen(
                                     // While it fades out it is a picture of the old view: TalkBack reaches
                                     // Terminal beneath at once, but a tap in the 100 ms fade-out is dropped
                                     // here and never reaches Terminal (a logged limit, review M2a SHOULD 1).
-                                    modifier = if (inert) {
+                                    modifier = Modifier.heldHeight(held).then(if (inert) {
                                         Modifier.clearAndSetSemantics {}.pointerInput(Unit) {
                                             awaitPointerEventScope {
                                                 while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
@@ -1606,7 +1629,7 @@ fun SessionScreen(
                                         }
                                     } else {
                                         Modifier
-                                    },
+                                    }),
                                     // The tab's readable title (Titles.kt), never a pane ID.
                                     tabTitle = tab?.let { t -> displayView?.tabTitle(t.id) },
                                     dense = typingShort,
@@ -1619,6 +1642,7 @@ fun SessionScreen(
                                     } else Modifier,
                                     onShown = { chatDrawn = true },
                                 )
+                              }
                             }
                         }
                         if (state is Connection.State.Connecting && !outage.strip) {
@@ -1664,6 +1688,9 @@ fun SessionScreen(
                                         }
                                     }
                                 },
+                                restart = record?.takeIf { reason == ReasonCode.NATIVE_ENDED }?.let { pane -> { restartNative(pane.id) } },
+                                restarting = nativeRestarting == record?.id,
+                                restartError = nativeRestartError?.takeIf { it.first == record?.id }?.second,
                             )
                         }
                         // The node behind a rejected sign-in, so its password can be asked again.
@@ -2004,8 +2031,9 @@ fun SessionScreen(
 }
 
 /**
- * I4: a pane whose terminal ended or was lost closes in one tap, its tab with it when it is the only one:
- * nothing runs there, so nothing can be lost. Every other reason (a desktop-only panel, one still
- * starting) keeps the confirmation.
+ * I4: a pane whose terminal ended or was lost, or an omp-native tab whose omp ended, closes in one tap,
+ * its tab with it when it is the only one: nothing runs there, so nothing can be lost. Every other reason
+ * (a desktop-only panel, one still starting) keeps the confirmation.
  */
-internal fun closesAtOnce(reason: String): Boolean = reason == ReasonCode.TERMINAL_FINISHED || reason == ReasonCode.TERMINAL_LOST
+internal fun closesAtOnce(reason: String): Boolean =
+    reason == ReasonCode.TERMINAL_FINISHED || reason == ReasonCode.TERMINAL_LOST || reason == ReasonCode.NATIVE_ENDED

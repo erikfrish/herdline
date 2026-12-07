@@ -23,6 +23,9 @@ object ReasonCode {
     /** A desktop JS mod panel: herdr-app draws it, the phone cannot. */
     const val MOD_PANEL = "mod_panel"
 
+    /** herdr-core: an omp-native tab whose omp no longer runs (it exited, or its host was ended); Restart starts it again. */
+    const val NATIVE_ENDED = "native_ended"
+
     /** The pane's terminal is gone on the core. */
     const val TERMINAL_LOST = "terminal_lost"
 

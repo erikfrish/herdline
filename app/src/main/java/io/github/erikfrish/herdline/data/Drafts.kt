@@ -162,7 +162,10 @@ data class Draft(
      * next is bound to the agent the user saw. A written one can renew its
      * link only for the same proved instance; it never gains one it lacked,
      * except one written while the pane named no session ([awaitsSession]),
-     * which takes the first session the same run and program name.
+     * which takes the first session the same run and program name, and one
+     * written to an omp-native host standing in for its OMP before that OMP
+     * wrote a session ([TranscriptIdentity.hostStandIn]), which takes the first
+     * session that very host terminal names.
      */
     fun followed(current: String?, currentAgent: String?, now: InstanceRead): Draft? {
         if (current == null) return null
@@ -171,6 +174,14 @@ data class Draft(
                 if (instance != null || unsettled || boot != current || !agent.equals(currentAgent, ignoreCase = true)) return copy(awaitsSession = false)
                 val first = (now as? InstanceRead.Read)?.identity ?: return null
                 return copy(instance = first, awaitsSession = false)
+            }
+            val standIn = instance
+            if (standIn != null && standIn.hostStandIn) {
+                if (unsettled || boot != current || !agent.equals(currentAgent, ignoreCase = true)) return null
+                val first = (now as? InstanceRead.Read)?.identity
+                    ?.takeIf { !it.hostStandIn && it.terminalId == standIn.terminalId && it.paneId == standIn.paneId }
+                    ?: return null
+                return copy(instance = first)
             }
             return if (canCheckReconnect(current) && agent.equals(currentAgent, ignoreCase = true) &&
                 now is InstanceRead.Read && now.identity == instance

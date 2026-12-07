@@ -70,10 +70,11 @@ internal sealed interface RestartPhase {
  * restart loads it), idle, or working where the pane gives no Steer either ([steerRoute] false),
  * so the line, not a pane-size offer, says why nothing goes (the layout drops the action while it
  * works: a restart would end the turn); or one whose hook stayed on the session OMP rolled out
- * of (hooks before that fix never followed it).
+ * of (hooks before that fix never followed it). Never for an omp-native host standing in for an
+ * OMP that has no session yet ([hostStandIn]): the host takes its prompts, no endpoint needed.
  */
-internal fun olderHookOffer(reading: Boolean, agent: String?, probe: IngressProbe?, status: AgentStatus?, steerRoute: Boolean): Boolean =
-    reading && (agent.equals("omp", ignoreCase = true) || agent.equals("pi", ignoreCase = true)) && when (probe) {
+internal fun olderHookOffer(reading: Boolean, agent: String?, probe: IngressProbe?, status: AgentStatus?, steerRoute: Boolean, hostStandIn: Boolean = false): Boolean =
+    reading && !hostStandIn && (agent.equals("omp", ignoreCase = true) || agent.equals("pi", ignoreCase = true)) && when (probe) {
         is IngressProbe.Unsupported, IngressProbe.Absent ->
             status == AgentStatus.Idle || status == AgentStatus.Done || status == AgentStatus.Working && !steerRoute
         is IngressProbe.Unusable -> probe.reason == SESSION_MOVED

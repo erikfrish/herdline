@@ -5,6 +5,7 @@
     <string name="hc_reason_core_managed">herdr-core is installed and updated on the host by you; Herdline never does it.</string>
     <string name="hc_reason_identity_unknown">herdr-core does not know which agent session runs in this pane, so Chat cannot read or send to it. Terminal still works.</string>
     <string name="hc_reason_mod_panel">This pane is drawn for the desktop app. Only the desktop can show it; it has no terminal for the phone.</string>
+    <string name="hc_reason_native_ended">omp is no longer running in this tab. Restart starts it again on the same session, with its history.</string>
     <string name="hc_reason_terminal_lost">This pane’s terminal is gone on the host, so there is nothing to type into. Close the pane.</string>
     <string name="hc_reason_terminal_finished">The program in this pane has ended, so there is nothing to type into. Close the pane, or open a new tab.</string>
     <string name="hc_reason_terminal_starting">herdr-core has not started this pane’s program yet. Typing turns on once it runs.</string>
@@ -30,6 +31,9 @@
 
     <!-- herdr-core panes with no terminal. -->
     <string name="hc_mod_panel_title">Desktop-only pane</string>
+    <string name="hc_native_ended_title">omp ended</string>
+    <string name="hc_native_restart">Restart</string>
+    <string name="hc_native_restarting">Restarting…</string>
     <string name="hc_terminal_lost_title">Terminal lost</string>
     <string name="hc_terminal_finished_title">Terminal ended</string>
     <string name="hc_terminal_starting_title">Waiting for the terminal</string>

@@ -37,10 +37,12 @@ internal fun chatOpens(view: ShellView?, pane: String, boundBoot: String?): Bool
  * reading it in Chat ([held]) and the pane is still there. Its agent stopped answering (suspended, a shell
  * in the foreground between runs, a restart): Chat says so on the same tab, and never falls back to the
  * desktop's pane, which can be another tab's. Only an explicit Terminal, another pane read or the pane
- * closing ends it.
+ * closing ends it. An omp-native tab whose omp ended is not held: nothing will answer there until it is
+ * restarted, and its card says so and offers the Restart.
  */
 internal fun chatHeld(held: String?, reading: String?, view: ShellView?, chatWanted: Boolean): Boolean =
-    !chatWanted && held != null && held == reading && view?.panes?.any { it.id == held } == true
+    !chatWanted && held != null && held == reading &&
+        view?.panes?.any { it.id == held && it.unsupported != ReasonCode.NATIVE_ENDED } == true
 
 /**
  * The pane Chat holds on from now on: the one read while Chat is on screen, kept while it stays the pane
