@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10250,
-    "versionName": "0.6.196",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.196/herdline-0.6.196.apk",
-    "sha256": "a4cabdb5198ab22f6de71b195155398c822a85f78325cba2bddbe4d6a27adf42",
-    "size": 31273838,
+    "versionCode": 10251,
+    "versionName": "0.6.197",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.197/herdline-0.6.197.apk",
+    "sha256": "8456418d33e9ec947f2bf2a8f7d1553a78ebd77d0274b86a3ffef7e71ab137b3",
+    "size": 31287786,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Restart OMP for Chat now installs the current hook first and resumes the same session with it, on classic Herdr too; it can no longer loop.\n- Terminal: capitals and shifted symbols from hardware keyboards are no longer dropped.\n- Fixed a crash when switching away from a focused terminal.\n- The config.toml notice shows even when Herdline edits it on start-up; the \"lines to add\" notice goes away once you add them.\n- Classic Herdr: tabs you named keep their name; a draft typed before Herdr knew the session no longer stays held.",
-      "zh": "- 为 Chat 重启 OMP 现在会先安装当前钩子,并带着它恢复同一会话,经典 Herdr 也是如此;不会再陷入循环。\n- 终端:硬件键盘输入的大写字母和需要 Shift 的符号不再丢失。\n- 修复了从聚焦的终端切走时的崩溃。\n- Herdline 在启动时修改 config.toml 也会提示;添加所需行后,\"需要添加的行\"提示会消失。\n- 经典 Herdr:你命名的标签页保留名称;在 Herdr 识别会话前输入的草稿不再被挂起。"
+      "en": "- Terminal follows rotation and the keyboard on classic Herdr even after a desktop client used the pane.\n- Landscape with the keyboard down no longer clips the top row.\n- Restart OMP keeps the environment the agent was started with (e.g. `FOO=1 omp`), and says plainly when the agent exits after a restart.",
+      "zh": "- 经典 Herdr:即使桌面客户端用过该窗格,终端也会随旋转和键盘调整尺寸。\n- 横屏收起键盘时不再裁掉顶行。\n- 重启 OMP 会保留代理启动时的环境变量(如 `FOO=1 omp`),重启后代理退出时会明确提示。"
     }
   }
 }
