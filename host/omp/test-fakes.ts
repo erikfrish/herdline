@@ -130,6 +130,11 @@ export function fakeOmp(options: { hooks?: boolean; control?: boolean; ask?: boo
 	const ctx: { [key: string]: unknown } = {
 		sessionManager,
 		isIdle: () => omp.idle,
+		// OMP's own abort is older than the endpoint's hooks: every OMP has it.
+		abort: () => {
+			log.push("abort");
+			omp.idle = true;
+		},
 	};
 	// OMP's UI: the handler context sees it through a proxy of the one object the tools use.
 	ctx.hasUI = true;
@@ -156,10 +161,6 @@ export function fakeOmp(options: { hooks?: boolean; control?: boolean; ask?: boo
 			return queue.steering.length < before;
 		};
 		ui.getOpenDialogs = () => omp.dialogs;
-		ctx.abort = () => {
-			log.push("abort");
-			omp.idle = true;
-		};
 		ui.submitDialog = (dialogId: string, answer: unknown) => {
 			omp.submits.push({ dialogId, answer });
 			return dialogId === "d1" ? "submitted" : "not_open";

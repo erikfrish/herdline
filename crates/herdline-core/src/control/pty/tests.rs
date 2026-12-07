@@ -367,3 +367,70 @@ fn an_off_surface_stop_presses_esc_in_that_pane_and_an_error_sends_nothing() {
         assert_eq!(press_outcome(unknown), Press::Unknown);
     }
 }
+
+// OMP 19.4.2 at work in a herdr-core terminal, 200 columns, as the core reads
+// its live screen (`terminal.read`): its pinned band, the hint at the right.
+const OMP_19_4_WORKING: &str = "\
+ hello real
+
+
+ ⎋ Working…
+ ⠇ 9s > ⬢ QA mock (synthetic, not a model) > 📁 …me/erikfrish/.cache/herdline-hc-p1/work ▶─────5%──────────────────────────────────────────────────────────────────────────────────┃───────────────200K─
+╰─                                                                                                                                                                          ⇧⇥ to change thinking effort
+";
+
+// A herdr-core Stop decides on the terminal's own live screen: the phone's
+// frame of that pane, cut to the phone's width and scrolled back, hides the
+// box but does not make Esc unsafe there.
+#[test]
+fn a_core_stop_decides_on_the_live_screen_not_the_phones_cut_or_scrolled_frame() {
+    use crate::composer::Surface;
+    use crate::composer::tests::{frame, registry, scroll};
+    let working = registry(Some("omp"), W);
+    let cut = frame("w1:p1", " hello real\n\n ⎋ Working…\n");
+    let back = scroll(true, 40);
+    let phone = Surface {
+        frame: Some(&cut),
+        scroll: Some(&back),
+        ..Surface::default()
+    };
+    // The phone's view alone refuses, as it should for a key sent through it.
+    assert_eq!(
+        admit(&working, &phone, "boot-1", "w1:p1", Agent::Omp, None),
+        Err(Refusal::Scrolled)
+    );
+    let live = rows(OMP_19_4_WORKING);
+    assert_eq!(
+        admit_live(&working, &phone, "boot-1", "w1:p1", Agent::Omp, &live),
+        Ok(Key::Esc)
+    );
+    // The live screen still guards the key: a draft, another run, a popup.
+    assert_eq!(
+        admit_live(
+            &working,
+            &phone,
+            "boot-1",
+            "w1:p1",
+            Agent::Omp,
+            &rows(OMP_DRAFT)
+        ),
+        Err(Refusal::ScreenNotStoppable)
+    );
+    assert_eq!(
+        admit_live(&working, &phone, "boot-2", "w1:p1", Agent::Omp, &live),
+        Err(Refusal::BootChanged)
+    );
+    let popup = Surface {
+        popup_open: true,
+        ..Surface::default()
+    };
+    assert_eq!(
+        admit_live(&working, &popup, "boot-1", "w1:p1", Agent::Omp, &live),
+        Err(Refusal::PopupOpen)
+    );
+    let idle = registry(Some("omp"), Some(AgentStatus::Idle));
+    assert_eq!(
+        admit_live(&idle, &phone, "boot-1", "w1:p1", Agent::Omp, &live),
+        Err(Refusal::NotWorking)
+    );
+}

@@ -136,6 +136,76 @@ fn the_omp_native_host_names_the_omp_it_runs() {
     }
 }
 
+/// The foreground of a terminal the omp-native mod's view switch started, as
+/// herdr-core reported it on a real host (paths anonymised).
+fn switched(resumed: &str) -> Value {
+    json!({"pid": 4241, "name": "sh", "cwd": "/tmp", "argv": [
+        "sh", "-c", "\"$@\"; exec \"${SHELL:-sh}\" -i", "sh",
+        "env", "HOME=/home/u", "/home/u/.bun/bin/omp", "--resume", resumed,
+    ]})
+}
+
+#[test]
+fn the_view_switch_shell_names_the_omp_it_runs() {
+    // The switch's shell forks omp and is the foreground; omp has since moved on from old.jsonl to a.jsonl.
+    let a = "/home/u/.omp/agent/sessions/x/a.jsonl";
+    let mut host = record(switched("/home/u/.omp/agent/sessions/x/old.jsonl"));
+    assert_eq!(of(&host, "p1"), Err(Unknown::OtherProcess));
+    host["labels"]["herdline.parent"] = json!("4241");
+    let identity = of(&host, "p1").unwrap();
+    assert_eq!((identity.pid, identity.path.as_str()), (Some(4242), a));
+    let claimed = claim(&host, "p1").unwrap();
+    assert_eq!(
+        claimed.argv,
+        [
+            "/home/u/.bun/bin/omp",
+            "--resume",
+            "/home/u/.omp/agent/sessions/x/old.jsonl"
+        ]
+    );
+    assert_eq!(claimed.host_state, None);
+    // Without the parent label, resuming exactly the labelled file proves it too.
+    assert_eq!(of(&record(switched(a)), "p1").unwrap().pid, Some(4242));
+    // Any other shell line, `$0`, or program after `env` proves nothing.
+    for argv in [
+        json!(["sh", "-c", "omp; exec zsh", "sh", "omp", "--resume", a]),
+        json!([
+            "sh",
+            "-c",
+            "\"$@\"; exec \"${SHELL:-sh}\" -i",
+            "x",
+            "omp",
+            "--resume",
+            a
+        ]),
+        json!([
+            "sh",
+            "-c",
+            "\"$@\"; exec \"${SHELL:-sh}\" -i",
+            "sh",
+            "env",
+            "-i",
+            "omp",
+            "--resume",
+            a
+        ]),
+        json!([
+            "sh",
+            "-c",
+            "\"$@\"; exec \"${SHELL:-sh}\" -i",
+            "sh",
+            "env",
+            "A=1",
+            "bash",
+            a
+        ]),
+    ] {
+        let mut other = record(json!({"pid": 4241, "argv": argv}));
+        other["labels"]["herdline.parent"] = json!("4241");
+        assert_eq!(of(&other, "p1"), Err(Unknown::OtherProcess), "{other}");
+    }
+}
+
 #[test]
 fn a_finished_terminal_names_no_instance() {
     let mut value = record(json!({"pid": 4242}));

@@ -395,6 +395,8 @@ mod tests {
             argv: vec!["omp".into()],
             shell: 10,
             pid: 20,
+            running: vec!["omp".into()],
+            env: Vec::new(),
         };
         for foreground in [&[][..], &[(10, &["-bash"][..])]] {
             let report = parse_report(&report(foreground)).unwrap();

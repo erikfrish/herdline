@@ -708,7 +708,8 @@ fun SessionScreen(
         installAsked = true
     }
     // The hint's Restart session: the core quits and resumes the pane's agent; a refusal keeps the by-hand steps
-    // under its reason. Like the setup state, it lives with the hint.
+    // under its reason. Like the setup state, it lives with the hint. A restart that came back is another process:
+    // the pane is identified afresh at once, as a tap on Detached does, so Chat follows it.
     var hintRestart by remember(connection, setupPane) { mutableStateOf<HintRestart>(HintRestart.Idle) }
     fun restartForChat() {
         val pane = setupPane ?: return
@@ -716,7 +717,10 @@ fun SessionScreen(
         hintRestart = HintRestart.Running
         scope.launch {
             val done = connection.restartAgent(pane)
-            if (done.isSuccess) banners.chatHint = null else hintRestart = HintRestart.Refused(restartReason(done.exceptionOrNull()))
+            if (done.isSuccess) {
+                banners.chatHint = null
+                chatMemory.of(pane).identify(connection::transcript, pane)
+            } else hintRestart = HintRestart.Refused(restartReason(done.exceptionOrNull()))
         }
     }
     // An integration the user installed earlier is kept current on its own, once per connection: an OMP started

@@ -1112,6 +1112,18 @@ fn current_instance(
     parse_instance(output.exit_status, &output.tail)
 }
 
+/// The facts [`omp_probe`] collects for the hookless OMP in core terminal
+/// `probe.terminal`, shown in `pane`, for the caller to judge; nothing of a
+/// session file is read. Blocks on the host for one short command.
+pub(crate) fn probe_facts(exec: &Exec, probe: &Probe, pane: &str) -> Result<Value> {
+    let output = exec.run(
+        sh(&report_script(BackendSource::Probe(probe), pane)),
+        TIMEOUT,
+        HEADER_ROOM,
+    )?;
+    Ok(parse_reply(output.exit_status, &output.tail)?.pane)
+}
+
 /// The pane report [`instance`] runs, for a caller that appends its own
 /// steps after it in the same command; they run only once the pane is read.
 pub(crate) fn instance_script(session: &str, pane: &str) -> String {
@@ -1238,15 +1250,16 @@ printf '@@pane\n'
         // The terminal as the core in that very session reports it now; the
         // checker prints Herdr-shaped reports from that live record only
         // while it makes exactly this claim, and otherwise stops the command
-        // before it reads anything.
+        // before it reads anything. The checker is carried once, unquoted in
+        // a heredoc, however often the report runs (an image read reports
+        // twice): one exec argument holds at most 128 KiB.
         BackendSource::Core(core) => {
             let identity = &core.identity;
             let address = shell_quote(&identity.terminal_id);
             let report = format!(
                 r#"record=$(python3 -c {get} {session} {address}{run} </dev/null) || exit {EXIT_NO_PANE}
-printf '%s' "$record" | python3 -c {checker} {pane} {address} {agent} {path} {id} {pid} {start}{resolved} || exit {EXIT_NO_PANE}
+printf '%s' "$record" | python3 -c "$hl_check" {pane} {address} {agent} {path} {id} {pid} {start}{resolved} || exit {EXIT_NO_PANE}
 "#,
-                checker = shell_quote(CORE_REPORT),
                 resolved = core.resolved.as_ref().map_or_else(String::new, |resolved| {
                     format!(
                         " {}",
@@ -1272,6 +1285,10 @@ printf '%s' "$record" | python3 -c {checker} {pane} {address} {agent} {path} {id
             );
             let script = format!(
                 r#"exec 2>/dev/null
+hl_check=$(cat <<'HERDLINE_CHECK'
+{CORE_REPORT}
+HERDLINE_CHECK
+)
 printf '@@pane\n'
 {report}"#
             );

@@ -53,13 +53,14 @@ fn a_full_sidecar_is_an_endpoint_with_its_caps_and_ops() {
 }
 
 #[test]
-fn a_sidecar_of_an_omp_without_hooks_is_partial_with_the_missing_ones_named() {
+fn a_sidecar_of_an_omp_without_hooks_is_partial_with_the_missing_ones_named_and_still_stops() {
     let Discovery::Partial(endpoint, missing) = found("sidecar-basic") else {
         panic!("not partial")
     };
     assert_eq!(missing, strings(&fixture("sidecar-basic")["unsupported"]));
     assert!(endpoint.caps.iter().any(|cap| cap == "send_basic"));
-    assert!(endpoint.ops.is_empty());
+    // Its own abort needs none of the missing hooks: a Stop goes there, not to a key.
+    assert_eq!(endpoint.ops, ["abort"]);
 }
 
 #[test]

@@ -806,25 +806,23 @@ impl Core {
         }
         let terminal = request.instance.terminal_id.clone();
         let fence = Some((pane.to_owned(), terminal.clone()));
-        // Off the drawn surface, the core's own read of its screen decides.
-        let screen = if self.with_surface(|_, surface| pty::on_surface(surface, pane)) {
-            None
-        } else {
-            let read = self.ask(
-                "terminal.read",
-                json!({"terminal": terminal, "lines": 0}),
-                fence.clone(),
-                READ_WAIT,
-            );
-            match read {
-                Ok(Some(reply)) => match reply["result"]["text"].as_str() {
-                    Some(text) => Some(text.lines().map(str::to_owned).collect::<Vec<_>>()),
-                    None => return refused(pty::Refusal::ScreenUnread),
-                },
-                _ => return refused(pty::Refusal::ScreenUnread),
-            }
+        // The core's own read of the terminal's live screen decides, on the
+        // surface too: the phone's frame of the pane may be cut to its width
+        // or scrolled back, and the key goes to the terminal, not that view.
+        let read = self.ask(
+            "terminal.read",
+            json!({"terminal": terminal, "lines": 0}),
+            fence.clone(),
+            READ_WAIT,
+        );
+        let screen: Vec<String> = match read {
+            Ok(Some(reply)) => match reply["result"]["text"].as_str() {
+                Some(text) => text.lines().map(str::to_owned).collect(),
+                None => return refused(pty::Refusal::ScreenUnread),
+            },
+            _ => return refused(pty::Refusal::ScreenUnread),
         };
-        if screen.is_some() && self.check_instance(pane, &request.instance).is_err() {
+        if self.check_instance(pane, &request.instance).is_err() {
             return refused(pty::Refusal::AgentChanged);
         }
         let target = request.target();
@@ -834,13 +832,13 @@ impl Core {
             return refused(pty::Refusal::Unsettled);
         }
         let decided = self.with_surface(|registry, surface| {
-            pty::admit(
+            pty::admit_live(
                 registry,
                 surface,
                 &request.boot,
                 pane,
                 request.instance.agent,
-                screen.as_deref(),
+                &screen,
             )
         });
         let key = match decided {
@@ -1344,9 +1342,10 @@ impl Core {
     /// on the host first, then its quit command (`/exit`, `/quit`), then its
     /// original command line typed into the shell it was started from,
     /// loading that hook and resuming the session file open now.
-    /// That file is the hook's claim, else the one the command line names,
-    /// else Herdr's own `omp.session` label, else (alone in its folder) the
-    /// newest session file whose header names that folder.
+    /// That file is the hook's claim, else the one this process's own labels
+    /// name, else the one the probe proves it is on, else the one the command
+    /// line names; never a guess from its folder, which may be another
+    /// agent's session.
     /// Preconditions: see [`restart::plan`]. Blocks up to about 60 s.
     fn restart(&self, pane: &str) -> Result<String> {
         use restart::{Reason, Reply};
@@ -1382,25 +1381,10 @@ impl Core {
             pane,
             terminal: &terminal,
             claim: claim.as_ref(),
-            records: &records,
             record,
         };
         let rows = self.shared.out.pane_rows(pane);
         Ok(restart::drive(&steps, &plan, rows.as_deref()))
-    }
-
-    /// The session file a bare `agent` in `record`'s folder has open, as the
-    /// newest file whose header names that folder; only when no other
-    /// terminal runs that agent there, since two cannot be told apart.
-    fn newest_session(&self, records: &[Value], record: &Value, agent: Agent) -> Option<String> {
-        let cwd = record["foreground"]["cwd"].as_str()?;
-        if restart::running_in(records, agent, cwd) != 1 {
-            return None;
-        }
-        let script = restart::session_script(agent, cwd)?;
-        let exec = lock(&self.shared.exec).clone()?;
-        let output = exec.run(sh(&script), READ_WAIT, 4096).ok()?;
-        restart::session_file(std::str::from_utf8(&output.tail).ok()?)
     }
 }
 
@@ -1411,8 +1395,53 @@ struct Restart<'a> {
     pane: &'a str,
     terminal: &'a str,
     claim: Option<&'a transcript::Core>,
-    records: &'a [Value],
+    /// The terminal's core record, read for this restart.
     record: &'a Value,
+}
+
+impl Restart<'_> {
+    /// The session file the labels of this very process name ([`identity::claim`]:
+    /// the labelled pid is the foreground, or its wrapper names that file),
+    /// once the host confines it and finds its header naming that session,
+    /// or finds it not written yet (a restart then starts a new session). A
+    /// claim the host refutes, or cannot check, names none.
+    fn labelled(&self, agent: Agent) -> Option<String> {
+        let claim = identity::claim(self.record, self.pane)
+            .ok()
+            .filter(|claim| claim.identity.agent == agent)?;
+        let exec = self.core.exec().ok()?;
+        let checked = exec
+            .run(
+                identity::verify_command(&claim),
+                identity::VERIFY_TIMEOUT,
+                identity::VERIFY_LIMIT,
+            )
+            .inspect_err(|error| tracing::warn!(%error, "restart: labels not checked"))
+            .ok()?;
+        matches!(
+            identity::verdict(checked.exit_status),
+            identity::Verdict::Confirmed | identity::Verdict::Pending
+        )
+        .then_some(claim.identity.path)
+    }
+
+    /// The session file the probe proves this hookless OMP is on
+    /// ([`transcript::omp_probe::own_session`]); `None` for another agent,
+    /// or where the host cannot be asked or proves none.
+    fn probed(&self, agent: Agent) -> Option<String> {
+        if agent != Agent::Omp {
+            return None;
+        }
+        let exec = self.core.exec().ok()?;
+        let probe = transcript::Probe {
+            terminal: self.terminal.to_owned(),
+            session: self.core.shared.session.clone(),
+        };
+        let facts = transcript::probe_facts(&exec, &probe, self.pane)
+            .inspect_err(|error| tracing::warn!(%error, "restart: probe not read"))
+            .ok()?;
+        transcript::omp_probe::own_session(&facts, self.pane, self.terminal)
+    }
 }
 
 impl restart::Steps for Restart<'_> {
@@ -1420,20 +1449,27 @@ impl restart::Steps for Restart<'_> {
         self.core.exec().ok()
     }
 
-    /// The session file open now: the hook's claim, else the one the command
-    /// line names, else Herdr's own `omp.session` label, else (alone in its
-    /// folder) the newest session file whose header names that folder.
+    /// The session file THIS process has open: the hook's confirmed claim;
+    /// else the one its own labels name ([`Restart::labelled`]); else the
+    /// one the probe proves from the process itself (its lease, or its fresh
+    /// session's breadcrumb); else the one its command line names. A file not
+    /// written yet is not resumed: the agent starts a new session, and the
+    /// reply says so. Nothing else: the newest file in its folder may be
+    /// another live agent's, which a restart would fork.
     fn prepare(&self, plan: &restart::Plan) -> std::result::Result<String, restart::Reason> {
-        match self.claim {
-            Some(core) => Ok(core.identity.path.clone()),
-            None if restart::names_session(plan.agent, &plan.argv) => Ok(String::new()),
-            None => restart::labelled_session(self.record, plan.agent)
-                .or_else(|| {
-                    self.core
-                        .newest_session(self.records, self.record, plan.agent)
-                })
-                .ok_or(restart::Reason::SessionUnknown),
+        if let Some(core) = self.claim {
+            return Ok(core.identity.path.clone());
         }
+        if let Some(file) = self
+            .labelled(plan.agent)
+            .or_else(|| self.probed(plan.agent))
+        {
+            return Ok(file);
+        }
+        if restart::names_session(plan.agent, &plan.argv) {
+            return Ok(String::new());
+        }
+        Err(restart::Reason::SessionUnknown)
     }
 
     fn type_line(&self, line: &str, again: bool) -> bool {

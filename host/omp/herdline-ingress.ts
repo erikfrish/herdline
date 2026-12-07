@@ -157,8 +157,9 @@ export class Ingress {
 			nonce: randomBytes(24).toString("base64url"),
 			sidecar: path.join(dir, `${base}.json`),
 			caps: this.#caps(ctx),
-			// Pi has no hooks to list a queue, yet stops a turn through its own abort.
-			ops: missingHooks(ctx).length === 0 || this.#compat.flavor === "pi" ? ["abort"] : [],
+			// OMP's own abort needs none of the queue and dialog hooks: an OMP lacking them
+			// (and Pi) still stops a turn here, never through a key on its pane.
+			ops: typeof ctx.abort === "function" ? ["abort"] : [],
 			endpoint: new Endpoint(this.#pi, (request, client) => this.handle(request, client)),
 		};
 		const missing = missingHooks(ctx);
@@ -177,7 +178,7 @@ export class Ingress {
 			...(missing.length > 0 ? { unsupported: missing } : {}),
 			...(published.caps.length > 0 ? { caps: published.caps } : {}),
 			// Ops beyond the first wire that this endpoint answers; an older one lists none.
-			...(published.ops.length > 0 && typeof ctx.abort === "function" ? { ops: published.ops } : {}),
+			...(published.ops.length > 0 ? { ops: published.ops } : {}),
 		});
 		const tmp = path.join(dir, `.${base}.${randomBytes(6).toString("hex")}.tmp`);
 		fs.writeFileSync(tmp, sidecar, { mode: 0o600, flag: "wx" });

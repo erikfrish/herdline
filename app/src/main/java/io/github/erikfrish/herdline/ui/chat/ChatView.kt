@@ -99,6 +99,8 @@ import io.github.erikfrish.herdline.ui.session.rememberOutage
 import io.github.erikfrish.herdline.ui.session.rememberPaneAgentSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -365,6 +367,22 @@ internal class ChatKept {
         return lock.withLock { identifyLocked(transcript, pane) }
     }
 
+    // Each identify that bound the pane afresh, whoever asked for it (a tap, the hint's Restart).
+    private val identified = Channel<Unit>(Channel.CONFLATED)
+
+    /**
+     * While Detached: wait for a tap on it ([tap]; true, the caller identifies the pane), or for an
+     * identify made elsewhere that bound the pane again, as after a restart (false: nothing to do).
+     */
+    suspend fun awaitIdentify(tap: ReceiveChannel<Unit>): Boolean {
+        identified.tryReceive()
+        if (read.detached == null) return false
+        return select {
+            tap.onReceive { true }
+            identified.onReceive { false }
+        }
+    }
+
     private suspend fun identifyLocked(transcript: suspend (JSONObject) -> Result<TranscriptPage>, pane: String): Result<TranscriptPage> {
         read.identifying = true
         try {
@@ -374,6 +392,7 @@ internal class ChatKept {
                 history = ChatHistory.of(got)
                 cached = null
                 read.succeeded()
+                identified.trySend(Unit)
             }.onFailure { error ->
                 val refusal = (error as? TranscriptRefused)?.refusal
                 when {
@@ -649,10 +668,10 @@ private fun ChatContent(
             returning = resumed[0]
             resumed[0] = true
             while (true) {
-                // Detached: the last confirmed page stays and nothing is read until a tap.
+                // Detached: the last confirmed page stays and nothing is read until a tap, or until the pane
+                // was identified afresh elsewhere (the hint's Restart rebinds it to the process it started).
                 if (kept.read.detached != null) {
-                    identifyTap.receive()
-                    kept.identify(connection::transcript, pane)
+                    if (kept.awaitIdentify(identifyTap)) kept.identify(connection::transcript, pane)
                     continue
                 }
                 val ok = kept.readNext(connection::transcript, pane)

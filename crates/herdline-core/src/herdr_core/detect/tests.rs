@@ -860,7 +860,8 @@ fn core_for(claim: &super::super::identity::Claim) -> Core {
 /// read script pipes the live record into it.
 fn report(host: &Host, core: &Core, record: &Value) -> (Option<i32>, String) {
     let script = transcript::report_script(BackendSource::Core(core), "p1");
-    // Only the checker: the core's own record comes from the test.
+    // Only the checker: the core's own record comes from the test, and the
+    // checker the script's heredoc would carry comes in as that variable.
     let marker = "printf '%s' \"$record\" | ";
     let tail = &script[script.rfind(marker).unwrap() + marker.len()..];
     let mut run = Command::new("/bin/sh");
@@ -868,6 +869,7 @@ fn report(host: &Host, core: &Core, record: &Value) -> (Option<i32>, String) {
         .arg(format!("printf '%s' \"$RECORD\" | {tail}"));
     host.env(&mut run);
     run.env("RECORD", record.to_string());
+    run.env("hl_check", crate::host_assets::TRANSCRIPT_CORE_REPORT);
     let output = run.output().unwrap();
     (
         output.status.code(),

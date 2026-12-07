@@ -221,20 +221,7 @@ pub fn admit(
     agent: Agent,
     read: Option<&[String]>,
 ) -> Result<Key, Refusal> {
-    if registry.boot.as_deref() != Some(boot) {
-        return Err(Refusal::BootChanged);
-    }
-    let facts = registry.panes.get(pane).ok_or(Refusal::PaneMissing)?;
-    if !facts
-        .agent
-        .as_deref()
-        .is_some_and(|now| now.eq_ignore_ascii_case(agent.name()))
-    {
-        return Err(Refusal::AgentChanged);
-    }
-    if surface.popup_open {
-        return Err(Refusal::PopupOpen);
-    }
+    let status = fenced(registry, surface, boot, pane, agent)?;
     // OMP's dim predicted prompt behind an empty box is not a draft.
     let shown = surface.frame.and_then(|frame| {
         if agent == Agent::Omp {
@@ -251,7 +238,50 @@ pub fn admit(
     {
         return Err(Refusal::Scrolled);
     }
-    decide(agent, facts.status, rows)
+    decide(agent, status, rows)
+}
+
+/// [`admit`] on `live`, the program's own live screen as herdr-core reads it
+/// from the terminal itself (the bottom of its screen, full width), with the
+/// key going to that terminal, never through a client's view. The phone's
+/// frame of the pane is not consulted: it may be cut to the phone's width or
+/// scrolled back, which hides the box without making Esc unsafe.
+pub fn admit_live(
+    registry: &Registry,
+    surface: &Surface<'_>,
+    boot: &str,
+    pane: &str,
+    agent: Agent,
+    live: &[String],
+) -> Result<Key, Refusal> {
+    let status = fenced(registry, surface, boot, pane, agent)?;
+    decide(agent, status, live)
+}
+
+/// The checks both admissions share: the same daemon run, the same program
+/// in the pane, no popup over it; its Herdr status.
+fn fenced(
+    registry: &Registry,
+    surface: &Surface<'_>,
+    boot: &str,
+    pane: &str,
+    agent: Agent,
+) -> Result<Option<AgentStatus>, Refusal> {
+    if registry.boot.as_deref() != Some(boot) {
+        return Err(Refusal::BootChanged);
+    }
+    let facts = registry.panes.get(pane).ok_or(Refusal::PaneMissing)?;
+    if !facts
+        .agent
+        .as_deref()
+        .is_some_and(|now| now.eq_ignore_ascii_case(agent.name()))
+    {
+        return Err(Refusal::AgentChanged);
+    }
+    if surface.popup_open {
+        return Err(Refusal::PopupOpen);
+    }
+    Ok(facts.status)
 }
 
 /// Whether `pane` is drawn on Herdr's shared surface the phone holds.

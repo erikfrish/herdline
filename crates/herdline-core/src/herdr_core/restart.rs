@@ -13,7 +13,7 @@
 //! ([`launch`]). Where the host shows none, only the argv is typed and the
 //! new process gets the shell's environment now.
 
-use super::identity::{after_flock, base};
+use super::identity::{after_flock, after_switch, assignment, base};
 use crate::agent::Agent;
 use crate::ssh::Exec;
 use crate::util::sh;
@@ -430,9 +430,10 @@ pub(crate) fn launch(
         Some(3) => return Ok(None),
         _ => return Err(Reason::EnvUnrepeatable),
     }
-    let Some(env) = parse_environ(&output.tail, &plan.argv)? else {
+    let Some(env) = parse_environ(&output.tail, &plan.running)? else {
         return Ok(None);
     };
+    let env = with_assignments(env, &plan.env);
     let written = exec
         .run_stdin(
             sh(WRITE_LAUNCHER),
@@ -447,6 +448,17 @@ pub(crate) fn launch(
     launcher_path(&written.tail)
         .map(Some)
         .ok_or(Reason::EnvUnrepeatable)
+}
+
+/// `env` with each of the wrapper's `NAME=value` `assignments` in place of
+/// that name's entry, as `env NAME=value agent` gives the agent.
+fn with_assignments(mut env: Vec<String>, assignments: &[String]) -> Vec<String> {
+    for set in assignments {
+        let name = &set[..=set.find('=').unwrap_or_default()];
+        env.retain(|entry| !entry.starts_with(name));
+        env.push(set.clone());
+    }
+    env
 }
 
 /// The line running `argv` through `launcher`.
@@ -509,12 +521,19 @@ impl Reply {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plan {
     pub agent: Agent,
-    /// The foreground argv to type again, verbatim.
+    /// The argv to type again, verbatim: the foreground's, or under the
+    /// omp-native view switch's shell ([`after_switch`]) the agent's own.
     pub argv: Vec<String>,
     /// The terminal program's (shell's) pid.
     pub shell: u64,
-    /// The foreground's pid: the agent, or the `flock` wrapping it.
+    /// The foreground's pid: the agent, or the `flock` or view switch's
+    /// shell wrapping it.
     pub pid: u64,
+    /// The argv `pid` runs, as the host's `/proc` must show it.
+    pub running: Vec<String>,
+    /// The `NAME=value` entries the view switch's `env` adds to the
+    /// agent's environment over its shell's own.
+    pub env: Vec<String>,
 }
 
 impl Plan {
@@ -536,12 +555,19 @@ fn argv(record: &Value) -> Option<Vec<String>> {
     (!argv.is_empty()).then_some(argv)
 }
 
-/// Where `agent` starts in `argv`: it is `argv[0]`, or a `flock` wraps it.
+/// Where `agent` starts in `argv`: it is `argv[0]`, or a `flock` or the
+/// omp-native view switch's shell wraps it.
 fn start(argv: &[String], agent: Agent) -> Option<usize> {
     let name = agent.name();
     (base(&argv[0]) == name)
         .then_some(0)
         .or_else(|| after_flock(argv, name))
+        .or_else(|| after_switch(argv, name))
+}
+
+/// Whether the foreground `argv` runs `agent`, bare or wrapped ([`start`]).
+pub fn runs(argv: &[String], agent: Agent) -> bool {
+    !argv.is_empty() && start(argv, agent).is_some()
 }
 
 /// The precondition rules, in order: the pane's agent is omp or pi
@@ -549,7 +575,10 @@ fn start(argv: &[String], agent: Agent) -> Option<usize> {
 /// is known, non-empty, and is that agent or a `flock` wrapping it
 /// (`unknown_command`); the foreground pid is known and differs from the
 /// terminal program's pid, i.e. the agent was started from a shell that
-/// outlives it (`launcher_started`).
+/// outlives it (`launcher_started`). The omp-native view switch's shell
+/// ([`after_switch`]) is that terminal program and the agent's parent at
+/// once: it execs an interactive shell once the agent exits, so the agent's
+/// own argv is typed there, its `env` entries kept by the launcher.
 pub fn plan(record: &Value, agent: Agent) -> Result<Plan, Reason> {
     if !matches!(agent, Agent::Omp | Agent::Pi) {
         return Err(Reason::NotOmp);
@@ -557,7 +586,7 @@ pub fn plan(record: &Value, agent: Agent) -> Result<Plan, Reason> {
     if !matches!(record["status"]["state"].as_str(), Some("idle" | "done")) {
         return Err(Reason::Busy);
     }
-    let argv = argv(record)
+    let running = argv(record)
         .filter(|argv| start(argv, agent).is_some())
         .ok_or(Reason::UnknownCommand)?;
     let (Some(foreground), Some(shell)) =
@@ -565,14 +594,28 @@ pub fn plan(record: &Value, agent: Agent) -> Result<Plan, Reason> {
     else {
         return Err(Reason::UnknownCommand);
     };
-    if foreground == shell {
+    let switched = after_switch(&running, agent.name());
+    if foreground == shell && switched.is_none() {
         return Err(Reason::LauncherStarted);
     }
+    let (argv, env) = match switched {
+        Some(at) => (
+            running[at..].to_vec(),
+            running[4..at]
+                .iter()
+                .filter(|arg| assignment(arg))
+                .cloned()
+                .collect(),
+        ),
+        None => (running.clone(), Vec::new()),
+    };
     Ok(Plan {
         agent,
         argv,
         shell,
         pid: foreground,
+        running,
+        env,
     })
 }
 
@@ -589,11 +632,14 @@ pub fn draft_in(agent: Agent, rows: &[String]) -> bool {
     editor == Ok(crate::composer::Editor::Draft)
 }
 
-/// The terminal is live and its foreground is the program shell again.
+/// The terminal is live and its foreground is the program shell again, no
+/// longer running the agent (the view switch's shell is the agent's parent
+/// under the same pid until it execs a shell).
 pub fn at_shell(record: &Value, plan: &Plan) -> bool {
     record["state"].as_str() == Some("live")
         && record["pid"].as_u64() == Some(plan.shell)
         && record["foreground"]["pid"].as_u64() == Some(plan.shell)
+        && argv(record).is_none_or(|argv| start(&argv, plan.agent).is_none())
 }
 
 /// The terminal is live and its foreground is the agent again, started from
@@ -643,57 +689,6 @@ pub fn agent_in(record: &Value) -> Option<Agent> {
     [Agent::Omp, Agent::Pi]
         .into_iter()
         .find(|agent| start(&argv, *agent).is_some())
-}
-
-/// How many of `records` run `agent` in the foreground in `cwd`: an agent
-/// started bare there cannot be told from its neighbours' sessions when
-/// more than one does.
-pub fn running_in(records: &[Value], agent: Agent, cwd: &str) -> usize {
-    records
-        .iter()
-        .filter(|record| {
-            record["state"].as_str() == Some("live")
-                && record["foreground"]["cwd"].as_str() == Some(cwd)
-                && argv(record).is_some_and(|argv| start(&argv, agent).is_some())
-        })
-        .count()
-}
-
-/// The session file Herdr's own OMP integration labels the terminal with
-/// (`omp.session`), for an omp no Herdline hook has claimed yet.
-pub fn labelled_session(record: &Value, agent: Agent) -> Option<String> {
-    if agent != Agent::Omp {
-        return None;
-    }
-    let file = record["labels"]["omp.session"].as_str()?;
-    (file.starts_with('/') && file.ends_with(".jsonl")).then(|| file.to_owned())
-}
-
-/// The host script printing the newest session file of `agent` whose header
-/// names `cwd`, for a pane no hook has claimed. pi's header is the file's
-/// first line; omp's follows its title line. `None` for an agent or a `cwd`
-/// it cannot name exactly.
-pub fn session_script(agent: Agent, cwd: &str) -> Option<String> {
-    let (root, lines) = match agent {
-        Agent::Pi => (r#""$HOME"/.pi/agent/sessions"#, 1),
-        Agent::Omp => (r#""$HOME"/.omp/agent/sessions"#, 2),
-        _ => return None,
-    };
-    let exact = cwd.starts_with('/') && !cwd.contains(['"', '\\', '\n']);
-    exact.then(|| {
-        format!(
-            "exec 2>/dev/null\nls -t {root}/*/*.jsonl | head -n 30 | while IFS= read -r f; do\n  \
-             head -n {lines} \"$f\" | grep -qF -- {needle} && {{ printf '%s\\n' \"$f\"; break; }}\ndone\n",
-            needle = shell_quote(&format!("\"cwd\":\"{cwd}\"")),
-        )
-    })
-}
-
-/// The one absolute `.jsonl` path a [`session_script`] printed.
-pub fn session_file(output: &str) -> Option<String> {
-    let line = output.strip_suffix('\n')?;
-    (line.starts_with('/') && line.ends_with(".jsonl") && !line.contains('\n'))
-        .then(|| line.to_owned())
 }
 
 /// `argv` resuming `current`, the session file the agent has open now: an
@@ -887,6 +882,64 @@ mod tests {
         );
     }
 
+    /// The omp-native view switch's foreground as herdr-core reported it on
+    /// a real host (paths anonymised): the shell is the terminal's program
+    /// and omp's parent, under one pid.
+    const SWITCHED: [&str; 9] = [
+        "sh",
+        "-c",
+        r#""$@"; exec "${SHELL:-sh}" -i"#,
+        "sh",
+        "env",
+        "HOME=/home/u",
+        "/home/u/.bun/bin/omp",
+        "--resume",
+        "/s/a.jsonl",
+    ];
+
+    #[test]
+    fn the_view_switch_shell_is_restarted_into_the_shell_it_becomes() {
+        let running = record("done", 10, 10, &SWITCHED);
+        assert_eq!(agent_in(&running), Some(Agent::Omp));
+        let p = plan(&running, Agent::Omp).unwrap();
+        assert_eq!(p.argv, ["/home/u/.bun/bin/omp", "--resume", "/s/a.jsonl"]);
+        assert_eq!((p.shell, p.pid), (10, 10));
+        assert_eq!(p.running, SWITCHED);
+        assert_eq!(p.env, ["HOME=/home/u"]);
+        // Still the switch's shell running omp under that pid: not back at a shell yet.
+        assert!(!at_shell(&running, &p));
+        // Once omp exits the switch execs an interactive shell in the same process.
+        assert!(at_shell(&record("idle", 10, 10, &["/bin/zsh", "-i"]), &p));
+        assert!(agent_running(
+            &record("idle", 10, 31, &["/home/u/.bun/bin/omp"]),
+            &p
+        ));
+        // The agent's own argv is typed into that shell, resuming the file open now.
+        let fake = Fake::new(true, Ok(()));
+        assert_eq!(drive(&fake, &p, None), r#"{"outcome":"ok"}"#);
+        assert_eq!(
+            fake.typed.borrow()[1],
+            "XDG_RUNTIME_DIR='/run/x' /home/u/.bun/bin/omp -e /c/core.ts -e /c/ingress.ts --resume /s/b.jsonl"
+        );
+        // Any other shell line under its own pid is still a shell that started the agent.
+        assert_eq!(
+            plan(
+                &record("idle", 10, 10, &["sh", "-c", "omp", "sh", "omp"]),
+                Agent::Omp
+            ),
+            Err(Reason::UnknownCommand)
+        );
+    }
+
+    #[test]
+    fn the_view_switch_env_entries_override_the_shells_own() {
+        let env = ["HOME=/root", "A=1", "HOMER=x"].map(str::to_owned).to_vec();
+        assert_eq!(
+            with_assignments(env, &["HOME=/home/u".to_owned(), "B=2".to_owned()]),
+            ["A=1", "HOMER=x", "HOME=/home/u", "B=2"]
+        );
+    }
+
     #[test]
     fn progress_is_read_from_the_foreground() {
         let p = plan(&record("idle", 10, 20, &["omp"]), Agent::Omp).unwrap();
@@ -1052,7 +1105,7 @@ mod tests {
     }
 
     #[test]
-    fn an_unclaimed_pane_names_its_session_from_the_command_or_the_cwd() {
+    fn an_unclaimed_pane_names_its_session_from_the_command() {
         let v = |argv: &[&str]| argv.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>();
         assert!(names_session(
             Agent::Omp,
@@ -1070,38 +1123,6 @@ mod tests {
         );
         assert_eq!(agent_in(&record("idle", 1, 2, &["omp"])), Some(Agent::Omp));
         assert_eq!(agent_in(&record("idle", 1, 2, &["zsh"])), None);
-        let at = |cwd: &str, argv: &[&str]| json!({"state": "live", "foreground": {"cwd": cwd, "argv": argv, "pid": 2}});
-        let list = [at("/w", &["pi"]), at("/w", &["omp"]), at("/x", &["pi"])];
-        assert_eq!(running_in(&list, Agent::Pi, "/w"), 1);
-        assert_eq!(
-            running_in(&[list[0].clone(), list[0].clone()], Agent::Pi, "/w"),
-            2
-        );
-        let script = session_script(Agent::Pi, "/w/it's").unwrap();
-        assert!(script.contains(r#"'"cwd":"/w/it'\''s"'"#), "{script}");
-        assert!(
-            session_script(Agent::Omp, "/w")
-                .unwrap()
-                .contains("head -n 2")
-        );
-        assert_eq!(session_script(Agent::Claude, "/w"), None);
-        let labelled = |file: &str| json!({"labels": {"omp.session": file}});
-        assert_eq!(
-            labelled_session(&labelled("/s/a.jsonl"), Agent::Omp).as_deref(),
-            Some("/s/a.jsonl")
-        );
-        assert_eq!(labelled_session(&labelled("/s/a.jsonl"), Agent::Pi), None);
-        assert_eq!(labelled_session(&labelled("rel.jsonl"), Agent::Omp), None);
-        assert_eq!(session_script(Agent::Pi, "/w\"x"), None);
-        assert_eq!(session_script(Agent::Pi, "rel"), None);
-        assert_eq!(
-            session_file("/s/a b/c.jsonl\n").as_deref(),
-            Some("/s/a b/c.jsonl")
-        );
-        assert_eq!(session_file(""), None);
-        assert_eq!(session_file("rel.jsonl\n"), None);
-        assert_eq!(session_file("/s/x.txt\n"), None);
-        assert_eq!(session_file("/s/a.jsonl\n/s/b.jsonl\n"), None);
     }
 
     #[test]

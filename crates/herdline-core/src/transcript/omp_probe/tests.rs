@@ -577,3 +577,66 @@ fn a_probe_identity_is_never_read_as_a_herdr_report() {
     );
     assert!(reported(BackendSource::Herdr("lab"), "w1:p1", &facts(), &Value::Null).is_err());
 }
+
+// A restart resumes only the session THIS process is proved on: its leased
+// file, or the fresh session its own tty's breadcrumb names and it has not
+// written yet. Anything else proves none, so no folder's newest file (maybe
+// another live OMP's) is ever taken for it.
+#[test]
+fn a_restart_takes_only_the_session_this_process_is_proved_on() {
+    assert_eq!(own_session(&facts(), "w1:p1", "t9"), Some(file()));
+    let fresh = with(
+        facts(),
+        "/proc/crumb",
+        json!(format!("/work\n{}\nfresh\n", file())),
+    );
+    let fresh = with(fresh, "/proc/header", Value::Null);
+    let fresh = with(fresh, "/proc/locks", json!([]));
+    assert_eq!(own_session(&fresh, "w1:p1", "t9"), Some(file()));
+    // A fresh mark on a file that is on disk, no breadcrumb, or one outside
+    // OMP's session folder proves nothing.
+    let written = with(
+        facts(),
+        "/proc/crumb",
+        json!(format!("/work\n{}\nfresh\n", file())),
+    );
+    assert_eq!(own_session(&written, "w1:p1", "t9"), None);
+    assert_eq!(
+        own_session(
+            &with(fresh.clone(), "/proc/crumb", Value::Null),
+            "w1:p1",
+            "t9"
+        ),
+        None
+    );
+    let outside = with(
+        fresh.clone(),
+        "/proc/crumb",
+        json!(format!(
+            "/work\n/tmp/2026-11-24T10-00-00-000Z_{ID}.jsonl\nfresh\n"
+        )),
+    );
+    assert_eq!(own_session(&outside, "w1:p1", "t9"), None);
+    // The process checks still decide first: another tty's breadcrumb, a
+    // lease another process holds, or hook labels prove none.
+    assert_eq!(
+        own_session(
+            &with(fresh, "/proc/tty", json!("/dev/pts/4")),
+            "w1:p1",
+            "t9"
+        ),
+        None
+    );
+    assert_eq!(
+        own_session(&with(facts(), "/proc/locks", json!([])), "w1:p1", "t9"),
+        None
+    );
+    assert_eq!(
+        own_session(
+            &with(facts(), "/record/labels", json!(["herdline.pid"])),
+            "w1:p1",
+            "t9"
+        ),
+        None
+    );
+}

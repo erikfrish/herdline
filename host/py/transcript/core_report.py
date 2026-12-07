@@ -17,17 +17,21 @@ foreground record itself, or the descendant the proof names (OMH's TUI), so
 Herdr's own per-agent process rules read it unchanged.
 
 The foreground is the labelled pid, or a wrapper that runs the agent as its
-child (identity.rs `of`): Herdr's session-restore `flock`, on exactly the
-labelled file or with the hook's `herdline.parent` naming flock itself (for an
-agent that switched session since), or the omp-native desktop mod's host
-(`bun .../omp-native/host.ts ... -- agent`) named by `herdline.parent`. Both
-fork, so the label names the child.
+child (identity.rs `of`): Herdr's session-restore `flock`, or the shell the
+omp-native mod's view switch runs the agent under (`sh -c SWITCH_LINE sh
+[env NAME=value...] agent ...`), on exactly the labelled file or with the
+hook's `herdline.parent` naming the wrapper itself (for an agent that switched
+session since), or the omp-native desktop mod's host (`bun
+.../omp-native/host.ts ... -- agent`) named by `herdline.parent`. All fork, so
+the label names the child.
 """
 
 import json
 import sys
 
 STATES = ("idle", "working", "blocked", "done")
+# The line the omp-native view switch runs the agent under (identity.rs `SWITCH_LINE`).
+SWITCH_LINE = '"$@"; exec "${SHELL:-sh}" -i'
 
 
 def mapping(value):
@@ -36,6 +40,19 @@ def mapping(value):
 
 def base(arg):
     return arg.rsplit("/", 1)[-1]
+
+
+def after_switch(argv, agent):
+    """Where `agent` starts under the view switch's shell, exactly
+    `sh -c SWITCH_LINE sh [env NAME=value...] agent ...`, else None."""
+    if argv[:4] != ["sh", "-c", SWITCH_LINE, "sh"]:
+        return None
+    at = 4
+    if at < len(argv) and argv[at] == "env":
+        at += 1
+        while at < len(argv) and "=" in argv[at] and argv[at].index("=") > 0 and not argv[at].startswith("-"):
+            at += 1
+    return at if at < len(argv) and base(argv[at]) == agent else None
 
 
 def runs(argv, agent):
@@ -48,14 +65,14 @@ def runs(argv, agent):
     if len(argv) > 1 and base(argv[0]) == "bun" and argv[1].endswith("/omp-native/host.ts") and "--" in argv:
         at = len(argv) - argv[::-1].index("--")
         return at if at < len(argv) and base(argv[at]) == agent else None
-    return None
+    return after_switch(argv, agent)
 
 
 def wraps(argv, agent, path):
-    """Whether `argv` is a flock running `agent` on exactly `path`."""
-    if not isinstance(argv, list) or not argv or not isinstance(argv[0], str) or base(argv[0]) != "flock":
+    """Whether `argv` is a flock or the view switch's shell running `agent` on exactly `path`."""
+    if not isinstance(argv, list) or not argv or not all(isinstance(arg, str) for arg in argv):
         return False
-    at = runs(argv, agent)
+    at = runs(argv, agent) if base(argv[0]) == "flock" else after_switch(argv, agent)
     if at is None:
         return False
     return any(

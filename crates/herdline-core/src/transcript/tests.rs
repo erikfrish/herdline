@@ -1689,6 +1689,58 @@ fn core_report_reads_the_omp_the_omp_native_host_runs_by_its_parent_label() {
     }
 }
 
+#[test]
+fn core_report_reads_the_omp_the_view_switch_shell_runs() {
+    // The omp-native view switch runs omp under a shell that execs another once it exits.
+    let line = "\"$@\"; exec \"${SHELL:-sh}\" -i";
+    let file = "/home/u/.omp/agent/sessions/-work/s.jsonl";
+    let switched = |resumed: &str| {
+        json!([
+            "sh",
+            "-c",
+            line,
+            "sh",
+            "env",
+            "HOME=/home/u",
+            "/home/u/.bun/bin/omp",
+            "--resume",
+            resumed
+        ])
+    };
+    let mut record = core_record();
+    // Resuming exactly the labelled file holds without a parent label.
+    record["foreground"] = json!({"pid": 41, "argv": switched(file)});
+    let (instance, _) = core_report(&core_claim(), Some(&record));
+    assert_eq!(instance.unwrap(), Some(core_claim().identity));
+    // An agent that moved on holds only by its parent label naming that shell.
+    record["foreground"]["argv"] = switched("/home/u/.omp/agent/sessions/-work/old.jsonl");
+    let (instance, _) = core_report(&core_claim(), Some(&record));
+    assert!(matches!(instance, Err(Error::PaneGone)), "{instance:?}");
+    record["labels"]["herdline.parent"] = json!("41");
+    let (instance, _) = core_report(&core_claim(), Some(&record));
+    assert_eq!(instance.unwrap(), Some(core_claim().identity));
+    // Another shell line, or another program, is not the claim.
+    for argv in [
+        json!([
+            "sh",
+            "-c",
+            "omp; exec zsh",
+            "sh",
+            "/home/u/.bun/bin/omp",
+            "--resume",
+            file
+        ]),
+        json!(["sh", "-c", line, "sh", "env", "A=1", "/usr/bin/bash", file]),
+    ] {
+        record["foreground"]["argv"] = argv.clone();
+        let (instance, _) = core_report(&core_claim(), Some(&record));
+        assert!(
+            matches!(instance, Err(Error::PaneGone)),
+            "{argv} held: {instance:?}"
+        );
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn core_report_fences_the_socket_peer_and_the_foreground_birth() {
@@ -1855,8 +1907,9 @@ fn host_prelude_matches_the_rust_node_rule() {
 }
 
 /// One exec argument is at most 128 KiB (`MAX_ARG_STRLEN`): the longest script, an OMP blob image read on a
-/// core terminal (the claim checker and the resolver both used twice), once ran past it and the host answered
-/// "Argument list too long", so no image of a Chat showed.
+/// core terminal (its claim checker runs before and after the read, the resolver twice), once ran past it and
+/// the host answered "Argument list too long", so no image of a Chat showed. 120 000 leaves room for the
+/// paths and argv a real claim carries.
 #[test]
 fn a_core_blob_image_script_fits_one_exec_argument() {
     let core = Core {

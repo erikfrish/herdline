@@ -12,13 +12,14 @@
 //! terminal may list no foreground yet: the claim is recomputed on every
 //! `labels`, `foreground`, `lost`, `finished`, `restarted` and `missed`, and
 //! an early miss is never final. A wrapper that does not exec its agent keeps
-//! another foreground pid and so stays unknown, except two that run OMP as
+//! another foreground pid and so stays unknown, except three that run OMP as
 //! their child: `flock`, which Herdr's session restore puts around OMP
-//! (`flock -n FILE omp --resume=FILE`), and the omp-native desktop mod's host
-//! (`bun …/omp-native/host.ts … -- omp`), which runs OMP on a pty of its own.
-//! The argv must run this agent, and the hook's `herdline.parent` label must
-//! be the wrapper itself; a flock may instead name the labelled session file
-//! ([`wraps`]).
+//! (`flock -n FILE omp --resume=FILE`), the omp-native desktop mod's host
+//! (`bun …/omp-native/host.ts … -- omp`), which runs OMP on a pty of its own,
+//! and the shell that mod's view switch starts OMP under in a plain terminal
+//! ([`after_switch`]). The argv must run this agent, and the hook's
+//! `herdline.parent` label must be the wrapper itself; a flock or that shell
+//! may instead name the labelled session file ([`wraps`]).
 
 use crate::agent::Agent;
 use crate::transcript::{self, Identity};
@@ -126,9 +127,46 @@ pub(super) fn after_flock<S: AsRef<str>>(argv: &[S], agent: &str) -> Option<usiz
 }
 
 /// Where `agent` starts in a wrapper foreground's `argv`: a `flock` running
-/// it, or the omp-native host ([`native_host`]).
+/// it, the omp-native host ([`native_host`]), or the view switch's shell
+/// ([`after_switch`]).
 fn after_wrapper<S: AsRef<str>>(argv: &[S], agent: &str) -> Option<usize> {
-    after_flock(argv, agent).or_else(|| native_host(argv, agent).map(|(at, _)| at))
+    after_flock(argv, agent)
+        .or_else(|| native_host(argv, agent).map(|(at, _)| at))
+        .or_else(|| after_switch(argv, agent))
+}
+
+/// The line the omp-native mod's view switch (`switch-view.js`) runs OMP
+/// under when it turns a native view back into a terminal: the agent, then,
+/// once it exits, an interactive shell in the same process.
+const SWITCH_LINE: &str = r#""$@"; exec "${SHELL:-sh}" -i"#;
+
+/// Where `agent` starts in the view switch's foreground `argv`, exactly
+/// `sh -c SWITCH_LINE sh [env NAME=value…] agent …`, or None for any other.
+/// That shell forks the agent, so the agent is its child while it runs.
+pub(super) fn after_switch<S: AsRef<str>>(argv: &[S], agent: &str) -> Option<usize> {
+    let arg = |i: usize| argv.get(i).map(AsRef::as_ref);
+    let shape = arg(0) == Some("sh")
+        && arg(1) == Some("-c")
+        && arg(2) == Some(SWITCH_LINE)
+        && arg(3) == Some("sh");
+    if !shape {
+        return None;
+    }
+    let mut at = 4;
+    if arg(at) == Some("env") {
+        at += 1;
+        while arg(at).is_some_and(assignment) {
+            at += 1;
+        }
+    }
+    (arg(at).map(base) == Some(agent)).then_some(at)
+}
+
+/// Whether `arg` is an `env` assignment, `NAME=value`, rather than an option
+/// or the command.
+pub(super) fn assignment(arg: &str) -> bool {
+    arg.find('=')
+        .is_some_and(|at| at > 0 && !arg.starts_with('-'))
 }
 
 /// The omp-native desktop mod's host running `agent`: `bun …/omp-native/host.ts
@@ -152,17 +190,18 @@ fn native_host<S: AsRef<str>>(argv: &[S], agent: &str) -> Option<(usize, Option<
     Some((at, state))
 }
 
-/// Whether the foreground is a `flock` that runs `agent` on exactly `file`:
-/// the command after flock's options is the agent, and the lock path or a
-/// `--resume`/`--session` argument is the labelled file. flock forks rather
-/// than execs, so the agent's own pid (the label) is its child, never the
-/// foreground; anything less specific stays [`Unknown::OtherProcess`].
+/// Whether the foreground is a `flock` or the view switch's shell that runs
+/// `agent` on exactly `file`: the command after the wrapper is the agent, and
+/// a flock's lock path or a `--resume`/`--session` argument is the labelled
+/// file. Both fork rather than exec, so the agent's own pid (the label) is
+/// their child, never the foreground; anything less specific stays
+/// [`Unknown::OtherProcess`].
 fn wraps(record: &Value, agent: &str, file: &str) -> bool {
     let Some(argv) = record["foreground"]["argv"].as_array() else {
         return false;
     };
     let argv: Vec<&str> = argv.iter().filter_map(Value::as_str).collect();
-    let Some(at) = after_flock(&argv, agent) else {
+    let Some(at) = after_flock(&argv, agent).or_else(|| after_switch(&argv, agent)) else {
         return false;
     };
     argv.iter().enumerate().any(|(i, arg)| {
@@ -209,8 +248,8 @@ pub fn claim(record: &Value, pane: &str) -> Result<Claim, Unknown> {
                 .collect()
         })
         .unwrap_or_default();
-    // Behind a wrapper (Herdr's flock restore, the omp-native host), the agent's own arguments
-    // pick its profile and roots.
+    // Behind a wrapper (Herdr's flock restore, the omp-native host, its view switch's shell),
+    // the agent's own arguments pick its profile and roots.
     let host_state = native_host(&argv, identity.agent.name()).and_then(|(_, state)| state);
     let argv = match after_wrapper(&argv, identity.agent.name()) {
         Some(at) => argv[at..].to_vec(),

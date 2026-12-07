@@ -106,9 +106,13 @@ describe("stop", () => {
 		expect(s.log.filter(entry => entry === "submit:a1" || entry === "abort")).toEqual(["submit:a1", "abort"]);
 	});
 
-	test("an OMP without the endpoint's hooks offers no abort", async () => {
+	test("an OMP without the endpoint's hooks still stops through its own abort", async () => {
 		const s = await setup({ hooks: false });
-		expect(s.sidecar.ops).toBeUndefined();
+		expect(s.sidecar.ops).toEqual(["abort"]);
+		expect(await s.ingress.handle({ v: 1, id: ID, op: "abort", instance: { ...s.instance, nonce: "other" } })).toBeUndefined();
+		expect(s.log).not.toContain("abort");
+		expect(await s.ingress.handle({ v: 1, id: ID, op: "abort", instance: s.instance })).toMatchObject({ id: ID, aborted: true, state: { queued: [] } });
+		expect(s.log.filter(entry => entry === "abort")).toHaveLength(1);
 	});
 });
 
@@ -658,7 +662,7 @@ describe("publishing", () => {
 			"flush",
 		]);
 		expect(s.sidecar.caps).toEqual(["send_basic", "steer_basic", "commands", "models", "set_model", "set_thinking", "context", "ask_dialogs", "ask_answer", "ask_cancel", "run_command"]);
-		expect(s.sidecar.ops).toBeUndefined();
+		expect(s.sidecar.ops).toEqual(["abort"]);
 		expect(fs.statSync(s.ingress.socket as string).mode & 0o777).toBe(0o600);
 		// What needs a missing hook is refused exactly as with no endpoint: nothing is sent.
 		expect(await s.send()).toMatchObject({ id: ID, outcome: "refused", reason: "unsupported" });
@@ -666,7 +670,6 @@ describe("publishing", () => {
 		expect(await s.ask({ op: "status" })).toMatchObject({ outcome: "uncertain", state: { idle: false, queued: [] } });
 		expect(await s.ask({ op: "dialogs" })).toBeUndefined();
 		expect(await s.ask({ op: "withdraw" })).toBeUndefined();
-		expect(await s.ask({ op: "abort" })).toBeUndefined();
 		expect(s.sent).toHaveLength(0);
 		expect(recorded(s.entries)).toHaveLength(0);
 		expect(await s.ask({ op: "context" })).toMatchObject({ ok: true });

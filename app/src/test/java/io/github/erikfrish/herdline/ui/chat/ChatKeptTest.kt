@@ -155,6 +155,29 @@ class ChatKeptTest {
         assertEquals(page.end, kept.history?.end)
     }
 
+    // A restart from the Chat hint identifies the pane afresh while Chat sits Detached on the old process:
+    // the wait ends without a tap and Chat reads on; a tap still asks for its own identify.
+    @Test
+    fun an_identify_made_elsewhere_ends_detached_without_a_tap() = runBlocking {
+        val kept = ChatKept()
+        val tap = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+        val link: suspend (JSONObject) -> Result<TranscriptPage> = { Result.success(page) }
+        kept.read.detached = io.github.erikfrish.herdline.core.TranscriptDetachment.Rebound
+        val waiting = async { kept.awaitIdentify(tap) }
+        assertNull(withTimeoutOrNull(100) { waiting.await() })
+        kept.identify(link, "w1:p2")
+        assertEquals(false, withTimeoutOrNull(BASELINE_WAIT_MS) { waiting.await() })
+        assertNull(kept.read.detached)
+        assertEquals(claude, kept.history?.identity)
+        // Not detached: nothing to wait for, and a past identify does not end a later detachment.
+        assertEquals(false, kept.awaitIdentify(tap))
+        kept.read.detached = io.github.erikfrish.herdline.core.TranscriptDetachment.Rebound
+        val tapped = async { kept.awaitIdentify(tap) }
+        assertNull(withTimeoutOrNull(100) { tapped.await() })
+        tap.trySend(Unit)
+        assertEquals(true, withTimeoutOrNull(BASELINE_WAIT_MS) { tapped.await() })
+    }
+
     private companion object {
         const val BASELINE_WAIT_MS = 2_000L
     }

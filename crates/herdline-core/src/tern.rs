@@ -144,7 +144,7 @@ fn restart_state(
         return false;
     }
     if shell {
-        foreground.pid == plan.shell
+        foreground.pid == plan.shell && !restarts::runs(&foreground.argv, plan.agent)
     } else {
         foreground.pid != plan.shell
             && foreground

@@ -24,5 +24,8 @@
     "ask_answer",
     "ask_cancel",
     "run_command"
+  ],
+  "ops": [
+    "abort"
   ]
 }
