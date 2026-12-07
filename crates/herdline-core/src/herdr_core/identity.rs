@@ -301,6 +301,69 @@ pub fn pending_native(record: &Value, pane: &str) -> Option<Claim> {
     })
 }
 
+/// What an omp-native host's state file names for the OMP it runs
+/// (`native_state.py`): the session file, the id its header carries, OMP's
+/// pid and the host's own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NativeSession {
+    pub session: String,
+    pub id: String,
+    pub omp: u32,
+    pub host: u32,
+}
+
+/// The host command that reads omp-native host state file `state`.
+pub fn native_state_command(state: &str) -> String {
+    sh(&format!(
+        "exec 2>/dev/null\npython3 -c {script} {state}\n",
+        script = shell_quote(crate::host_assets::NATIVE_STATE),
+        state = shell_quote(state),
+    ))
+}
+
+/// The session a [`native_state_command`] run reports; `None` while the
+/// host names none written yet, or for any refusal.
+pub fn native_session(exit_status: Option<u32>, output: &[u8]) -> Option<NativeSession> {
+    if exit_status != Some(0) {
+        return None;
+    }
+    let reply: Value = serde_json::from_slice(output.trim_ascii()).ok()?;
+    let pid = |key: &str| {
+        reply[key]
+            .as_u64()
+            .and_then(|pid| u32::try_from(pid).ok())
+            .filter(|pid| *pid > 0)
+    };
+    Some(NativeSession {
+        session: reply["session"].as_str()?.to_owned(),
+        id: reply["id"].as_str()?.to_owned(),
+        omp: pid("omp")?,
+        host: pid("host")?,
+    })
+}
+
+/// The claim of the OMP an omp-native host runs without the hook's labels,
+/// once the host's state file names its session: `pending` (that host's
+/// [`pending_native`] claim) with the file, its id and OMP's pid, as the
+/// labels would name them. Checked on the host like any labelled claim
+/// ([`verify_command`]), and at every read by the core checker, which holds
+/// it only while that state file still names it for the live host. `None`
+/// when `found` is not this host's, or names no confined session.
+pub fn native_claim(pending: &Claim, record: &Value, found: &NativeSession) -> Option<Claim> {
+    let live_host = record["foreground"]["pid"].as_u64();
+    if live_host != Some(u64::from(found.host))
+        || !transcript::confined(Agent::Omp, &found.session)
+        || !transcript::session_id(&found.id)
+    {
+        return None;
+    }
+    let mut claim = pending.clone();
+    claim.identity.pid = Some(found.omp);
+    claim.identity.path = found.session.clone();
+    claim.session_id = found.id.clone();
+    Some(claim)
+}
+
 /// What the host found for a claim.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {

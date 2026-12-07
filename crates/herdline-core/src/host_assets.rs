@@ -100,6 +100,11 @@ pub(crate) const TRANSCRIPT_CORE_REPORT: &str = concat!(
         "/../../host/py/transcript/core_report.py"
     )),
 );
+/// The session an omp-native host's state file names, for an OMP no hook labelled.
+pub(crate) const NATIVE_STATE: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../host/py/transcript/native_state.py"
+));
 /// The agent resolver, then the command that names a terminal's session.
 pub(crate) const TRANSCRIPT_CORE_RESOLVE: &str = concat!(
     include_str!(concat!(

@@ -588,7 +588,9 @@ fun SessionScreen(
     val chatProbed = retained?.probed ?: (chatMode && displayReading?.let { hooklessOmp(view, it) } == true)
     val chatAgentName = displayReading?.let { displayView?.agentIn(it) }?.displayName.orEmpty()
     val chatReadOnly = chatMode && (Harness.of(displayReading?.let { displayView?.agentIn(it)?.agent }.orEmpty()).readOnlyHistory || chatProbed)
-    val focusedPane = if (chatMode) displayReading?.takeIf { !closed } else retained?.pane ?: desktopPane.takeIf { ready }
+    // An omp-native tab whose omp ended stays the tab shown, with its card, never the desktop's pane.
+    val shownPane = terminalPane(reading?.pane, desktopPane, view)
+    val focusedPane = if (chatMode) displayReading?.takeIf { !closed } else retained?.pane ?: shownPane.takeIf { ready }
     val viewedPane = focusedPane
     // The key row's image key: the picked file is staged on the host as a Chat attachment is,
     // bound to this pane with no agent, and its path typed at the cursor (docs/attachments.md).
@@ -759,7 +761,7 @@ fun SessionScreen(
         if (piStatus?.state == OmpChatIntegration.State.Outdated) connection.ompChatIntegration(OmpChatIntegration.Action.Install, pi = true)
     }
     // The pane Terminal shows, as herdr-core reports it: no terminal at all, or watched without control.
-    val desktopRecord = desktopPane?.let { p -> view?.panes?.firstOrNull { it.id == p } }
+    val desktopRecord = shownPane?.let { p -> view?.panes?.firstOrNull { it.id == p } }
     val ternPane = node.backend == Backend.Tern
     val paneUnsupported = unsupportedShown(desktopRecord, chatMode)
     // Opening a core terminal is the user's request to type and size it.
@@ -1183,7 +1185,7 @@ fun SessionScreen(
                                 val trailing = @Composable {
                                     // 4 dp gaps: at 308 dp ←, the place, the chip, the two 40 dp mode glyphs and ⋮ fit one row.
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        if (headerMode != null && displayReading?.let { chatOnly(displayView, it) } != true) {
+                                        if (headerMode != null && !nativePane(displayView, focusedPane ?: displayReading)) {
                                             ModeSwitch(chat = headerMode, chatAvailable = headerMode || chatPane != null || look?.chatOk == true, tappedTo = modeTap, onMode = ::chooseMode)
                                         }
                                         Box {

@@ -104,6 +104,21 @@ internal fun chatOnly(view: ShellView?, pane: String): Boolean =
     view?.panes?.firstOrNull { it.id == pane }?.kind == io.github.erikfrish.herdline.core.PaneKind.Mod && chatReadable(view, pane)
 
 /**
+ * Whether [pane] is an omp-native block ([PaneKind.Mod]): it has no terminal, so the header offers no
+ * Chat/Terminal choice for it in any state, its omp ended included.
+ */
+internal fun nativePane(view: ShellView?, pane: String?): Boolean =
+    pane != null && view?.panes?.firstOrNull { it.id == pane }?.kind == io.github.erikfrish.herdline.core.PaneKind.Mod
+
+/**
+ * The pane Terminal shows: [reading] while it is an omp-native block whose omp ended, so its tab stays on
+ * screen with the ended card and its Restart, else the desktop's focused pane [desktop], which can be
+ * another tab's.
+ */
+internal fun terminalPane(reading: String?, desktop: String?, view: ShellView?): String? =
+    reading?.takeIf { pane -> view?.panes?.any { it.id == pane && it.unsupported == ReasonCode.NATIVE_ENDED } == true } ?: desktop
+
+/**
  * Why the shown pane has no terminal, as the card over Terminal says it ([Pane.unsupported]); null in Chat,
  * which reads the session whatever the terminal is, and for a live terminal.
  */

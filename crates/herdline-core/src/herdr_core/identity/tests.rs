@@ -343,3 +343,116 @@ fn an_omp_native_host_without_labels_claims_no_session_but_its_host() {
         assert!(pending_native(&other, "p1").is_none(), "{other}");
     }
 }
+
+/// Runs `command` (a host command) here, with `home` as HOME.
+fn run_in(home: &std::path::Path, command: &str, stdin: &str) -> (Option<i32>, Vec<u8>) {
+    use std::io::Write;
+    let script = command.strip_prefix("/bin/sh -c ").unwrap_or(command);
+    let mut child = std::process::Command::new("/bin/sh")
+        .arg("-c")
+        .arg(format!("eval {script}"))
+        .env_clear()
+        .env("HOME", home)
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(stdin.as_bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    (output.status.code(), output.stdout)
+}
+
+#[test]
+fn an_unlabelled_omp_native_host_names_its_omps_session_in_its_state_file() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path().canonicalize().unwrap();
+    let sessions = home.join(".omp/agent/sessions/-w");
+    std::fs::create_dir_all(&sessions).unwrap();
+    let file = sessions.join("a.jsonl");
+    let path = file.to_str().unwrap().to_owned();
+    let state = home.join("s.json");
+    let state_path = state.to_str().unwrap().to_owned();
+    let host = json!({
+        "address": "t7",
+        "state": "live",
+        "labels": {"omp-native": "n1"},
+        "foreground": {"pid": 4241, "name": "bun", "argv": [
+            "/usr/sbin/bun", "/m/omp-native/host.ts", "--state", state_path, "--", "omp"
+        ]},
+    });
+    let pending = pending_native(&host, "p1").unwrap();
+    let read = || {
+        let (code, out) = run_in(&home, &native_state_command(&state_path), "");
+        native_session(code.map(|code| u32::try_from(code).unwrap()), &out)
+    };
+    // The host names no session yet, or one OMP has not written.
+    std::fs::write(
+        &state,
+        json!({"pid": 4241, "omp": 4300, "session": null}).to_string(),
+    )
+    .unwrap();
+    assert_eq!(read(), None);
+    let named = json!({"pid": 4241, "omp": 4300, "session": path}).to_string();
+    std::fs::write(&state, &named).unwrap();
+    assert_eq!(read(), None);
+    std::fs::write(
+        &file,
+        "{\"type\":\"title\",\"v\":1,\"title\":\"\",\"updatedAt\":\"\",\"pad\":\"\"}\n{\"type\":\"session\",\"id\":\"abc-1\"}\n",
+    )
+    .unwrap();
+    let found = read().unwrap();
+    assert_eq!(
+        (found.id.as_str(), found.omp, found.host),
+        ("abc-1", 4300, 4241)
+    );
+
+    // The claim is OMP's, as the labels would name it, and confirmed like theirs.
+    let claim = native_claim(&pending, &host, &found).unwrap();
+    assert_eq!(claim.identity.pid, Some(4300));
+    assert_eq!(claim.identity.path, path);
+    assert_eq!(claim.identity.terminal_id, "t7");
+    assert_eq!(claim.session_id, "abc-1");
+    assert_eq!(claim.host_state.as_deref(), Some(state_path.as_str()));
+    assert_eq!(verify_in(&home, &claim), Verdict::Confirmed);
+    // Another host's state file names nothing for this one.
+    let mut other = host.clone();
+    other["foreground"]["pid"] = json!(4999);
+    assert!(native_claim(&pending, &other, &found).is_none());
+
+    // Every read holds it only while that state file still names it for the live host.
+    let check = |record: &Value| {
+        use std::io::Write;
+        let mut child = std::process::Command::new("python3")
+            .args(["-c", crate::host_assets::TRANSCRIPT_CORE_REPORT])
+            .args(["p1", "t7", "omp", &path, "abc-1", "4300", ""])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(record.to_string().as_bytes())
+            .unwrap();
+        child.wait().unwrap().code()
+    };
+    assert_eq!(check(&host), Some(0));
+    assert_eq!(check(&other), Some(3));
+    std::fs::write(
+        &state,
+        json!({"pid": 4241, "omp": 4301, "session": path}).to_string(),
+    )
+    .unwrap();
+    assert_eq!(check(&host), Some(3));
+    std::fs::write(&state, &named).unwrap();
+    let mut labelled = host.clone();
+    labelled["labels"]["herdline.agent"] = json!("omp");
+    assert_eq!(check(&labelled), Some(3));
+}

@@ -84,6 +84,31 @@ class ChatProbeTest {
     }
 
     @Test
+    fun `an omp-native tab whose omp ended keeps its tab and offers no Chat or Terminal choice`() {
+        // Two tabs: the desktop shows tab 1's terminal, the phone reads the native tab whose host was killed.
+        val ended = ShellView(
+            revision = 1, boot = "b1", focusedWorkspace = "w", focusedTab = "t1", focusedPane = "d1", updateAvailable = null,
+            workspaces = emptyList(), tabs = emptyList(),
+            panes = listOf(
+                Pane("d1", "w", "t1", null, null, true),
+                Pane(PANE, "w", "t2", null, null, false, kind = PaneKind.Mod, chat = ReasonCode.IDENTITY_UNKNOWN, unsupported = ReasonCode.NATIVE_ENDED),
+            ),
+            agents = emptyList(),
+        )
+        // Terminal shows the ended tab's card, never the desktop's pane on another tab.
+        assertEquals(PANE, terminalPane(PANE, "d1", ended))
+        // A pane read that is not an ended native tab follows the desktop, as before.
+        assertEquals("d1", terminalPane("d1", "d1", ended))
+        assertEquals("d1", terminalPane(PANE, "d1", view("b1", chat = null, kind = PaneKind.Mod)))
+        assertEquals("d1", terminalPane(null, "d1", ended))
+        // No toggle on a native tab, ended or live, Chat-readable or not; a terminal pane keeps it.
+        assertTrue(nativePane(ended, PANE))
+        assertTrue(nativePane(view("b1", chat = null, kind = PaneKind.Mod), PANE))
+        assertFalse(nativePane(ended, "d1"))
+        assertFalse(nativePane(ended, null))
+    }
+
+    @Test
     fun `a native omp on Tern says why in Terminal and is read in Chat whenever Chat can read it`() {
         // What tern/view.rs publishes for an omp drawing its UI as Tern surfaces.
         fun tern(chat: String?) = ShellView.parse(

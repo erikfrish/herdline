@@ -6,7 +6,7 @@ use super::{
     Command, Shared,
     detect::{Outcome, Target, Why},
     doc::{self, Edit},
-    identity::{Claim, Verdict},
+    identity::{Claim, NativeSession, Verdict},
     link::{self, Incoming, Link},
     lock,
     modes::Tracker,
@@ -38,6 +38,9 @@ const INCOMING_CAPACITY: usize = 256;
 const VERIFIED_CAPACITY: usize = 64;
 /// How often deadlines are looked at with nothing else to do.
 const TICK: Duration = Duration::from_millis(500);
+/// How often an unlabelled omp-native host's state file is read while it
+/// names no confirmed session (the host itself looks every 5 s).
+const NATIVE_EVERY: Duration = Duration::from_secs(5);
 /// How long the link may stay silent after a liveness check before it counts
 /// as dead: a phone just woken behind a VPN can take several seconds to pass
 /// anything, and a link ended too early only reconnects for nothing.
@@ -180,6 +183,9 @@ pub(super) struct Claims {
 pub(super) enum Verified {
     Hook(String, Claim, Option<Verdict>),
     Proved(String, Target, Outcome),
+    /// What an omp-native host's state file (the second field) named for
+    /// its OMP no hook labelled.
+    Native(String, String, Option<NativeSession>),
 }
 
 pub(super) struct Pump {
@@ -207,6 +213,8 @@ pub(super) struct Pump {
     pub early: HashMap<u32, Vec<Frame>>,
     pub pending: HashMap<u64, Pending>,
     pub liveness: Option<(u64, Instant)>,
+    /// When unlabelled omp-native hosts' state files are read again.
+    native_due: Instant,
     pub focus: Focus,
     /// Interactive terminal by pane.
     pub interactive: HashMap<String, String>,
@@ -313,6 +321,7 @@ pub(super) fn run(
         early: HashMap::new(),
         pending: HashMap::new(),
         liveness: None,
+        native_due: Instant::now() + NATIVE_EVERY,
         focus: Focus::default(),
         interactive: HashMap::new(),
         visible_terminal: None,
@@ -431,6 +440,10 @@ impl Pump {
                 kind: "link".to_owned(),
                 message: "timeout".to_owned(),
             });
+        }
+        if Instant::now() > self.native_due {
+            self.native_due = Instant::now() + NATIVE_EVERY;
+            self.reread_native();
         }
         Ok(())
     }

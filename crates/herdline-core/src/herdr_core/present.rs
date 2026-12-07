@@ -4,7 +4,7 @@
 use super::{
     detect::{self, Outcome, Target, Why},
     doc,
-    identity::{self, Claim, Verdict},
+    identity::{self, Claim, NativeSession, Verdict},
     layout::{self, Part, Placed},
     lock,
     pump::{Pump, Verified, state},
@@ -225,11 +225,14 @@ impl Pump {
                     let claim = terminal.and_then(|terminal| self.confirmed(terminal));
                     // An omp-native host whose OMP has no session yet (no labels at all) is
                     // still a live Chat: empty, and its first prompt goes through the host.
+                    // So is one whose session the host's state file names, until the host confirms it.
                     let unwritten = terminal
-                        .filter(|terminal| {
-                            host && claim.is_none() && !self.claims.current.contains_key(*terminal)
-                        })
                         .zip(record)
+                        .filter(|(terminal, record)| {
+                            host && claim.is_none()
+                                && (!self.claims.current.contains_key(*terminal)
+                                    || identity::claim(record, pane_id).is_err())
+                        })
                         .and_then(|(_, record)| identity::pending_native(record, pane_id));
                     let word = record.and_then(state);
                     let status = view::status(word);
@@ -411,19 +414,26 @@ impl Pump {
     /// checked again, and the session of an unlabelled agent is proved again
     /// (a turn may have ended in a new one).
     pub(super) fn reclaim(&mut self, terminal: &str, reverify: bool) {
-        let (labelled, detected) =
+        let (labelled, detected, native) =
             match (self.docs.pane_of.get(terminal), self.records.get(terminal)) {
                 (Some(pane), Some(record)) => {
                     let labelled = identity::claim(record, pane)
                         .ok()
                         .map(|claim| (pane.clone(), claim));
                     let detected = labelled.is_none().then(|| detect::target(record)).flatten();
-                    (labelled, detected)
+                    let native = (labelled.is_none() && detected.is_none())
+                        .then(|| identity::pending_native(record, pane))
+                        .flatten();
+                    (labelled, detected, native)
                 }
-                _ => (None, None),
+                _ => (None, None, None),
             };
         if let Some(target) = detected {
             self.detect(terminal, target, reverify);
+            return;
+        }
+        if let Some(pending) = native {
+            self.native(terminal, &pending, reverify);
             return;
         }
         self.claims.targets.remove(terminal);
@@ -479,6 +489,117 @@ impl Pump {
                 .insert(terminal.to_owned(), (target.clone(), None));
         }
         self.prove(terminal, target);
+    }
+
+    /// The terminal runs an omp-native host whose OMP no hook labelled
+    /// (`pending`): the session the host's state file names is that OMP's
+    /// claim. Read at once for a new host, again on an event that may have
+    /// moved the session, and on the pump's tick while none is confirmed.
+    fn native(&mut self, terminal: &str, pending: &Claim, reverify: bool) {
+        self.claims.targets.remove(terminal);
+        let held = self
+            .claims
+            .current
+            .get(terminal)
+            .is_some_and(|(pane, claim)| {
+                *pane == pending.identity.pane_id && claim.host_state == pending.host_state
+            });
+        if !held && self.claims.current.contains_key(terminal) {
+            self.drop_claim(terminal);
+        }
+        if held && !reverify {
+            return;
+        }
+        let Some(state) = pending.host_state.clone() else {
+            return;
+        };
+        if self.claims.inflight.contains(terminal) {
+            self.claims.again.insert(terminal.to_owned());
+            return;
+        }
+        let exec = self.exec.clone();
+        let to = self.verified.clone();
+        let address = terminal.to_owned();
+        let spawned = thread::Builder::new()
+            .name("herdline-core-native".into())
+            .spawn(move || {
+                let found = match exec.run(
+                    identity::native_state_command(&state),
+                    identity::VERIFY_TIMEOUT,
+                    identity::VERIFY_LIMIT,
+                ) {
+                    Ok(output) => identity::native_session(output.exit_status, &output.tail),
+                    Err(error) => {
+                        tracing::warn!(%error, "omp-native host state not read");
+                        None
+                    }
+                };
+                let _ = to.send(Verified::Native(address, state, found));
+            });
+        match spawned {
+            Ok(_) => {
+                self.claims.inflight.insert(terminal.to_owned());
+            }
+            Err(error) => tracing::warn!(%error, "omp-native host state read not started"),
+        }
+    }
+
+    /// Unlabelled omp-native hosts whose OMP has no confirmed session: their
+    /// state files are read again, the host names the session only once
+    /// OMP holds it open.
+    pub(super) fn reread_native(&mut self) {
+        let due: Vec<String> = self
+            .docs
+            .pane_of
+            .iter()
+            .filter(|(terminal, pane)| {
+                self.claims.verdicts.get(*terminal) != Some(&Verdict::Confirmed)
+                    && self.records.get(*terminal).is_some_and(|record| {
+                        identity::claim(record, pane).is_err()
+                            && identity::pending_native(record, pane).is_some()
+                    })
+            })
+            .map(|(terminal, _)| terminal.clone())
+            .collect();
+        for terminal in due {
+            self.reclaim(&terminal, true);
+        }
+    }
+
+    /// The host's state file `state` named `found` for `terminal`'s OMP; it
+    /// counts only while that very host runs there unlabelled.
+    fn native_read(&mut self, terminal: &str, state: &str, found: Option<NativeSession>) {
+        self.claims.inflight.remove(terminal);
+        let Some(pane) = self.docs.pane_of.get(terminal).cloned() else {
+            return;
+        };
+        let Some(record) = self.records.get(terminal) else {
+            return;
+        };
+        if identity::claim(record, &pane).is_ok() {
+            return;
+        }
+        let Some(pending) = identity::pending_native(record, &pane)
+            .filter(|pending| pending.host_state.as_deref() == Some(state))
+        else {
+            return;
+        };
+        // Nothing named yet, or not this host's: what holds stays.
+        let Some(claim) = found.and_then(|found| identity::native_claim(&pending, record, &found))
+        else {
+            return;
+        };
+        let now = (pane, claim);
+        if self.claims.current.get(terminal) == Some(&now) {
+            if self.claims.verdicts.get(terminal) != Some(&Verdict::Confirmed) {
+                self.verify(terminal);
+            }
+            return;
+        }
+        tracing::info!(terminal = %terminal, "omp-native host named its session");
+        self.drop_claim(terminal);
+        self.claims.current.insert(terminal.to_owned(), now);
+        self.verify(terminal);
     }
 
     /// Prove `target`'s session on the host, off this thread.
@@ -557,6 +678,10 @@ impl Pump {
             }
             Verified::Proved(terminal, target, outcome) => {
                 self.proved(&terminal, &target, outcome);
+                terminal
+            }
+            Verified::Native(terminal, state, found) => {
+                self.native_read(&terminal, &state, found);
                 terminal
             }
         };

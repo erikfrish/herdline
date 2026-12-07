@@ -128,6 +128,11 @@ data class Draft(
         boot != null && boot != current -> when {
             !canCheckReconnect(current) -> Binding.BootChanged
             !agent.equals(currentAgent, ignoreCase = true) -> Binding.AgentChanged
+            // A host stand-in proves no start; another host in the pane is a real change.
+            instance?.hostStandIn == true && now is InstanceRead.Read && now.identity != null &&
+                (now.identity.terminalId != instance.terminalId || now.identity.paneId != instance.paneId) -> Binding.AgentRestarted
+            // The same host, or the session its OMP wrote since: followed() rebinds it.
+            instance?.hostStandIn == true -> Binding.InstanceUnknown
             now !is InstanceRead.Read || now.identity?.start == null -> Binding.InstanceUnknown
             now.identity != instance -> Binding.AgentRestarted
             // The old link cannot be used even after the identity matches. Wait for followed().
@@ -177,11 +182,15 @@ data class Draft(
             }
             val standIn = instance
             if (standIn != null && standIn.hostStandIn) {
-                if (unsettled || boot != current || !agent.equals(currentAgent, ignoreCase = true)) return null
-                val first = (now as? InstanceRead.Read)?.identity
-                    ?.takeIf { !it.hostStandIn && it.terminalId == standIn.terminalId && it.paneId == standIn.paneId }
+                // A reconnect (an app restart) to the same core run: the core vouches for the stand-in only
+                // over a live link to that very host, so the same stand-in read again is that host.
+                val sameRun = boot == current || canCheckReconnect(current)
+                if (unsettled || !sameRun || !agent.equals(currentAgent, ignoreCase = true)) return null
+                val read = (now as? InstanceRead.Read)?.identity ?: return null
+                if (read == standIn) return copy(boot = current).takeIf { it != this }
+                val first = read.takeIf { !it.hostStandIn && it.terminalId == standIn.terminalId && it.paneId == standIn.paneId }
                     ?: return null
-                return copy(instance = first)
+                return copy(boot = current, instance = first)
             }
             return if (canCheckReconnect(current) && agent.equals(currentAgent, ignoreCase = true) &&
                 now is InstanceRead.Read && now.identity == instance
@@ -216,9 +225,10 @@ data class Draft(
     private fun canCheckReconnect(current: String): Boolean {
         val saved = boot ?: return false
         val identity = instance ?: return false
-        if (unsettled || saved == current || identity.pid == null || identity.start == null ||
-            identity.start <= 0 || identity.source != "herdline-core:$agent"
-        ) return false
+        // A host stand-in has no OMP pid or start: its host terminal, unique in the core run checked
+        // below, is what the core vouches for again over its link to that host.
+        val proved = identity.hostStandIn || identity.pid != null && identity.start != null && identity.start > 0
+        if (unsettled || saved == current || !proved || identity.source != "herdline-core:$agent") return false
         val run = modeRun(saved) ?: return false
         if (run == saved || run == current || run != modeRun(current) || !run.startsWith("core-")) return false
         val proof = run.substringAfterLast('+', "").split(':')

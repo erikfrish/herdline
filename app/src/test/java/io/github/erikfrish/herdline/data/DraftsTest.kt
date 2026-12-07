@@ -175,6 +175,36 @@ class DraftsTest {
     }
 
     @Test
+    fun aDraftBoundToANativeHostRebindsSilentlyAfterAnAppRestartToThatHostAndHoldsOnlyForAnotherHost() {
+        val run = "core-node-42+0123456789abcdef0123456789abcdef:13:456"
+        val current = "$run-2"
+        val host = TranscriptIdentity("p7", "t7", null, "", source = "herdline-core:omp")
+        // Written to the stand-in, then read back from storage by the restarted app.
+        val saved = Draft(text = "hi", boot = "$run-1", agent = "omp", instance = host)
+        val draft = Draft.fromJson(JSONObject(saved.toJson().toString()))
+        val same = InstanceRead.Read(host)
+        // The same host, read again over its new link: no "was restarted", and it renews in place.
+        assertEquals(Binding.InstanceUnknown, draft.binding(current, "omp", same))
+        val renewed = requireNotNull(draft.followed(current, "omp", same))
+        assertEquals(saved.copy(boot = current), renewed)
+        assertTrue(renewed.mayDeliver(renewed.binding(current, "omp", same)))
+        // Its OMP wrote the session meanwhile: that session, on the same host terminal, takes the draft.
+        val first = TranscriptIdentity("p7", "t7", 4300, "/h/.omp/agent/sessions/w/c.jsonl", source = "herdline-core:omp", start = 9)
+        assertEquals(Binding.InstanceUnknown, draft.binding(current, "omp", InstanceRead.Read(first)))
+        val moved = requireNotNull(draft.followed(current, "omp", InstanceRead.Read(first)))
+        assertEquals(saved.copy(boot = current, instance = first), moved)
+        assertTrue(moved.mayDeliver(moved.binding(current, "omp", InstanceRead.Read(first))))
+        // Another host in the pane (a Restart started a new one): the hold stays.
+        val other = InstanceRead.Read(host.copy(terminalId = "t9"))
+        assertEquals(Binding.AgentRestarted, draft.binding(current, "omp", other))
+        assertNull(draft.followed(current, "omp", other))
+        assertNull(draft.followed(current, "omp", InstanceRead.Read(first.copy(terminalId = "t9"))))
+        // Another core run: the stand-in vouches for nothing there.
+        assertEquals(Binding.BootChanged, draft.binding("core-node-42-2", "omp", same))
+        assertNull(draft.followed("core-node-42-2", "omp", same))
+    }
+
+    @Test
     fun anUnsettledDeliveryHoldsSendAndInsert() {
         val uncertain = SentRecord("fix the build", "r7", submit = true, SentState.Uncertain, at = 5)
         assertFalse(written.copy(sent = uncertain).mayDeliver(Binding.Bound))

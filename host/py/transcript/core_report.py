@@ -24,6 +24,10 @@ hook's `herdline.parent` naming the wrapper itself (for an agent that switched
 session since), or the omp-native desktop mod's host (`bun
 .../omp-native/host.ts ... -- agent`) named by `herdline.parent`. All fork, so
 the label names the child.
+
+An OMP that host runs with no Herdline label at all holds while the live
+foreground is that host and its `--state` file names exactly the session and
+OMP pid for that host's pid (`native_held`).
 """
 
 import json
@@ -78,6 +82,46 @@ def wraps(argv, agent, path):
     return any(
         i not in (0, at) and path in (arg, arg.removeprefix("--resume="), arg.removeprefix("--session="))
         for i, arg in enumerate(argv)
+    )
+
+
+def native_state(argv, agent):
+    """The state file (`--state`, absolute `.json`) of the omp-native host
+    `argv` runs `agent` under, else None (identity.rs `native_host`)."""
+    at = runs(argv, agent)
+    if at is None or base(argv[0]) != "bun":
+        return None
+    options = argv[2:at - 1]
+    if "--state" not in options:
+        return None
+    i = options.index("--state") + 3
+    state = argv[i] if i < at - 1 else None
+    return state if state and state.startswith("/") and state.endswith(".json") else None
+
+
+def native_held(record, foreground, address, path, pid, live_pid):
+    """An OMP the omp-native host runs with no Herdline label: held while the
+    live foreground is that host and its state file names exactly this
+    session and OMP pid for that very host (identity.rs `native_claim`)."""
+    labels = mapping(record.get("labels"))
+    if any(key.startswith("herdline.") for key in labels) or type(live_pid) is not int:
+        return False
+    if record.get("address") != address or record.get("state") != "live" or not pid.isdecimal():
+        return False
+    state_path = native_state(foreground.get("argv"), "omp")
+    if not state_path:
+        return False
+    try:
+        with open(state_path, "rb") as file:
+            state = json.loads(file.read(4096))
+    except (OSError, ValueError):
+        return False
+    return (
+        isinstance(state, dict)
+        and state.get("pid") == live_pid
+        and state.get("session") == path
+        and type(state.get("omp")) is int
+        and str(state.get("omp")) == pid
     )
 
 
@@ -166,6 +210,10 @@ def main():
             or wraps(foreground.get("argv"), agent, path)
             or (labels.get("herdline.parent") == str(live_pid) and runs(foreground.get("argv"), agent) is not None)
         )
+        and (not start or (type(live_start) is int and str(live_start) == start))
+    ) or (
+        agent == "omp"
+        and native_held(record, foreground, address, path, pid, live_pid)
         and (not start or (type(live_start) is int and str(live_start) == start))
     )
     if not held:
