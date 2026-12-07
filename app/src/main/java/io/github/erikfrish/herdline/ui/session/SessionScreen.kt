@@ -1559,17 +1559,35 @@ fun SessionScreen(
                         val chatSurface = displayReading?.takeIf { chatMode && !closed }
                         var shownChatPane by remember { mutableStateOf(chatSurface) }
                         if (chatSurface != null) shownChatPane = chatSurface
+                        // Chat → Terminal: Chat stays until the terminal drew its pane at its own grid (ChatCover).
+                        var chatCover by remember(connection) { mutableStateOf(ChatCover()) }
+                        val lastChat = remember(connection) { booleanArrayOf(chatMode) }
+                        if (lastChat[0] != chatMode) {
+                            lastChat[0] = chatMode
+                            chatCover = ChatCover(on = !chatMode && ready && !closed && shownChatPane != null)
+                        }
+                        LaunchedEffect(chatCover.on, drawnViewport, framePainted) {
+                            chatCover = chatCover.drew(blank = drawnViewport == null, painted = framePainted)
+                        }
+                        LaunchedEffect(chatCover.on) {
+                            if (!chatCover.on) return@LaunchedEffect
+                            delay(CHAT_COVER_MS)
+                            chatCover = ChatCover()
+                        }
+                        val chatCovers = chatSurface == null && chatCover.on && paneUnsupported == null
                         // A fade only (graphicsLayer alpha): no size, focus or scroll change, and with
                         // animator scale 0 Compose's motion scale makes both ends instant. The first Chat of a
                         // screen appears at once: fading it in would show the terminal beneath on the way in.
                         var chatSeen by remember(connection) { mutableStateOf(false) }
                         if (chatSurface != null) SideEffect { chatSeen = true }
                         androidx.compose.animation.AnimatedVisibility(
-                            visible = chatSurface != null,
+                            visible = chatSurface != null || chatCovers,
                             enter = chatEnters(chatSeen),
                             exit = fadeOut(tween(100)),
                         ) {
                             val leaving = transition.targetState != EnterExitState.Visible
+                            // Covering the terminal it is already a picture of the old view, as while it fades out.
+                            val inert = leaving || chatSurface == null
                             val shown = shownChatPane
                             if (shown != null) chatState.SaveableStateProvider(shown) {
                                 ChatView(
@@ -1580,7 +1598,7 @@ fun SessionScreen(
                                     // While it fades out it is a picture of the old view: TalkBack reaches
                                     // Terminal beneath at once, but a tap in the 100 ms fade-out is dropped
                                     // here and never reaches Terminal (a logged limit, review M2a SHOULD 1).
-                                    modifier = if (leaving) {
+                                    modifier = if (inert) {
                                         Modifier.clearAndSetSemantics {}.pointerInput(Unit) {
                                             awaitPointerEventScope {
                                                 while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }

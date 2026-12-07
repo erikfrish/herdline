@@ -87,6 +87,26 @@ internal fun terminalDrawn(ready: Boolean, retained: Boolean, lookChat: Boolean?
 internal fun chatEnters(seen: Boolean): EnterTransition =
     if (seen) fadeIn(tween(150, easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f))) else EnterTransition.None
 
+/**
+ * Chat → Terminal: Chat stays over the terminal until the terminal drew its pane at its own grid, as the
+ * connect reveal does (SessionScreen's framePainted). Coming on screen the terminal keeps its body blank
+ * until the host repainted at the new grid (TerminalView's EnterQuiet), and Chat fading out at once showed
+ * the key bar over that blank body. [on] from the switch; it ends on the first painted frame after the
+ * terminal went blank for its entry ([drew]), back in Chat, or after [CHAT_COVER_MS].
+ */
+internal data class ChatCover(val on: Boolean = false, val blanked: Boolean = false) {
+    /** What the terminal drew now: nothing ([blank]), or its pane at its grid ([painted]). */
+    fun drew(blank: Boolean, painted: Boolean): ChatCover = when {
+        !on -> this
+        blank -> copy(blanked = true)
+        blanked && painted -> ChatCover()
+        else -> this
+    }
+}
+
+/** The longest Chat covers a terminal coming on screen: a pane that never paints shows as it is. */
+internal const val CHAT_COVER_MS = 1_200L
+
 /** Acknowledging focus is not landing: wait for the matching frame within the same deadline. */
 internal suspend fun restoreTerminal(timeoutMs: Long, focus: suspend () -> Boolean, landed: Flow<Boolean>): Boolean =
     withTimeoutOrNull(timeoutMs) { focus() && landed.first { it } } == true

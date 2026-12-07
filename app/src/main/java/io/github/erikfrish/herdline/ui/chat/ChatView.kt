@@ -45,6 +45,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -529,7 +530,10 @@ private fun ChatContent(
     // The item at the top of the screen when older ones were requested, and how far it was scrolled.
     var anchor by remember { mutableStateOf<Pair<String, Int>?>(null) }
     val expanded = kept.expanded
-    val list = rememberLazyListState()
+    // Laid out at the end from the first frame, as a chat app opens: the list clamps the index to its last
+    // item and fills up from there. Pinning waits on a first layout, which drew the top of the page (Load
+    // older and the oldest rows) for a frame before it jumped to the end on a cold start's saved page.
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = OPEN_AT_END)
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     // Retry cuts the wait before the next read short.
@@ -668,7 +672,9 @@ private fun ChatContent(
     LaunchedEffect(linkLive, connection) {
         if (!linkLive) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            returning = resumed[0]
+            // The first read over a saved page lands at once too: what it brings replaces or continues the
+            // page in place, never fading and gliding in over the rows the saved page already shows.
+            returning = resumed[0] || kept.cached != null
             resumed[0] = true
             while (true) {
                 // Detached: the last confirmed page stays and nothing is read until a tap, or until the pane
@@ -740,7 +746,10 @@ private fun ChatContent(
     // A refresh that fails after a transcript loaded. A lost link is the session's strip, not this one.
     val outage by rememberOutage(if (shown == null) null else problem == null, state = kept.read.outage)
     val persistedItems = remember(shown?.entries) { shown?.let { chatItems(it.entries) }.orEmpty() }
-    LaunchedEffect(status, persistedItems) {
+    // A saved page is no account of the run now: its run clock waits for the first live read.
+    val fromCache = kept.cached != null
+    LaunchedEffect(status, persistedItems, fromCache) {
+        if (fromCache) return@LaunchedEffect
         when (status) {
             AgentStatus.Idle, AgentStatus.Done -> sawIdle = true
             AgentStatus.Unknown -> sawIdle = false
@@ -843,12 +852,14 @@ private fun ChatContent(
     // A turn waiting on the user's answer still runs: its row, clock and Stop stay (turnRuns).
     // A stop line the history shows after the run began ends the row at once, though Herdr may still read Working.
     val runBase = remember(pane) { RunBase() }
-    if (!turnRuns(status) || history == null) runBase.on = false
+    // A saved page says nothing of the run now: its last rows are no run to show as working (a stale Working
+    // with an old clock under Cached), so the run's row waits for the first live read.
+    if (!turnRuns(status) || history == null || fromCache) runBase.on = false
     else if (!runBase.on) {
         runBase.on = true
         runBase.key = persistedItems.lastOrNull()?.key
     }
-    val working = turnRuns(status) && !runStopped(persistedItems, runBase.key)
+    val working = turnRuns(status) && !fromCache && !runStopped(persistedItems, runBase.key)
     val runActivity = if (status == AgentStatus.Blocked) stringResource(R.string.chat_waiting_answer) else workingOn(persistedItems)
     var workedOver by remember(pane) { mutableStateOf<List<ChatItem>?>(null) }
     var workedSince by remember(pane) { mutableStateOf<Long?>(null) }
@@ -1454,6 +1465,23 @@ private fun ChatContent(
             }
             }
             if (tspView.available) TspNotices(tspView, Modifier.align(Alignment.BottomCenter))
+            // The saved page, still standing once the live read is late: a quiet mark over the list, never a
+            // row in it, so the page does not move when it goes.
+            androidx.compose.animation.AnimatedVisibility(
+                kept.cachedLate && shown != null,
+                Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 12.dp),
+                enter = androidx.compose.animation.fadeIn(tween(if (motion) 200 else 0)),
+                exit = androidx.compose.animation.fadeOut(tween(if (motion) 150 else 0)),
+                label = "cachedMark",
+            ) {
+                Text(
+                    stringResource(R.string.chat_footer_cached),
+                    style = ChatType.meta.copy(color = colors.muted),
+                    maxLines = 1,
+                    modifier = Modifier.clip(androidx.compose.foundation.shape.CircleShape).background(colors.surf)
+                        .padding(horizontal = 10.dp, vertical = 2.dp).testTag("chat:cached"),
+                )
+            }
             // The arrow or the pill as last shown, so it leaves where and as it stood.
             val floating = pill || away
             var lastAway by remember { mutableStateOf(away) }
@@ -1504,6 +1532,9 @@ private fun ChatContent(
 }
 
 private const val CONTROL_REFRESH_MS = 20_000L
+
+/** Where a new list starts: past any end, which the list clamps to its last item. */
+private const val OPEN_AT_END = Int.MAX_VALUE / 2
 
 /**
  * Where a jump to [last] first snaps to, from [first] with [visible] items on screen: two items short of the
