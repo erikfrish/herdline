@@ -283,7 +283,10 @@ fn the_watch_follows_the_record_of_the_bound_session_and_moves_on_a_restart() {
     let two = host.session("app", &name(OTHER), &chat(OTHER, "new"));
     let bin = host.path(".local/bin");
     let mut env = host.env.clone();
-    env.push(("XDG_RUNTIME_DIR".into(), host.path("run").display().to_string()));
+    env.push((
+        "XDG_RUNTIME_DIR".into(),
+        host.path("run").display().to_string(),
+    ));
     let watch = |expect: &Identity| host_page::watch_on(host.home.path(), &bin, &env, expect);
     host.bind("w1:p1", SID, 42, GEN);
     let old = host.identity().unwrap().unwrap();

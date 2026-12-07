@@ -96,7 +96,11 @@ fn the_queue_is_drained_only_once_the_worker_took_every_command() {
     for text in ["a", "b", "c"] {
         client
             .handle
-            .send_input("boot-v1", "w1:p1", vec![ClientPaneInputEvent::TextCommit(text.into())])
+            .send_input(
+                "boot-v1",
+                "w1:p1",
+                vec![ClientPaneInputEvent::TextCommit(text.into())],
+            )
             .unwrap();
     }
     for text in ["a", "b", "c"] {
@@ -123,7 +127,13 @@ fn the_queue_is_drained_only_once_the_worker_took_every_command() {
             liveness: Default::default(),
         }),
     };
-    handle.send_input("boot", "p", vec![ClientPaneInputEvent::TextCommit("x".into())]).unwrap();
+    handle
+        .send_input(
+            "boot",
+            "p",
+            vec![ClientPaneInputEvent::TextCommit("x".into())],
+        )
+        .unwrap();
     assert!(!handle.queue_drained());
     assert!(rx.try_recv().is_ok());
     assert!(handle.queue_drained());

@@ -28,7 +28,10 @@ pub(crate) trait ChatHost {
 /// One call to the pane's OMP ingress endpoint, as JSON; see [`ingress`]. A
 /// send is refused while the pane's last PTY delivery is unsettled, as a PTY
 /// delivery would be. Blocks on the host.
-pub(crate) fn ingress(host: &(impl ChatHost + ?Sized), request: ingress::Request) -> Result<String> {
+pub(crate) fn ingress(
+    host: &(impl ChatHost + ?Sized),
+    request: ingress::Request,
+) -> Result<String> {
     if request.session != host.session() || host.boot().as_deref() != Some(request.boot.as_str()) {
         return Ok(delivery::refused(Refusal::BootChanged));
     }
@@ -85,7 +88,10 @@ pub(crate) fn ingress(host: &(impl ChatHost + ?Sized), request: ingress::Request
 
 /// One control call to the pane's OMP ingress endpoint (commands, models,
 /// thinking, context), as JSON; see [`ingress::control`]. Blocks on the host.
-pub(crate) fn omp_control(host: &(impl ChatHost + ?Sized), request: ingress::Control) -> Result<String> {
+pub(crate) fn omp_control(
+    host: &(impl ChatHost + ?Sized),
+    request: ingress::Control,
+) -> Result<String> {
     if request.session != host.session() || host.boot().as_deref() != Some(request.boot.as_str()) {
         return Ok(ingress::control_failed("boot_changed"));
     }

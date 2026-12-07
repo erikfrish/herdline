@@ -156,7 +156,10 @@ pub(super) fn watch_with(
 
 /// The path in a watch read's answer: its first line, `{"watch": path}`.
 pub(super) fn watched(bytes: &[u8]) -> Result<Vec<u8>> {
-    let head = bytes.split(|&byte| byte == b'\n').next().unwrap_or_default();
+    let head = bytes
+        .split(|&byte| byte == b'\n')
+        .next()
+        .unwrap_or_default();
     let reply: Value = serde_json::from_slice(head).map_err(|_| Error::NoTranscript)?;
     match reply["watch"].as_str() {
         Some(path) if path.starts_with('/') => Ok(path.as_bytes().to_vec()),
@@ -211,7 +214,10 @@ pub(super) fn watch_on(
 ) -> Result<Option<crate::watch::Target>> {
     let mut vars = vec![
         ("HOME".to_owned(), home.display().to_string()),
-        ("PATH".to_owned(), format!("{}:/usr/bin:/bin", bin.display())),
+        (
+            "PATH".to_owned(),
+            format!("{}:/usr/bin:/bin", bin.display()),
+        ),
     ];
     vars.extend(env.iter().cloned());
     let exec = Exec::local(vars);
@@ -222,7 +228,9 @@ pub(super) fn watch_on(
 #[cfg(test)]
 pub(super) fn watched_file(path: &std::path::Path) -> Option<crate::watch::Target> {
     let real = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
-    Some(crate::watch::Target::File(real.into_os_string().into_encoded_bytes()))
+    Some(crate::watch::Target::File(
+        real.into_os_string().into_encoded_bytes(),
+    ))
 }
 
 #[cfg(test)]

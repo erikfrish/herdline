@@ -220,13 +220,25 @@ fn omp_draws_tern_surfaces_by_the_rule_omp_itself_decides_by() {
     let native = |env: &str| model::Screen::of(env).native;
     assert!(native("TERM_PROGRAM=tern\nTERN_PANE=1"));
     assert!(native("TERM_PROGRAM=Tern"));
-    assert!(!native("TERM_PROGRAM=tern\nPI_TUI_NATIVE=0"), "asked for the grid");
-    assert!(!native("TERM_PROGRAM=tern\nTMUX=/tmp/t,1,0"), "tmux swallows APC");
+    assert!(
+        !native("TERM_PROGRAM=tern\nPI_TUI_NATIVE=0"),
+        "asked for the grid"
+    );
+    assert!(
+        !native("TERM_PROGRAM=tern\nTMUX=/tmp/t,1,0"),
+        "tmux swallows APC"
+    );
     assert!(!native("TERM_PROGRAM=tern\nTMUX=/t\nPI_TUI_NATIVE=1"));
-    assert!(!native("TERM_PROGRAM=tern\nHERDR_PANE_ID=p1"), "herdr owns the grid");
+    assert!(
+        !native("TERM_PROGRAM=tern\nHERDR_PANE_ID=p1"),
+        "herdr owns the grid"
+    );
     assert!(!native("TERM_PROGRAM=tern\nZELLIJ=0"));
     assert!(!native("TERM_PROGRAM=tern\nDEVENV_RELOAD_FILE=/x"));
-    assert!(native("TERM_PROGRAM=tern\nHERDR_ENV=0"), "only HERDR_ENV=1 is a session");
+    assert!(
+        native("TERM_PROGRAM=tern\nHERDR_ENV=0"),
+        "only HERDR_ENV=1 is a session"
+    );
     assert!(native("TERM_PROGRAM=xterm\nPI_TUI_NATIVE=1"), "forced");
     assert!(!native("TERM_PROGRAM=xterm"));
     assert!(!native(""), "nothing says Tern");
@@ -257,8 +269,16 @@ fn a_native_omp_pane_is_a_chat_only_panel_and_a_classic_one_a_terminal() {
     };
     assert_eq!(kind(with("omp", Some(screen(true)))), "mod");
     assert_eq!(kind(with("omp", Some(screen(false)))), "terminal");
-    assert_eq!(kind(with("omp", None)), "terminal", "unknown stays a terminal");
-    assert_eq!(kind(with("zsh", Some(screen(true)))), "terminal", "only omp");
+    assert_eq!(
+        kind(with("omp", None)),
+        "terminal",
+        "unknown stays a terminal"
+    );
+    assert_eq!(
+        kind(with("zsh", Some(screen(true)))),
+        "terminal",
+        "only omp"
+    );
 }
 
 #[test]
@@ -271,10 +291,16 @@ fn a_native_omp_says_why_it_has_no_terminal_instead_of_a_blank_one() {
         ..process("omp", "/w")
     };
     // No session Chat can read: the phone's Terminal would be a blank grid.
-    let view = build(&HashMap::from([(OMP.to_owned(), Some(native))]), &HashSet::new());
+    let view = build(
+        &HashMap::from([(OMP.to_owned(), Some(native))]),
+        &HashSet::new(),
+    );
     let omp = pane(&view, OMP);
     assert_eq!(omp["chat"], view::CHAT_OFF);
-    assert_eq!(omp["unsupported"], "mod_panel", "the reason herdr-core gives a mod panel");
+    assert_eq!(
+        omp["unsupported"], "mod_panel",
+        "the reason herdr-core gives a mod panel"
+    );
     assert_eq!(omp["interactive"], false);
     // A classic omp draws on the grid and stays a terminal.
     let classic = build(
@@ -289,11 +315,17 @@ fn a_native_omp_says_why_it_has_no_terminal_instead_of_a_blank_one() {
 fn surfaces_in_the_stream_make_an_omp_native_only_where_its_environment_is_unread() {
     let kind_after_surfaces = |mut process: model::Process| {
         let changed = super::pump::surfaced_native(Some(&mut process));
-        let view = build(&HashMap::from([(OMP.to_owned(), Some(process))]), &HashSet::new());
+        let view = build(
+            &HashMap::from([(OMP.to_owned(), Some(process))]),
+            &HashSet::new(),
+        );
         (changed, pane(&view, OMP)["kind"].clone())
     };
     // The environment could not be read: the surfaces are the proof.
-    assert_eq!(kind_after_surfaces(process("omp", "/w")), (true, json!("mod")));
+    assert_eq!(
+        kind_after_surfaces(process("omp", "/w")),
+        (true, json!("mod"))
+    );
     // A classic omp, by its environment, painting escape bytes raw stays a terminal.
     let classic = model::Process {
         screen: Some(model::Screen {
@@ -304,7 +336,10 @@ fn surfaces_in_the_stream_make_an_omp_native_only_where_its_environment_is_unrea
     };
     assert_eq!(kind_after_surfaces(classic), (false, json!("terminal")));
     // Only an omp foreground.
-    assert_eq!(kind_after_surfaces(process("zsh", "/w")), (false, json!("terminal")));
+    assert_eq!(
+        kind_after_surfaces(process("zsh", "/w")),
+        (false, json!("terminal"))
+    );
     assert!(!super::pump::surfaced_native(None));
 }
 
@@ -531,9 +566,16 @@ fn inspect_runs_the_hosts_tern_and_names_the_daemon_run() {
 fn a_login_shell_banner_before_inspect_is_not_part_of_it() {
     struct Banner(LocalRunner);
     impl Runner for Banner {
-        fn run(&self, command: String, timeout: Duration, limit: usize) -> crate::Result<crate::ssh::Output> {
+        fn run(
+            &self,
+            command: String,
+            timeout: Duration,
+            limit: usize,
+        ) -> crate::Result<crate::ssh::Output> {
             let mut output = self.0.run(command, timeout, limit)?;
-            output.tail.splice(0..0, b"Welcome!\nlast login: today\n".iter().copied());
+            output
+                .tail
+                .splice(0..0, b"Welcome!\nlast login: today\n".iter().copied());
             Ok(output)
         }
     }
@@ -606,7 +648,11 @@ fn a_screen_that_prints_a_section_line_cannot_replace_another_panes() {
     .unwrap();
     let shots = host::captures(&runner, &ids).unwrap();
     assert_eq!(shots["55834574851"], honest);
-    assert!(shots[OMP].starts_with("mine\n@@HLTERN 55834574851\nforged"), "{}", shots[OMP]);
+    assert!(
+        shots[OMP].starts_with("mine\n@@HLTERN 55834574851\nforged"),
+        "{}",
+        shots[OMP]
+    );
 }
 
 #[test]
@@ -621,19 +667,29 @@ fn a_paste_too_big_for_one_command_arrives_whole_in_order() {
     .unwrap();
     struct Sizes(LocalRunner, std::sync::Mutex<Vec<usize>>);
     impl Runner for Sizes {
-        fn run(&self, command: String, timeout: Duration, limit: usize) -> crate::Result<crate::ssh::Output> {
+        fn run(
+            &self,
+            command: String,
+            timeout: Duration,
+            limit: usize,
+        ) -> crate::Result<crate::ssh::Output> {
             lock(&self.1).push(command.len());
             self.0.run(command, timeout, limit)
         }
     }
     let runner = Sizes(host.runner(), Default::default());
     // 330 KB, many of it single quotes, with lines and wide characters.
-    let text: String = (0..90_000).map(|at| ["'it's'", "é\n", "ab"][at % 3]).collect();
+    let text: String = (0..90_000)
+        .map(|at| ["'it's'", "é\n", "ab"][at % 3])
+        .collect();
     host::send(&runner, "7", &[host::InputOp::Paste(text.clone())]).unwrap();
     let sizes = lock(&runner.1).clone();
     assert!(sizes.len() > 1, "{sizes:?}");
     assert!(sizes.iter().all(|&size| size < 100_000), "{sizes:?}");
-    assert_eq!(std::fs::read_to_string(host.path().join("pasted")).unwrap(), text);
+    assert_eq!(
+        std::fs::read_to_string(host.path().join("pasted")).unwrap(),
+        text
+    );
 }
 
 pub(super) fn lines(host: &Host) -> crossbeam_channel::Receiver<Incoming> {
@@ -682,7 +738,9 @@ fn an_omp_pane_opens_chat_on_its_session_written_or_not_yet() {
             std::fs::write(&file, header).unwrap();
         }
         let listing = read("inspect.json").replace(
-            &format!("/home/user/lab/home/.omp/agent/sessions/--tmp-herdline-lab-labhost-work--/{name}"),
+            &format!(
+                "/home/user/lab/home/.omp/agent/sessions/--tmp-herdline-lab-labhost-work--/{name}"
+            ),
             &file.display().to_string(),
         );
         std::fs::write(host.path().join("inspect.json"), listing).unwrap();
@@ -1230,7 +1288,11 @@ impl Fake {
         std::fs::write(host.path().join("inspect.json"), listing.to_string()).unwrap();
         let report = json!({"pane": 1, "child": {"pid": 100, "name": "zsh", "argv": ["zsh"]},
             "group": 200, "foreground": {"pid": 200, "name": "omp", "argv": ["omp"], "cwd": "/w"}});
-        std::fs::write(host.path().join(format!("fg-{OMP}.json")), report.to_string()).unwrap();
+        std::fs::write(
+            host.path().join(format!("fg-{OMP}.json")),
+            report.to_string(),
+        )
+        .unwrap();
         let gate = Arc::new(Gated {
             host: host.runner(),
             open: std::sync::Mutex::new(true),
@@ -1324,7 +1386,9 @@ impl contract::Rig for Fake {
         while Instant::now() < deadline {
             if self.core.next_event(Duration::from_millis(100)).is_some()
                 && let Some(frame) = self.core.take_frame()
-                && frame.text((0, 0), (frame.cols - 1, frame.rows - 1)).contains(mark)
+                && frame
+                    .text((0, 0), (frame.cols - 1, frame.rows - 1))
+                    .contains(mark)
             {
                 return;
             }
@@ -1347,7 +1411,9 @@ impl contract::Rig for Fake {
             return;
         }
         self.events
-            .send(Incoming::Line(r#"{"event":"layout_changed","by":1}"#.into()))
+            .send(Incoming::Line(
+                r#"{"event":"layout_changed","by":1}"#.into(),
+            ))
             .unwrap();
         let deadline = Instant::now() + Duration::from_secs(20);
         while self.listings() == before {
@@ -1412,5 +1478,9 @@ fn an_emptied_box_restarts_up_to_staging_the_runtime() {
     fake.show(EMPTY);
     let said: Value = serde_json::from_str(&fake.core.restart_agent(OMP).unwrap()).unwrap();
     assert_eq!(said["reason"], "hook_not_staged");
-    assert!(fake.restart_lines().is_empty(), "{:?}", fake.restart_lines());
+    assert!(
+        fake.restart_lines().is_empty(),
+        "{:?}",
+        fake.restart_lines()
+    );
 }

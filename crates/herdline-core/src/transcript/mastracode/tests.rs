@@ -794,7 +794,14 @@ fn a_mastracode_pane_needs_its_own_node_wrapped_process() {
 fn the_watch_follows_the_local_database_and_never_a_remote_store() {
     let host = Host::new(TID, "mastracode");
     let bin = host.home.path().join(".local/bin");
-    let watch = || host_page::watch_on(host.home.path(), &bin, &host.env.borrow(), &host.expect(TID));
+    let watch = || {
+        host_page::watch_on(
+            host.home.path(),
+            &bin,
+            &host.env.borrow(),
+            &host.expect(TID),
+        )
+    };
     let db = host.default_store(json!({"threads": [TID], "messages": [said(TID, "m-1", "user", "2026-01-01T00:00:01.000Z", "hi")]}));
     assert_eq!(watch().unwrap(), host_page::watched_file(&db));
     // A store on a server has no file here: nothing to follow, Chat polls.

@@ -1089,11 +1089,7 @@ fn image_mime(bytes: &[u8]) -> Option<&'static str> {
 /// session file; `None` when the pane names no OMP session. Blocks on the
 /// host for one short command.
 pub fn instance(exec: &Exec, session: &str, pane: &str) -> Result<Option<Identity>> {
-    let output = exec.run(
-        sh(&instance_script(session, pane)),
-        TIMEOUT,
-        HEADER_ROOM,
-    )?;
+    let output = exec.run(sh(&instance_script(session, pane)), TIMEOUT, HEADER_ROOM)?;
     parse_instance(output.exit_status, &output.tail)
 }
 
@@ -1104,11 +1100,7 @@ fn current_instance(
     source: BackendSource<'_>,
     pane: &str,
 ) -> Result<Option<Identity>> {
-    let output = exec.run(
-        sh(&report_script(source, pane)),
-        TIMEOUT,
-        HEADER_ROOM,
-    )?;
+    let output = exec.run(sh(&report_script(source, pane)), TIMEOUT, HEADER_ROOM)?;
     parse_instance(output.exit_status, &output.tail)
 }
 
@@ -1169,7 +1161,9 @@ enum Fetch<'a> {
     },
     /// Only where the session file resolves, for [`watch_path`]: nothing of
     /// it is read.
-    Watch { path: &'a str },
+    Watch {
+        path: &'a str,
+    },
 }
 
 /// Exit statuses the script uses for refusals.
@@ -1526,8 +1520,13 @@ pub(crate) fn watch_path(
 ) -> Result<Option<crate::watch::Target>> {
     if matches!(expect.agent.reader(), Reader::Store(_)) {
         return match expect.agent.store_watch() {
-            Some(watch) => watch(exec, source, pane, expect).map(|path| Some(crate::watch::Target::File(path))),
-            None => Ok(crate::agent_chat::watch_script(source, expect).map(crate::watch::Target::Script)),
+            Some(watch) => {
+                watch(exec, source, pane, expect).map(|path| Some(crate::watch::Target::File(path)))
+            }
+            None => {
+                Ok(crate::agent_chat::watch_script(source, expect)
+                    .map(crate::watch::Target::Script))
+            }
         };
     }
     let script = script(source, pane, Some(Fetch::Watch { path: &expect.path }));

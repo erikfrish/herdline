@@ -648,7 +648,11 @@ impl Pump {
                     return None;
                 };
                 (host::base(&process.name) == "omp").then_some(())?;
-                Some((file.to_owned(), session_of(file)?.to_owned(), process.argv.clone()))
+                Some((
+                    file.to_owned(),
+                    session_of(file)?.to_owned(),
+                    process.argv.clone(),
+                ))
             })
             .collect();
         if !unknown.is_empty() {

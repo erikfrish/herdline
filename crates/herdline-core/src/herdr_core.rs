@@ -366,8 +366,11 @@ impl Core {
             theme,
             ..
         } = config;
-        let (shared, events) =
-            Shared::new(route.session.trim().to_owned(), backend::next_link(), &options);
+        let (shared, events) = Shared::new(
+            route.session.trim().to_owned(),
+            backend::next_link(),
+            &options,
+        );
         let (commands, commands_rx) = Queue::new();
         let core = Self {
             shared,
@@ -646,7 +649,13 @@ impl backend::Backend for Core {
     fn composer_check(&self, pane: &str, viewport: Option<&str>) -> Result<String> {
         let viewport = backend::viewport(viewport)?;
         let mut check = self.with_surface(|registry, surface| {
-            backend::check(registry, surface, &self.shared.session, pane, viewport.as_ref())
+            backend::check(
+                registry,
+                surface,
+                &self.shared.session,
+                pane,
+                viewport.as_ref(),
+            )
         });
         // An OMP the omp-native host runs takes its prompt through the host, at rest or working
         // (OMP queues it): no box on screen gates it.
@@ -1083,12 +1092,7 @@ impl Core {
 
     /// The steer's one Enter, under the same decision as Herdr's
     /// ([`steer::next`]), on the same interactive stream.
-    fn steer_enter(
-        &self,
-        target: &str,
-        receipt: &str,
-        viewport: Option<&str>,
-    ) -> Result<String> {
+    fn steer_enter(&self, target: &str, receipt: &str, viewport: Option<&str>) -> Result<String> {
         let target: hold::Target = serde_json::from_str(target)?;
         let viewport = backend::viewport(viewport)?;
         let now = self.current_identity(&target.pane);
@@ -1602,9 +1606,13 @@ mod tests {
                         }
                         "terminal.list" => {
                             let foreground = match lock(&lines).len() {
-                                0 => json!({"pid": 20, "argv": ["omp", "--resume=/s/a.jsonl"], "cwd": "/w"}),
+                                0 => {
+                                    json!({"pid": 20, "argv": ["omp", "--resume=/s/a.jsonl"], "cwd": "/w"})
+                                }
                                 1 => json!({"pid": 10, "argv": ["zsh"], "cwd": "/w"}),
-                                _ => json!({"pid": 30, "argv": ["omp", "--resume=/s/a.jsonl"], "cwd": "/w"}),
+                                _ => {
+                                    json!({"pid": 30, "argv": ["omp", "--resume=/s/a.jsonl"], "cwd": "/w"})
+                                }
                             };
                             json!({"result": {"terminals": [{"address": TERMINAL, "state": "live",
                                 "pid": 10, "status": {"state": "idle"}, "foreground": foreground}]}})
@@ -1618,8 +1626,9 @@ mod tests {
 
         fn take_one(&self) -> bool {
             let commands = lock(&self.commands);
-            let Some(Command::Input { events, .. }) =
-                commands.as_ref().and_then(|commands| commands.try_recv().ok())
+            let Some(Command::Input { events, .. }) = commands
+                .as_ref()
+                .and_then(|commands| commands.try_recv().ok())
             else {
                 return false;
             };
@@ -1694,6 +1703,10 @@ mod tests {
         fake.show(EMPTY);
         let said: Value = serde_json::from_str(&fake.core.restart_agent(PANE).unwrap()).unwrap();
         assert_eq!(said["reason"], "hook_not_staged", "{said}");
-        assert!(fake.restart_lines().is_empty(), "{:?}", fake.restart_lines());
+        assert!(
+            fake.restart_lines().is_empty(),
+            "{:?}",
+            fake.restart_lines()
+        );
     }
 }

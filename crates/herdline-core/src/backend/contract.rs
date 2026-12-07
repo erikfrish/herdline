@@ -118,14 +118,19 @@ pub(crate) fn typing_on_a_full_queue_lands_as_a_prefix_without_gaps(rig: &impl R
     until(backend, "typing accepted again", || {
         backend.text_input(Some(&pane), "after").is_ok()
     });
-    until(backend, "the host got the text", || rig.typed().ends_with("after"));
+    until(backend, "the host got the text", || {
+        rig.typed().ends_with("after")
+    });
     let typed = rig.typed();
     let landed = typed.strip_suffix("after").unwrap_or_default();
     if rig.stalled_input_lands() {
         assert_eq!(landed, queued);
     } else {
         // What landed is still in order and whole from where it starts.
-        assert!(queued.ends_with(landed), "{landed:?} is not a tail of {queued:?}");
+        assert!(
+            queued.ends_with(landed),
+            "{landed:?} is not a tail of {queued:?}"
+        );
     }
 }
 
@@ -177,8 +182,11 @@ pub(crate) fn a_restart_types_nothing_into_a_box_that_holds_a_draft(rig: &impl R
 pub(crate) fn a_disconnect_cancels_the_links_uploads(rig: &impl Rig) {
     let backend = rig.backend();
     rig.release();
-    let reply: Value = serde_json::from_str(&backend.attachment_begin(&rig.begin()).unwrap()).unwrap();
-    let upload = reply["upload"].as_i64().unwrap_or_else(|| panic!("no upload: {reply}"));
+    let reply: Value =
+        serde_json::from_str(&backend.attachment_begin(&rig.begin()).unwrap()).unwrap();
+    let upload = reply["upload"]
+        .as_i64()
+        .unwrap_or_else(|| panic!("no upload: {reply}"));
     assert!(crate::attach::uploading(upload));
     backend.disconnect();
     assert!(!crate::attach::uploading(upload));

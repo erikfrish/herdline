@@ -76,14 +76,26 @@ esac
     );
     // A pane that is no longer the created one says so, nothing started.
     let refused = |terminal: &str| -> Value {
-        serde_json::from_str(&start(&exec, "qa", "w1:p4", "w1:t3", terminal, "omp", "omp-5678").unwrap())
-            .unwrap()
+        serde_json::from_str(
+            &start(&exec, "qa", "w1:p4", "w1:t3", terminal, "omp", "omp-5678").unwrap(),
+        )
+        .unwrap()
     };
-    assert_eq!(refused("term-replaced"), serde_json::json!({"started": false, "reason": "pane_busy"}));
+    assert_eq!(
+        refused("term-replaced"),
+        serde_json::json!({"started": false, "reason": "pane_busy"})
+    );
     // A pane Herdr cannot read any more is gone.
     fs::remove_file(home.path().join("pane.json")).unwrap();
-    fs::write(&herdr, "#!/bin/sh\ncase \"$*\" in *'pane get'*) exit 1;; esac\n").unwrap();
-    assert_eq!(refused("term-new"), serde_json::json!({"started": false, "reason": "pane_gone"}));
+    fs::write(
+        &herdr,
+        "#!/bin/sh\ncase \"$*\" in *'pane get'*) exit 1;; esac\n",
+    )
+    .unwrap();
+    assert_eq!(
+        refused("term-new"),
+        serde_json::json!({"started": false, "reason": "pane_gone"})
+    );
     let calls = fs::read_to_string(home.path().join("starts")).unwrap();
     assert_eq!(calls.lines().count(), 1);
     assert!(calls.contains("agent start omp-1234 --kind omp --pane w1:p4"));

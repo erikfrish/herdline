@@ -349,7 +349,10 @@ fn staged(home: &Path) -> Vec<PathBuf> {
 
 fn age(path: &Path, minutes: u64) {
     let when = std::time::SystemTime::now() - Duration::from_secs(minutes * 60);
-    std::fs::File::open(path).unwrap().set_modified(when).unwrap();
+    std::fs::File::open(path)
+        .unwrap()
+        .set_modified(when)
+        .unwrap();
 }
 
 #[test]
@@ -392,7 +395,8 @@ fn a_links_uploads_end_with_it_and_no_other_links_do() {
         size: None,
     };
     let open = |exec: &Exec| -> i64 {
-        let reply: serde_json::Value = serde_json::from_str(&start(exec.clone(), begin()).unwrap()).unwrap();
+        let reply: serde_json::Value =
+            serde_json::from_str(&start(exec.clone(), begin()).unwrap()).unwrap();
         reply["upload"].as_i64().unwrap()
     };
     let (on_gone, on_stays) = (open(&gone), open(&stays));

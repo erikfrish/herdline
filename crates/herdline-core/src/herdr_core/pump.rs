@@ -1484,7 +1484,9 @@ mod first_paint_tests {
     #[test]
     fn a_can_after_the_cores_queries_is_a_first_paint() {
         assert!(first_paint(b"\x18\x1b[H"));
-        assert!(first_paint(b"\x1b]10;?\x1b\\\x1b]11;?\x07\x1b[16t\x1b[c\x1b[?1004h\x18\x1b[!p"));
+        assert!(first_paint(
+            b"\x1b]10;?\x1b\\\x1b]11;?\x07\x1b[16t\x1b[c\x1b[?1004h\x18\x1b[!p"
+        ));
     }
 
     #[test]
@@ -1555,7 +1557,11 @@ mod stream_tests {
         feed(&mut term, &records(&["omp"]), b"\x1b[?1049h");
         assert_eq!(term.vt.active_screen().unwrap(), Screen::Primary);
         // ...but once a shell holds the terminal, the same span is its own.
-        feed(&mut term, &records(&["zsh"]), b"\x1b[?7l\x1b[?1049h\x1b[?7h");
+        feed(
+            &mut term,
+            &records(&["zsh"]),
+            b"\x1b[?7l\x1b[?1049h\x1b[?7h",
+        );
         assert_eq!(term.vt.active_screen().unwrap(), Screen::Alternate);
     }
 

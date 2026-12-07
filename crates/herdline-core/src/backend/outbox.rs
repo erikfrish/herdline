@@ -111,7 +111,12 @@ mod tests {
     #[test]
     fn the_view_the_ui_holds_is_not_sent_again() {
         let (out, received) = Outbox::channel(80, 24);
-        let snapshots = || received.try_iter().filter(|e| matches!(e, UiEvent::Snapshot)).count();
+        let snapshots = || {
+            received
+                .try_iter()
+                .filter(|e| matches!(e, UiEvent::Snapshot))
+                .count()
+        };
         out.publish_view("{\"a\":1}".to_owned());
         assert_eq!(out.take_view().as_deref(), Some("{\"a\":1}"));
         assert_eq!(snapshots(), 1);

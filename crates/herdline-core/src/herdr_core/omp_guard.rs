@@ -251,7 +251,8 @@ impl Guard {
 
 /// The alternate screen turned on: where a leak cluster starts.
 fn alt_on(seq: &[u8]) -> bool {
-    private_mode(seq).is_some_and(|(modes, on)| on && modes.iter().any(|m| matches!(m, 47 | 1047 | 1049)))
+    private_mode(seq)
+        .is_some_and(|(modes, on)| on && modes.iter().any(|m| matches!(m, 47 | 1047 | 1049)))
 }
 
 /// A mode a leak cluster sets: one that a repaired paint drops.

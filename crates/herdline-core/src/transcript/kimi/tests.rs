@@ -578,10 +578,20 @@ fn the_bound_directory_is_cwd_and_only_a_missing_one_falls_back_to_work_dir() {
 fn the_watch_follows_the_main_journal_of_the_session_bound_to_the_running_kimi() {
     let host = Host::new(SID);
     let bin = host.path(".local/bin");
-    let watch = || host_page::watch_on(host.home.path(), &bin, &host.env.borrow(), &host.expect(SID));
+    let watch = || {
+        host_page::watch_on(
+            host.home.path(),
+            &bin,
+            &host.env.borrow(),
+            &host.expect(SID),
+        )
+    };
     assert!(matches!(watch(), Err(Error::NoTranscript)));
     let dir = host.session("b1", &two_turns());
-    assert_eq!(watch().unwrap(), host_page::watched_file(&dir.join("agents/main/wire.jsonl")));
+    assert_eq!(
+        watch().unwrap(),
+        host_page::watched_file(&dir.join("agents/main/wire.jsonl"))
+    );
     // A Kimi working elsewhere is not this session's: no watch.
     fs::create_dir_all(host.path("other")).unwrap();
     host.cwd(Some(&host.path("other")));

@@ -122,7 +122,12 @@ fn the_repair_ends_with_the_cluster_not_with_the_next_paint() {
     // The cluster's own modes after its ?6h are still dropped.
     let start = out.windows(10).position(|w| w == b"row before").unwrap();
     let cluster = &out[start..out.windows(3).position(|w| w == b"alt").unwrap()];
-    for gone in [b"\x1b[?25l".as_slice(), b"\x1b[?1002h", b"\x1b[?6h", b"\x1b[?1049h"] {
+    for gone in [
+        b"\x1b[?25l".as_slice(),
+        b"\x1b[?1002h",
+        b"\x1b[?6h",
+        b"\x1b[?1049h",
+    ] {
         assert!(!cluster.windows(gone.len()).any(|w| w == gone));
     }
 }

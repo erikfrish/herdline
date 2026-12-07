@@ -6,13 +6,7 @@
 //! you care about.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use herdline_core::{
-    session,
-    session::UiEvent,
-    session::Session,
-    tern::LocalRunner,
-    theme::Theme,
-};
+use herdline_core::{session, session::Session, session::UiEvent, tern::LocalRunner, theme::Theme};
 use serde_json::Value;
 use std::time::{Duration, Instant};
 

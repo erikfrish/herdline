@@ -111,7 +111,12 @@ pub(crate) trait Backend: ChatHost + std::fmt::Debug + Send + Sync {
     /// The first step of a steer: its paste alone.
     fn composer_steer(&self, request: &str) -> Result<String>;
     /// The second step of a steer: its Enter, a wait, or its end.
-    fn composer_steer_enter(&self, target: &str, receipt: &str, viewport: Option<&str>) -> Result<String>;
+    fn composer_steer_enter(
+        &self,
+        target: &str,
+        receipt: &str,
+        viewport: Option<&str>,
+    ) -> Result<String>;
     /// A tap or one finger-scroll step at a cell of `pane`.
     fn touch(&self, pane: &str, kind: Touch, column: u16, row: u16, lines: u16) -> Result<()>;
     /// The phone's new grid.
@@ -171,8 +176,16 @@ pub(crate) trait Backend: ChatHost + std::fmt::Debug + Send + Sync {
         self.outbox().text(start, end)
     }
 
-    fn key(&self, pane: Option<&str>, code: i32, meta: i32, unicode: Option<char>, repeat: bool) -> Result<bool> {
-        let Some(event) = input::key(code, Modifiers::from_meta_state(meta), unicode, repeat) else {
+    fn key(
+        &self,
+        pane: Option<&str>,
+        code: i32,
+        meta: i32,
+        unicode: Option<char>,
+        repeat: bool,
+    ) -> Result<bool> {
+        let Some(event) = input::key(code, Modifiers::from_meta_state(meta), unicode, repeat)
+        else {
             return Ok(false);
         };
         self.input(pane, vec![event])?;
@@ -270,7 +283,9 @@ pub(crate) trait Backend: ChatHost + std::fmt::Debug + Send + Sync {
     fn attachment_begin(&self, request: &str) -> Result<String> {
         let begin: attach::Begin = serde_json::from_str(request)?;
         let refused = |reason| json!({"outcome": "refused", "reason": reason}).to_string();
-        if begin.session != self.session() || self.shown_boot().as_deref() != Some(begin.boot.as_str()) {
+        if begin.session != self.session()
+            || self.shown_boot().as_deref() != Some(begin.boot.as_str())
+        {
             return Ok(refused(attach::Refusal::TargetChanged));
         }
         let Some(exec) = self.exec() else {

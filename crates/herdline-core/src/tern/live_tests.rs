@@ -3,9 +3,7 @@
 //! conversation's state machine.
 
 use super::{
-    live::{
-        COOLDOWN, GIVE_UP, HELD_COOLDOWN, Live, RESUBSCRIBE, RESUBSCRIBES, Scroll, history,
-    },
+    live::{COOLDOWN, GIVE_UP, HELD_COOLDOWN, Live, RESUBSCRIBE, RESUBSCRIBES, Scroll, history},
     snapshot,
     stream::{self, Event, PaneStream, Size, Wire},
     wire::{self, In},
@@ -1508,7 +1506,10 @@ fn connect(live: &mut Live, sockets: &Sockets, now: Instant) -> Option<u64> {
         }
     };
     for data in [daemon(1, &[(7, 67)], &[]), daemon(47, &[(1, TOKEN)], &[])] {
-        assert!(live.handle(Wire::Frame { conn, data }, &Theme::DARK, now).is_empty());
+        assert!(
+            live.handle(Wire::Frame { conn, data }, &Theme::DARK, now)
+                .is_empty()
+        );
     }
     sockets.sent();
     Some(conn)
@@ -1516,7 +1517,10 @@ fn connect(live: &mut Live, sockets: &Sockets, now: Instant) -> Option<u64> {
 
 fn live_link() -> (Live, Arc<Sockets>) {
     let sockets = Arc::new(Sockets::default());
-    (Live::new(sockets.clone(), "/run/tern.sock".to_owned()), sockets)
+    (
+        Live::new(sockets.clone(), "/run/tern.sock".to_owned()),
+        sockets,
+    )
 }
 
 #[test]
@@ -1536,7 +1540,10 @@ fn a_snapshot_that_never_comes_is_asked_again_then_the_pane_goes_back_to_the_cli
     now += RESUBSCRIBE;
     let lost = live.tick(now);
     assert_eq!(lost.len(), 1);
-    assert_eq!((lost[0].pane.as_str(), lost[0].why.as_str()), (PANE.to_string().as_str(), "no snapshot"));
+    assert_eq!(
+        (lost[0].pane.as_str(), lost[0].why.as_str()),
+        (PANE.to_string().as_str(), "no snapshot")
+    );
     assert!(!live.ready(&pane_id()), "the CLI reads it meanwhile");
     // It cools down before it is connected again.
     let ms = Duration::from_millis(1);
@@ -1552,7 +1559,14 @@ fn failing_connections_turn_live_off_and_a_held_pane_does_not_count() {
     // Another window holds the pane: a longer wait, no failure of the link.
     let conn = connect(&mut live, &sockets, now).unwrap();
     let refused = daemon(48, &[(1, PANE), (5, 1)], &[]);
-    let lost = live.handle(Wire::Frame { conn, data: refused }, &Theme::DARK, now);
+    let lost = live.handle(
+        Wire::Frame {
+            conn,
+            data: refused,
+        },
+        &Theme::DARK,
+        now,
+    );
     assert_eq!(lost.len(), 1);
     assert_eq!(connect(&mut live, &sockets, now + COOLDOWN), None);
     now += HELD_COOLDOWN;
@@ -1574,7 +1588,10 @@ fn surfaces_in_a_panes_output_are_reported_once() {
     let now = Instant::now();
     let conn = connect(&mut live, &sockets, now).unwrap();
     for data in [snapshot_frame("small"), status_frame(0, 0, 0)] {
-        assert!(live.handle(Wire::Frame { conn, data }, &Theme::DARK, now).is_empty());
+        assert!(
+            live.handle(Wire::Frame { conn, data }, &Theme::DARK, now)
+                .is_empty()
+        );
     }
     assert!(live.ready(&pane_id()));
     let output = |seq, bytes: &[u8]| Wire::Frame {

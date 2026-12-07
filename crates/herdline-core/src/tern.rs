@@ -131,11 +131,7 @@ fn said_after(before: &str, after: &str) -> Option<String> {
 
 /// Whether `report` shows the pane's shell alone in the foreground (`shell`),
 /// or the planned agent running again from that same shell.
-fn restart_state(
-    report: &model::ProcessReport,
-    plan: &Plan,
-    shell: bool,
-) -> bool {
+fn restart_state(report: &model::ProcessReport, plan: &Plan, shell: bool) -> bool {
     let (Some(child), Some(foreground)) = (report.child.as_ref(), report.foreground.as_ref())
     else {
         return false;

@@ -140,13 +140,21 @@ esac
             kind: kind.into(),
             data: data.into(),
         };
-        protocol::write_message(daemon.as_mut().unwrap(), &message, protocol::MAX_GRAPHICS_FRAME_SIZE)
-            .unwrap();
+        protocol::write_message(
+            daemon.as_mut().unwrap(),
+            &message,
+            protocol::MAX_GRAPHICS_FRAME_SIZE,
+        )
+        .unwrap();
     }
 
     /// Answer the client's hello with the fixture welcome and snapshot, then
     /// record the text it types, in order.
-    fn serve(stream: UnixStream, daemon: Arc<Mutex<Option<UnixStream>>>, typed: Arc<Mutex<String>>) {
+    fn serve(
+        stream: UnixStream,
+        daemon: Arc<Mutex<Option<UnixStream>>>,
+        typed: Arc<Mutex<String>>,
+    ) {
         let mut reader = stream.try_clone().unwrap();
         *lock(&daemon) = Some(stream);
         thread::spawn(move || {
@@ -177,8 +185,11 @@ esac
             for (name, script) in [("herdr", HERDR), ("ps", PS)] {
                 let path = bin.join(name);
                 std::fs::write(&path, script).unwrap();
-                std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-                    .unwrap();
+                std::fs::set_permissions(
+                    &path,
+                    std::os::unix::fs::PermissionsExt::from_mode(0o755),
+                )
+                .unwrap();
             }
             let options = options(80, 24, 9, 18);
             let (shared, events) = Shared::new("s".to_owned(), &options);
@@ -186,7 +197,10 @@ esac
             lock(&shared.registry).boot = Some(BOOT.to_owned());
             *lock(&shared.exec) = Some(ssh::Exec::local(vec![
                 ("HOME".to_owned(), home.path().display().to_string()),
-                ("PATH".to_owned(), format!("{}:/usr/bin:/bin", bin.display())),
+                (
+                    "PATH".to_owned(),
+                    format!("{}:/usr/bin:/bin", bin.display()),
+                ),
             ]));
             let (open, opened) = bounded::<()>(0);
             let daemon: Arc<Mutex<Option<UnixStream>>> = Arc::default();

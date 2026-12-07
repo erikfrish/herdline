@@ -121,9 +121,12 @@ pub(crate) fn drive(steps: &impl Steps, plan: &Plan, rows: Option<&[String]>) ->
         return refused(Reason::DidNotExit);
     }
     steps.at_shell();
-    let (argv, fresh) = relaunch(plan.agent, &hook.argv(plan.agent, &plan.argv), &current, |file| {
-        steps.missing_file(file)
-    });
+    let (argv, fresh) = relaunch(
+        plan.agent,
+        &hook.argv(plan.agent, &plan.argv),
+        &current,
+        |file| steps.missing_file(file),
+    );
     let line = match &launcher {
         Some(launcher) => launched_line(launcher, &argv),
         None => steps.line(&hook, &argv),
@@ -1180,7 +1183,11 @@ mod tests {
             None
         }
         fn stage(&self) -> Result<Hook, Reason> {
-            if self.staged { Ok(hook()) } else { Err(Reason::HookNotStaged) }
+            if self.staged {
+                Ok(hook())
+            } else {
+                Err(Reason::HookNotStaged)
+            }
         }
         fn prepare(&self, _plan: &Plan) -> Result<String, Reason> {
             Ok("/s/b.jsonl".to_owned())
@@ -1395,17 +1402,47 @@ mod tests {
         ]);
         assert_eq!(
             hook().argv(Agent::Omp, &old),
-            v(&["/h/.bun/bin/omp", "-e", "/c/core.ts", "-e", "/c/ingress.ts", "--resume=/s/x.jsonl"])
+            v(&[
+                "/h/.bun/bin/omp",
+                "-e",
+                "/c/core.ts",
+                "-e",
+                "/c/ingress.ts",
+                "--resume=/s/x.jsonl"
+            ])
         );
         // A bare omp comes back with Chat; the user's own extensions stay.
         assert_eq!(
-            hook().argv(Agent::Omp, &v(&["omp", "-e", "/mine/ext.ts", "--model", "m"])),
-            v(&["omp", "-e", "/c/core.ts", "-e", "/c/ingress.ts", "-e", "/mine/ext.ts", "--model", "m"])
+            hook().argv(
+                Agent::Omp,
+                &v(&["omp", "-e", "/mine/ext.ts", "--model", "m"])
+            ),
+            v(&[
+                "omp",
+                "-e",
+                "/c/core.ts",
+                "-e",
+                "/c/ingress.ts",
+                "-e",
+                "/mine/ext.ts",
+                "--model",
+                "m"
+            ])
         );
         // Under a flock the hook goes to the agent, not to flock.
         assert_eq!(
             hook().argv(Agent::Pi, &v(&["flock", "-n", "/l", "pi", "-c"])),
-            v(&["flock", "-n", "/l", "pi", "-e", "/c/core.ts", "-e", "/c/ingress.ts", "-c"])
+            v(&[
+                "flock",
+                "-n",
+                "/l",
+                "pi",
+                "-e",
+                "/c/core.ts",
+                "-e",
+                "/c/ingress.ts",
+                "-c"
+            ])
         );
         assert_eq!(
             hook().line(&v(&["omp", "-c"])),
@@ -1420,7 +1457,10 @@ mod tests {
         let dir = runtime.path().join(crate::ingress::DIR_NAME);
         std::fs::create_dir(&dir).unwrap();
         // The agent: a child of this test process, standing in for the pane's shell.
-        let mut agent = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        let mut agent = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
         let sidecar = dir.join(format!("sid-{}.json", agent.id()));
         let content = json!({"v": 1, "sessionId": "sid", "sessionFile": "/s/a.jsonl",
             "pid": agent.id(), "nonce": NONCE});
@@ -1452,7 +1492,10 @@ mod tests {
     fn found(extra: Value) -> Vec<u8> {
         let mut content = json!({"v": 1, "sessionId": "sid", "sessionFile": "/s/a.jsonl",
             "pid": 42, "nonce": NONCE});
-        content.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        content
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
         format!("/run/x/herdline-ingress/sid-42.json\n{content}").into_bytes()
     }
 
@@ -1460,10 +1503,17 @@ mod tests {
     fn an_endpoint_send_goes_through_is_a_success_whatever_optional_hooks_it_lacks() {
         assert_eq!(sidecar_state(&found(json!({}))), Ok(()));
         // A stock OMP without the queue and dialog hooks still takes a basic send.
-        let optional = json!(["getQueuedMessages", "withdrawQueuedMessage", "hasOpenDialog",
-            "getOpenDialogs", "submitDialog"]);
+        let optional = json!([
+            "getQueuedMessages",
+            "withdrawQueuedMessage",
+            "hasOpenDialog",
+            "getOpenDialogs",
+            "submitDialog"
+        ]);
         assert_eq!(
-            sidecar_state(&found(json!({"unsupported": optional, "caps": ["send_basic"]}))),
+            sidecar_state(&found(
+                json!({"unsupported": optional, "caps": ["send_basic"]})
+            )),
             Ok(())
         );
         // Missing hooks and no basic send: nothing goes through it.

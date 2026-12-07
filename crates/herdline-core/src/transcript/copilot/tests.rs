@@ -596,7 +596,13 @@ fn the_watch_follows_the_log_this_session_reads_once_it_exists() {
     assert!(matches!(watch(&host.expect(SID)), Err(Error::NoTranscript)));
     host.write(SID, &[start(SID)]);
     host.write(OTHER, &[start(OTHER)]);
-    assert_eq!(watch(&host.expect(SID)).unwrap(), host_page::watched_file(&host.log(SID)));
+    assert_eq!(
+        watch(&host.expect(SID)).unwrap(),
+        host_page::watched_file(&host.log(SID))
+    );
     // A pane that holds another session now is never watched for this one.
-    assert!(matches!(watch(&host.expect(OTHER)), Err(Error::NoTranscript)));
+    assert!(matches!(
+        watch(&host.expect(OTHER)),
+        Err(Error::NoTranscript)
+    ));
 }

@@ -374,29 +374,35 @@ impl Herdr {
         } = config;
         let (shared, events) = Shared::new(route.session.clone(), &options);
         let connector_shared = shared.clone();
-        Self::open(shared, events, options, theme, move |stop| match ssh::open(route, stop) {
-            Ok((stream, exec)) => {
-                *lock(&connector_shared.exec) = Some(exec.clone());
-                // Herdr is up: off the connector, keep its pane scrollbar from making omp flicker.
-                let shared = connector_shared.clone();
-                crate::herdr_config::spawn(
-                    exec,
-                    shared.session.clone(),
-                    leave_herdr_config,
-                    move |notice| shared.emit(UiEvent::HerdrConfig(notice)),
-                );
-                Ok(Transport::Remote(stream))
-            }
-            Err(error) => {
-                if let Some(mismatch) = connector_mismatch(&error) {
-                    *lock(&connector_shared.mismatch) = Some(mismatch);
+        Self::open(
+            shared,
+            events,
+            options,
+            theme,
+            move |stop| match ssh::open(route, stop) {
+                Ok((stream, exec)) => {
+                    *lock(&connector_shared.exec) = Some(exec.clone());
+                    // Herdr is up: off the connector, keep its pane scrollbar from making omp flicker.
+                    let shared = connector_shared.clone();
+                    crate::herdr_config::spawn(
+                        exec,
+                        shared.session.clone(),
+                        leave_herdr_config,
+                        move |notice| shared.emit(UiEvent::HerdrConfig(notice)),
+                    );
+                    Ok(Transport::Remote(stream))
                 }
-                if let Some(refusal) = connector_refusal(&error) {
-                    *lock(&connector_shared.refusal) = Some(refusal);
+                Err(error) => {
+                    if let Some(mismatch) = connector_mismatch(&error) {
+                        *lock(&connector_shared.mismatch) = Some(mismatch);
+                    }
+                    if let Some(refusal) = connector_refusal(&error) {
+                        *lock(&connector_shared.refusal) = Some(refusal);
+                    }
+                    Err(io::Error::other(error))
                 }
-                Err(io::Error::other(error))
-            }
-        })
+            },
+        )
     }
 
     /// The link over whatever `connect` reaches the daemon by, with the
@@ -667,7 +673,13 @@ impl backend::Backend for Herdr {
     fn composer_check(&self, pane: &str, viewport: Option<&str>) -> Result<String> {
         let viewport = backend::viewport(viewport)?;
         let check = self.with_surface(|registry, surface| {
-            backend::check(registry, surface, &self.shared.session, pane, viewport.as_ref())
+            backend::check(
+                registry,
+                surface,
+                &self.shared.session,
+                pane,
+                viewport.as_ref(),
+            )
         });
         Ok(serde_json::to_string(&check)?)
     }
@@ -1013,7 +1025,9 @@ impl Session {
         theme: Theme,
     ) -> Result<Self> {
         Ok(Self {
-            link: Link::Open(Box::new(crate::tern::Core::connect_local(runner, options, theme)?)),
+            link: Link::Open(Box::new(crate::tern::Core::connect_local(
+                runner, options, theme,
+            )?)),
             watches: crate::watch::Watches::default(),
         })
     }

@@ -110,7 +110,12 @@ impl Host {
     fn read(&self, read: Read) -> Result<Response> {
         let result = Command::new("/bin/sh")
             .arg("-c")
-            .arg(script(BackendSource::Herdr("qa"), "w1:p1", &self.expect, ""))
+            .arg(script(
+                BackendSource::Herdr("qa"),
+                "w1:p1",
+                &self.expect,
+                "",
+            ))
             .env_clear()
             .env("HOME", self.home.path())
             .env(

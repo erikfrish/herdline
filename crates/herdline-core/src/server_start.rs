@@ -95,8 +95,14 @@ mod tests {
         assert!(script(Server::HerdrCore).contains("server start"));
         let tern = script(Server::Tern);
         assert!(tern.contains("daemon --socket"));
-        assert!(tern.contains("setsid"), "the daemon must outlive the SSH command");
-        assert!(tern.contains("systemd-run --user"), "under systemd it leaves the SSH login");
+        assert!(
+            tern.contains("setsid"),
+            "the daemon must outlive the SSH command"
+        );
+        assert!(
+            tern.contains("systemd-run --user"),
+            "under systemd it leaves the SSH login"
+        );
     }
 
     /// A host in a temp dir: `bin` holds the fakes and is all of PATH beside
@@ -125,7 +131,10 @@ mod tests {
             let log = self.dir.path().join("calls");
             std::fs::write(
                 &path,
-                format!("#!/bin/sh\necho \"{name} $*\" >> '{}'\n{body}\n", log.display()),
+                format!(
+                    "#!/bin/sh\necho \"{name} $*\" >> '{}'\n{body}\n",
+                    log.display()
+                ),
             )
             .unwrap();
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -167,7 +176,11 @@ mod tests {
                 .output()
                 .unwrap();
             let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_owned();
-            (output.status.code(), text(&output.stdout), text(&output.stderr))
+            (
+                output.status.code(),
+                text(&output.stdout),
+                text(&output.stderr),
+            )
         }
 
         fn socket(&self) -> String {
@@ -182,7 +195,11 @@ mod tests {
         host.no_systemd();
         let (code, out, err) = host.start(Server::Tern);
         assert_eq!((code, out.as_str()), (Some(0), "Tern started"), "{err}");
-        assert!(host.calls().contains(&format!("setsid {}/tern daemon --socket {}", host.bin().display(), host.socket())));
+        assert!(host.calls().contains(&format!(
+            "setsid {}/tern daemon --socket {}",
+            host.bin().display(),
+            host.socket()
+        )));
     }
 
     #[test]
@@ -205,7 +222,10 @@ mod tests {
         host.fake("sleep", "exit 0");
         let (code, out, err) = host.start(Server::Tern);
         assert_eq!(code, Some(1), "{out}");
-        assert_eq!(err, format!("Tern's session daemon did not answer on {}", host.socket()));
+        assert_eq!(
+            err,
+            format!("Tern's session daemon did not answer on {}", host.socket())
+        );
     }
 
     #[test]
@@ -235,17 +255,29 @@ mod tests {
         host.no_systemd();
         let (code, _, err) = host.start(Server::Tern);
         assert_eq!(code, Some(0), "{err}");
-        assert!(host.calls().contains(&format!("--socket {}", host.socket())));
+        assert!(
+            host.calls()
+                .contains(&format!("--socket {}", host.socket()))
+        );
         let _listener = std::os::unix::net::UnixListener::bind(host.socket()).unwrap();
         let runner = crate::tern::host::LocalRunner {
             env: Some(vec![
                 ("HOME".into(), host.dir.path().display().to_string()),
-                ("PATH".into(), format!("{}:/usr/bin:/bin", host.bin().display())),
-                ("XDG_RUNTIME_DIR".into(), host.dir.path().display().to_string()),
+                (
+                    "PATH".into(),
+                    format!("{}:/usr/bin:/bin", host.bin().display()),
+                ),
+                (
+                    "XDG_RUNTIME_DIR".into(),
+                    host.dir.path().display().to_string(),
+                ),
             ]),
             ..Default::default()
         };
-        assert_eq!(crate::tern::host::socket(&runner).unwrap(), Some(host.socket()));
+        assert_eq!(
+            crate::tern::host::socket(&runner).unwrap(),
+            Some(host.socket())
+        );
     }
 
     #[test]
@@ -260,7 +292,10 @@ mod tests {
             .output()
             .unwrap();
         assert_eq!(output.status.code(), Some(127));
-        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "tern is not installed here");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout).trim(),
+            "tern is not installed here"
+        );
     }
 
     #[test]
@@ -274,10 +309,23 @@ mod tests {
             let (code, out, err) = host.start(Server::Tern);
             assert_eq!((code, out.as_str()), (Some(0), "Tern started"), "{err}");
             let calls = host.calls();
-            assert!(calls.contains("systemctl --user show-environment"), "{calls}");
-            let unit = calls.lines().find(|call| call.starts_with("systemd-run ")).unwrap().to_owned();
-            assert!(unit.starts_with("systemd-run --user --quiet --collect --unit herdline-tern-"), "{unit}");
-            assert!(unit.ends_with(&format!("tern daemon --socket {}", host.socket())), "{unit}");
+            assert!(
+                calls.contains("systemctl --user show-environment"),
+                "{calls}"
+            );
+            let unit = calls
+                .lines()
+                .find(|call| call.starts_with("systemd-run "))
+                .unwrap()
+                .to_owned();
+            assert!(
+                unit.starts_with("systemd-run --user --quiet --collect --unit herdline-tern-"),
+                "{unit}"
+            );
+            assert!(
+                unit.ends_with(&format!("tern daemon --socket {}", host.socket())),
+                "{unit}"
+            );
             calls.contains("setsid ")
         };
         // systemd-run starts the daemon (its options shifted off): no setsid.
@@ -290,7 +338,10 @@ mod tests {
     fn the_herdr_core_start_is_its_own_server_start_or_says_it_is_missing() {
         let host = Host::new();
         let (code, out, _) = host.start(Server::HerdrCore);
-        assert_eq!((code, out.as_str()), (Some(127), "herdr-core is not installed here"));
+        assert_eq!(
+            (code, out.as_str()),
+            (Some(127), "herdr-core is not installed here")
+        );
         host.fake("herdr-core", "echo started");
         let (code, out, _) = host.start(Server::HerdrCore);
         assert_eq!((code, out.as_str()), (Some(0), "started"));

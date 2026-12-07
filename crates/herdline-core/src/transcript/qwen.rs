@@ -779,7 +779,8 @@ mod tests {
         std::fs::write(home.join("pane.json"), pane.to_string()).unwrap();
         std::fs::write(
             home.join("proc.json"),
-            json!({"result":{"process_info":{"foreground_processes":[{"name":"qwen","pid":42}]}}}).to_string(),
+            json!({"result":{"process_info":{"foreground_processes":[{"name":"qwen","pid":42}]}}})
+                .to_string(),
         )
         .unwrap();
         let herdr = bin.join("herdr");

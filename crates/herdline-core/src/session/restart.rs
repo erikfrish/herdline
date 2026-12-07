@@ -192,11 +192,7 @@ impl Report {
 /// The pane as the restart judges it now; `None` when it cannot be read.
 fn observe(exec: &Exec, session: &str, pane: &str) -> Option<(Report, Value)> {
     let output = exec
-        .run(
-            sh(&report_script(session, pane)),
-            CALL_WAIT,
-            REPORT_ROOM,
-        )
+        .run(sh(&report_script(session, pane)), CALL_WAIT, REPORT_ROOM)
         .ok()?;
     if output.exit_status != Some(0) {
         return None;
@@ -384,7 +380,10 @@ mod tests {
         // Every shell a new tab may type into, not only the common ones.
         for shell in ["-xonsh", "mksh", "csh", "elvish"] {
             let ps = ps(&format!("10 1 {shell}\n20 10 omp\n"));
-            assert!(restart::plan(&report.record(&ps), Agent::Omp).is_ok(), "{shell}");
+            assert!(
+                restart::plan(&report.record(&ps), Agent::Omp).is_ok(),
+                "{shell}"
+            );
         }
     }
 
