@@ -85,12 +85,22 @@ internal fun landedSend(outbox: List<Outgoing>, newestUser: String?, newestText:
 /**
  * Settles [outbox] against the history's newest user message [newestUser]
  * at [now]: each send anchors to the newest user message when first seen,
- * and a newer one appearing takes the send [landedSend] names. Failed sends
- * never land; only a send the agent took ever expires, so none not
- * confirmed delivered goes by itself.
+ * and a newer one appearing takes the send [landedSend] names, after the
+ * sends [landedEarlier] finds among [users] went. Failed sends never land;
+ * only a send the agent took ever expires, so none not confirmed delivered
+ * goes by itself.
  */
-internal fun settleOutbox(outbox: MutableList<Outgoing>, newestUser: String?, now: Long, newestText: String? = null, newestAt: Long? = null) {
+internal fun settleOutbox(
+    outbox: MutableList<Outgoing>,
+    newestUser: String?,
+    now: Long,
+    newestText: String? = null,
+    newestAt: Long? = null,
+    users: List<ChatItem.User> = emptyList(),
+) {
     outbox.removeAll { it.phase == OutgoingPhase.Sent && now - it.at > OUTGOING_KEPT_MS }
+    val earlier = landedEarlier(outbox, users)
+    outbox.removeAll { out -> earlier.any { it === out } }
     val landed = landedSend(outbox, newestUser, newestText, newestAt)
     val moved = landed != null && landed.anchored
     val waiting = outbox.filter { it.phase != OutgoingPhase.Failed }
@@ -98,6 +108,35 @@ internal fun settleOutbox(outbox: MutableList<Outgoing>, newestUser: String?, no
     if (landed == null) return
     outbox.remove(landed)
     if (moved) waiting.forEach { it.baseline = newestUser }
+}
+
+/**
+ * The sends in [outbox] the history shows below its newest user message: [users] are its user
+ * messages oldest first, and each send matches by text, once, one that came after its baseline
+ * (any, for a send anchored before the history held one; for one not seen against a history yet,
+ * one written no earlier than [landedSend] allows). One read can bring several turns at once (an
+ * omp-native session is written only once its first turn ended), and [landedSend], which looks
+ * only at the newest, would leave the earlier ones waiting for ever.
+ */
+internal fun landedEarlier(outbox: List<Outgoing>, users: List<ChatItem.User>): List<Outgoing> {
+    if (users.size < 2) return emptyList()
+    val below = users.subList(0, users.size - 1)
+    val used = HashSet<Int>()
+    return outbox.filter { send ->
+        if (send.phase == OutgoingPhase.Failed) return@filter false
+        val from = when {
+            !send.anchored -> 0
+            send.baseline == null -> 0
+            else -> below.indexOfFirst { it.key == send.baseline }.takeIf { it >= 0 }?.plus(1) ?: return@filter false
+        }
+        val text = send.text.trim()
+        val at = (from until below.size).firstOrNull { i ->
+            val user = below[i]
+            i !in used && user.text.trim() == text && (send.anchored || (user.timestamp ?: Long.MAX_VALUE) >= send.at - OUTGOING_KEPT_MS)
+        } ?: return@filter false
+        used += at
+        true
+    }
 }
 
 /**

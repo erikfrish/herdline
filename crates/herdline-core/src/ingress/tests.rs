@@ -1050,6 +1050,27 @@ fn the_omp_native_host_takes_a_prompt_only_for_the_omp_it_runs() {
     assert!(output.stdout.is_empty());
 }
 
+#[test]
+fn the_omp_native_host_reads_an_omp_that_has_not_turned_yet_as_idle() {
+    // omp 19 before its first turn: its host says `?` and not idle; omp 18 says idle.
+    let state = |status: &str, idle: bool| json!({"t": "state", "ok": true, "status": status, "idle": idle});
+    assert!(host_idle(&state("?", false)));
+    assert!(host_idle(&state("", false)));
+    assert!(host_idle(&state("state=idle:app=omp", true)));
+    assert!(host_idle(&state("state=done:app=omp", true)));
+    // A turn that runs, or waits on an answer, stays at work.
+    assert!(!host_idle(&state("state=working:app=omp", false)));
+    assert!(!host_idle(&state(
+        "state=blocked:kind=question:app=omp:msg=V2hpY2g/",
+        false
+    )));
+    // A host answer without a status: its own idle.
+    assert!(!host_idle(
+        &json!({"t": "state", "ok": true, "idle": false})
+    ));
+    assert!(host_idle(&json!({"t": "state", "ok": true, "idle": true})));
+}
+
 fn control_request(op: &str, extra: Value) -> Control {
     let mut request = json!({
         "op": op, "node": "n", "session": "lab", "boot": "b", "pane": "p1",

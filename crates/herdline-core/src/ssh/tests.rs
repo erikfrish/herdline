@@ -157,14 +157,21 @@ struct Seen {
     closed_by_phone: std::sync::atomic::AtomicUsize,
     signals: std::sync::atomic::AtomicUsize,
     disconnects: std::sync::atomic::AtomicUsize,
+    /// Answers the phone gave to the verification code prompt.
+    code_answers: std::sync::atomic::AtomicUsize,
 }
 
 /// An SSH server in this process. The command `hang` never ends (it holds
 /// its session slot until the phone closes the channel, as `sshd` does while
-/// its process runs); any other command prints itself and exits 0.
+/// its process runs); any other command prints itself and exits 0. With
+/// `otp`, it signs in as PAM with a TOTP module does: keyboard-interactive
+/// only, a hidden `Password:` and then a `Verification code:`.
 struct FakeHost {
     seen: Arc<Seen>,
     channels: std::collections::HashSet<russh::ChannelId>,
+    otp: bool,
+    /// Keyboard-interactive rounds answered so far.
+    rounds: usize,
 }
 
 impl Drop for FakeHost {
@@ -181,7 +188,40 @@ impl russh::server::Handler for FakeHost {
         _: &str,
         _: &str,
     ) -> std::result::Result<russh::server::Auth, Self::Error> {
-        Ok(russh::server::Auth::Accept)
+        if !self.otp {
+            return Ok(russh::server::Auth::Accept);
+        }
+        Ok(russh::server::Auth::Reject {
+            proceed_with_methods: Some(russh::MethodSet::from(
+                &[russh::MethodKind::KeyboardInteractive][..],
+            )),
+            partial_success: false,
+        })
+    }
+
+    async fn auth_keyboard_interactive<'a>(
+        &'a mut self,
+        _: &str,
+        _: &str,
+        response: Option<russh::server::Response<'a>>,
+    ) -> std::result::Result<russh::server::Auth, Self::Error> {
+        let prompt = |text: &'static str| russh::server::Auth::Partial {
+            name: "".into(),
+            instructions: "".into(),
+            prompts: vec![(text.into(), false)].into(),
+        };
+        let answer = response.and_then(|mut answers| answers.next());
+        let round = self.rounds;
+        self.rounds += 1;
+        Ok(match (round, answer) {
+            (0, None) => prompt("Password: "),
+            (1, Some(password)) if &password[..] == b"pw" => prompt("Verification code: "),
+            (2, Some(_)) => {
+                self.seen.code_answers.fetch_add(1, Ordering::SeqCst);
+                russh::server::Auth::reject()
+            }
+            _ => russh::server::Auth::reject(),
+        })
     }
 
     async fn channel_open_session(
@@ -246,6 +286,11 @@ impl russh::server::Handler for FakeHost {
 
 /// Starts a [`FakeHost`] and the route that signs in to it.
 fn fake_host() -> (Arc<Seen>, Route) {
+    fake_host_with(false)
+}
+
+/// [`fake_host`], asking for a verification code after the password when `otp`.
+fn fake_host_with(otp: bool) -> (Arc<Seen>, Route) {
     let key = russh::keys::decode_secret_key(HOST_KEY, None).unwrap();
     let pinned = fingerprint(key.public_key());
     let config = Arc::new(russh::server::Config {
@@ -271,6 +316,8 @@ fn fake_host() -> (Arc<Seen>, Route) {
                 let handler = FakeHost {
                     seen: host_seen.clone(),
                     channels: std::collections::HashSet::new(),
+                    otp,
+                    rounds: 0,
                 };
                 let config = config.clone();
                 tokio::spawn(async move {
@@ -304,6 +351,18 @@ fn until(what: impl Fn() -> bool) -> bool {
         thread::sleep(Duration::from_millis(10));
     }
     what()
+}
+
+#[test]
+fn a_verification_code_after_the_password_is_a_second_factor_never_answered() {
+    let (seen, route) = fake_host_with(true);
+    let outcome = open_command(route, "echo".to_owned(), &AtomicBool::new(false));
+    assert!(
+        matches!(outcome, Err(Error::SecondFactor { hop: 0, .. })),
+        "{:?}",
+        outcome.err()
+    );
+    assert_eq!(0, seen.code_answers.load(Ordering::SeqCst));
 }
 
 #[test]

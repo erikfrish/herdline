@@ -52,6 +52,7 @@ internal fun unboundRes(reason: UnboundReason): Int = when (reason) {
     UnboundReason.ProfileMismatch -> R.string.chat_probe_profile
     UnboundReason.TtyMismatch -> R.string.chat_probe_tty
     UnboundReason.FreshOrBadBreadcrumb -> R.string.chat_probe_fresh
+    UnboundReason.Fresh -> R.string.chat_probe_fresh_restart
     UnboundReason.LeaseNotHeld -> R.string.chat_probe_lease
     UnboundReason.LeaseUnreadable -> R.string.chat_probe_lease_unreadable
     UnboundReason.Ambiguous -> R.string.chat_probe_ambiguous

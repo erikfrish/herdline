@@ -256,6 +256,15 @@ internal fun Editor(
             controller.edit(TextFieldValue(it.text, TextRange(it.cursor.coerceIn(0, it.text.length))))
         }
     }
+    // omp's Stop put steers still waiting back into its editor: they were never delivered, so their
+    // bubbles go and the field takes the text back once, as omp's editor holds it.
+    LaunchedEffect(tspLive) {
+        tspLive?.returned?.collect { back ->
+            val before = tspSeen
+            tspSeen = back.text
+            if (!controller.returnedToEditor(back)) tspSeen = before
+        }
+    }
 
     // A message's Quote or Edit in Chat lands here, after whatever is typed; nothing is sent.
     val chatKept = outbox?.takeIf { reading }?.of(key.pane)
@@ -974,7 +983,8 @@ internal fun Editor(
     if (restartAsk) {
         ConfirmDialog(
             title = stringResource(R.string.restart_session),
-            text = stringResource(R.string.restart_confirm),
+            // Chat read the session as not written yet: the agent comes back on a new one, not with history.
+            text = stringResource(restartConfirmRes(fresh = outbox?.of(key.pane)?.read?.pending == true)),
             confirm = stringResource(R.string.restart_confirm_action),
             onConfirm = {
                 restartAsk = false

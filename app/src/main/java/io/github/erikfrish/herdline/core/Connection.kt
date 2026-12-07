@@ -60,6 +60,8 @@ class Connection internal constructor(
         data class UntrustedHostKey(val hop: Int, val host: String, val fingerprint: String, val changed: Boolean) : State
         /** Hop number [hop] of the route, [host] as `address:port`, refused its key or password. */
         data class AuthRejected(val hop: Int, val host: String) : State
+        /** Hop number [hop], [host] as `address:port`, asks for a second factor (a verification code) the app cannot give. */
+        data class SecondFactor(val hop: Int, val host: String) : State
         /** The route could not be built, such as a password left unanswered. */
         data class Failed(val reason: String) : State
         /** The host closed the bridge before any Herdr answered: none is installed, or none works. */
@@ -374,6 +376,11 @@ class Connection internal constructor(
             }
             "auth_rejected" -> {
                 _state.value = State.AuthRejected(event.optInt("hop"), event.optString("host"))
+                finish(session)
+                return true
+            }
+            "second_factor" -> {
+                _state.value = State.SecondFactor(event.optInt("hop"), event.optString("host"))
                 finish(session)
                 return true
             }

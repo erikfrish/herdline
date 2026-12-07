@@ -64,6 +64,10 @@ pub enum Error {
     PaneGone,
     #[error("system random source failed: {0}")]
     Random(getrandom::Error),
+    /// The host at `hop` asks for more than the key or password: a
+    /// verification code, or another keyboard-interactive question.
+    #[error("{host} asks for a second factor")]
+    SecondFactor { hop: usize, host: String },
     #[error(transparent)]
     Ssh(#[from] russh::Error),
     #[error("SSH closed before the bridge started")]

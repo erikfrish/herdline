@@ -46,6 +46,9 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -139,12 +142,22 @@ import io.github.erikfrish.herdline.data.SessionKey
 import io.github.erikfrish.herdline.data.SessionPlace
 import io.github.erikfrish.herdline.core.paneWhere
 
+/**
+ * A host this list just opened, and the list as it stood at the tap: it stays on screen over the session
+ * coming up (MainActivity), so nothing in it moves meanwhile. [attached] the hosts attached then, [state]
+ * this host's link then (null: none).
+ */
+class Opening(val nodeId: String, val attached: Set<String>, val state: Connection.State?)
+
 /** Where the nodes screen can send the user. */
 interface NodesNavigation {
     fun open(node: Node)
     fun edit(node: Node?)
     fun importConfig()
     fun openFocused(node: Node, pane: String)
+
+    /** The user disconnected [node]: it stays down until they connect it again (no launch reconnects it). */
+    fun disconnect(node: Node)
 
     /** Opens Settings (the only way to it while no host is saved and there is no drawer). */
     fun settings() {}
@@ -153,9 +166,12 @@ interface NodesNavigation {
     fun reviewUpdate() = settings()
 }
 
-/** Saved nodes, grouped, in the order the user arranged them (drag a card, or Move up / down). Tapping one attaches to its Herdr session. */
+/**
+ * Saved nodes, grouped, in the order the user arranged them (drag a card, or Move up / down). Tapping one attaches to its Herdr session.
+ * While [opening], the list keeps its rows as they stood at the tap: no Return card or pill arrives above the tapped row.
+ */
 @Composable
-fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation, onBack: (() -> Unit)? = null) {
+fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation, onBack: (() -> Unit)? = null, opening: Opening? = null) {
     val nodes by app.nodes.nodes.collectAsState()
     val connections by app.connections.collectAsState()
     val identities by app.keychain.identities.collectAsState()
@@ -184,6 +200,8 @@ fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation, onBack: (() -> Un
     }
     val groups = shown.groupBy { it.group.trim() }.toSortedMap(compareBy<String> { it.isEmpty() }.thenBy { it.lowercase() })
     val attached = connections.values.filter { it.isOpen }.inNodeOrder(nodes) { it.node.id }
+    // Rows above the tapped one only from hosts attached before it: the list must not move under the finger.
+    val listed = if (opening == null) attached else attached.filter { it.node.id in opening.attached }
 
     GlassScreen(
         title = stringResource(R.string.app_name),
@@ -285,14 +303,14 @@ fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation, onBack: (() -> Un
             }
             // A quick way back into the session the user just left; the
             // connection stays attached behind it.
-            attached.forEach { connection ->
+            listed.forEach { connection ->
                 item(key = "return:${connection.node.id}") {
                     val places by app.targets.places.collectAsState()
                     ReturnCard(connection, places[SessionKey(connection.node.id, connection.node.session)], onOpen = { navigation.open(connection.node) })
                 }
             }
             // Attention across every attached host, in front of the host list.
-            val blocked = attached.flatMap { connection ->
+            val blocked = listed.flatMap { connection ->
                 (connection.view.value ?: return@flatMap emptyList()).agents
                     .filter { it.status == AgentStatus.Blocked }
                     .map { connection to it }
@@ -342,10 +360,11 @@ fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation, onBack: (() -> Un
                         jump = app.nodes.get(node.jumpId),
                         hasCertificate = node.auth == AuthMethod.Key && identities.firstOrNull { it.id == (node.identityId ?: Keychain.DEVICE) }?.certificate != null,
                         connection = connections[node.id],
+                        opening = opening?.takeIf { it.nodeId == node.id },
                         onOpen = { navigation.open(node) },
                         onEdit = { navigation.edit(node) },
                         onDuplicate = { app.nodes.upsert(node.copy(id = java.util.UUID.randomUUID().toString(), name = node.title + " (2)", lastUsed = 0)) },
-                        onDisconnect = { app.disconnect(node.id) },
+                        onDisconnect = { navigation.disconnect(node) },
                         onDelete = { deleting = node },
                         drag = drag,
                         group = order,
@@ -458,6 +477,8 @@ internal enum class HostTone { Error, Step, Warning, Neutral }
 /** Why a host card is not connected, named only from the type of [Connection.State]; [text] is the pill. */
 internal enum class HostReason(val text: Int, val tone: HostTone) {
     Rejected(R.string.sign_in_rejected, HostTone.Error),
+    /** The host wants a verification code too: no password retry fixes it, only the host's sign-in policy. */
+    SecondFactor(R.string.second_factor_title, HostTone.Error),
     KeyChanged(R.string.host_key_changed, HostTone.Error),
     KeyUnknown(R.string.host_state_key_unknown, HostTone.Step),
     NoHerdr(R.string.host_state_no_herdr, HostTone.Step),
@@ -482,6 +503,7 @@ internal fun hostReason(state: Connection.State, backend: Backend? = Backend.Her
     is Connection.State.Disconnected -> if (state.byUser) HostReason.Closed else HostReason.Lost
     is Connection.State.UntrustedHostKey -> if (state.changed) HostReason.KeyChanged else HostReason.KeyUnknown
     is Connection.State.AuthRejected -> HostReason.Rejected
+    is Connection.State.SecondFactor -> HostReason.SecondFactor
     is Connection.State.Failed -> HostReason.CannotConnect
     Connection.State.HerdrMissing -> HostReason.NoHerdr
     Connection.State.CoreMissing -> HostReason.NoCore
@@ -536,6 +558,8 @@ private fun NodeCard(
     jump: Node?,
     hasCertificate: Boolean,
     connection: Connection?,
+    /** The list opened this host and stays up while its session comes up: the card keeps its height (Opening). */
+    opening: Opening?,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
     onDuplicate: () -> Unit,
@@ -628,14 +652,16 @@ private fun NodeCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val pills = jump != null || hasCertificate || state != null
+                // Opening, the pills stay as they were at the tap; the avatar's arc and the bar below say it is trying.
+                val pillState = if (opening != null) opening.state else state
+                val pills = jump != null || hasCertificate || pillState != null
                 if (pills) {
                     FlowRow(
                         Modifier.padding(top = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        when (state) {
+                        when (pillState) {
                             is Connection.State.Connected -> {
                                 val workspaces = view?.workspaces?.size ?: 0
                                 val agents = view?.agents?.size ?: 0
@@ -714,6 +740,16 @@ private fun NodeCard(
                 ) {
                     Icon(DragHandleIcon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+            }
+        }
+        if (opening != null) {
+            // Over the card's bottom edge, not under it: nothing below moves.
+            Box(Modifier.matchParentSize().clip(GroupShape)) {
+                LinearProgressIndicator(
+                    Modifier.fillMaxWidth().height(2.dp).align(Alignment.BottomCenter),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = Color.Transparent,
+                )
             }
         }
     }

@@ -752,6 +752,10 @@ internal fun StateCard(
             if (passwordUsed) R.string.password_rejected_text else R.string.key_rejected_text,
             state.host,
         )
+        is Connection.State.SecondFactor -> stringResource(R.string.second_factor_title) to stringResource(
+            R.string.second_factor_text,
+            state.host,
+        )
         is Connection.State.Incompatible -> {
             val version = state.serverVersion ?: stringResource(R.string.unknown_version)
             if (state.daemonOutdated && core) {
@@ -787,7 +791,7 @@ internal fun StateCard(
     val warning = state is Connection.State.UntrustedHostKey && state.changed
     val (icon, tone) = when (state) {
         is Connection.State.UntrustedHostKey -> Icons.Default.Lock to if (warning) MaterialTheme.colorScheme.error else accent
-        is Connection.State.AuthRejected -> Icons.Default.Lock to MaterialTheme.colorScheme.error
+        is Connection.State.AuthRejected, is Connection.State.SecondFactor -> Icons.Default.Lock to MaterialTheme.colorScheme.error
         is Connection.State.Incompatible, is Connection.State.HerdrMissing, is Connection.State.CoreMissing, is Connection.State.TernMissing, is Connection.State.SetupFailed ->
             Icons.Default.Warning to AgentStatus.Blocked.color()
         is Connection.State.SettingUp -> Icons.Default.Refresh to accent
@@ -947,10 +951,11 @@ internal fun SessionColumn(side: Dp?, modifier: Modifier, onRoom: (Int) -> Unit,
  * (design NIGHT-READONLY-HARNESS section 1): plain text, not tappable;
  * the mode toggle above is the way to Terminal. [subline], under it, says
  * why this one is read only. One TalkBack node, no live region, no
- * animation, never cut short.
+ * animation, never cut short. [action], under it in its muted colour, is
+ * the one way out a hookless OMP offers (Restart with Chat).
  */
 @Composable
-internal fun ReadOnlyFooter(agent: String, accent: Color, sendReason: String? = null, subline: String? = null) {
+internal fun ReadOnlyFooter(agent: String, accent: Color, sendReason: String? = null, subline: String? = null, action: (@Composable (muted: Color) -> Unit)? = null) {
     val colors = chatColors(accent)
     // One quiet line on screen; why Send is not here (§3.5) is read out with it, not printed as a paragraph.
     val spoken = stringResource(R.string.chat_readonly_footer_spoken, agent) + sendReason?.let { "\n$it" }.orEmpty() + subline?.let { "\n$it" }.orEmpty()
@@ -961,11 +966,13 @@ internal fun ReadOnlyFooter(agent: String, accent: Color, sendReason: String? = 
             .navigationBarsPadding()
             .heightIn(min = 48.dp)
             .padding(horizontal = 16.dp, vertical = 13.dp)
-            .clearAndSetSemantics { contentDescription = spoken }
             .testTag("chat:readonly"),
     ) {
-        Text(stringResource(R.string.chat_readonly_footer), style = ChatType.body.copy(color = colors.muted))
-        subline?.let { Text(it, style = ChatType.meta.copy(color = colors.muted), modifier = Modifier.testTag("chat:readonly:subline")) }
+        Column(Modifier.clearAndSetSemantics { contentDescription = spoken }) {
+            Text(stringResource(R.string.chat_readonly_footer), style = ChatType.body.copy(color = colors.muted))
+            subline?.let { Text(it, style = ChatType.meta.copy(color = colors.muted), modifier = Modifier.testTag("chat:readonly:subline")) }
+        }
+        action?.invoke(colors.muted)
     }
 }
 

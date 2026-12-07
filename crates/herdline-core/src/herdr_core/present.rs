@@ -249,6 +249,17 @@ impl Pump {
                             .or_else(|| record["cwd"].as_str())
                             .filter(|cwd| !cwd.is_empty())
                     });
+                    let hookless_record = record.filter(|record| {
+                        claim.is_none() && unwritten.is_none() && hookless_omp(record)
+                    });
+                    let chat = if claim.is_some() || unwritten.is_some() {
+                        None
+                    } else if let Some(terminal) = terminal.filter(|_| hookless_record.is_some()) {
+                        hookless.insert(pane_id.to_owned(), terminal.to_owned());
+                        Some(HOOKLESS_OMP)
+                    } else {
+                        Some("identity_unknown")
+                    };
                     panes.push(Pane {
                         id: pane_id,
                         workspace: space_id,
@@ -257,16 +268,10 @@ impl Pump {
                         cwd,
                         focused,
                         kind,
-                        chat: if claim.is_some() || unwritten.is_some() {
-                            None
-                        } else if let Some(terminal) =
-                            terminal.filter(|_| record.is_some_and(hookless_omp))
-                        {
-                            hookless.insert(pane_id.to_owned(), terminal.to_owned());
-                            Some(HOOKLESS_OMP)
-                        } else {
-                            Some("identity_unknown")
-                        },
+                        restartable: hookless_record
+                            .filter(|_| chat == Some(HOOKLESS_OMP))
+                            .and_then(restartable),
+                        chat,
                         chat_pending: claim.is_none()
                             && terminal.is_some_and(|t| self.claims.inflight.contains(t)),
                         unsupported,
@@ -663,4 +668,41 @@ fn hookless_omp(record: &Value) -> bool {
         && record["labels"]
             .as_object()
             .is_none_or(|labels| !labels.keys().any(|key| key.starts_with("herdline.")))
+}
+
+/// The pid of the agent in `record` that the core's restart would take as
+/// it stands ([`super::restart::plan`]: OMP or Pi by its command line, idle
+/// or done, started from a shell), else `None`, so the phone offers a
+/// restart only where the core would not refuse it up front.
+fn restartable(record: &Value) -> Option<u64> {
+    let agent = super::restart::agent_in(record)?;
+    super::restart::plan(record, agent).ok()?;
+    record["foreground"]["pid"].as_u64()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::restartable;
+    use serde_json::{Value, json};
+
+    fn record(state: &str, shell: u64, argv: &[&str]) -> Value {
+        json!({"address": "t1", "state": "live", "pid": shell, "status": {"state": state},
+            "foreground": {"pid": 20, "name": "omp", "argv": argv, "cwd": "/w"}})
+    }
+
+    /// The offer is for the process the restart would take, and only where
+    /// the restart would not refuse it up front: a binary Herdr names `omp`
+    /// but whose command line is not OMP's is no restart (`not_omp`).
+    #[test]
+    fn a_hookless_omp_is_restartable_only_where_the_core_restart_takes_it() {
+        assert_eq!(
+            restartable(&record("idle", 10, &["/usr/bin/omp", "-c"])),
+            Some(20)
+        );
+        assert_eq!(restartable(&record("done", 10, &["omp"])), Some(20));
+        assert_eq!(restartable(&record("idle", 10, &["/q/bin/omp-real"])), None);
+        assert_eq!(restartable(&record("working", 10, &["omp"])), None);
+        // Started by a launcher, not a shell: nothing to type its command line into.
+        assert_eq!(restartable(&record("idle", 20, &["omp"])), None);
+    }
 }

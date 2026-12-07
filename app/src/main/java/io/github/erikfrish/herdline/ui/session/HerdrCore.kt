@@ -243,7 +243,7 @@ internal suspend fun askChatSetup(install: Boolean, call: suspend (OmpChatIntegr
 }
 
 /** The one way forward a Chat hint offers, if any. */
-internal enum class ChatHintAction { NewTab, Install, Restart }
+internal enum class ChatHintAction { NewTab, Install, Restart, RestartWithChat }
 
 /** The session restart the hint of an installed Chat offers: not asked, under way, or refused with the core's reason code. */
 internal sealed interface HintRestart {
@@ -337,6 +337,7 @@ internal fun BoxScope.ChatHint(content: ChatHintContent, onAction: (ChatHintActi
                                 ChatHintAction.NewTab -> R.string.hc_chat_hint_setup
                                 ChatHintAction.Install -> R.string.hc_chat_hint_install
                                 ChatHintAction.Restart -> R.string.restart_session
+                                ChatHintAction.RestartWithChat -> R.string.chat_restart_with_chat
                             },
                         ),
                     )

@@ -120,6 +120,12 @@ data class Pane(
     val kind: PaneKind = PaneKind.Terminal,
     /** Why Chat cannot read this pane (a [ReasonCode]); null where it can. Herdr panes never carry one. */
     val chat: String? = null,
+    /**
+     * herdr-core only: a hookless OMP's pid where the core's restart would take it as it stands (OMP by its
+     * command line, idle or done, started from a shell), the process a Restart with Chat offer is for; null
+     * where none is.
+     */
+    val restartable: Long? = null,
     /** Why the pane shows no terminal at all (`mod_panel`, `terminal_lost`); null for a live terminal. */
     val unsupported: String? = null,
     /**
@@ -240,6 +246,7 @@ data class ShellView(
                         focused = optBoolean("focused"),
                         kind = PaneKind.parse(stringOrNull("kind")),
                         chat = stringOrNull("chat"),
+                        restartable = if (has("restartable") && !isNull("restartable")) getLong("restartable") else null,
                         unsupported = stringOrNull("unsupported"),
                         interactive = if (has("interactive") && !isNull("interactive")) optBoolean("interactive") else null,
                         chatPending = optBoolean("chat_pending"),

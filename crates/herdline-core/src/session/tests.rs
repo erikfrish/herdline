@@ -64,6 +64,18 @@ fn a_rejected_sign_in_names_the_hop_to_retry() {
 }
 
 #[test]
+fn a_second_factor_is_its_own_refusal_not_a_rejected_sign_in() {
+    let error = Error::SecondFactor {
+        hop: 1,
+        host: "box:22".into(),
+    };
+    let event = json(connector_refusal(&error).unwrap());
+    assert_eq!(event["type"], "second_factor");
+    assert_eq!(event["hop"], 1);
+    assert_eq!(event["host"], "box:22");
+}
+
+#[test]
 fn an_untrusted_host_key_is_a_refusal_and_a_timeout_is_not() {
     let untrusted = Error::UntrustedHostKey {
         hop: 0,

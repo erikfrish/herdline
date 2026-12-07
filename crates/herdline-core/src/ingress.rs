@@ -727,7 +727,7 @@ fn native_host(
             ("prompt", HostAnswer::Refused(reason)) => refused(reason),
             ("prompt", HostAnswer::Unknown) => uncertain(&request.id),
             ("state", HostAnswer::Done(answer)) => {
-                json!({"endpoint": "live", "state": {"idle": answer["idle"] == true, "queued": []}})
+                json!({"endpoint": "live", "state": {"idle": host_idle(&answer), "queued": []}})
                     .to_string()
             }
             ("stop", HostAnswer::Done(_)) => {
@@ -739,6 +739,20 @@ fn native_host(
             _ => return Err(Error::BadReply),
         },
     )
+}
+
+/// Whether the omp-native host's `state` answer is an OMP at rest. Its
+/// `status` is omp's OSC 7501 text as last sent: before the first turn an
+/// omp 19 has sent none of its own state words (`?`, or nothing), which is
+/// at rest; only a turn's `state=working` or `state=blocked` runs. A host
+/// answer without a status says it with `idle` alone.
+fn host_idle(answer: &Value) -> bool {
+    match answer["status"].as_str() {
+        Some(status) => !status
+            .split(':')
+            .any(|word| word == "state=working" || word == "state=blocked"),
+        None => answer["idle"] == true,
+    }
 }
 
 fn absent() -> String {

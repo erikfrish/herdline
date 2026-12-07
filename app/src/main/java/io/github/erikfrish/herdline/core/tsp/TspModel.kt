@@ -192,6 +192,12 @@ fun tspComposer(dock: TspNode?): TspComposer {
     )
 }
 
+/** The texts of omp's queue under its composer (steers and follow-ups waiting on the turn), oldest first. */
+fun tspQueued(dock: TspNode?): List<String> =
+    dock?.find { it.role == "omp.queue" }?.shown.orEmpty()
+        .filter { it.role == "omp.queue.item" }
+        .mapNotNull { item -> item.shown.firstOrNull { it.kind == "text" }?.let { plainText(it.words()) } }
+
 // ─── layer: what is open over the chat ───────────────────────────────────────
 
 /** The layer region split by what draws each part. */

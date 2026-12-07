@@ -593,6 +593,9 @@ fn a_restart_takes_only_the_session_this_process_is_proved_on() {
     let fresh = with(fresh, "/proc/header", Value::Null);
     let fresh = with(fresh, "/proc/locks", json!([]));
     assert_eq!(own_session(&fresh, "w1:p1", "t9"), Some(file()));
+    // Chat is told so apart from a breadcrumb that checks out to nothing,
+    // so it offers the restart only here.
+    assert_eq!(bind(&fresh, "w1:p1", "t9").map(|_| ()), Err(Unbound::Fresh));
     // A fresh mark on a file that is on disk, no breadcrumb, or one outside
     // OMP's session folder proves nothing.
     let written = with(

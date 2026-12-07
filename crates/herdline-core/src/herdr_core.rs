@@ -1709,4 +1709,37 @@ mod tests {
             fake.restart_lines()
         );
     }
+
+    /// A pane with no hook claim, no labels, no probe proof (no host to ask)
+    /// and a command line naming no session: which session a restart would
+    /// resume is unclear, so it is refused (before anything is typed, see
+    /// `restart::drive`). A command line naming its file is enough.
+    #[test]
+    fn a_restart_refuses_a_pane_whose_session_nothing_names() {
+        use restart::Steps;
+        let fake = Fake::new();
+        *lock(&fake.core.shared.exec) = None;
+        let record = |argv: &[&str]| {
+            json!({"address": TERMINAL, "state": "live", "pid": 10, "status": {"state": "idle"},
+                "foreground": {"pid": 20, "argv": argv, "cwd": "/w"}})
+        };
+        let prepare = |record: &Value| {
+            let steps = Restart {
+                core: &fake.core,
+                pane: PANE,
+                terminal: TERMINAL,
+                claim: None,
+                record,
+            };
+            steps.prepare(&restart::plan(record, Agent::Omp).unwrap())
+        };
+        assert_eq!(
+            prepare(&record(&["omp", "--model", "m"])),
+            Err(restart::Reason::SessionUnknown)
+        );
+        assert_eq!(
+            prepare(&record(&["omp", "--resume=/s/a.jsonl"])),
+            Ok(String::new())
+        );
+    }
 }

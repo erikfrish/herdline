@@ -4,6 +4,7 @@ import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.core.ShellView
 import io.github.erikfrish.herdline.core.paneTitle
 import io.github.erikfrish.herdline.core.tabTitle
+import io.github.erikfrish.herdline.core.userLabel
 import io.github.erikfrish.herdline.data.Node
 import io.github.erikfrish.herdline.ui.session.shortHostLabels
 
@@ -159,12 +160,15 @@ fun placesModel(inputs: List<HostInput>): PlacesModel {
                     )
                 }
                 val tabTitle = view.tabTitle(tab.id)
+                // A one-pane tab the user named reads that name, as its header does, even under an agent
+                // whose terminal title follows its folder (QA 0.6.198: a tab named gb listed as gc).
+                val named = panes.size == 1 && view.userLabel(tab) != null
                 for (pane in panes) {
                     leaves += PlaceLeaf(
                         nodeId = input.node.id, host = label, boot = view.boot,
                         spaceId = ws.id, space = ws.label, branch = ws.branch,
                         tabId = tab.id, tab = tabTitle,
-                        title = if (pane.isAgent || panes.size > 1) pane.title else tabTitle,
+                        title = if (!named && (pane.isAgent || panes.size > 1)) pane.title else tabTitle,
                         pane = pane, offline = input.offline,
                     )
                 }

@@ -15,6 +15,8 @@ class HostStateTest {
         // Each asks the user for something else: re-sign in, check the key, trust it, fix the route, install, retry setup.
         val failures = listOf(
             State.AuthRejected(1, "h:22"),
+            // A verification code: no password retry fixes it.
+            State.SecondFactor(1, "h:22"),
             State.UntrustedHostKey(1, "h:22", "SHA256:x", changed = true),
             State.UntrustedHostKey(1, "h:22", "SHA256:x", changed = false),
             State.Failed("password left unanswered"),

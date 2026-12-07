@@ -73,9 +73,12 @@ pub enum Unbound {
     ProfileMismatch,
     /// OMP reads another tty than the terminal's shell.
     TtyMismatch,
-    /// OMP has not written its session yet, or its breadcrumb names no
-    /// confined session with a matching header.
+    /// OMP's breadcrumb names no confined session with a matching header
+    /// (or a fresh one that does not check out).
     FreshOrBadBreadcrumb,
+    /// OMP is proved on its own fresh session, which it has not written yet
+    /// (no first message): nothing to read, and a restart starts a new one.
+    Fresh,
     /// Another process holds the session's lease, or none does.
     LeaseNotHeld,
     /// The lease evidence of the process could not be read.
@@ -193,8 +196,16 @@ pub fn bind(facts: &Value, pane: &str, address: &str) -> Result<(Identity, Strin
     let [cwd, file, flags @ ..] = lines.as_slice() else {
         return Err(FreshOrBadBreadcrumb);
     };
-    if flags.contains(&"fresh")
-        || !file.starts_with(&format!("{home}/.omp/agent/sessions/"))
+    let sessions = format!("{home}/.omp/agent/sessions/");
+    if flags.contains(&"fresh") {
+        // Its own fresh session, not on disk yet: proved, only unwritten.
+        let proved = process["header"].is_null()
+            && file.starts_with(&sessions)
+            && super::confined(Agent::Omp, file)
+            && session_of(file).is_some();
+        return Err(if proved { Fresh } else { FreshOrBadBreadcrumb });
+    }
+    if !file.starts_with(&sessions)
         || process["file_real"].as_str() != Some(file)
         || !super::confined(Agent::Omp, file)
     {
@@ -235,28 +246,16 @@ pub fn bind(facts: &Value, pane: &str, address: &str) -> Result<(Identity, Strin
 
 /// The session file THIS hookless OMP in terminal `address` is on, proved
 /// from `facts` alone, for a restart to resume: the file [`bind`] proves it
-/// leases; or, where it has written none yet, the file of its fresh session,
-/// which OMP's breadcrumb for its own tty marks `fresh` and which is not on
-/// disk (the restart then starts a new session and says so). `None` when
-/// nothing proves one: the newest file of its folder may be another OMP's.
+/// leases; or, where it has written none yet ([`Unbound::Fresh`]), the file
+/// of its fresh session, which is not on disk (the restart then starts a new
+/// session and says so). `None` when nothing proves one: the newest file of
+/// its folder may be another OMP's.
 pub fn own_session(facts: &Value, pane: &str, address: &str) -> Option<String> {
     match bind(facts, pane, address) {
         Ok((identity, _)) => Some(identity.path),
-        // Every check of the process itself held; only its session is unwritten.
-        Err(Unbound::FreshOrBadBreadcrumb) => {
-            let process = &facts["proc"];
-            let home = process["env"]["HOME"].as_str()?;
-            let crumb = process["crumb"].as_str()?;
-            let lines: Vec<&str> = crumb.trim_end_matches('\n').split('\n').collect();
-            let [_, file, flags @ ..] = lines.as_slice() else {
-                return None;
-            };
-            (flags.contains(&"fresh")
-                && process["header"].is_null()
-                && file.starts_with(&format!("{home}/.omp/agent/sessions/"))
-                && super::confined(Agent::Omp, file)
-                && session_of(file).is_some())
-            .then(|| (*file).to_owned())
+        Err(Unbound::Fresh) => {
+            let crumb = facts["proc"]["crumb"].as_str()?;
+            crumb.split('\n').nth(1).map(str::to_owned)
         }
         Err(_) => None,
     }

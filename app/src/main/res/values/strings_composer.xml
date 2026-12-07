@@ -212,6 +212,7 @@
     <string name="restart_older_hook_working">Steer needs OMP restarted. Restart it after this turn</string>
     <string name="restart_session">Restart session</string>
     <string name="restart_confirm">The agent quits and resumes this same session with the new hook. History is kept.</string>
+    <string name="restart_confirm_fresh">The agent quits and starts again with the new hook. It has not written this session yet, so a new session starts in this pane.</string>
     <string name="restart_confirm_action">Restart</string>
     <string name="restart_running">Restarting the session…</string>
     <string name="restart_reason_not_omp">Not restarted: this pane is not running OMP or Pi.</string>

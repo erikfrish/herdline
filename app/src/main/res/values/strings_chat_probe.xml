@@ -8,6 +8,10 @@
     <string name="chat_probe_profile">Chat can\'t read this OMP: it uses another profile or home folder.</string>
     <string name="chat_probe_tty">Chat can\'t read this OMP: it reads another terminal than this pane.</string>
     <string name="chat_probe_fresh">Chat can\'t read this OMP yet: it has not written its session. Try after its first message.</string>
+    <!-- An OMP proved on a session it has not written yet: Restart with Chat starts a new one. -->
+    <string name="chat_probe_fresh_restart">Chat can\'t read this OMP yet: it has not written its session. Restart with Chat starts a new session in this pane.</string>
+    <!-- The one action of a hookless OMP's read-only Chat and of its fresh-session hint. -->
+    <string name="chat_restart_with_chat">Restart with Chat</string>
     <string name="chat_probe_lease">Chat can\'t read this OMP: this process does not hold the session.</string>
     <string name="chat_probe_lease_unreadable">Chat can\'t read this OMP: its session lock could not be checked.</string>
     <string name="chat_probe_ambiguous">Chat can\'t tell which session this OMP runs, so it stays in Terminal.</string>

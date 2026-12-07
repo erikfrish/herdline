@@ -278,6 +278,32 @@ data class Draft(
     }
 
     /**
+     * The draft once the agent's own editor took its waiting sends back, as omp does with
+     * its queued steers on Stop. [returned] are the queue entries that left with their text
+     * landing in the agent's editor, which now reads [agentEditor]. Each send of this draft
+     * shown as one of them leaves the queue as never delivered and its files come back; the
+     * field reads [agentEditor], which holds what [field] had mirrored into it, or, where it
+     * lacks [field], [field] first and then it. Also the texts of those sends, for their
+     * bubbles. Null when none of [returned] is a send of this draft.
+     */
+    fun returnedToEditor(returned: List<String>, agentEditor: String, field: String): Pair<Draft, List<String>>? {
+        val ids = returned.mapNotNull { shown ->
+            queued.entries.lastOrNull { (_, send) -> send.text?.let { shownAs(it, shown) } == true }?.key
+        }.distinct()
+        if (ids.isEmpty()) return null
+        val back = ids.mapNotNull { queued[it] }
+        val files = back.flatMap { it.files }.filter { file -> attachments.none { it.id == file.id } }.distinctBy { it.id }
+        val text = if (agentEditor.contains(field)) agentEditor else withdrawnText(field, agentEditor)
+        return copy(
+            text = text,
+            selectionStart = text.length,
+            selectionEnd = text.length,
+            attachments = attachments + files,
+            queued = queued - ids.toSet(),
+        ) to back.mapNotNull { it.text }
+    }
+
+    /**
      * This draft's text written onto another pane, bound to that pane as it
      * is now ([current], [currentAgent]): moving is the user confirming the
      * new destination. Null when [target] already holds text or files,
@@ -466,6 +492,12 @@ fun withdrawnText(editor: String, withdrawn: String): String = when {
     editor.isEmpty() -> withdrawn
     withdrawn.isEmpty() -> editor
     else -> editor + "\n\n" + withdrawn
+}
+
+/** Whether a queue entry [shown] is the send of [text]: the same text, or its first line where the queue shows one. */
+private fun shownAs(text: String, shown: String): Boolean {
+    val entry = shown.trim()
+    return entry.isNotEmpty() && (text.trim() == entry || text.trim().lineSequence().first().trim() == entry)
 }
 
 /** [ours] added after [theirs] on one pane: theirs, a newline, then ours. */

@@ -31,6 +31,7 @@ import io.github.erikfrish.herdline.core.TranscriptRead
 import io.github.erikfrish.herdline.core.Viewport
 import io.github.erikfrish.herdline.core.composerTitle
 import io.github.erikfrish.herdline.core.transcriptRequest
+import io.github.erikfrish.herdline.core.tsp.TspReturned
 import io.github.erikfrish.herdline.data.AttachConsent
 import io.github.erikfrish.herdline.data.AttachmentsState
 import io.github.erikfrish.herdline.data.Binding
@@ -1205,6 +1206,21 @@ internal class ComposerController(
             }
             save(back)
         }
+    }
+
+    /**
+     * omp put entries of its queue back into its own editor ([back]; its Stop does that with the
+     * steers still waiting): those this draft sent were never delivered, so their Sent bubbles go
+     * and the field takes them back with their files, once, reading as omp's editor does. Nothing
+     * is sent again. False when none of them is a send of this draft.
+     */
+    fun returnedToEditor(back: TspReturned): Boolean {
+        val (next, texts) = draft.returnedToEditor(back.entries, back.text, value.text) ?: return false
+        texts.forEach { inputs.outbox?.withdrawn(key.pane, it) }
+        val at = if (next.text == back.text) back.cursor.coerceIn(0, next.text.length) else next.text.length
+        value = TextFieldValue(next.text, TextRange(at))
+        save(next.copy(selectionStart = at, selectionEnd = at))
+        return true
     }
 
     /**

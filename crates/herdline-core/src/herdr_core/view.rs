@@ -85,6 +85,10 @@ pub struct Pane<'a> {
     pub kind: &'static str,
     /// `null` when Chat may read and send to the pane's agent, else why not.
     pub chat: Option<&'static str>,
+    /// A hookless OMP's pid where the core's restart would take it as it
+    /// stands (OMP by its command line, idle or done, started from a shell):
+    /// the process a Restart with Chat offer is for; `null` where none is.
+    pub restartable: Option<u64>,
     /// A claim is being checked for this pane; its Chat capability is not decided yet.
     pub chat_pending: bool,
     /// Why the pane has no running terminal ([`unsupported`]); `null` for one.

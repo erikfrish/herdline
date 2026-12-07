@@ -193,8 +193,9 @@ impl Hook {
     }
 
     /// `argv` loading this hook: right after the agent (inside a `flock`
-    /// too), `-e` the entry and `-e` the ingress, and any staged hook files
-    /// it loaded before dropped; the user's own arguments stay.
+    /// too), `-e` the entry and `-e` the ingress, and every Herdline hook it
+    /// loaded before dropped ([`herdline_hook`]), so no second copy loads;
+    /// the user's own arguments stay.
     pub(crate) fn argv(&self, agent: Agent, argv: &[String]) -> Vec<String> {
         let Some(at) = start(argv, agent) else {
             return argv.to_vec();
@@ -204,16 +205,22 @@ impl Hook {
         out.extend(["-e", &self.entry, "-e", &self.ingress].map(str::to_owned));
         let mut next = at + 1;
         while next < argv.len() {
-            let staged = argv[next] == "-e"
-                && argv
-                    .get(next + 1)
-                    .is_some_and(|file| file.contains("/.herdline-chat/"));
-            if staged {
+            let arg = argv[next].as_str();
+            if EXTENSION_FLAGS.contains(&arg)
+                && argv.get(next + 1).is_some_and(|file| herdline_hook(file))
+            {
                 next += 2;
-            } else {
-                out.push(argv[next].clone());
-                next += 1;
+                continue;
             }
+            let inline = EXTENSION_FLAGS.iter().any(|flag| {
+                arg.strip_prefix(flag)
+                    .and_then(|rest| rest.strip_prefix('='))
+                    .is_some_and(herdline_hook)
+            });
+            if !inline {
+                out.push(argv[next].clone());
+            }
+            next += 1;
         }
         out
     }
@@ -227,6 +234,22 @@ impl Hook {
             None => command,
         }
     }
+}
+
+/// The flags OMP and Pi load an extension file with.
+const EXTENSION_FLAGS: &[&str] = &["-e", "--extension", "--hook"];
+
+/// Whether `file` is a Herdline Chat hook, whichever copy: anything staged
+/// under `~/.herdline-chat/`, one of the hook's entry points wherever it
+/// lies (an older checkout, an extensions folder copy), or the discovery
+/// folder `herdline-chat` itself.
+fn herdline_hook(file: &str) -> bool {
+    let path = std::path::Path::new(file);
+    let name = path.file_name().and_then(|name| name.to_str());
+    file.contains("/.herdline-chat/")
+        || name.is_some_and(|name| {
+            name == "herdline-chat" || crate::contracts::HOOK_ENTRY_POINTS.contains(&name)
+        })
 }
 
 /// The host command printing the path of the ingress sidecar an agent under
@@ -1157,6 +1180,8 @@ mod tests {
         hooked: Result<(), Reason>,
         /// What [`Steps::launcher`] answers.
         launcher: Result<Option<String>, Reason>,
+        /// What [`Steps::prepare`] answers.
+        prepared: Result<String, Reason>,
         /// The agent is back at its shell once its endpoint was looked for.
         exited: bool,
         asked_hook: std::cell::Cell<bool>,
@@ -1170,6 +1195,7 @@ mod tests {
                 staged,
                 hooked,
                 launcher: Ok(None),
+                prepared: Ok("/s/b.jsonl".to_owned()),
                 exited: false,
                 asked_hook: Default::default(),
                 typed: Default::default(),
@@ -1190,7 +1216,7 @@ mod tests {
             }
         }
         fn prepare(&self, _plan: &Plan) -> Result<String, Reason> {
-            Ok("/s/b.jsonl".to_owned())
+            self.prepared.clone()
         }
         fn type_line(&self, line: &str, _again: bool) -> bool {
             self.typed.borrow_mut().push(line.to_owned());
@@ -1375,6 +1401,22 @@ mod tests {
         assert!(fake.typed.borrow().is_empty());
     }
 
+    /// No source says which session the agent has open: nothing is typed,
+    /// not even the quit, and no launcher is left behind.
+    #[test]
+    fn a_restart_unclear_which_session_types_nothing() {
+        let plan = plan(&record("idle", 10, 20, &["omp"]), Agent::Omp).unwrap();
+        let mut fake = Fake::new(true, Ok(()));
+        fake.prepared = Err(Reason::SessionUnknown);
+        fake.launcher = Ok(Some("/h/.herdline-chat/restart-Ab1".to_owned()));
+        assert_eq!(
+            drive(&fake, &plan, None),
+            r#"{"outcome":"refused","reason":"session_unknown"}"#
+        );
+        assert!(fake.typed.borrow().is_empty());
+        assert!(fake.discarded.borrow().is_empty());
+    }
+
     #[test]
     fn an_agent_back_without_its_endpoint_is_no_success() {
         let plan = plan(&record("idle", 10, 20, &["omp"]), Agent::Omp).unwrap();
@@ -1442,6 +1484,37 @@ mod tests {
                 "-e",
                 "/c/ingress.ts",
                 "-c"
+            ])
+        );
+        // Any older Herdline hook goes, wherever it was loaded from and
+        // however the flag was spelled; another extension in the same
+        // folder (a QA mock) stays.
+        assert_eq!(
+            hook().argv(
+                Agent::Omp,
+                &v(&[
+                    "omp",
+                    "-e",
+                    "/q/.herdline-qa-ingress/real/qamock.ts",
+                    "-e",
+                    "/q/.herdline-qa-ingress/real/herdline-core.ts",
+                    "--extension=/old/checkout/herdline-ingress.ts",
+                    "--hook",
+                    "/h/.omp/agent/extensions/herdline-chat",
+                    "--extension",
+                    "/h/.omp/agent/extensions/herdline-chat/herdline-core.ts",
+                    "-e",
+                    "/h/.herdline-chat/bb/live-reply.ts",
+                ])
+            ),
+            v(&[
+                "omp",
+                "-e",
+                "/c/core.ts",
+                "-e",
+                "/c/ingress.ts",
+                "-e",
+                "/q/.herdline-qa-ingress/real/qamock.ts",
             ])
         );
         assert_eq!(

@@ -23,6 +23,9 @@ import kotlinx.coroutines.withContext
 /** omp's editor text and caret as omp changed them (an accepted completion). */
 data class TspPulled(val text: String, val cursor: Int)
 
+/** omp's editor took entries of its queue back (its Stop puts waiting steers there): their queue texts, and the editor now. */
+data class TspReturned(val entries: List<String>, val text: String, val cursor: Int)
+
 /**
  * The live view of one omp-native pane: polls the native core's TSP link while
  * somebody [hold]s it (a Chat shown for the pane), keeps the latest [view],
@@ -45,6 +48,11 @@ class TspLive(
     /** omp's own change of the editor text after [select] on a completion, for the field to take over. */
     val pulled: SharedFlow<TspPulled> = _pulled
 
+    private val _returned = MutableSharedFlow<TspReturned>(extraBufferCapacity = 4)
+
+    /** Queue entries omp put back into its own editor, never delivered, for the field to take back. */
+    val returned: SharedFlow<TspReturned> = _returned
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val out = Channel<String>(Channel.UNLIMITED)
     private var holders = 0
@@ -56,6 +64,8 @@ class TspLive(
     private var pending: Pair<String, Int>? = null
     private var debounce: Job? = null
     private var pullUntil = 0L
+    // The texts omp's queue showed in the last view taken.
+    private var queuedSeen: List<String> = emptyList()
 
     /** Keeps the link open until the caller is cancelled; any number of callers share one. */
     suspend fun hold(): Nothing {
@@ -126,17 +136,30 @@ class TspLive(
         mirrored = null
         pending = null
         debounce?.cancel()
+        queuedSeen = emptyList()
     }
 
     @Synchronized
     private fun take(next: TspView) {
         _view.value = next
+        val queuedNow = tspQueued(next.dock)
+        val left = queuedSeen.filter { it !in queuedNow }
+        queuedSeen = queuedNow
         val editor = tspComposer(next.dock).editor ?: return
         val text = editor.str("text").orEmpty()
         val known = mirrored
+        // Entries that left the queue with their text landing in the editor went back, not to the turn.
+        val back = left.filter { it.isNotBlank() && it.trim() in text && (known == null || it.trim() !in known) }
         when {
             known == null -> mirrored = text
-            System.currentTimeMillis() < pullUntil && text != known -> {
+            text == known -> Unit
+            back.isNotEmpty() -> {
+                mirrored = text
+                pending = null
+                debounce?.cancel()
+                _returned.tryEmit(TspReturned(back, text, editor.int("cursor") ?: text.length))
+            }
+            System.currentTimeMillis() < pullUntil -> {
                 // omp changed the text itself (a completion took): the field follows.
                 pullUntil = 0
                 mirrored = text

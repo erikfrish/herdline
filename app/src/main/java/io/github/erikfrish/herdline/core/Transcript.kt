@@ -492,6 +492,8 @@ enum class UnboundReason(val wire: String) {
     TtyMismatch("tty_mismatch"),
     /** OMP has not written its session yet, or its breadcrumb names no session that checks out. */
     FreshOrBadBreadcrumb("fresh_or_bad_breadcrumb"),
+    /** OMP is proved on its own fresh session, not written yet: a restart starts a new one there. */
+    Fresh("fresh"),
     /** Another process holds the session's lease, or none does. */
     LeaseNotHeld("lease_not_held"),
     /** The process's lease evidence could not be read. */

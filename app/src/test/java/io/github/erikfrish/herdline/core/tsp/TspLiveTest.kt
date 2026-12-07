@@ -26,8 +26,20 @@ class TspLiveTest {
         return dock
     }
 
-    private fun view(rev: Int, text: String) =
-        JSONObject().put("rev", rev).put("available", true).put("open", true).put("surface", "s:1").put("dock", dockWithEditor(text)).toString()
+    // omp's queue under its composer, as omp 19.4.4 draws a waiting steer.
+    private fun queue(vararg texts: String) = JSONObject().put("id", "dock/4").put("k", "col").put("p", JSONObject().put("role", "omp.queue"))
+        .put("c", org.json.JSONArray(texts.mapIndexed { i, t ->
+            JSONObject().put("id", "dock/4/Steering%2F$i").put("k", "row").put("p", JSONObject().put("role", "omp.queue.item").put("title", "Steering"))
+                .put("c", org.json.JSONArray(listOf(
+                    JSONObject().put("id", "dock/4/Steering%2F$i/icon").put("k", "icon").put("p", JSONObject().put("name", "send")),
+                    JSONObject().put("id", "dock/4/Steering%2F$i/text").put("k", "text").put("p", JSONObject().put("text", t)),
+                    JSONObject().put("id", "dock/4/Steering%2F$i/edit").put("k", "row").put("c", org.json.JSONArray().put(JSONObject().put("id", "dock/4/Steering%2F$i/edit/1").put("k", "text").put("p", JSONObject().put("text", "Edit")))),
+                )))
+        }))
+
+    private fun view(rev: Int, text: String, vararg queued: String) =
+        JSONObject().put("rev", rev).put("available", true).put("open", true).put("surface", "s:1")
+            .put("dock", dockWithEditor(text).also { if (queued.isNotEmpty()) it.getJSONArray("c").put(queue(*queued)) }).toString()
 
     private class Link {
         val answers = LinkedBlockingQueue<String>()
@@ -107,6 +119,49 @@ class TspLiveTest {
         link.answers.add(view(2, "typed at the desk"))
         delay(500)
         assertFalse(pulled)
+        watcher.cancel()
+        job.cancel()
+    }
+
+    @Test
+    fun aSteerOmpsStopPutBackIntoItsEditorIsGivenBackOnceAndNothingIsWritten() = runBlocking {
+        val link = Link()
+        link.answers.add(view(1, "", "native stop"))
+        val live = TspLive("p4", link::poll, { _, m -> link.written.add(JSONObject(m)); true }, { })
+        val job = launch { live.hold() }
+        withTimeout(5_000) { live.view.first { it.available } }
+        assertEquals(listOf("native stop"), tspQueued(live.view.value.dock))
+        val got = CopyOnWriteArrayList<TspReturned>()
+        val watcher = launch { live.returned.collect { got += it } }
+        delay(100)
+        // Stop: the queue empties and omp's editor holds the steer.
+        link.answers.add(view(2, "native stop"))
+        until("returned") { got.size == 1 }
+        assertEquals(TspReturned(listOf("native stop"), "native stop", 11), got[0])
+        link.answers.add(view(3, "native stop"))
+        delay(400)
+        assertEquals(1, got.size)
+        // omp's editor already holds it: the field taking it over writes nothing back.
+        live.mirror("native stop", 11)
+        delay(300)
+        assertTrue(link.events("edit").isEmpty())
+        watcher.cancel()
+        job.cancel()
+    }
+
+    @Test
+    fun aSteerTheTurnTookGivesNothingBack() = runBlocking {
+        val link = Link()
+        link.answers.add(view(1, "", "go on"))
+        val live = TspLive("p5", link::poll, { _, m -> link.written.add(JSONObject(m)); true }, { })
+        val job = launch { live.hold() }
+        withTimeout(5_000) { live.view.first { it.available } }
+        var returned = false
+        val watcher = launch { live.returned.first(); returned = true }
+        delay(100)
+        link.answers.add(view(2, ""))
+        delay(500)
+        assertFalse(returned)
         watcher.cancel()
         job.cancel()
     }

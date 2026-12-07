@@ -77,4 +77,26 @@ class PhotoWithdrawTest {
         // A plain true takes it back as before.
         assertEquals("other", sent.afterWithdraw("r2", true, "").text)
     }
+
+    @Test
+    fun aSteerOmpPutBackIntoItsEditorComesBackOnceWithItsFilesAsOmpsEditorReads() {
+        val sent = Draft().queuedWith("r1", "native stop", listOf(photo("p"))).queuedWith("r2", "other", emptyList())
+        val (back, texts) = sent.returnedToEditor(listOf("native stop"), "native stop", "")!!
+        assertEquals("native stop", back.text)
+        assertEquals(11, back.selectionEnd)
+        assertEquals(listOf("p"), back.attachments.map { it.id })
+        assertEquals(setOf("r2"), back.queued.keys)
+        assertEquals(listOf("native stop"), texts)
+        // Once: its record is gone, so the same return again finds nothing.
+        assertEquals(null, back.returnedToEditor(listOf("native stop"), "native stop", "native stop"))
+        // Text typed here and mirrored into omp's editor is in what omp shows: it is not doubled.
+        assertEquals("typed native stop", sent.returnedToEditor(listOf("native stop"), "typed native stop", "typed")!!.first.text)
+        // Text omp's editor lacks stays first.
+        assertEquals("unseen\n\nnative stop", sent.returnedToEditor(listOf("native stop"), "native stop", "unseen")!!.first.text)
+        // A queue entry this draft never sent: nothing of it moves.
+        assertEquals(null, sent.returnedToEditor(listOf("from the desk"), "from the desk", ""))
+        // omp's queue shows a long steer by its first line.
+        val long = Draft().queuedWith("r3", "line one\nline two", emptyList())
+        assertEquals(setOf<String>(), long.returnedToEditor(listOf("line one"), "line one\nline two", "")!!.first.queued.keys)
+    }
 }

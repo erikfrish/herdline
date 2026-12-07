@@ -29,6 +29,34 @@ class ChatOutboxTest {
         assertEquals(emptyList<Long>(), outbox.map { it.id })
     }
 
+    @Test fun aFirstPromptTheHistoryShowsBelowALaterSteerNeverLingers() {
+        // An omp-native session written only once its first turn ended: the prompt and the steer
+        // that followed it reach the history in one read, the steer the newest.
+        val prompt = Outgoing(1, "hello", 1_000).also { it.phase = OutgoingPhase.Sent }
+        val steer = Outgoing(2, "native stop", 5_000).also { it.phase = OutgoingPhase.Sent }
+        val outbox = mutableListOf(prompt, steer)
+        settleOutbox(outbox, newestUser = null, now = 6_000)
+        val users = listOf(ChatItem.User("u1", "hello", 2_000), ChatItem.User("u2", "native stop", 31_000))
+        assertEquals(listOf(1L), landedEarlier(outbox, users).map { it.id })
+        settleOutbox(outbox, newestUser = "u2", now = 32_000, newestText = "native stop", newestAt = 31_000, users = users)
+        assertEquals(emptyList<Long>(), outbox.map { it.id })
+
+        // Not yet seen against any history: the same, by text and time.
+        val fresh = mutableListOf(Outgoing(3, "hello", 1_000).also { it.phase = OutgoingPhase.Sent }, Outgoing(4, "native stop", 5_000).also { it.phase = OutgoingPhase.Sent })
+        settleOutbox(fresh, newestUser = "u2", now = 32_000, newestText = "native stop", newestAt = 31_000, users = users)
+        assertEquals(emptyList<Long>(), fresh.map { it.id })
+
+        // A message older than a send's baseline is not that send: it keeps waiting.
+        val later = mutableListOf(Outgoing(5, "hello", 40_000))
+        settleOutbox(later, newestUser = "u2", now = 40_000)
+        val more = users + ChatItem.User("u3", "other", 41_000)
+        assertEquals(emptyList<Long>(), landedEarlier(later, more).map { it.id })
+        // Each history message lands one send only: a second "hello" sent after it still waits.
+        val twice = mutableListOf(Outgoing(6, "hello", 1_000), Outgoing(7, "hello", 1_500))
+        settleOutbox(twice, newestUser = null, now = 1_600)
+        assertEquals(listOf(6L), landedEarlier(twice, more).map { it.id })
+    }
+
     @Test fun onlyASendTheAgentTookGoesAfterItsWindowWithoutTheHistory() {
         val taken = sent(1, at = 0).also { it.phase = OutgoingPhase.Sent }
         val outbox = mutableListOf(taken)

@@ -138,4 +138,23 @@ class PlacesModelTest {
         val tab = m.hosts.single().spaces.single().tabs.single()
         assertEquals(tab.panes[1].id, tab.entry?.id)
     }
+
+    @Test
+    fun aOnePaneTabTheUserNamedKeepsThatNameWhileItsAgentRetitlesAfterItsFolder() {
+        // QA 0.6.198: herdr-core tab "gb" listed in Jump as "gc", its OMP's title after a cd.
+        val v = ShellView(
+            1, "boot", null, null, null, null,
+            listOf(Workspace("w", 1, "work", null, null, null, null, false, "", false, AgentStatus.Idle)),
+            listOf(Tab("t1", "w", 1, "gb", false, false, AgentStatus.Idle), Tab("t2", "w", 2, "OMP", false, false, AgentStatus.Idle)),
+            listOf(Pane("p1", "w", "t1", null, "/work/gc", false), Pane("p2", "w", "t2", null, "/work", false)),
+            listOf(
+                Agent("p1", "w", "t1", null, "omp", "π > gc", AgentStatus.Idle, false),
+                Agent("p2", "w", "t2", null, "omp", "π > fix the build", AgentStatus.Idle, false),
+            ),
+        )
+        val leaves = model(lab to v).leaves
+        assertEquals(listOf("gb"), leaves.jump("gc").map { it.title })
+        // A tab herdr-core named after its program is still named by its agent's task.
+        assertEquals("fix the build", leaves.single { it.tabId == "t2" }.title)
+    }
 }

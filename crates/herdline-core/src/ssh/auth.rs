@@ -5,7 +5,7 @@
 use super::{Hop, Verifier};
 use crate::{Error, Result};
 use russh::{
-    client::{Handle, KeyboardInteractiveAuthResponse},
+    client::{AuthResult, Handle, KeyboardInteractiveAuthResponse},
     keys::{Certificate, PrivateKeyWithHashAlg, decode_secret_key},
 };
 use std::sync::Arc;
@@ -46,27 +46,35 @@ pub(super) async fn authenticate(
     index: usize,
 ) -> Result<()> {
     let user = hop.user.clone();
-    let accepted = match &hop.credential {
+    let signed_in = match &hop.credential {
         Credential::Key {
             private,
             certificate,
         } => {
             let key = Arc::new(decode_secret_key(private, None)?);
-            match certificate {
+            let result = match certificate {
                 Some(certificate) => {
                     let certificate = Certificate::from_openssh(certificate)?;
                     session
                         .authenticate_openssh_cert(user, key, certificate)
                         .await?
-                        .success()
                 }
                 None => {
                     let hash = session.best_supported_rsa_hash().await?.flatten();
                     session
                         .authenticate_publickey(user, PrivateKeyWithHashAlg::new(key, hash))
                         .await?
-                        .success()
                 }
+            };
+            match result {
+                AuthResult::Success => SignIn::Accepted,
+                // The key was taken and the host wants more, which only a
+                // person can give.
+                AuthResult::Failure {
+                    partial_success: true,
+                    ..
+                } => SignIn::SecondFactor,
+                AuthResult::Failure { .. } => SignIn::Rejected,
             }
         }
         Credential::Password(password) => {
@@ -74,50 +82,61 @@ pub(super) async fn authenticate(
                 .authenticate_password(user.clone(), password.as_str())
                 .await?
             {
-                russh::client::AuthResult::Success => true,
+                AuthResult::Success => SignIn::Accepted,
                 // The password was taken and the host wants a second
                 // factor: keyboard-interactive would only get the password
                 // again as the code.
-                russh::client::AuthResult::Failure {
+                AuthResult::Failure {
                     partial_success: true,
                     ..
-                } => false,
-                russh::client::AuthResult::Failure { .. } => {
-                    keyboard_interactive(session, user, password).await?
-                }
+                } => SignIn::SecondFactor,
+                AuthResult::Failure { .. } => keyboard_interactive(session, user, password).await?,
             }
         }
     };
-    if accepted {
-        Ok(())
-    } else {
-        Err(Error::AuthRejected {
-            hop: index,
-            host: hop.address(),
-        })
+    let host = hop.address();
+    match signed_in {
+        SignIn::Accepted => Ok(()),
+        SignIn::Rejected => Err(Error::AuthRejected { hop: index, host }),
+        SignIn::SecondFactor => Err(Error::SecondFactor { hop: index, host }),
     }
+}
+
+/// How one hop's sign-in ended.
+#[derive(Debug, PartialEq, Eq)]
+enum SignIn {
+    Accepted,
+    /// The host refused the key or password.
+    Rejected,
+    /// The host asks for more than the app holds: a verification code, a
+    /// visible question, a later round.
+    SecondFactor,
 }
 
 /// Answer the host's password prompt, as `ssh` does for a host whose PAM
 /// stack asks for it interactively. Only one hidden prompt, once: a second
 /// factor (a code, a visible question, a later round) never gets the
-/// password, and the sign-in fails instead.
+/// password, and the sign-in stops with [`SignIn::SecondFactor`] instead.
 async fn keyboard_interactive(
     session: &mut Handle<Verifier>,
     user: String,
     password: &Zeroizing<String>,
-) -> Result<bool> {
+) -> Result<SignIn> {
     let mut response = session
         .authenticate_keyboard_interactive_start(user, None::<String>)
         .await?;
     let mut answered = false;
     for _ in 0..MAX_ROUNDS {
         match response {
-            KeyboardInteractiveAuthResponse::Success => return Ok(true),
-            KeyboardInteractiveAuthResponse::Failure { .. } => return Ok(false),
+            KeyboardInteractiveAuthResponse::Success => return Ok(SignIn::Accepted),
+            KeyboardInteractiveAuthResponse::Failure {
+                partial_success: true,
+                ..
+            } => return Ok(SignIn::SecondFactor),
+            KeyboardInteractiveAuthResponse::Failure { .. } => return Ok(SignIn::Rejected),
             KeyboardInteractiveAuthResponse::InfoRequest { prompts, .. } => {
                 let Some(answers) = answers(&prompts, &mut answered, password) else {
-                    return Ok(false);
+                    return Ok(SignIn::SecondFactor);
                 };
                 response = session
                     .authenticate_keyboard_interactive_respond(answers)
@@ -125,12 +144,13 @@ async fn keyboard_interactive(
             }
         }
     }
-    Ok(false)
+    Ok(SignIn::Rejected)
 }
 
 /// What one keyboard-interactive round is answered with: nothing for a
-/// round that asks nothing, the password for the first lone hidden prompt,
-/// and `None` (give up) for anything else.
+/// round that asks nothing, the password for the first lone hidden prompt
+/// that does not ask for a code, and `None` (a second factor) for anything
+/// else.
 fn answers(
     prompts: &[russh::client::Prompt],
     answered: &mut bool,
@@ -138,12 +158,21 @@ fn answers(
 ) -> Option<Vec<String>> {
     match prompts {
         [] => Some(Vec::new()),
-        [prompt] if !prompt.echo && !*answered => {
+        [prompt] if !prompt.echo && !*answered && !asks_for_code(&prompt.prompt) => {
             *answered = true;
             Some(vec![password.to_string()])
         }
         _ => None,
     }
+}
+
+/// Whether a prompt asks for a one-time code (PAM's `Verification code:`,
+/// Duo's `Passcode`, an OTP or token), which the password must never answer.
+fn asks_for_code(prompt: &str) -> bool {
+    let prompt = prompt.to_lowercase();
+    ["code", "otp", "token", "verification", "验证码"]
+        .iter()
+        .any(|word| prompt.contains(word))
 }
 
 #[cfg(test)]
@@ -174,6 +203,11 @@ mod tests {
             answers(&[prompt("Code:", false)], &mut answered, &password)
         );
         let mut fresh = false;
+        // A lone hidden prompt that asks for a code is never the password's.
+        for code in ["Verification code: ", "Passcode:", "OTP:", "验证码："] {
+            assert_eq!(None, answers(&[prompt(code, false)], &mut fresh, &password));
+        }
+        assert!(!fresh);
         assert_eq!(
             None,
             answers(&[prompt("Code:", true)], &mut fresh, &password)

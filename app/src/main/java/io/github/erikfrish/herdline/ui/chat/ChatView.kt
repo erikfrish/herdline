@@ -168,6 +168,8 @@ fun ChatView(
     sessionReady: Boolean = true,
     /** On a wide window the one centered column the transcript lives in; null keeps the full width. */
     columnMax: Dp? = null,
+    /** The page first shows more than its loading skeleton: history, an empty session or why it cannot read. */
+    onShown: () -> Unit = {},
 ) {
     // A reconnect is a new Connection and starts over, as a restarted daemon is a new
     // memory (the caller's is keyed on both). A new OMP instance in the pane resets what it
@@ -175,7 +177,7 @@ fun ChatView(
     key(connection, pane, memory) {
         // Wide, prose, bubbles and cards fill the column's gutters, not the phone's 560 dp.
         CompositionLocalProvider(LocalProseMaxWidth provides (columnMax?.minus(32.dp) ?: ProseMaxWidth)) {
-            ChatContent(connection, pane, memory.of(pane), accent, onTerminal, modifier, tabTitle, dense, footerByEditor, historyModifier, sessionReady, columnMax)
+            ChatContent(connection, pane, memory.of(pane), accent, onTerminal, modifier, tabTitle, dense, footerByEditor, historyModifier, sessionReady, columnMax, onShown)
         }
     }
 }
@@ -502,6 +504,7 @@ private fun ChatContent(
     historyModifier: Modifier,
     sessionReady: Boolean,
     columnMax: Dp?,
+    onShown: () -> Unit,
 ) {
     var history by kept::history
     // Instant open (B1): a pane with nothing read yet starts from its saved page on the first frame.
@@ -1103,6 +1106,7 @@ private fun ChatContent(
     // A run held open because it was seen live folds when the next user turn arrives, only while
     // the reader follows the end (releasedRuns): nothing above a reader who scrolled up changes.
     val newestUserItem = remember(items) { items.lastOrNull { it is ChatItem.User } as ChatItem.User? }
+    val userItems = remember(items) { items.filterIsInstance<ChatItem.User>() }
     val newestUser = newestUserItem?.key
     var seenUser by remember { mutableStateOf(newestUser) }
     LaunchedEffect(newestUser) {
@@ -1116,13 +1120,15 @@ private fun ChatContent(
     val prefill: ((String) -> Unit)? = if (footerByEditor) ({ text -> kept.prefill = text }) else null
     // Each Chat send shows at once, pale, until the history has it; only a read history can settle it.
     LaunchedEffect(newestUser, outbox.size, shown != null) {
-        if (shown != null) settleOutbox(outbox, newestUser, System.currentTimeMillis(), newestUserItem?.text, newestUserItem?.timestamp)
+        if (shown != null) settleOutbox(outbox, newestUser, System.currentTimeMillis(), newestUserItem?.text, newestUserItem?.timestamp, userItems)
     }
-    // The send the history shows now leaves the list in that very frame, never drawn twice, and its row in
+    // The sends the history shows now leave the list in that very frame, never drawn twice, and the newest's row in
     // the history takes its place without fading in: the bubble only firms up.
-    val landing = if (shown != null) landedSend(outbox, newestUser, newestUserItem?.text, newestUserItem?.timestamp) else null
+    val earlier = if (shown != null) landedEarlier(outbox, userItems) else emptyList()
+    val unlanded = if (earlier.isEmpty()) outbox else outbox.filter { out -> earlier.none { it === out } }
+    val landing = if (shown != null) landedSend(unlanded, newestUser, newestUserItem?.text, newestUserItem?.timestamp) else null
     if (landing != null) newestUser?.let(kept.handedOff::add)
-    val drawnOutbox = if (landing == null) outbox else outbox.filter { it !== landing }
+    val drawnOutbox = if (landing == null) unlanded else unlanded.filter { it !== landing }
     // The user's own send brings the end into view, as any chat does.
     var outboxSeen by remember { mutableStateOf(outbox.size) }
     LaunchedEffect(outbox.size) {
@@ -1251,6 +1257,8 @@ private fun ChatContent(
                 items.isEmpty() && outbox.isEmpty() && !shown.hasOlder && !shown.newSession && status != AgentStatus.Working && status != AgentStatus.Blocked -> ChatPhase.Empty
                 else -> ChatPhase.List
             }
+            val shownNow by rememberUpdatedState(onShown)
+            LaunchedEffect(phase) { if (phase != ChatPhase.Loading && phase != ChatPhase.Nothing) shownNow() }
             androidx.compose.animation.Crossfade(phase, animationSpec = tween(if (motion) 220 else 0), label = "chatPhase") { p ->
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
             // Beside the column's own 16 dp gutters, a wide pane's spare width goes to both sides alike.

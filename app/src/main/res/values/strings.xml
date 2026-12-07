@@ -116,6 +116,8 @@
     <string name="sign_in_rejected">Sign-in rejected</string>
     <string name="password_rejected_text">%1$s rejected the password. It may have changed; enter it again.</string>
     <string name="key_rejected_text">%1$s rejected the key. Check that its public key is in ~/.ssh/authorized_keys on the host.</string>
+    <string name="second_factor_title">Second factor required</string>
+    <string name="second_factor_text">%1$s asks for a second factor (verification code). Herdline signs in with keys; allow key-only login for this user, or exempt this key from the code in the host\'s sshd_config (AuthenticationMethods publickey).</string>
     <string name="enter_password">Enter password</string>
     <string name="workspaces">Workspaces</string>
     <string name="agents">Agents</string>

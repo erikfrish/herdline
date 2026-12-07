@@ -94,6 +94,7 @@
     <string name="restart_older_hook_working">引导需要重启 OMP。请在本轮结束后重启</string>
     <string name="restart_session">重启会话</string>
     <string name="restart_confirm">智能体会退出，并用新钩子恢复同一会话。历史记录会保留。</string>
+    <string name="restart_confirm_fresh">智能体会退出，并用新钩子重新启动。它尚未写入此会话，因此会在此窗格中开始新会话。</string>
     <string name="restart_confirm_action">重启</string>
     <string name="restart_running">正在重启会话…</string>
     <string name="restart_reason_not_omp">未重启：此窗格没有运行 OMP 或 Pi。</string>

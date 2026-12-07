@@ -6,6 +6,8 @@
     <string name="chat_probe_profile">聊天无法读取此 OMP：它使用了其他配置文件或主目录。</string>
     <string name="chat_probe_tty">聊天无法读取此 OMP：它读取的终端不是此窗格。</string>
     <string name="chat_probe_fresh">聊天暂时无法读取此 OMP：它尚未写入会话。请在第一条消息后重试。</string>
+    <string name="chat_probe_fresh_restart">聊天暂时无法读取此 OMP：它尚未写入会话。“带聊天重启”会在此窗格中开始新会话。</string>
+    <string name="chat_restart_with_chat">带聊天重启</string>
     <string name="chat_probe_lease">聊天无法读取此 OMP：此进程未持有该会话。</string>
     <string name="chat_probe_lease_unreadable">聊天无法读取此 OMP：无法检查其会话锁。</string>
     <string name="chat_probe_ambiguous">聊天无法确定此 OMP 运行的会话，因此保持终端模式。</string>

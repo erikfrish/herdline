@@ -260,6 +260,11 @@ fun SessionScreen(
     onMenu: (host: Boolean) -> Unit,
     /** The ☰'s badge: what needs the user, on every host. */
     needsYou: () -> Int,
+    /**
+     * The screen first shows the session: Chat's page or the terminal's frame, or a state with its own notice
+     * (not linking). The Hosts list that opened it stays over it until then, so the way in is one switch.
+     */
+    onContent: () -> Unit = {},
 ) {
     val context = LocalContext.current
     // The bell's feedback goes through the screen's root view, so Chat and Terminal both feel it.
@@ -723,6 +728,10 @@ fun SessionScreen(
             } else hintRestart = HintRestart.Refused(restartReason(done.exceptionOrNull()))
         }
     }
+    // Restart with Chat for a hookless OMP whose session is proved: from its read-only footer, or from the
+    // Terminal hint of one proved on a session not written yet. The core's restart, after a confirm; once it
+    // came back the pane is identified afresh, so Chat follows the new process with its hook.
+    val hooklessRestart = remember(connection) { HooklessRestart() }
     // An integration the user installed earlier is kept current on its own, once per connection: an OMP started
     // after that loads the new hook, where an old one keeps the fixes out until the user finds the Install tap.
     // Only `outdated`, Herdline's own files: an absent one is never installed without the user's tap. Classic Herdr
@@ -760,6 +769,24 @@ fun SessionScreen(
     )
     val fittedChatPane = controlPane?.takeIf { chatMode && it == chatPane }
     LaunchedEffect(fitPane, controlPane, chatMode) { fitPane = keptFit(chatMode, fitPane, controlPane) }
+    // Chat's page past its skeleton, once per link (ChatView's onShown).
+    var chatDrawn by remember(connection) { mutableStateOf(false) }
+    val linking = state is Connection.State.Connecting || state is Connection.State.Connected
+    // The terminal counts once it drew a frame with something on it (drawnViewport is posted after the draw), on
+    // herdr-core at its own grid where the phone sizes the pane: the first frames after an attach can be the old
+    // size, or the blank grid at the new one before the program repaints. Classic Herdr may keep the desktop's size.
+    val framePainted = terminalReady && frame?.let { f ->
+        drawnViewport?.let {
+            it.frameRows == f.rows && it.frameCols == f.cols &&
+                (!core || paneInteractive == false || it.gridRows == f.rows && it.gridCols == f.cols)
+        } == true &&
+            f.runs.any { it.text.isNotBlank() || it.has(RenderFrame.BACKGROUND) }
+    } == true
+    val contentShown = !linking || ready && (closed || paneUnsupported != null || if (chatMode) chatDrawn else framePainted)
+    val contentNow by rememberUpdatedState(onContent)
+    LaunchedEffect(contentShown) {
+        if (contentShown) contentNow()
+    }
     if (controlPane != null) {
         LifecycleResumeEffect(connection, controlPane, view?.boot, chatMode) {
             // A resume takes the pane again only where Terminal shows it: a Fit is cleared on pause, never restored.
@@ -1020,6 +1047,18 @@ fun SessionScreen(
                 }
             } finally {
                 banners.probeDone()
+            }
+        }
+    }
+    HooklessRestartDialog(hooklessRestart) {
+        val tap = navigator.choices
+        hooklessRestart.confirm(scope, connection::restartAgent) { pane ->
+            if (banners.chatHint == pane) banners.chatHint = null
+            chatMemory.of(pane).identify(connection::transcript, pane)
+            // From the Terminal hint: Chat, unless something else was chosen meanwhile.
+            if (navigator.choices == tap) {
+                navigator.readHere(pane)
+                showChat(true, pane)
             }
         }
     }
@@ -1559,7 +1598,8 @@ fun SessionScreen(
                                     footerByEditor = !typingShort && !chatReadOnly,
                                     historyModifier = if (ready && core && !leaving && shown == chatPane) {
                                         Modifier.onGloballyPositioned { historyBounds = it.boundsInWindow() }
-                                    } else Modifier
+                                    } else Modifier,
+                                    onShown = { chatDrawn = true },
                                 )
                             }
                         }
@@ -1721,7 +1761,12 @@ fun SessionScreen(
                             chatReason?.let { reason ->
                                 // A hookless OMP's line, while its pane is the one shown: checking, or why it stays here.
                                 val probed = banners.probeHint?.takeIf { it.first == focusedPane && hooklessOmp(view, it.first) }
-                                val content = probed?.let { ChatHintContent(it.second, null, null) }
+                                // The OMP process the core's restart would take, as it stands (none: no offer).
+                                val process = probed?.let { p -> view?.panes?.firstOrNull { it.id == p.first }?.restartable }
+                                val content = probed?.let {
+                                    val phase = hooklessRestart.phaseOf(it.first, process)
+                                    probeHintContent(it.second, hooklessRestartOffer(process, phase), phase)
+                                }
                                     ?: chatHintContent(reason, currentProgram.equals("omp", ignoreCase = true), chatSetup, pi = setupPi, restart = hintRestart)
                                 val target = workspace?.id
                                 ChatHint(
@@ -1731,6 +1776,7 @@ fun SessionScreen(
                                             ChatHintAction.NewTab -> target?.let { id -> banners.chatHint = null; dialogs.prompt = Prompt.NewTab(id, kind = HERDLINE_OMP) }
                                             ChatHintAction.Install -> installChat()
                                             ChatHintAction.Restart -> restartForChat()
+                                            ChatHintAction.RestartWithChat -> probed?.let { p -> process?.let { hooklessRestart.ask(p.first, it, fresh = true) } }
                                         }
                                     },
                                     onClose = { banners.chatHint = null },
@@ -1760,7 +1806,11 @@ fun SessionScreen(
                             // Kept from the first frame of a launch or reconnect from how the last one looked (look): the
                             // grid is laid out once under the same chrome, and the keys never arrive late. Held back until live.
                             val keysComing = (retained?.chat ?: look?.chat) == false && state.let { it is Connection.State.Connecting || it is Connection.State.Connected || it is Connection.State.Disconnected }
-                            if ((terminalReady || keysComing) && settings.showExtraKeys && paneInteractive != false && paneUnsupported == null) {
+                            // Entered in Terminal, the keys stay while its frame is still coming: the look that held them
+                            // goes at entry, and dropping them until the frame came resized the grid, so the host redrew
+                            // the pane blank at the new size first (QA 0.6.198 F3).
+                            val keysEntered = ready && !chatMode
+                            if ((terminalReady || keysComing || keysEntered) && settings.showExtraKeys && paneInteractive != false && paneUnsupported == null) {
                               Box {
                                 ExtraKeysRow(
                                     keys = remember(settings.extraKeys) { extraKeysFrom(settings.extraKeys) },
@@ -1800,6 +1850,15 @@ fun SessionScreen(
                             chatAgentName, accent,
                             controlReason(reading?.pane?.let { view?.agentIn(it)?.agent }, HarnessKey.Send, R.string.control_send_unavailable).takeUnless { chatProbed },
                             subline = if (chatProbed) stringResource(R.string.chat_probe_subline) else null,
+                            action = displayReading?.takeIf { chatProbed }?.let { pane ->
+                                { muted ->
+                                    val process = displayView?.panes?.firstOrNull { it.id == pane }?.restartable
+                                    val phase = hooklessRestart.phaseOf(pane, process)
+                                    HooklessRestartAction(phase, hooklessRestartOffer(process, phase), muted) {
+                                        process?.let { hooklessRestart.ask(pane, it, fresh = false) }
+                                    }
+                                }
+                            },
                         )
                     } else {
                         val density = LocalDensity.current

@@ -121,6 +121,12 @@ pub enum UiEvent {
         hop: usize,
         host: String,
     },
+    /// Hop number `hop` asks for a second factor (a verification code)
+    /// the app cannot give.
+    SecondFactor {
+        hop: usize,
+        host: String,
+    },
     /// The host closed the bridge before any Herdr answered: none is
     /// installed where the bridge looks, or none could report its status.
     HerdrMissing,
@@ -164,6 +170,10 @@ pub(crate) fn connector_refusal(error: &Error) -> Option<UiEvent> {
             changed: *changed,
         }),
         Error::AuthRejected { hop, host } => Some(UiEvent::AuthRejected {
+            hop: *hop,
+            host: host.clone(),
+        }),
+        Error::SecondFactor { hop, host } => Some(UiEvent::SecondFactor {
             hop: *hop,
             host: host.clone(),
         }),
@@ -232,6 +242,9 @@ impl UiEvent {
             }),
             Self::AuthRejected { hop, host } => {
                 json!({"type": "auth_rejected", "hop": hop, "host": host})
+            }
+            Self::SecondFactor { hop, host } => {
+                json!({"type": "second_factor", "hop": hop, "host": host})
             }
             Self::HerdrMissing => json!({"type": "herdr_missing"}),
             Self::CoreMissing => json!({"type": "core_missing"}),

@@ -119,6 +119,8 @@
     <string name="sign_in_rejected">登录被拒绝</string>
     <string name="password_rejected_text">%1$s 拒绝了密码。密码可能已更改，请重新输入。</string>
     <string name="key_rejected_text">%1$s 拒绝了密钥。请确认主机的 ~/.ssh/authorized_keys 中有这把公钥。</string>
+    <string name="second_factor_title">需要第二重验证</string>
+    <string name="second_factor_text">%1$s 要求第二重验证（验证码）。Herdline 使用密钥登录；请为该用户允许仅密钥登录，或在主机的 sshd_config 中让这把密钥免去验证码（AuthenticationMethods publickey）。</string>
     <string name="enter_password">重新输入密码</string>
     <string name="workspaces">工作区</string>
     <string name="agents">代理</string>
