@@ -362,7 +362,7 @@ impl ChatHost for Core {
 impl Core {
     /// Start connecting. Returns at once; progress and failure arrive as
     /// [`UiEvent`]s.
-    pub fn connect(config: Config) -> Result<Self> {
+    pub fn connect(config: Config, slot: ssh::PromptSlot) -> Result<Self> {
         let Config {
             route,
             options,
@@ -387,9 +387,15 @@ impl Core {
             return Ok(core);
         }
         let pump_shared = core.shared.clone();
+        let prompter = {
+            let shared = core.shared.clone();
+            ssh::Prompter::new(slot, move |prompt| {
+                shared.emit(UiEvent::AuthPrompt(prompt));
+            })
+        };
         thread::Builder::new()
             .name("herdline-core".into())
-            .spawn(move || pump::run(pump_shared, route, options, theme, commands_rx))?;
+            .spawn(move || pump::run(pump_shared, route, options, theme, commands_rx, prompter))?;
         Ok(core)
     }
 

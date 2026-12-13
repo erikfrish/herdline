@@ -256,9 +256,14 @@ fn failure(error: &Error) -> UiEvent {
 fn open(
     shared: &Shared,
     route: Route,
+    prompter: ssh::Prompter,
 ) -> Result<(Link, std::os::unix::net::UnixStream, ssh::Exec, link::Hello)> {
-    let (mut stream, exec) =
-        ssh::open_command(route, link::command(&shared.session), &shared.stop)?;
+    let (mut stream, exec) = ssh::open_command(
+        route,
+        link::command(&shared.session),
+        &shared.stop,
+        Some(prompter),
+    )?;
     let hello = link::hello(&mut stream)?;
     let reader = stream.try_clone()?;
     *lock(&shared.closer) = Some(stream.try_clone()?);
@@ -271,8 +276,9 @@ pub(super) fn run(
     options: ConnectOptions,
     theme: Theme,
     commands: Receiver<Command>,
+    prompter: ssh::Prompter,
 ) {
-    let (link, stream, exec, hello) = match open(&shared, route) {
+    let (link, stream, exec, hello) = match open(&shared, route, prompter) {
         Ok(opened) => opened,
         Err(error) => {
             shared.emit(failure(&error));

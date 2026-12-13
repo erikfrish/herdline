@@ -1,4 +1,5 @@
 use super::*;
+use std::time::Instant;
 use std::{
     io::{Read, Write},
     net::TcpListener,
@@ -216,9 +217,13 @@ impl russh::server::Handler for FakeHost {
         Ok(match (round, answer) {
             (0, None) => prompt("Password: "),
             (1, Some(password)) if &password[..] == b"pw" => prompt("Verification code: "),
-            (2, Some(_)) => {
+            (2, Some(code)) => {
                 self.seen.code_answers.fetch_add(1, Ordering::SeqCst);
-                russh::server::Auth::reject()
+                if &code[..] == b"123456" {
+                    russh::server::Auth::Accept
+                } else {
+                    russh::server::Auth::reject()
+                }
             }
             _ => russh::server::Auth::reject(),
         })
@@ -356,7 +361,7 @@ fn until(what: impl Fn() -> bool) -> bool {
 #[test]
 fn a_verification_code_after_the_password_is_a_second_factor_never_answered() {
     let (seen, route) = fake_host_with(true);
-    let outcome = open_command(route, "echo".to_owned(), &AtomicBool::new(false));
+    let outcome = open_command(route, "echo".to_owned(), &AtomicBool::new(false), None);
     assert!(
         matches!(outcome, Err(Error::SecondFactor { hop: 0, .. })),
         "{:?}",
@@ -365,10 +370,82 @@ fn a_verification_code_after_the_password_is_a_second_factor_never_answered() {
     assert_eq!(0, seen.code_answers.load(Ordering::SeqCst));
 }
 
+/// A prompter that records what it was asked and answers with `reply`.
+fn asking(reply: Reply) -> (Prompter, Arc<Mutex<Vec<AuthPrompt>>>) {
+    let slot = PromptSlot::default();
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let prompter = Prompter::new(slot.clone(), {
+        let asked = asked.clone();
+        move |prompt| {
+            asked.lock().unwrap().push(prompt);
+            slot.answer(reply.clone());
+        }
+    });
+    (prompter, asked)
+}
+
+#[test]
+fn a_verification_code_goes_to_the_person_and_signs_in() {
+    let (seen, route) = fake_host_with(true);
+    let (prompter, asked) = asking(Some(vec!["123456".to_owned()]));
+    let outcome = open_command(
+        route,
+        "echo".to_owned(),
+        &AtomicBool::new(false),
+        Some(prompter),
+    );
+    assert!(outcome.is_ok(), "{:?}", outcome.err());
+    assert_eq!(1, seen.code_answers.load(Ordering::SeqCst));
+    // The password answered its own prompt; only the code was asked.
+    let asked = asked.lock().unwrap();
+    assert_eq!(1, asked.len());
+    assert_eq!(0, asked[0].hop);
+    assert_eq!(
+        vec![Question {
+            prompt: "Verification code: ".to_owned(),
+            echo: false
+        }],
+        asked[0].prompts
+    );
+}
+
+#[test]
+fn a_cancelled_verification_code_is_a_second_factor_and_a_wrong_one_is_rejected() {
+    let (seen, route) = fake_host_with(true);
+    let (prompter, _) = asking(None);
+    let outcome = open_command(
+        route,
+        "echo".to_owned(),
+        &AtomicBool::new(false),
+        Some(prompter),
+    );
+    assert!(
+        matches!(outcome, Err(Error::SecondFactor { hop: 0, .. })),
+        "{:?}",
+        outcome.err()
+    );
+    assert_eq!(0, seen.code_answers.load(Ordering::SeqCst));
+
+    let (_seen, route) = fake_host_with(true);
+    let (prompter, _) = asking(Some(vec!["000000".to_owned()]));
+    let outcome = open_command(
+        route,
+        "echo".to_owned(),
+        &AtomicBool::new(false),
+        Some(prompter),
+    );
+    assert!(
+        matches!(outcome, Err(Error::AuthRejected { hop: 0, .. })),
+        "{:?}",
+        outcome.err()
+    );
+}
+
 #[test]
 fn a_command_that_times_out_is_stopped_and_frees_its_session_slot() {
     let (seen, route) = fake_host();
-    let (_stream, exec) = open_command(route, "hang".to_owned(), &AtomicBool::new(false)).unwrap();
+    let (_stream, exec) =
+        open_command(route, "hang".to_owned(), &AtomicBool::new(false), None).unwrap();
     // More hung commands than the host has session slots for.
     for _ in 0..=MAX_SESSIONS {
         let outcome = exec.run("hang".to_owned(), Duration::from_millis(100), 1024);
@@ -390,7 +467,8 @@ fn a_command_that_times_out_is_stopped_and_frees_its_session_slot() {
 #[test]
 fn a_slow_command_does_not_hold_the_next_one() {
     let (_seen, route) = fake_host();
-    let (_stream, exec) = open_command(route, "hang".to_owned(), &AtomicBool::new(false)).unwrap();
+    let (_stream, exec) =
+        open_command(route, "hang".to_owned(), &AtomicBool::new(false), None).unwrap();
     let slow = exec.clone();
     let hung = thread::spawn(move || slow.run("hang".to_owned(), Duration::from_secs(5), 1024));
     thread::sleep(Duration::from_millis(200));
@@ -408,7 +486,8 @@ fn a_slow_command_does_not_hold_the_next_one() {
 #[test]
 fn the_link_ends_when_the_phone_closes_its_end_though_the_host_command_never_reads() {
     let (seen, route) = fake_host();
-    let (stream, _exec) = open_command(route, "hang".to_owned(), &AtomicBool::new(false)).unwrap();
+    let (stream, _exec) =
+        open_command(route, "hang".to_owned(), &AtomicBool::new(false), None).unwrap();
     assert_eq!(0, seen.disconnects.load(Ordering::SeqCst));
     drop(stream);
     assert!(until(|| seen.disconnects.load(Ordering::SeqCst) == 1));

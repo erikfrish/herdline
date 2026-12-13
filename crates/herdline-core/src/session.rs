@@ -121,12 +121,15 @@ pub enum UiEvent {
         hop: usize,
         host: String,
     },
-    /// Hop number `hop` asks for a second factor (a verification code)
-    /// the app cannot give.
+    /// Hop number `hop` asks for a second factor the app cannot give, and
+    /// nobody is attached to ask (see [`UiEvent::AuthPrompt`]).
     SecondFactor {
         hop: usize,
         host: String,
     },
+    /// A host's sign-in asks the person (a verification code); answer with
+    /// [`Session::answer_auth_prompt`].
+    AuthPrompt(ssh::AuthPrompt),
     /// The host closed the bridge before any Herdr answered: none is
     /// installed where the bridge looks, or none could report its status.
     HerdrMissing,
@@ -246,6 +249,13 @@ impl UiEvent {
             Self::SecondFactor { hop, host } => {
                 json!({"type": "second_factor", "hop": hop, "host": host})
             }
+            Self::AuthPrompt(prompt) => json!({
+                "type": "auth_prompt", "hop": prompt.hop, "host": prompt.host,
+                "name": prompt.name, "instructions": prompt.instructions,
+                "prompts": prompt.prompts.iter()
+                    .map(|q| json!({"prompt": q.prompt, "echo": q.echo}))
+                    .collect::<Vec<_>>(),
+            }),
             Self::HerdrMissing => json!({"type": "herdr_missing"}),
             Self::CoreMissing => json!({"type": "core_missing"}),
             Self::TernMissing => json!({"type": "tern_missing"}),
@@ -377,7 +387,7 @@ impl ChatHost for Herdr {
 impl Herdr {
     /// Start connecting. Returns at once; progress and failure arrive as
     /// [`UiEvent`]s.
-    pub fn connect(config: Config) -> Result<Self> {
+    pub fn connect(config: Config, slot: ssh::PromptSlot) -> Result<Self> {
         let Config {
             route,
             options,
@@ -387,35 +397,35 @@ impl Herdr {
         } = config;
         let (shared, events) = Shared::new(route.session.clone(), &options);
         let connector_shared = shared.clone();
-        Self::open(
-            shared,
-            events,
-            options,
-            theme,
-            move |stop| match ssh::open(route, stop) {
-                Ok((stream, exec)) => {
-                    *lock(&connector_shared.exec) = Some(exec.clone());
-                    // Herdr is up: off the connector, keep its pane scrollbar from making omp flicker.
-                    let shared = connector_shared.clone();
-                    crate::herdr_config::spawn(
-                        exec,
-                        shared.session.clone(),
-                        leave_herdr_config,
-                        move |notice| shared.emit(UiEvent::HerdrConfig(notice)),
-                    );
-                    Ok(Transport::Remote(stream))
+        let prompter = Some(ssh::Prompter::new(slot, {
+            let shared = shared.clone();
+            move |prompt| shared.emit(UiEvent::AuthPrompt(prompt))
+        }));
+        Self::open(shared, events, options, theme, move |stop| match ssh::open(
+            route, stop, prompter,
+        ) {
+            Ok((stream, exec)) => {
+                *lock(&connector_shared.exec) = Some(exec.clone());
+                // Herdr is up: off the connector, keep its pane scrollbar from making omp flicker.
+                let shared = connector_shared.clone();
+                crate::herdr_config::spawn(
+                    exec,
+                    shared.session.clone(),
+                    leave_herdr_config,
+                    move |notice| shared.emit(UiEvent::HerdrConfig(notice)),
+                );
+                Ok(Transport::Remote(stream))
+            }
+            Err(error) => {
+                if let Some(mismatch) = connector_mismatch(&error) {
+                    *lock(&connector_shared.mismatch) = Some(mismatch);
                 }
-                Err(error) => {
-                    if let Some(mismatch) = connector_mismatch(&error) {
-                        *lock(&connector_shared.mismatch) = Some(mismatch);
-                    }
-                    if let Some(refusal) = connector_refusal(&error) {
-                        *lock(&connector_shared.refusal) = Some(refusal);
-                    }
-                    Err(io::Error::other(error))
+                if let Some(refusal) = connector_refusal(&error) {
+                    *lock(&connector_shared.refusal) = Some(refusal);
                 }
-            },
-        )
+                Err(io::Error::other(error))
+            }
+        })
     }
 
     /// The link over whatever `connect` reaches the daemon by, with the
@@ -989,6 +999,8 @@ impl Drop for Herdr {
 pub struct Session {
     link: Link,
     watches: crate::watch::Watches,
+    /// Where the answer to the sign-in's pending question goes.
+    prompt: ssh::PromptSlot,
 }
 
 #[derive(Debug)]
@@ -1011,10 +1023,14 @@ impl Session {
     /// Start connecting. Returns at once; progress and failure arrive as
     /// [`UiEvent`]s.
     pub fn connect(config: Config) -> Result<Self> {
+        let prompt = ssh::PromptSlot::default();
+        let slot = prompt.clone();
         let link = match config.backend {
-            Backend::Herdr => Link::Open(Box::new(Herdr::connect(config)?)),
-            Backend::HerdrCore => Link::Open(Box::new(crate::herdr_core::Core::connect(config)?)),
-            Backend::Tern => Link::Open(Box::new(crate::tern::Core::connect(config)?)),
+            Backend::Herdr => Link::Open(Box::new(Herdr::connect(config, slot)?)),
+            Backend::HerdrCore => {
+                Link::Open(Box::new(crate::herdr_core::Core::connect(config, slot)?))
+            }
+            Backend::Tern => Link::Open(Box::new(crate::tern::Core::connect(config, slot)?)),
             Backend::Unsupported => {
                 let (events, receiver) = bounded(1);
                 let _ = events.try_send(UiEvent::Disconnected {
@@ -1026,6 +1042,7 @@ impl Session {
         Ok(Self {
             link,
             watches: crate::watch::Watches::default(),
+            prompt,
         })
     }
 
@@ -1042,6 +1059,7 @@ impl Session {
                 runner, options, theme,
             )?)),
             watches: crate::watch::Watches::default(),
+            prompt: ssh::PromptSlot::default(),
         })
     }
 
@@ -1086,7 +1104,14 @@ impl Session {
         }
     }
 
+    /// The person's answers to the pending [`UiEvent::AuthPrompt`], one per
+    /// question; `None` cancels the sign-in. Never kept or logged.
+    pub fn answer_auth_prompt(&self, answers: Option<Vec<String>>) {
+        self.prompt.answer(answers);
+    }
+
     pub fn disconnect(&self) {
+        self.prompt.answer(None);
         if let Ok(backend) = self.conn() {
             backend.disconnect();
         }

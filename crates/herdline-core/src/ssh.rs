@@ -11,10 +11,12 @@
 //! route afresh to run one command and collect what it prints.
 
 mod auth;
+mod prompt;
 
 use crate::{Error, Result};
 pub use auth::Credential;
 use herdr_client::{Stream, answer_remote_bridge, remote_bridge_command};
+pub use prompt::{AuthPrompt, PromptSlot, Prompter, Question, Reply};
 use russh::{
     ChannelMsg, Disconnect,
     client::{self, Handle},
@@ -28,7 +30,7 @@ use std::{
         mpsc,
     },
     thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 /// Connecting and authenticating every hop together may take this long.
@@ -441,12 +443,12 @@ impl Writer {
 
 /// Open the bridge to the route's Herdr and answer its discovery. Blocks, so
 /// it runs on herdr-client's I/O worker inside the connector; `stop` cancels.
-pub fn open(route: Route, stop: &AtomicBool) -> Result<(Stream, Exec)> {
+pub fn open(route: Route, stop: &AtomicBool, prompter: Option<Prompter>) -> Result<(Stream, Exec)> {
     if route.hops.is_empty() {
         return Err(Error::EmptyRoute);
     }
     let command = remote_bridge_command(&route.session)?;
-    let (mut ours, exec) = open_command(route, command, stop)?;
+    let (mut ours, exec) = open_command(route, command, stop, prompter)?;
     answer_remote_bridge(&mut ours, stop)?;
     crate::attach::sweep(exec.clone());
     Ok((ours, exec))
@@ -454,14 +456,26 @@ pub fn open(route: Route, stop: &AtomicBool) -> Result<(Stream, Exec)> {
 
 /// Run `command` on the route's last host as a long-lived channel pumped
 /// through a Unix socket, like [`open`] but with nothing answered on it:
-/// what the command speaks is the caller's. Blocks; `stop` cancels.
-pub fn open_command(route: Route, command: String, stop: &AtomicBool) -> Result<(Stream, Exec)> {
+/// what the command speaks is the caller's. Blocks; `stop` cancels. A host's
+/// questions only a person can answer go to `prompter`; without one they end
+/// the sign-in as [`Error::SecondFactor`].
+pub fn open_command(
+    route: Route,
+    command: String,
+    stop: &AtomicBool,
+    prompter: Option<Prompter>,
+) -> Result<(Stream, Exec)> {
     if route.hops.is_empty() {
         return Err(Error::EmptyRoute);
     }
     let (ours, theirs) = UnixStream::pair()?;
     let (ready, outcome) = mpsc::sync_channel(1);
     let (jobs, queue) = tokio::sync::mpsc::channel(4);
+    let deadline = prompter
+        .as_ref()
+        .map_or_else(|| Arc::new(prompt::Deadline::new()), |p| p.deadline.clone());
+    deadline.reset();
+    let bridge_deadline = deadline.clone();
     thread::Builder::new()
         .name("herdline-ssh".into())
         .spawn(move || {
@@ -475,16 +489,23 @@ pub fn open_command(route: Route, command: String, stop: &AtomicBool) -> Result<
                     return;
                 }
             };
-            runtime.block_on(run_bridge(route, command, theirs, ready, queue));
+            runtime.block_on(run_bridge(
+                route,
+                command,
+                theirs,
+                ready,
+                queue,
+                prompter,
+                &bridge_deadline,
+            ));
         })?;
-    let started = Instant::now();
     loop {
         if stop.load(Ordering::Acquire) {
             return Err(Error::Cancelled);
         }
         match outcome.recv_timeout(POLL) {
             Ok(result) => break result?,
-            Err(mpsc::RecvTimeoutError::Timeout) if started.elapsed() < SETUP_TIMEOUT => {}
+            Err(mpsc::RecvTimeoutError::Timeout) if !deadline.passed() => {}
             Err(mpsc::RecvTimeoutError::Timeout) => return Err(Error::Timeout),
             Err(mpsc::RecvTimeoutError::Disconnected) => return Err(Error::SshClosed),
         }
@@ -521,7 +542,7 @@ pub fn run(route: Route, command: &str, timeout: Duration, limit: usize) -> Resu
         .build()?;
     runtime.block_on(async {
         let (handles, channel) =
-            tokio::time::timeout(SETUP_TIMEOUT, start(route, command.to_owned()))
+            tokio::time::timeout(SETUP_TIMEOUT, start(route, command.to_owned(), None))
                 .await
                 .map_err(|_| Error::Timeout)??;
         let collected = collect(channel, timeout, limit).await;
@@ -590,15 +611,19 @@ async fn run_bridge(
     theirs: UnixStream,
     ready: mpsc::SyncSender<Result<()>>,
     mut queue: tokio::sync::mpsc::Receiver<Job>,
+    prompter: Option<Prompter>,
+    deadline: &prompt::Deadline,
 ) {
-    let (handles, channel) = match tokio::time::timeout(SETUP_TIMEOUT, start(route, command)).await
+    let (handles, channel) = match deadline
+        .bound(start(route, command, prompter.as_ref()))
+        .await
     {
-        Ok(Ok(started)) => started,
-        Ok(Err(error)) => {
+        Some(Ok(started)) => started,
+        Some(Err(error)) => {
             let _ = ready.send(Err(error));
             return;
         }
-        Err(_) => {
+        None => {
             let _ = ready.send(Err(Error::Timeout));
             return;
         }
@@ -819,6 +844,7 @@ type Session = Handle<Verifier>;
 async fn start(
     route: Route,
     command: String,
+    prompter: Option<&Prompter>,
 ) -> Result<(Vec<Session>, russh::Channel<client::Msg>)> {
     let config = Arc::new(client::Config {
         keepalive_interval: route.keepalive,
@@ -871,7 +897,7 @@ async fn start(
             }
             Err(error) => return Err(error.into()),
         };
-        auth::authenticate(&mut session, &hop, index).await?;
+        auth::authenticate(&mut session, &hop, index, prompter).await?;
         previous = hop.address();
         sessions.push(session);
     }

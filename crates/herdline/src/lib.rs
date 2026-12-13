@@ -467,6 +467,30 @@ pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_setVisible<
     .resolve::<DropInput>()
 }
 
+/// The person's answers to the sign-in's pending question (`auth_prompt`
+/// event), a JSON array of strings, one per question; null cancels it. The
+/// text holds secrets: it is not kept or logged.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_answerAuthPrompt<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+    answers_json: JString<'local>,
+) {
+    env.with_env(|env| -> Result<_> {
+        let answers = match optional(env, &answers_json)? {
+            Some(json) => {
+                let json = Zeroizing::new(json);
+                Some(serde_json::from_str::<Vec<String>>(&json)?)
+            }
+            None => None,
+        };
+        session(id)?.answer_auth_prompt(answers);
+        Ok(())
+    })
+    .resolve::<DropInput>()
+}
+
 /// Have the host prove the link alive within seconds (the network changed,
 /// or the app came back to the front); a dead link then ends as a disconnect.
 #[unsafe(no_mangle)]

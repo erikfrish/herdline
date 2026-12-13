@@ -346,7 +346,7 @@ impl std::fmt::Debug for Core {
 impl Core {
     /// Start connecting. Returns at once; progress and failure arrive as
     /// [`UiEvent`]s.
-    pub fn connect(config: Config) -> Result<Self> {
+    pub fn connect(config: Config, slot: crate::ssh::PromptSlot) -> Result<Self> {
         let Config {
             route,
             options,
@@ -356,9 +356,15 @@ impl Core {
         let session = route.session.trim().to_owned();
         let (core, commands_rx) = Self::parts(&options, &session);
         let pump_shared = core.shared.clone();
+        let prompter = {
+            let shared = core.shared.clone();
+            crate::ssh::Prompter::new(slot, move |prompt| {
+                shared.emit(UiEvent::AuthPrompt(prompt));
+            })
+        };
         thread::Builder::new()
             .name("herdline-tern".into())
-            .spawn(move || pump::run(pump_shared, route, options, theme, commands_rx))?;
+            .spawn(move || pump::run(pump_shared, route, options, theme, commands_rx, prompter))?;
         Ok(core)
     }
 

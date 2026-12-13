@@ -408,7 +408,7 @@ internal enum class HostReason(val text: Int, val tone: HostTone) {
 
 /** The reason [state] names, or null while it is up or on its way there; [backend] is the node's (null: unknown). */
 internal fun hostReason(state: Connection.State, backend: Backend? = Backend.Herdr): HostReason? = when (state) {
-    is Connection.State.Connected, Connection.State.Connecting, Connection.State.SettingUp -> null
+    is Connection.State.Connected, Connection.State.Connecting, Connection.State.SettingUp, is Connection.State.AuthPrompt -> null
     is Connection.State.Disconnected -> if (state.byUser) HostReason.Closed else HostReason.Lost
     is Connection.State.UntrustedHostKey -> if (state.changed) HostReason.KeyChanged else HostReason.KeyUnknown
     is Connection.State.AuthRejected -> HostReason.Rejected

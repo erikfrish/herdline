@@ -71,7 +71,7 @@ internal fun cardStep(face: CardFace, state: Connection.State, now: Long): CardS
     return when {
         state is Connection.State.Connected -> CardStep(CardFace.Dissolving, CardCue.Dissolve)
         now - face.since > CARD_WAIT_MS -> CardStep(CardFace.Idle)
-        state is Connection.State.Connecting || state is Connection.State.SettingUp -> CardStep(face.copy(left = true))
+        state is Connection.State.Connecting || state is Connection.State.SettingUp || state is Connection.State.AuthPrompt -> CardStep(face.copy(left = true))
         state == face.shown && !face.left -> CardStep(face)
         else -> CardStep(CardFace.Idle, CardCue.Shake)
     }

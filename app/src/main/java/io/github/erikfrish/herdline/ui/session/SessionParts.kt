@@ -67,6 +67,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -102,7 +103,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -558,7 +565,7 @@ private fun ModeSegment(label: String, selected: Boolean, enabled: Boolean, tag:
     Box(
         Modifier
             .fillMaxHeight()
-            .width(40.dp)
+            .width(48.dp)
             .onPlaced {
                 val x = it.positionInParent().x
                 onEdges(Edges(x, x + it.size.width))
@@ -729,7 +736,13 @@ internal fun StateCard(
     waiting: Boolean = false,
     /** Each increase shakes the card: the tapped attempt failed, and the card now says why. */
     shakes: Int = 0,
+    /** The answers to an [Connection.State.AuthPrompt], or null to cancel it. */
+    onAnswer: (List<String>?) -> Unit = {},
 ) {
+    if (state is Connection.State.AuthPrompt) {
+        AuthPromptCard(state, accent, onAnswer)
+        return
+    }
     val allowed = motionAllowed()
     val shake = remember { Animatable(0f) }
     LaunchedEffect(shakes) {
@@ -745,7 +758,7 @@ internal fun StateCard(
     val core = backend == Backend.HerdrCore
     val tern = backend == Backend.Tern
     val (title, body) = when (state) {
-        is Connection.State.Connecting, is Connection.State.Connected -> return
+        is Connection.State.Connecting, is Connection.State.Connected, is Connection.State.AuthPrompt -> return
         is Connection.State.Disconnected -> stringResource(R.string.disconnected) to coreReasonText(state.reason)
         is Connection.State.AuthRejected -> stringResource(R.string.sign_in_rejected) to stringResource(
             if (passwordUsed) R.string.password_rejected_text else R.string.key_rejected_text,
@@ -879,6 +892,83 @@ internal fun StateCard(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * What the host asks while signing in (a verification code, a hardware token's passcode): one field per
+ * question, hidden unless the host says its answer may show. The input stays in this card's memory and
+ * goes to the core on Submit; it is never logged or saved.
+ */
+@Composable
+private fun AuthPromptCard(state: Connection.State.AuthPrompt, accent: Color, onAnswer: (List<String>?) -> Unit) {
+    val answers = remember(state) { mutableStateListOf(*Array(state.prompts.size) { "" }) }
+    val host = if (state.hop > 0) stringResource(R.string.host_on_hop, state.host, state.hop + 1) else state.host
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.45f))
+            .clickable(remember { MutableInteractionSource() }, indication = null) {}
+            .padding(20.dp)
+            .testTag("session:state_card"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier
+                .widthIn(max = 460.dp)
+                .fillMaxWidth()
+                .shadow(1.dp, GroupShape)
+                .clip(GroupShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh, GroupShape)
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                IconBadge(Icons.Default.Lock, accent, Modifier.size(44.dp))
+                Text(
+                    state.name.ifBlank { stringResource(R.string.auth_prompt_title) },
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.semantics { heading() },
+                )
+            }
+            Text(
+                state.instructions.ifBlank { stringResource(R.string.auth_prompt_text, host) },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            state.prompts.forEachIndexed { i, question ->
+                val last = i == state.prompts.lastIndex
+                androidx.compose.material3.OutlinedTextField(
+                    value = answers[i],
+                    onValueChange = { answers[i] = it },
+                    label = { Text(question.prompt.trim().trimEnd(':').trim()) },
+                    singleLine = true,
+                    visualTransformation = if (question.echo) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Text,
+                        autoCorrectEnabled = false,
+                        imeAction = if (last) ImeAction.Done else ImeAction.Next,
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { onAnswer(answers.toList()) }),
+                    modifier = Modifier.fillMaxWidth().testTag("session:auth_prompt_$i"),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
+                GlassButton(
+                    stringResource(R.string.auth_prompt_cancel),
+                    onClick = { onAnswer(null) },
+                    modifier = Modifier.weight(1f).testTag("session:auth_prompt_cancel"),
+                )
+                GlassButton(
+                    stringResource(R.string.auth_prompt_submit),
+                    onClick = { onAnswer(answers.toList()) },
+                    primary = true,
+                    accent = accent,
+                    modifier = Modifier.weight(1.4f).testTag("session:auth_prompt_submit"),
+                )
             }
         }
     }

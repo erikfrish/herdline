@@ -1,8 +1,10 @@
 //! Signing in to one hop: a private key (with its OpenSSH certificate when
 //! the host trusts a user CA), or a password, which also answers
-//! keyboard-interactive prompts for hosts that offer only that.
+//! keyboard-interactive prompts for hosts that offer only that. What the
+//! host asks beyond that (a verification code) goes to the person through a
+//! [`Prompter`], when there is one.
 
-use super::{Hop, Verifier};
+use super::{AuthPrompt, Hop, Prompter, Question, Verifier};
 use crate::{Error, Result};
 use russh::{
     client::{AuthResult, Handle, KeyboardInteractiveAuthResponse},
@@ -44,7 +46,9 @@ pub(super) async fn authenticate(
     session: &mut Handle<Verifier>,
     hop: &Hop,
     index: usize,
+    prompter: Option<&Prompter>,
 ) -> Result<()> {
+    let host = hop.address();
     let user = hop.user.clone();
     let signed_in = match &hop.credential {
         Credential::Key {
@@ -56,13 +60,13 @@ pub(super) async fn authenticate(
                 Some(certificate) => {
                     let certificate = Certificate::from_openssh(certificate)?;
                     session
-                        .authenticate_openssh_cert(user, key, certificate)
+                        .authenticate_openssh_cert(user.clone(), key, certificate)
                         .await?
                 }
                 None => {
                     let hash = session.best_supported_rsa_hash().await?.flatten();
                     session
-                        .authenticate_publickey(user, PrivateKeyWithHashAlg::new(key, hash))
+                        .authenticate_publickey(user.clone(), PrivateKeyWithHashAlg::new(key, hash))
                         .await?
                 }
             };
@@ -73,7 +77,13 @@ pub(super) async fn authenticate(
                 AuthResult::Failure {
                     partial_success: true,
                     ..
-                } => SignIn::SecondFactor,
+                } => match prompter {
+                    Some(prompter) => {
+                        keyboard_interactive(session, user, None, Some((prompter, index, &host)))
+                            .await?
+                    }
+                    None => SignIn::SecondFactor,
+                },
                 AuthResult::Failure { .. } => SignIn::Rejected,
             }
         }
@@ -85,16 +95,24 @@ pub(super) async fn authenticate(
                 AuthResult::Success => SignIn::Accepted,
                 // The password was taken and the host wants a second
                 // factor: keyboard-interactive would only get the password
-                // again as the code.
+                // again as the code, so only a person answers it.
                 AuthResult::Failure {
                     partial_success: true,
                     ..
-                } => SignIn::SecondFactor,
-                AuthResult::Failure { .. } => keyboard_interactive(session, user, password).await?,
+                } => match prompter {
+                    Some(prompter) => {
+                        keyboard_interactive(session, user, None, Some((prompter, index, &host)))
+                            .await?
+                    }
+                    None => SignIn::SecondFactor,
+                },
+                AuthResult::Failure { .. } => {
+                    let asker = prompter.map(|prompter| (prompter, index, host.as_str()));
+                    keyboard_interactive(session, user, Some(password), asker).await?
+                }
             }
         }
     };
-    let host = hop.address();
     match signed_in {
         SignIn::Accepted => Ok(()),
         SignIn::Rejected => Err(Error::AuthRejected { hop: index, host }),
@@ -116,11 +134,14 @@ enum SignIn {
 /// Answer the host's password prompt, as `ssh` does for a host whose PAM
 /// stack asks for it interactively. Only one hidden prompt, once: a second
 /// factor (a code, a visible question, a later round) never gets the
-/// password, and the sign-in stops with [`SignIn::SecondFactor`] instead.
+/// password. It goes to the person through `asker` (the prompter, the hop's
+/// number and address), or, with none or when they cancel, the sign-in stops
+/// with [`SignIn::SecondFactor`].
 async fn keyboard_interactive(
     session: &mut Handle<Verifier>,
     user: String,
-    password: &Zeroizing<String>,
+    password: Option<&Zeroizing<String>>,
+    asker: Option<(&Prompter, usize, &str)>,
 ) -> Result<SignIn> {
     let mut response = session
         .authenticate_keyboard_interactive_start(user, None::<String>)
@@ -134,9 +155,37 @@ async fn keyboard_interactive(
                 ..
             } => return Ok(SignIn::SecondFactor),
             KeyboardInteractiveAuthResponse::Failure { .. } => return Ok(SignIn::Rejected),
-            KeyboardInteractiveAuthResponse::InfoRequest { prompts, .. } => {
-                let Some(answers) = answers(&prompts, &mut answered, password) else {
-                    return Ok(SignIn::SecondFactor);
+            KeyboardInteractiveAuthResponse::InfoRequest {
+                name,
+                instructions,
+                prompts,
+            } => {
+                let known =
+                    password.and_then(|password| answers(&prompts, &mut answered, password));
+                let Some(answers) = known else {
+                    let Some((prompter, hop, host)) = asker else {
+                        return Ok(SignIn::SecondFactor);
+                    };
+                    let asked = AuthPrompt {
+                        hop,
+                        host: host.to_owned(),
+                        name,
+                        instructions,
+                        prompts: prompts
+                            .into_iter()
+                            .map(|p| Question {
+                                prompt: p.prompt,
+                                echo: p.echo,
+                            })
+                            .collect(),
+                    };
+                    let Some(replies) = prompter.ask(asked).await else {
+                        return Ok(SignIn::SecondFactor);
+                    };
+                    response = session
+                        .authenticate_keyboard_interactive_respond(replies)
+                        .await?;
+                    continue;
                 };
                 response = session
                     .authenticate_keyboard_interactive_respond(answers)

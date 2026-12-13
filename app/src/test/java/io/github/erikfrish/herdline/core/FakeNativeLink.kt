@@ -8,6 +8,7 @@ internal open class FakeNativeLink : NativeLink {
     override fun takeView(session: Long): String? = null
     override fun disconnect(session: Long) {}
     override fun checkLiveness(session: Long) {}
+    override fun answerAuthPrompt(session: Long, answersJson: String?) {}
     override fun key(session: Long, pane: String?, keyCode: Int, metaState: Int, unicode: Int, repeat: Boolean) = false
     override fun chord(session: Long, pane: String?, codepoint: Int, metaState: Int) {}
     override fun text(session: Long, pane: String?, text: String) = true

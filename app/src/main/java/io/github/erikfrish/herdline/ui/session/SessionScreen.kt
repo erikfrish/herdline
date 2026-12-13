@@ -1790,6 +1790,7 @@ fun SessionScreen(
                                     onLeave = { onMenu(false) },
                                     waiting = face is CardFace.Waiting,
                                     shakes = cardShakes,
+                                    onAnswer = connection::answerAuthPrompt,
                                 )
                             }
                         }

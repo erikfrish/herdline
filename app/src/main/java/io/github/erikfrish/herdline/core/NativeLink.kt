@@ -12,6 +12,7 @@ internal interface NativeLink {
     fun takeView(session: Long): String?
     fun disconnect(session: Long)
     fun checkLiveness(session: Long)
+    fun answerAuthPrompt(session: Long, answersJson: String?)
 
     fun key(session: Long, pane: String?, keyCode: Int, metaState: Int, unicode: Int, repeat: Boolean): Boolean
     fun chord(session: Long, pane: String?, codepoint: Int, metaState: Int)
@@ -57,6 +58,7 @@ internal interface NativeLink {
         override fun takeView(session: Long) = Native.takeView(session)
         override fun disconnect(session: Long) = Native.disconnect(session)
         override fun checkLiveness(session: Long) = Native.checkLiveness(session)
+        override fun answerAuthPrompt(session: Long, answersJson: String?) = Native.answerAuthPrompt(session, answersJson)
 
         override fun key(session: Long, pane: String?, keyCode: Int, metaState: Int, unicode: Int, repeat: Boolean) =
             Native.key(session, pane, keyCode, metaState, unicode, repeat)

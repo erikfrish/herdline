@@ -62,6 +62,17 @@ class Connection internal constructor(
         data class AuthRejected(val hop: Int, val host: String) : State
         /** Hop number [hop], [host] as `address:port`, asks for a second factor (a verification code) the app cannot give. */
         data class SecondFactor(val hop: Int, val host: String) : State
+        /**
+         * Hop number [hop], [host] as `address:port`, asks the person [prompts] (a verification code) while
+         * signing in: answer with [Connection.answerAuthPrompt].
+         */
+        data class AuthPrompt(
+            val hop: Int,
+            val host: String,
+            val name: String,
+            val instructions: String,
+            val prompts: List<Prompt>,
+        ) : State
         /** The route could not be built, such as a password left unanswered. */
         data class Failed(val reason: String) : State
         /** The host closed the bridge before any Herdr answered: none is installed, or none works. */
@@ -269,6 +280,25 @@ class Connection internal constructor(
         Thread({ pump(session) }, "herdline-events").apply { isDaemon = true }.start()
     }
 
+    /** One line the host asks while signing in; [echo] false means the answer is typed hidden. */
+    data class Prompt(val prompt: String, val echo: Boolean)
+
+    /**
+     * Answers the pending [State.AuthPrompt], one answer per prompt, or cancels it with null (the sign-in
+     * then ends as [State.SecondFactor]). The answers are passed on and never kept.
+     */
+    fun answerAuthPrompt(answers: List<String>?) {
+        val session = id
+        if (closed || session == 0L || _state.value !is State.AuthPrompt) return
+        val json = answers?.let { org.json.JSONArray(it).toString() }
+        if (answers != null) _state.value = State.Connecting
+        try {
+            link.answerAuthPrompt(session, json)
+        } catch (e: IOException) {
+            // The pump reports the link's end.
+        }
+    }
+
     fun fail(reason: String) {
         if (!closed) _state.value = State.Failed(reason)
     }
@@ -383,6 +413,18 @@ class Connection internal constructor(
                 _state.value = State.SecondFactor(event.optInt("hop"), event.optString("host"))
                 finish(session)
                 return true
+            }
+            "auth_prompt" -> {
+                val asked = event.optJSONArray("prompts")
+                _state.value = State.AuthPrompt(
+                    event.optInt("hop"),
+                    event.optString("host"),
+                    event.optString("name"),
+                    event.optString("instructions"),
+                    List(asked?.length() ?: 0) { i ->
+                        asked!!.getJSONObject(i).let { Prompt(it.optString("prompt"), it.optBoolean("echo")) }
+                    },
+                )
             }
             "host_key" -> {
                 _state.value = State.UntrustedHostKey(

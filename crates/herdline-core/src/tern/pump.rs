@@ -206,8 +206,10 @@ pub(super) fn run(
     options: ConnectOptions,
     theme: Theme,
     commands: Receiver<Command>,
+    prompter: ssh::Prompter,
 ) {
-    let (stream, exec) = match ssh::open_command(route, host::connect_command(), &shared.stop) {
+    let opened = ssh::open_command(route, host::connect_command(), &shared.stop, Some(prompter));
+    let (stream, exec) = match opened {
         Ok(opened) => {
             crate::attach::sweep(opened.1.clone());
             opened
