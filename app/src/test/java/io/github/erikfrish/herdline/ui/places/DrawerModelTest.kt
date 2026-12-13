@@ -165,13 +165,65 @@ class DrawerModelTest {
         val pane = m.hosts.single().spaces.single().tabs[20].panes.single().id
         val r = rows(m, here = Here("a", pane))
         val current = r.indexOfFirst { it is DrawerRow.Tab && it.current }
-        assertEquals(current - 1, r.openIndex(null))
+        val h = Here("a", pane)
+        assertEquals(current - 1, r.openIndex(null, h))
         // Nothing on screen: the top. A host asked for by the header: its group.
-        assertEquals(0, rows(m).openIndex(null))
-        assertEquals(r.hostIndex("a"), r.openIndex("a"))
-        // Something asking: the top, where Needs you is.
+        assertEquals(0, rows(m).openIndex(null, null))
+        assertEquals(r.hostIndex("a"), rows(m).openIndex("a", null))
+        // Something asking above does not pull the open to the top: the active tab wins.
         val asking = model(lab to view("api" to tabs + T("ask", listOf(AgentStatus.Blocked))))
         val askPane = asking.hosts.single().spaces.single().tabs[20].panes.single().id
-        assertEquals(0, rows(asking, here = Here("a", askPane)).openIndex(null))
+        val ar = rows(asking, here = Here("a", askPane))
+        assertEquals(ar.indexOfFirst { it is DrawerRow.Tab && it.current } - 1, ar.openIndex(null, Here("a", askPane)))
+    }
+
+    @Test
+    fun theDrawerOpensOnTheActiveTabNotTheHostInEveryLayoutWithManyTabs() {
+        val tabs = (0 until 60).map { T("t$it", listOf(AgentStatus.Idle)) }
+        val m = model(lab to view("api" to tabs), other to view("web" to tabs))
+        val pane = m.hosts[1].spaces.single().tabs[45].panes.single().id
+        val h = Here("b", pane)
+        for (layout in io.github.erikfrish.herdline.data.DrawerLayout.entries) {
+            val r = drawerRows(m, emptyList(), h, DrawerFolds(), "", io.github.erikfrish.herdline.data.DrawerView(layout = layout))
+            val at = r.hereIndex(h)
+            assertTrue("$layout has the place", at > r.hostIndex("b"))
+            assertEquals(at - 1, r.openIndex("a", h))
+        }
+    }
+
+    @Test
+    fun allSessionsFlatLayoutListsEveryAttachedHostsTabsWithoutHostHeadersAndTagsEachHost() {
+        val m = model(
+            lab to view("api" to listOf(T("a", listOf(AgentStatus.Idle)))),
+            other to view("web" to listOf(T("b", listOf(AgentStatus.Working)))),
+        )
+        val idle = listOf(idleHost(twin, "twin"))
+        val r = drawerRows(m, idle, null, DrawerFolds(), "", io.github.erikfrish.herdline.data.DrawerView(layout = io.github.erikfrish.herdline.data.DrawerLayout.All))
+        val tabs = r.filterIsInstance<DrawerRow.Tab>()
+        assertEquals(listOf("a", "b"), tabs.map { it.tab.title })
+        assertTrue(tabs.all { it.showHost })
+        // Attached hosts get no group header in All layout; detached hosts remain reachable at the end.
+        assertEquals(listOf("c"), r.filterIsInstance<DrawerRow.Host>().map { it.host.nodeId })
+    }
+
+    @Test
+    fun aFoldedWorkspaceOrHostIsWhereTheActivePlaceIs() {
+        val m = model(lab to view("api" to listOf(T("a", listOf(AgentStatus.Idle)))), other to view("web" to listOf(T("b", listOf(AgentStatus.Idle)))))
+        val pane = m.hosts[1].spaces.single().tabs.single().panes.single().id
+        val h = Here("b", pane)
+        val space = rows(m, here = h, folds = DrawerFolds(spaces = setOf("b:w0")))
+        assertTrue(space[space.hereIndex(h)] is DrawerRow.Space)
+        val host = rows(m, here = h, folds = DrawerFolds(hosts = setOf("b")))
+        assertTrue(host[host.hereIndex(h)] is DrawerRow.Host)
+    }
+
+    @Test
+    fun searchListsOnlyWhatTheViewShowsAndCountsTheRest() {
+        val m = model(lab to view("api" to listOf(T("build", listOf(AgentStatus.Working)), T("sh", listOf(null)))))
+        val v = io.github.erikfrish.herdline.data.DrawerView(hideShells = true)
+        val r = drawerRows(m, emptyList(), null, DrawerFolds(), "build", v)
+        assertEquals(listOf("build"), r.filterIsInstance<DrawerRow.Found>().map { it.leaf.tab })
+        val hidden = drawerRows(m, emptyList(), null, DrawerFolds(), "sh", v)
+        assertEquals(listOf(DrawerRow.NothingFound, DrawerRow.Scope(1)), hidden)
     }
 }

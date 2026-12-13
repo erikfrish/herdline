@@ -172,6 +172,7 @@ fun TspNodeView(n: TspNode, c: TspColors, live: TspLive, modifier: Modifier = Mo
         "kbd" -> Row(tap, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             for (k in n.arr("keys")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()) TspBadgeChip(k, c.muted, Modifier)
         }
+        "chart" -> TspChart(n, c, tap)
         "meter" -> TspMeterNode(n, c, tap)
         "progress" -> Column(tap, verticalArrangement = Arrangement.spacedBy(3.dp)) {
             if (n.has("label")) TspText(n.text("label"), c, style = TextStyle(fontSize = 12.sp), color = c.muted)

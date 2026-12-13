@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The one activity section ending the chat history: subagent counts by outcome. -->
+    <string name="chat_activity_subagents_title">子代理</string>
+    <string name="chat_activity_running">%d 个运行中</string>
+    <string name="chat_activity_done">%d 个已完成</string>
+    <string name="chat_activity_failed">%d 个失败</string>
+    <string name="chat_activity_stopped">%d 个已停止</string>
+    <!-- A task call that succeeded while a child it spawned failed or was stopped. -->
+    <string name="chat_tool_partial">部分失败</string>
+    <plurals name="chat_jobs"><item quantity="other">%d 个后台任务</item></plurals>
+</resources>

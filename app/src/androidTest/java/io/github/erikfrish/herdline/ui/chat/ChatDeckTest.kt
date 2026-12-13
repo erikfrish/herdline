@@ -41,6 +41,27 @@ class ChatDeckTest {
         InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("deck_progress", android.content.Context.MODE_PRIVATE).edit().clear().commit()
     }
 
+    @Test fun anUnconfirmedDeckCannotBeUndoneOrSentAgain() {
+        var calls = 0
+        var error by mutableStateOf<String?>(null)
+        compose.setContent {
+            HerdlineTheme(dark = false) {
+                ChatFormCard(dialog, chatColors(Color(0xFF57C6BC)), false, error, { _, _ ->
+                    calls++
+                    error = FORM_UNCONFIRMED
+                })
+            }
+        }
+        repeat(4) {
+            compose.onNodeWithTag("deck:yes").performClick()
+            compose.waitForIdle()
+        }
+        compose.onNodeWithTag("deck:unconfirmed").assertExists()
+        compose.onNodeWithTag("deck:undo").assertDoesNotExist()
+        compose.onNodeWithTag("deck:resend").assertDoesNotExist()
+        assertEquals(1, calls)
+    }
+
     @Test fun aDeckLeftHalfwayPicksUpAtTheSameCardWhenItComesBack() {
         var shown by mutableStateOf(true)
         compose.setContent {

@@ -100,15 +100,20 @@ internal fun approvalHead(details: String): String =
 
 /**
  * What the approval card shows after a tap. [chosen] the answer tapped and not yet reverted;
- * [submitError] the host's refusal of it. An answer that is out and not refused shows only the
- * quiet settled line at once; a refusal brings the choices back with its reason.
+ * [submitError] the host's refusal of it. An answer on its way shows only a pending line at once,
+ * never a result: "Approved" is the host's word, shown as [DialogSettled.Approval] once it
+ * confirmed. A refusal or an unconfirmed send brings the card back with its reason.
  */
 internal sealed interface ApprovalFace {
     data class Choosing(val refusal: String?) : ApprovalFace
-    data class Settled(val choice: ApprovalChoice) : ApprovalFace
+    data class Pending(val choice: ApprovalChoice) : ApprovalFace
 }
 
 internal fun approvalFace(chosen: ApprovalChoice?, submitError: String?): ApprovalFace = when {
-    chosen != null && submitError == null -> ApprovalFace.Settled(chosen)
+    chosen != null && submitError == null -> ApprovalFace.Pending(chosen)
     else -> ApprovalFace.Choosing(submitError)
 }
+
+/** How an approval ended once the host took [answer] (a body from [approvalAnswer]). */
+internal fun approvalSettled(prompt: ApprovalPrompt, answer: JSONObject): DialogSettled.Approval =
+    DialogSettled.Approval(approved = answer.opt("approval") != ApprovalChoice.Deny.answer, title = prompt.title)

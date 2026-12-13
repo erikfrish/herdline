@@ -70,13 +70,11 @@ class GlassUiTest {
         context.startActivity(
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )
-        // The session is the main screen; with no saved host the Hosts page is.
-        need(By.res(Pattern.compile("action:more|session:menu")), "main screen")
+        need(By.res("session:menu"), "session root")
         device.waitForIdle()
         openHosts()
     }
 
-    /** Opens the drawer from the session's ☰ and taps [tag] in it, unless the Hosts page stands in for the session. */
     private fun fromDrawer(tag: String) {
         if (device.hasObject(By.res(tag))) return need(By.res(tag)).click()
         need(By.res("session:menu")).click()
@@ -84,22 +82,17 @@ class GlassUiTest {
         need(By.res(tag)).click()
     }
 
-    /** The Hosts page: pushed from the drawer, ← back to the session. */
     private fun openHosts() {
         if (!device.hasObject(By.res("action:more"))) fromDrawer("drawer:hosts")
         need(By.res("action:more"), "hosts page")
     }
 
-    /** Back from a page pushed on the session; the Hosts page that stands in for it (its ⚙, no ←) is already main. */
-    private fun backToMain() {
-        if (device.hasObject(By.res("session:menu")) || device.hasObject(By.res("action:settings"))) return
-        device.pressBack()
-    }
-
-    /** Settings from the main screen: the Hosts page's ⚙ when it stands in for the session, else the drawer. */
     private fun openSettings() {
-        backToMain()
-        if (device.hasObject(By.res("action:settings"))) need(By.res("action:settings")).click() else fromDrawer("drawer:settings")
+        if (device.hasObject(By.res("action:more"))) {
+            need(By.res("back")).click()
+            need(By.res("drawer:settings"), "drawer after Manage hosts")
+        }
+        fromDrawer("drawer:settings")
     }
 
     /** Whatever a test created, even one that failed midway, goes away with it. */
@@ -118,10 +111,17 @@ class GlassUiTest {
     }
 
     @Test
-    fun t1_homeShowsGlassChrome() {
-        need(By.res("action:more"))
-        need(By.text(string(R.string.app_name)))
-        assertTrue(device.hasObject(By.res("add_node")))
+    fun t1_sessionOpensItsSidebarWithoutAHomePage() {
+        need(By.text(string(R.string.nodes)))
+        need(By.res("add_node"))
+        need(By.res("back")).click()
+        need(By.res("drawer:settings"))
+        device.pressBack()
+        assertTrue(device.wait(Until.gone(By.res("drawer")), TIMEOUT))
+        if (app.nodes.nodes.value.isEmpty()) {
+            need(By.res("session:connect")).click()
+            need(By.res("drawer:add-host"))
+        }
         shot("01_home")
     }
 
@@ -160,6 +160,7 @@ class GlassUiTest {
         assertEquals(NODE, need(By.res("field:name")).text)
         type("field:name", RENAMED)
         need(By.res("save")).click()
+        openHosts()
         need(By.res("node:$RENAMED"), "renamed node card")
         assertFalse(device.hasObject(By.res("node:$NODE")))
 
@@ -224,7 +225,7 @@ class GlassUiTest {
         need(By.text(string(R.string.import_help)))
         shot("10_import")
         need(By.res("back")).click()
-        need(By.res("action:more"))
+        openHosts()
     }
 
     @Test
@@ -242,7 +243,10 @@ class GlassUiTest {
         type("field:port", port)
         assertTrue(waitEnabled(By.res("save")))
         need(By.res("save")).click()
-        need(By.res("node:$HOST_NODE")).click()
+        if (app.nodes.nodes.value.size > 1) {
+            openHosts()
+            need(By.res("node:$HOST_NODE")).click()
+        }
 
         val settled = device.wait(
             Until.hasObject(By.res(Pattern.compile("session:state:Connected|session:state_card"))),
@@ -335,8 +339,8 @@ class GlassUiTest {
 
         openHosts()
         need(By.res("node:$HOST_NODE"))
-        // The card's status pill starts with "Attached", before the counts.
-        need(By.textStartsWith(string(R.string.attached_summary, 0, 0).substringBefore("·").trim()))
+        val count = app.connections.value.values.single { it.node.name == HOST_NODE }.view.value!!.workspaces.size
+        need(By.text(context.resources.getQuantityString(R.plurals.host_workspace_count, count, count)))
         shot("18_home_attached")
         deleteNode(HOST_NODE)
         assertTrue(device.wait(Until.gone(By.res("node:$HOST_NODE")), TIMEOUT))

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="drawer_pin">固定菜单</string>
+    <string name="drawer_unpin">取消固定菜单</string>
+    <plurals name="drawer_search_hidden">
+        <item quantity="other">此视图隐藏了另外 %d 个匹配项。更改视图</item>
+    </plurals>
+</resources>

@@ -250,15 +250,18 @@ internal fun WorkingStrip(working: WorkingFooterState, cached: Boolean, colors: 
     }
     val activity = working.activity?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_working)
     // E1: each step holds the line for STEP_DWELL_MS; a newer one replaces the one waiting, so a burst reads as steps.
+    // Waiting on the user flips the glyph at once, so the words flip with it: a change of waiting skips the dwell.
     var step by remember { mutableStateOf(activity) }
+    var stepWaiting by remember { mutableStateOf(working.waiting) }
     var stepAt by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(activity) {
-        if (activity == step) return@LaunchedEffect
-        delay(dwellLeft(stepAt, android.os.SystemClock.uptimeMillis()))
+    LaunchedEffect(activity, working.waiting) {
+        if (activity == step && stepWaiting == working.waiting) return@LaunchedEffect
+        if (stepWaiting == working.waiting) delay(dwellLeft(stepAt, android.os.SystemClock.uptimeMillis()))
         step = activity
+        stepWaiting = working.waiting
         stepAt = android.os.SystemClock.uptimeMillis()
     }
-    val what = if (ended != null) stringResource(R.string.status_done) else step
+    val what = if (ended != null) stringResource(R.string.status_done) else shownStep(activity, step, stepWaiting, working.waiting)
     val face = when {
         ended != null -> WorkFace.Done
         working.waiting -> WorkFace.Waiting
@@ -325,6 +328,9 @@ internal fun WorkingStrip(working: WorkingFooterState, cached: Boolean, colors: 
             modifier = Modifier.padding(bottom = 4.dp).testTag(if (working.stopping && working.problem == null) "chat:stopping" else "chat:stop:problem"))
     }
 }
+
+/** The words the working line shows: the held [step], unless it was held under another waiting state than the glyph's, then the live [activity]. */
+internal fun shownStep(activity: String, step: String, stepWaiting: Boolean, waiting: Boolean): String = if (stepWaiting != waiting) activity else step
 
 /** The least time one step of the agent's activity holds the working line (E1). */
 internal const val STEP_DWELL_MS = 400L

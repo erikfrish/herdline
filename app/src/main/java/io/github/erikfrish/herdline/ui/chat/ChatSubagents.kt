@@ -202,6 +202,19 @@ private fun Subagent.settledBy(end: SubagentCompletion): Subagent = copy(
 /** Whether the wire still runs this child. Only its own snapshot says so; result text never does. */
 val Subagent.alive: Boolean get() = status == SubagentStatus.Pending || status == SubagentStatus.Running
 
+/** A child that ended without completing: failed, aborted or cancelled. Never green. */
+val Subagent.unfinished: Boolean get() = status == SubagentStatus.Failed || status == SubagentStatus.Aborted || status == SubagentStatus.Cancelled
+
+/** How many children are in each outcome: what one line says of a whole fleet. */
+data class SubagentRollup(val running: Int, val completed: Int, val failed: Int, val stopped: Int)
+
+fun rollupOf(children: List<Subagent>) = SubagentRollup(
+    running = children.count { it.alive },
+    completed = children.count { it.status == SubagentStatus.Completed },
+    failed = children.count { it.status == SubagentStatus.Failed },
+    stopped = children.count { it.status == SubagentStatus.Aborted || it.status == SubagentStatus.Cancelled },
+)
+
 /** How the child's row draws. Failed reads apart from ended-and-cancelled, like tool rows. */
 val Subagent.graphic: SubagentGraphic
     get() = when (status) {

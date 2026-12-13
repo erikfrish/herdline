@@ -59,6 +59,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -867,6 +868,7 @@ private fun ToolGlyph(state: ToolState, colors: ChatColors, waiting: Boolean = f
                 }
             }
             ToolState.Failed -> Icon(Icons.Default.Close, stringResource(R.string.chat_tool_failed), Modifier.size(14.dp), tint = colors.err)
+            ToolState.Partial -> Icon(Icons.Default.Warning, stringResource(R.string.chat_tool_partial), Modifier.size(14.dp), tint = colors.err)
             ToolState.Denied -> Icon(Icons.Default.Lock, stringResource(R.string.chat_tool_denied), Modifier.size(14.dp), tint = colors.blocked)
             ToolState.Done -> Icon(Icons.Default.Check, stringResource(R.string.chat_tool_done), Modifier.size(14.dp), tint = colors.done)
         }
@@ -908,6 +910,7 @@ private fun ToolRow(item: ChatItem.Tool, colors: ChatColors, expanded: MutableMa
                 ToolState.Running -> if (item.name == ASK_TOOL) R.string.chat_tool_waiting else R.string.chat_tool_running
                 ToolState.Failed -> R.string.chat_tool_failed
                 ToolState.Denied -> R.string.chat_tool_denied
+                ToolState.Partial -> R.string.chat_tool_partial
                 ToolState.Done -> R.string.chat_tool_done
             },
         ),
@@ -941,20 +944,14 @@ private fun ToolRow(item: ChatItem.Tool, colors: ChatColors, expanded: MutableMa
                 state == ToolState.Failed && exit != null -> StatusLabel(stringResource(R.string.chat_tool_exit, exit), colors.err, compact = true)
                 state == ToolState.Failed -> StatusLabel(stringResource(R.string.chat_tool_failed), colors.err, compact = true)
                 state == ToolState.Denied -> StatusLabel(stringResource(R.string.chat_tool_denied), colors.blocked, compact = true)
+                state == ToolState.Partial -> StatusLabel(stringResource(R.string.chat_tool_partial), colors.err, compact = true)
                 else -> Unit
             }
             // The shared disclosure arrow, turned on the glide (still with motion off); the
             // spoken state carries the change, never the motion alone.
             DisclosureArrow(open, 16.dp, colors.dim)
         }
-        // Under the tail: every child when the row is open; else the ones still
-        // running, so spawned children show even while the tool row is collapsed.
-        if (item.subagents.isNotEmpty()) {
-            // Only the children's list resizes as they come and go; the body below has its own motion.
-            Box(Modifier.fillMaxWidth().chatResize()) {
-                SubagentSection(if (open) item.subagents else item.subagents.filter { it.alive }, colors, expanded, item.key)
-            }
-        }
+        // Children are not drawn here: the one activity section ending the history shows them (ChatActivity).
         val motion = io.github.erikfrish.herdline.ui.components.motionAllowed()
         AnimatedVisibility(
             open,
@@ -963,6 +960,9 @@ private fun ToolRow(item: ChatItem.Tool, colors: ChatColors, expanded: MutableMa
             exit = if (motion) fadeOut(exit()) + shrinkVertically(exit()) else androidx.compose.animation.ExitTransition.None,
         ) {
             Column(Modifier.padding(start = ToolBodyIndent, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Finished children keep their detail here, in the call that spawned them; running and failed ones
+                // live in the activity section ending the history, never twice.
+                SubagentSection(item.subagents.filter { it.status == SubagentStatus.Completed }, colors, expanded, item.key)
                 if (result != null && result.answers.isNotEmpty()) {
                     ChatFormAnswers(result.answers, result.timedOut, colors)
                 } else if (live != null) {

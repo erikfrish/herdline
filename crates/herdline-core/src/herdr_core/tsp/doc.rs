@@ -324,6 +324,24 @@ impl Doc {
         self.nodes.get(id)?.p.get("role")?.as_str()
     }
 
+    /// A prop of the node.
+    pub fn prop(&self, id: &str, key: &str) -> Option<&Value> {
+        self.nodes.get(id)?.p.get(key)
+    }
+
+    /// The `key` props of the nodes at and below `id`, in document order.
+    pub fn props_below(&self, id: &str, key: &str) -> Vec<&Value> {
+        let mut found = Vec::new();
+        let mut stack = vec![id];
+        while let Some(at) = stack.pop() {
+            if let Some(node) = self.nodes.get(at) {
+                found.extend(node.p.get(key));
+                stack.extend(node.c.iter().rev().map(String::as_str));
+            }
+        }
+        found
+    }
+
     /// The root's children's ids.
     pub fn children(&self, id: &str) -> &[String] {
         self.nodes.get(id).map_or(&[], |node| &node.c)

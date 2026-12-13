@@ -1,8 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- App destinations, shown on the compact bottom bar and the wide rail. -->
-    <!-- Reuses R.string.settings for Settings. -->
-    <string name="return_to_session">Return to session</string>
-    <string name="needs_you_across_hosts">Needs you · across hosts</string>
-    <!-- Agents shows this for any empty filter, not only Needs you. -->
+    <string name="session_none">Connect to a host to start a session.</string>
+    <string name="session_return">Reconnect to %1$s</string>
 </resources>

@@ -10,7 +10,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -738,7 +737,8 @@ private fun SchemeCard(scheme: TerminalScheme, name: String, selected: Boolean, 
                 if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                 SchemeShape,
             )
-            .clickable(role = Role.RadioButton, onClick = onClick)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .semantics(mergeDescendants = true) {}
             .background(c(scheme.background))
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -778,11 +778,11 @@ private fun FontRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(enabled = choice.available) { onSelect() }
+            .selectable(selected = selected, enabled = choice.available, role = Role.RadioButton, onClick = onSelect)
             .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RadioButton(selected = selected, onClick = onSelect, enabled = choice.available)
+        RadioButton(selected = selected, onClick = null, enabled = choice.available)
         Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             // The pill wraps under a long name rather than being cut by the row's button.
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(3.dp), itemVerticalAlignment = Alignment.CenterVertically) {

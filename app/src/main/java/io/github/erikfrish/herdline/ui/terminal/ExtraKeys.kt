@@ -54,7 +54,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -142,6 +144,9 @@ internal const val TIGHT_GAP_DP = 4f
 /** A phone's two lines hold 7 or 8 keys; never fewer than 5, even where 44 dp caps no longer fit. */
 internal const val MIN_COLUMNS = 5
 internal const val PHONE_COLUMNS = 8
+
+/** The page switch's tap height: Material's 48 dp minimum, a strip of its own under the key lines so it overlaps no key. */
+internal const val PAGER_HIT_DP = 48
 
 /** One line of a sideways phone typing, where the keyboard leaves room for a single row. */
 internal const val FLAT_COLUMNS = 12
@@ -428,7 +433,7 @@ fun ExtraKeysRow(
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(20.dp)
+                        .height(PAGER_HIT_DP.dp)
                         .clickable(onClickLabel = moreLabel, role = Role.Button) {
                             scope.launch { pager.animateScrollToPage((pager.currentPage + 1) % pages.size) }
                         }
@@ -472,6 +477,8 @@ private fun RowScope.KeyCap(
     val latchOn = stringResource(R.string.extra_key_latch_on)
     val latchOff = stringResource(R.string.extra_key_latch_off)
     val lockedLabel = stringResource(R.string.extra_key_locked)
+    val lockAction = stringResource(R.string.extra_key_lock_action)
+    val unlockAction = stringResource(R.string.extra_key_unlock_action)
     val active = key is ExtraKey.Modifier && latched and key.meta != 0
     val lock = key is ExtraKey.Modifier && locked and key.meta != 0
     // When this cap last latched by a tap, for the double tap that locks it.
@@ -507,6 +514,14 @@ private fun RowScope.KeyCap(
                 role = Role.Switch
                 toggleableState = ToggleableState(active)
                 stateDescription = if (lock) lockedLabel else if (active) latchOn else latchOff
+                // The double tap that locks is not a TalkBack gesture: the lock is an action of its own.
+                customActions = listOf(
+                    CustomAccessibilityAction(if (lock) unlockAction else lockAction) {
+                        val next = lockToggle(latched, locked, key.meta)
+                        onLatch(next.latched, next.locked)
+                        true
+                    },
+                )
             } else {
                 role = Role.Button
             }
@@ -650,3 +665,8 @@ internal fun latchTap(latched: Int, locked: Int, meta: Int, doubled: Boolean): L
     doubled -> LatchTap(latched or meta, locked or meta, Haptic.Hold)
     else -> LatchTap(latched xor meta, locked, Haptic.Tick)
 }
+
+/** The modifiers after TalkBack's Lock or Unlock action on [meta]: a locked one releases, else it latches and locks. */
+internal fun lockToggle(latched: Int, locked: Int, meta: Int): LatchTap =
+    if (locked and meta != 0) LatchTap(latched and meta.inv(), locked and meta.inv(), Haptic.Tick)
+    else LatchTap(latched or meta, locked or meta, Haptic.Hold)

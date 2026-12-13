@@ -43,16 +43,44 @@ class ChatActivityTest {
         assertNull(todoSummary(listOf(phase("One", "a" to "completed", "b" to "abandoned"), phase("Empty"))))
     }
 
+    private fun sub(id: String, status: SubagentStatus) = Subagent(id, status = status)
+
     @Test
-    fun aliveSubagentsAreCollectedAcrossToolCardsOnePerId() {
-        fun sub(id: String, status: SubagentStatus) = Subagent(id, status = status)
+    fun activityCollectsTheLatestTurnsChildrenOnePerIdFailuresFirst() {
         val items = listOf(
+            ChatItem.Tool("old", null, null, subagents = listOf(sub("x", SubagentStatus.Failed))),
+            ChatItem.User("u", "go"),
             ChatItem.Tool("t1", null, null, subagents = listOf(sub("a", SubagentStatus.Running), sub("b", SubagentStatus.Completed))),
             ChatItem.Assistant("x", "hi", false),
             ChatItem.Tool("t2", null, null, subagents = listOf(sub("c", SubagentStatus.Pending), sub("a", SubagentStatus.Running), sub("d", SubagentStatus.Failed))),
         )
-        assertEquals(listOf("a", "c"), aliveSubagents(items).map { it.id })
-        assertEquals(emptyList<Subagent>(), aliveSubagents(emptyList()))
+        assertEquals(listOf("d", "a", "c", "b"), activitySubagents(items).map { it.id })
+        assertEquals(emptyList<Subagent>(), activitySubagents(emptyList()))
+    }
+
+    @Test
+    fun aFinishedTurnOfOnlyCompletedChildrenShowsNoSection() {
+        val items = listOf(ChatItem.Tool("t", null, null, subagents = listOf(sub("a", SubagentStatus.Completed))))
+        assertEquals(emptyList<Subagent>(), activitySubagents(items))
+    }
+
+    @Test
+    fun aFailedChildStaysAfterEveryoneElseFinished() {
+        val items = listOf(ChatItem.Tool("t", null, null, subagents = listOf(sub("a", SubagentStatus.Completed), sub("b", SubagentStatus.Failed), sub("c", SubagentStatus.Aborted))))
+        val kids = activitySubagents(items)
+        assertEquals(listOf("b", "c", "a"), kids.map { it.id })
+        assertEquals(SubagentRollup(running = 0, completed = 1, failed = 1, stopped = 1), rollupOf(kids))
+    }
+
+    @Test
+    fun jobsAloneOpenTheActivityBlock() {
+        assertEquals(true, hasActivity(null, emptyList(), extra = true))
+    }
+
+    @Test
+    fun waitingChangeNeverShowsStaleWords() {
+        assertEquals("Waiting", shownStep("Waiting", "Working · ls", stepWaiting = false, waiting = true))
+        assertEquals("Working · ls", shownStep("Working · cat", "Working · ls", stepWaiting = false, waiting = false))
     }
 
     @Test

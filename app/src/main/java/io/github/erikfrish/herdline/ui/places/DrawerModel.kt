@@ -45,11 +45,11 @@ sealed interface DrawerRow {
 
     /**
      * A tab row. [flat] says its workspace as a muted prefix because no header above it does; [dense] is Compact's
-     * tighter two-line row.
+     * tighter two-line row; [showHost] tags the host on a flat cross-host row.
      */
     data class Tab(
         val host: PlaceHost, val space: PlaceSpace, val tab: PlaceTab, val open: Boolean, val current: Boolean,
-        val flat: Boolean = false, val dense: Boolean = false,
+        val flat: Boolean = false, val dense: Boolean = false, val showHost: Boolean = false,
     ) : DrawerRow {
         override val key get() = "t:" + host.nodeId + ":" + tab.id
     }
@@ -88,6 +88,11 @@ sealed interface DrawerRow {
 
     data object NothingFound : DrawerRow {
         override val key get() = "none"
+    }
+
+    /** Search follows the view: [hidden] matches the view leaves out are not listed; this row says so and opens the view. */
+    data class Scope(val hidden: Int) : DrawerRow {
+        override val key get() = "scope"
     }
 
     data object NoHosts : DrawerRow {
@@ -130,12 +135,23 @@ fun drawerRows(
     own: Map<String, DrawerView> = emptyMap(),
     order: List<Node> = emptyList(),
 ): List<DrawerRow> {
+    val many = model.hosts.size + idle.size > 1
     if (query.isNotBlank()) {
-        val found = model.leaves.jump(query)
-        return if (found.isEmpty()) listOf(DrawerRow.NothingFound) else found.map { DrawerRow.Found(it) }
+        // Jump searches what the drawer lists: a tab the view leaves out is not found, and the hidden count says so.
+        val matches = model.leaves.jump(query)
+        val listed = HashSet<String>()
+        for (host in model.hosts) {
+            val v = (if (many && view.layout != DrawerLayout.All) own[host.nodeId] else null) ?: view
+            for (space in host.spaces) for (tab in space.tabs) if (tab.shown(v)) listed += host.nodeId + "\u0000" + tab.id
+        }
+        val found = matches.filter { (it.nodeId + "\u0000" + it.tabId) in listed }
+        val hidden = matches.size - found.size
+        return buildList {
+            if (found.isEmpty()) add(DrawerRow.NothingFound) else found.forEach { add(DrawerRow.Found(it)) }
+            if (hidden > 0) add(DrawerRow.Scope(hidden))
+        }
     }
     if (model.hosts.isEmpty() && idle.isEmpty()) return listOf(DrawerRow.NoHosts)
-    val many = model.hosts.size + idle.size > 1
     val default = view
     return buildList {
         val asking = model.asking()
@@ -143,10 +159,10 @@ fun drawerRows(
             add(DrawerRow.NeedsHeader(asking.size))
             asking.forEach { add(DrawerRow.Needs(it)) }
         }
-        fun tabRow(host: PlaceHost, space: PlaceSpace, tab: PlaceTab, flat: Boolean, dense: Boolean = false) {
+        fun tabRow(host: PlaceHost, space: PlaceSpace, tab: PlaceTab, flat: Boolean, dense: Boolean = false, showHost: Boolean = false) {
             val split = tab.panes.size > 1
             val open = split && folds.isOpen(host, tab, here)
-            add(DrawerRow.Tab(host, space, tab, open, here.holds(host, tab) && !open, flat, dense))
+            add(DrawerRow.Tab(host, space, tab, open, here.holds(host, tab) && !open, flat, dense, showHost))
             if (open) tab.panes.forEach { add(DrawerRow.Pane(host, tab, it, here?.nodeId == host.nodeId && here.paneId == it.id)) }
         }
         fun cards(entries: List<TabEntry>, workspace: Boolean) {
@@ -198,8 +214,30 @@ fun drawerRows(
             }
             if (!many && attached && !host.offline) add(DrawerRow.NewWorkspace(host))
         }
-        val hosts = model.hosts.map { it to true } + idle.map { it to false }
-        hosts.inNodeOrder(order) { it.first.nodeId }.forEach { (host, attached) -> group(host, attached) }
+        val hosts = (model.hosts.map { it to true } + idle.map { it to false }).inNodeOrder(order) { it.first.nodeId }
+        if (default.layout == DrawerLayout.All) {
+            val activity = default.order == DrawerOrder.LastActivity
+            val entries = hosts.flatMap { (host, attached) ->
+                if (!attached || host.spaces.isEmpty()) emptyList()
+                else host.entries(default).let { list -> if (activity) list.sortedBy { ranks[it.key] ?: Int.MAX_VALUE } else list }
+            }
+            if (entries.isNotEmpty()) {
+                entries.forEach { e ->
+                    tabRow(e.host, e.space, e.tab, flat = e.host.spaces.size > 1, dense = false, showHost = many)
+                }
+            } else if (hosts.any { (h, a) -> a && h.spaces.isNotEmpty() }) {
+                add(DrawerRow.NoMatch(hosts.first().first))
+            }
+            // Detached / empty hosts stay reachable at the end so one tap connects them.
+            for ((host, attached) in hosts) {
+                if (!attached || host.spaces.isEmpty()) {
+                    if (many) add(DrawerRow.Host(host, attached, collapsed = false))
+                    add(DrawerRow.Note(host, attached))
+                }
+            }
+        } else {
+            hosts.forEach { (host, attached) -> group(host, attached) }
+        }
     }
 }
 
@@ -208,11 +246,36 @@ fun List<DrawerRow>.hostIndex(nodeId: String): Int =
     indexOfFirst { (it is DrawerRow.Host && it.host.nodeId == nodeId) || (it is DrawerRow.Space && it.host.nodeId == nodeId) }.coerceAtLeast(0)
 
 /**
- * The row the drawer opens at: [nodeId]'s group when the header asked for that host; else, with nothing in Needs
- * you, one row above the place on screen, so "where am I" is in view with its context; else the top.
+ * The row of the place on screen in any layout: its tab or pane row, the cards line or the rail holding it; when its
+ * workspace or host is folded, that fold's header. -1 when [here] is nowhere in the list.
  */
-fun List<DrawerRow>.openIndex(nodeId: String?): Int = when {
-    nodeId != null -> hostIndex(nodeId)
-    any { it is DrawerRow.NeedsHeader } -> 0
-    else -> (indexOfFirst { (it is DrawerRow.Tab && it.current) || (it is DrawerRow.Pane && it.current) } - 1).coerceAtLeast(0)
+fun List<DrawerRow>.hereIndex(here: Here?): Int {
+    if (here == null) return -1
+    val direct = indexOfFirst {
+        when (it) {
+            is DrawerRow.Tab -> it.current
+            is DrawerRow.Pane -> it.current
+            is DrawerRow.Cards -> it.entries.any { e -> here.holds(e.host, e.tab) }
+            is DrawerRow.Rail -> it.entries.any { e -> here.holds(e.host, e.tab) }
+            else -> false
+        }
+    }
+    if (direct >= 0) return direct
+    val space = indexOfFirst { it is DrawerRow.Space && it.collapsed && it.host.nodeId == here.nodeId && it.space.tabs.any { t -> here.holds(it.host, t) } }
+    if (space >= 0) return space
+    return indexOfFirst { it is DrawerRow.Host && it.collapsed && it.host.nodeId == here.nodeId }
+}
+
+/**
+ * The row the drawer opens at: one row above the place on screen, so "where am I" is in view with its context,
+ * whatever is asking above it. Without a place on screen, [nodeId]'s group when the header asked for that host;
+ * else the top.
+ */
+fun List<DrawerRow>.openIndex(nodeId: String?, here: Here?): Int {
+    val at = hereIndex(here)
+    return when {
+        at >= 0 -> (at - 1).coerceAtLeast(0)
+        nodeId != null -> hostIndex(nodeId)
+        else -> 0
+    }
 }

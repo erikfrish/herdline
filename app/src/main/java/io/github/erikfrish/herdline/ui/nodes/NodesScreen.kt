@@ -6,12 +6,12 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -43,9 +42,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.height
@@ -63,8 +60,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
-import io.github.erikfrish.herdline.ui.components.InfoSheet
-import io.github.erikfrish.herdline.core.shortPlace
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -76,13 +71,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import io.github.erikfrish.herdline.ui.components.rememberHaptics
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -104,16 +97,13 @@ import io.github.erikfrish.herdline.HerdlineApp
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.core.Connection
-import io.github.erikfrish.herdline.data.IconVariants
 import io.github.erikfrish.herdline.data.Backend
 import io.github.erikfrish.herdline.data.AuthMethod
 import io.github.erikfrish.herdline.data.Node
-import io.github.erikfrish.herdline.data.inNodeOrder
 import io.github.erikfrish.herdline.data.Keychain
 import io.github.erikfrish.herdline.ui.components.ConfirmDialog
 import io.github.erikfrish.herdline.ui.components.HelpSheet
 import io.github.erikfrish.herdline.ui.components.ConnectionGlyph
-import io.github.erikfrish.herdline.ui.components.StatusGlyph
 import io.github.erikfrish.herdline.ui.components.CopyIcon
 import io.github.erikfrish.herdline.ui.components.NodeAvatar
 import io.github.erikfrish.herdline.ui.components.StatusLabel
@@ -135,32 +125,17 @@ import io.github.erikfrish.herdline.ui.glass.GroupShape
 import io.github.erikfrish.herdline.ui.theme.NodeColors
 import io.github.erikfrish.herdline.ui.theme.color
 import io.github.erikfrish.herdline.ui.session.coreReasonRes
-import io.github.erikfrish.herdline.core.paneTitle
-import io.github.erikfrish.herdline.ui.session.sessionEntry
-import io.github.erikfrish.herdline.ui.session.spokenTab
-import io.github.erikfrish.herdline.data.SessionKey
-import io.github.erikfrish.herdline.data.SessionPlace
-import io.github.erikfrish.herdline.core.paneWhere
-
-/**
- * A host this list just opened, and the list as it stood at the tap: it stays on screen over the session
- * coming up (MainActivity), so nothing in it moves meanwhile. [attached] the hosts attached then, [state]
- * this host's link then (null: none).
- */
-class Opening(val nodeId: String, val attached: Set<String>, val state: Connection.State?)
 
 /** Where the nodes screen can send the user. */
 interface NodesNavigation {
     fun open(node: Node)
     fun edit(node: Node?)
     fun importConfig()
-    fun openFocused(node: Node, pane: String)
 
     /** The user disconnected [node]: it stays down until they connect it again (no launch reconnects it). */
     fun disconnect(node: Node)
 
-    /** Opens Settings (the only way to it while no host is saved and there is no drawer). */
-    fun settings() {}
+    fun settings()
 
     /** Opens Settings, which shows About › App updates for the banner's Review update. */
     fun reviewUpdate() = settings()
@@ -168,10 +143,10 @@ interface NodesNavigation {
 
 /**
  * Saved nodes, grouped, in the order the user arranged them (drag a card, or Move up / down). Tapping one attaches to its Herdr session.
- * While [opening], the list keeps its rows as they stood at the tap: no Return card or pill arrives above the tapped row.
+ * Open only inside the sidebar; the switcher already lists sessions and requests for input.
  */
 @Composable
-fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation, onBack: (() -> Unit)? = null, opening: Opening? = null) {
+fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation, onBack: () -> Unit, opening: String?) {
     val nodes by app.nodes.nodes.collectAsState()
     val connections by app.connections.collectAsState()
     val identities by app.keychain.identities.collectAsState()
@@ -199,26 +174,14 @@ fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation, onBack: (() -> Un
         query.isBlank() || listOf(node.title, node.address, node.user, node.group).any { it.contains(query.trim(), ignoreCase = true) }
     }
     val groups = shown.groupBy { it.group.trim() }.toSortedMap(compareBy<String> { it.isEmpty() }.thenBy { it.lowercase() })
-    val attached = connections.values.filter { it.isOpen }.inNodeOrder(nodes) { it.node.id }
-    // Rows above the tapped one only from hosts attached before it: the list must not move under the finger.
-    val listed = if (opening == null) attached else attached.filter { it.node.id in opening.attached }
+    LaunchedEffect(searching, query) {
+        if (searching) list.scrollToItem(0)
+    }
 
     GlassScreen(
-        title = stringResource(R.string.app_name),
-        subtitle = if (nodes.isEmpty()) null else pluralStringResource(R.plurals.node_count, nodes.size, nodes.size),
-        large = true,
+        title = stringResource(R.string.nodes),
         onBack = onBack,
-        titleAccessory = if (attached.isNotEmpty()) {
-            // Connected is green, as the avatar's dot: amber is Needs input everywhere else.
-            { StatusLabel(stringResource(R.string.attached_count, attached.size), AgentStatus.Done.color()) }
-        } else {
-            null
-        },
         actions = {
-            // Bare icons on the bar; each also has a row in the More group.
-            if (onBack == null) {
-                CapsuleAction(Icons.Default.Settings, stringResource(R.string.settings), onClick = navigation::settings, modifier = Modifier.testTag("action:settings"))
-            }
             if (nodes.isNotEmpty()) {
                 CapsuleAction(Icons.Default.Search, stringResource(R.string.search), onClick = {
                     searching = !searching
@@ -271,7 +234,6 @@ fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation, onBack: (() -> Un
             ),
             modifier = Modifier.fillMaxSize().testTag("nodes"),
         ) {
-            item(key = "update") { UpdateBanner(app.updates, onReview = navigation::reviewUpdate) }
             item(key = "search") {
                 AnimatedVisibility(searching, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                     val focus = remember { FocusRequester() }
@@ -290,6 +252,7 @@ fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation, onBack: (() -> Un
                     )
                 }
             }
+            if (!searching) item(key = "update") { UpdateBanner(app.updates, onReview = navigation::reviewUpdate) }
             if (shown.isEmpty()) {
                 item(key = "nothing") {
                     Text(
@@ -299,51 +262,6 @@ fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation, onBack: (() -> Un
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth().padding(32.dp),
                     )
-                }
-            }
-            // A quick way back into the session the user just left; the
-            // connection stays attached behind it.
-            listed.forEach { connection ->
-                item(key = "return:${connection.node.id}") {
-                    val places by app.targets.places.collectAsState()
-                    ReturnCard(connection, places[SessionKey(connection.node.id, connection.node.session)], onOpen = { navigation.open(connection.node) })
-                }
-            }
-            // Attention across every attached host, in front of the host list.
-            val blocked = listed.flatMap { connection ->
-                (connection.view.value ?: return@flatMap emptyList()).agents
-                    .filter { it.status == AgentStatus.Blocked }
-                    .map { connection to it }
-            }
-            if (blocked.isNotEmpty()) {
-                item(key = "needs:header") { SectionHeader(stringResource(R.string.needs_you_across_hosts)) }
-                items(blocked, key = { "${it.first.node.id}:${it.second.pane}" }) { (connection, agent) ->
-                    val view = connection.view.value
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(GroupShape)
-                            .clickable {
-                                navigation.openFocused(connection.node, agent.pane)
-                            }
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                    ) {
-                        Text(
-                            view?.paneTitle(agent.pane) ?: agent.displayName,
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            listOf(connection.node.title, shortPlace(view?.paneWhere(agent.pane).orEmpty()))
-                                .filter { it.isNotEmpty() }
-                                .joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
                 }
             }
             groups.forEach { (group, found) ->
@@ -360,7 +278,7 @@ fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation, onBack: (() -> Un
                         jump = app.nodes.get(node.jumpId),
                         hasCertificate = node.auth == AuthMethod.Key && identities.firstOrNull { it.id == (node.identityId ?: Keychain.DEVICE) }?.certificate != null,
                         connection = connections[node.id],
-                        opening = opening?.takeIf { it.nodeId == node.id },
+                        opening = opening == node.id,
                         onOpen = { navigation.open(node) },
                         onEdit = { navigation.edit(node) },
                         onDuplicate = { app.nodes.upsert(node.copy(id = java.util.UUID.randomUUID().toString(), name = node.title + " (2)", lastUsed = 0)) },
@@ -436,21 +354,12 @@ private fun MenuItem(label: Int, icon: Painter, destructive: Boolean = false, on
 
 @Composable
 private fun EmptyNodes(modifier: Modifier, navigation: NodesNavigation) {
-    val context = LocalContext.current
-    val settings by (context.applicationContext as HerdlineApp).settings.settings.collectAsState()
-    val logo = remember(context, settings.iconVariant) { IconVariants.icon(context, settings.iconVariant).asImageBitmap() }
-    Box(modifier.fillMaxSize().padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
+    Box(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), contentAlignment = Alignment.Center) {
         Column(
-            Modifier
-                .fillMaxWidth()
-                .widthIn(max = 460.dp)
-                .shadow(1.dp, GroupShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerLow, GroupShape)
-                .padding(horizontal = 28.dp, vertical = 32.dp),
+            Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Image(logo, null, Modifier.size(76.dp))
             Text(stringResource(R.string.no_nodes_title), style = MaterialTheme.typography.titleLarge)
             Text(
                 stringResource(R.string.no_nodes_text),
@@ -558,8 +467,7 @@ private fun NodeCard(
     jump: Node?,
     hasCertificate: Boolean,
     connection: Connection?,
-    /** The list opened this host and stays up while its session comes up: the card keeps its height (Opening). */
-    opening: Opening?,
+    opening: Boolean,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
     onDuplicate: () -> Unit,
@@ -652,16 +560,14 @@ private fun NodeCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                // Opening, the pills stay as they were at the tap; the avatar's arc and the bar below say it is trying.
-                val pillState = if (opening != null) opening.state else state
-                val pills = jump != null || hasCertificate || pillState != null
+                val pills = jump != null || hasCertificate || state != null
                 if (pills) {
                     FlowRow(
                         Modifier.padding(top = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        when (pillState) {
+                        when (state) {
                             is Connection.State.Connected -> {
                                 val workspaces = view?.workspaces?.size ?: 0
                                 val agents = view?.agents?.size ?: 0
@@ -742,7 +648,7 @@ private fun NodeCard(
                 }
             }
         }
-        if (opening != null) {
+        if (opening) {
             // Over the card's bottom edge, not under it: nothing below moves.
             Box(Modifier.matchParentSize().clip(GroupShape)) {
                 LinearProgressIndicator(
@@ -755,64 +661,3 @@ private fun NodeCard(
     }
 }
 
-/**
- * The way back into the session of a host that is still attached, named by
- * the pane the user last looked at. Tapping it re-attaches without a second
- * tap on the host card.
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ReturnCard(connection: Connection, saved: SessionPlace?, onOpen: () -> Unit) {
-    val view = connection.view.collectAsState().value
-    val state = connection.state.collectAsState().value
-    val host = connection.node.title
-    var details by remember { mutableStateOf(false) }
-    val tabId = view?.let { shown -> sessionEntry(shown, saved)?.tab ?: shown.focusedTab }
-    val place = tabId?.let { view.spokenTab(it, host) }
-    val title = place?.title ?: host
-    // The tab's state beside its name, as the Tabs list shows it, so "done" reads before the tap.
-    val status = tabId?.let { id -> view.tabs.firstOrNull { it.id == id }?.status }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .clip(GroupShape)
-            // The same card surface as the node groups below, so it reads as a card, not loose text.
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .combinedClickable(onClick = onOpen, onLongClick = { details = true })
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                stringResource(R.string.return_to_session),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                status?.let { StatusGlyph(it, 10.dp) }
-                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Text(
-                shortPlace(listOfNotNull(place?.workspace, host).distinct().joinToString(" · ")),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                // Cut in the middle, so a long workspace never hides the host that ends the line.
-                overflow = TextOverflow.MiddleEllipsis,
-            )
-        }
-        when (state) {
-            // The title already counts attached hosts; this card only needs to say it opens the session.
-            is Connection.State.Connected -> Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            is Connection.State.Connecting -> StatusLabel(stringResource(R.string.connecting), MaterialTheme.colorScheme.secondary)
-            is Connection.State.SettingUp -> StatusLabel(stringResource(setupPill(connection.node.backend)), MaterialTheme.colorScheme.secondary)
-            else -> {}
-        }
-    }
-    if (details) {
-        InfoSheet(title, onDismiss = { details = false }) {
-            Text(listOfNotNull(place?.workspace, host).distinct().joinToString("\n"), style = MaterialTheme.typography.bodyLarge)
-        }
-    }
-}

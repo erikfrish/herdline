@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The one activity section ending the chat history: subagent counts by outcome. -->
+    <string name="chat_activity_subagents_title">Subagents</string>
+    <string name="chat_activity_running">%d running</string>
+    <string name="chat_activity_done">%d done</string>
+    <string name="chat_activity_failed">%d failed</string>
+    <string name="chat_activity_stopped">%d stopped</string>
+    <!-- A task call that succeeded while a child it spawned failed or was stopped. -->
+    <string name="chat_tool_partial">partial</string>
+    <plurals name="chat_jobs">
+        <item quantity="one">%d background job</item>
+        <item quantity="other">%d background jobs</item>
+    </plurals>
+</resources>

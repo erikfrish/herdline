@@ -73,10 +73,6 @@
         <item quantity="one">Show all %d line</item>
         <item quantity="other">Show all %d lines</item>
     </plurals>
-    <plurals name="chat_activity_subagents">
-        <item quantity="one">Subagents · %d running</item>
-        <item quantity="other">Subagents · %d running</item>
-    </plurals>
     <string name="chat_reply_details">Show reply details</string>
     <string name="chat_message_actions">Message actions</string>
     <!-- Under a message that just left the composer: on its way, taken by the agent, or refused (with Retry and Edit). -->

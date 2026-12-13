@@ -71,4 +71,15 @@ class ToolStatusTest {
         assertEquals("Deploy where?", ChatItem.Tool("t", call, answered).summary())
         assertEquals("Review destination", ChatItem.Tool("t", call.copy(intent = "Review destination"), answered).summary())
     }
+
+    @Test
+    fun aSucceededTaskWithAFailedChildIsPartialNeverDone() {
+        fun task(vararg kids: SubagentStatus) = toolState(
+            ChatItem.Tool("t", null, result("ok", error = false, name = "task"), subagents = kids.mapIndexed { i, s -> Subagent("k$i", status = s) }),
+        )
+        assertEquals(ToolState.Partial, task(SubagentStatus.Completed, SubagentStatus.Failed))
+        assertEquals(ToolState.Partial, task(SubagentStatus.Cancelled))
+        assertEquals(ToolState.Running, task(SubagentStatus.Failed, SubagentStatus.Running))
+        assertEquals(ToolState.Done, task(SubagentStatus.Completed))
+    }
 }

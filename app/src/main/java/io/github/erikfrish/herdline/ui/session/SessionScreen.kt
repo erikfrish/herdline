@@ -34,10 +34,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -262,7 +263,7 @@ fun SessionScreen(
     needsYou: () -> Int,
     /**
      * The screen first shows the session: Chat's page or the terminal's frame, or a state with its own notice
-     * (not linking). The Hosts list that opened it stays over it until then, so the way in is one switch.
+     * (not linking). The drawer stays open until this frame is ready.
      */
     onContent: () -> Unit = {},
 ) {
@@ -1160,7 +1161,15 @@ fun SessionScreen(
                 val sessionWidth = windowWidth
                 val sideComposer = sideComposerWidthDp(sessionWidth.value, typingShort)?.dp?.takeIf { !composerHidden }
                 // The terminal hears the column's height under the header as it is measured, before its own layout.
-                SessionColumn(sideComposer, Modifier.fillMaxSize().tabLanding(swipe, tab?.id).background(chromeColor).imePadding(), onRoom = { terminal?.chatRoomPx = it }, column = composerColumn) {
+                // One combined bottom inset (max of nav bar and IME): avoids double padding while the
+                // keyboard animates up/down and avoids any jump when nav bar gives way to IME.
+                SessionColumn(
+                    sideComposer,
+                    Modifier.fillMaxSize().tabLanding(swipe, tab?.id).background(chromeColor)
+                        .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime).only(WindowInsetsSides.Bottom)),
+                    onRoom = { terminal?.chatRoomPx = it },
+                    column = composerColumn,
+                ) {
                     // The palette's own container behind the header, lent to the glass controls on it: no hue
                     // laid over it, since most palettes' primaries are teal or green (Catppuccin, Gruvbox, Everforest).
                     val headerColor = MaterialTheme.colorScheme.surfaceContainer
@@ -1175,9 +1184,8 @@ fun SessionScreen(
                         )
                             Column(Modifier.statusBarsPadding()) {
                                 val up = @Composable { MenuButton(needsYou(), { openDrawer(false) }) }
-                                val title = workspace?.let { readableTitle(it.label) } ?: node.title
-                                // W10152: the header's line names the node, "lab · 2" when two share a name;
-                                // the full qualifier and the workspace (often a path) are spoken, not drawn.
+                                val workspaceName = workspace?.let { readableTitle(it.label) }
+                                val title = workspaceName ?: node.title
                                 val hosts = app.connections.value.values.map { it.node }
                                 val hostName = hostLabels(hosts)[node.id] ?: node.title
                                 val shownHost = shortHostLabels(hosts)[node.id] ?: node.title
@@ -1252,6 +1260,9 @@ fun SessionScreen(
                                 // the tab's Rename / Close. On a phone it opens the Tabs sheet; wide, it
                                 // shows or folds the sidebar, which is the switcher there.
                                 val tabName = tab?.let(tabTitle) ?: look?.title ?: title
+                                val contextName = workspaceName?.trimEnd('/')?.substringAfterLast('/')?.takeIf {
+                                    (displayView?.workspaces?.size ?: 0) > 1 && it.isNotBlank() && it != node.title && it != tabName
+                                }
                                 val at = tabs.indexOfFirst { it.id == tab?.id }
                                 val heldElsewhere = held.isNotEmpty() && view?.let { v -> tabs.any { it.id != tab?.id && v.heldPaneOf(it.id, held) != null } } == true
                                 val changedElsewhere = unseenTabs.any { it != tab?.id }
@@ -1323,7 +1334,7 @@ fun SessionScreen(
                                     } else {
                                         PlaceButton(
                                             tabName = tabName,
-                                            workspace = shownHost,
+                                            workspace = if (contextName == null) shownHost else "$contextName · $shownHost",
                                             marked = changedElsewhere || heldElsewhere,
                                             desktopElsewhere = desktopOther != null,
                                             desktop = desktopText,
@@ -1848,7 +1859,7 @@ fun SessionScreen(
                     }
                     if (!chatMode) {
                         // Direct terminal input and autocomplete keys, never a Chat field.
-                        Column(Modifier.navigationBarsPadding()) {
+                        Column {
                             // Keys only where they go in: never under a watched or terminal-less herdr-core pane.
                             // Kept from the first frame of a launch or reconnect from how the last one looked (look): the
                             // grid is laid out once under the same chrome, and the keys never arrive late. Held back until live.
@@ -1979,7 +1990,7 @@ fun SessionScreen(
                                 // Zoom is shared with the desktop: only ever turn it on here, never toggle it off by surprise.
                                 if (target != null && targetTab?.zoomed == false) connection.toggleZoom(target)
                             },
-                            modifier = tabSwipes.onSizeChanged { composerPx = it.height }.navigationBarsPadding(),
+                            modifier = tabSwipes.onSizeChanged { composerPx = it.height },
                             hideKeyboardReachesSend = reach.hideKeyboard,
                             portraitReachesSend = reach.portrait,
                             side = sideComposer != null,

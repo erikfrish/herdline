@@ -8,6 +8,7 @@
     <string name="view_layout_compact">Compact</string>
     <string name="view_layout_cards">Cards</string>
     <string name="view_layout_rails">Rails</string>
+    <string name="view_layout_all">All sessions (flat)</string>
     <string name="view_order">Order</string>
     <string name="view_order_workspace">By workspace</string>
     <string name="view_order_activity">By last activity</string>

@@ -149,14 +149,20 @@ class HerdlineApp : Application() {
     fun connection(nodeId: String): Connection? = connectionManager.connection(nodeId)
 
     fun connect(node: Node, passwords: Map<String, String>, dark: Boolean, remember: Boolean = false): Connection =
-        connectionManager.connect(node, passwords, dark, remember)
+        connectionManager.connect(node, passwords, dark, remember).also { targets.setDisconnected(node.id, false) }
 
     fun reconnect(node: Node, passwords: Map<String, String>, dark: Boolean, remember: Boolean = false): Connection =
-        connectionManager.reconnect(node, passwords, dark, remember)
+        connectionManager.reconnect(node, passwords, dark, remember).also { targets.setDisconnected(node.id, false) }
 
-    fun disconnect(nodeId: String) = connectionManager.disconnect(nodeId)
+    fun disconnect(nodeId: String) {
+        targets.setDisconnected(nodeId, true)
+        connectionManager.disconnect(nodeId)
+    }
 
-    fun disconnectAll() = connectionManager.disconnectAll()
+    fun disconnectAll() {
+        connections.value.keys.forEach { targets.setDisconnected(it, true) }
+        connectionManager.disconnectAll()
+    }
 
     fun checkLinks() = connectionManager.checkLinks()
 

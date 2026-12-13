@@ -109,6 +109,26 @@ class PaletteContrastTest {
     }
 
     @Test
+    fun ansiGreenReadsOnThePageAndUnderTheSelection() {
+        // Green is a status word in prompts and diffs: 4.5:1 on the background and under the selection wash.
+        TerminalSchemes.all.forEach { scheme ->
+            val bg = Color(0xff000000 or scheme.background)
+            val wash = Color(scheme.selection.toInt())
+            // The wash over the page in sRGB, as the terminal's canvas blends it.
+            val selected = Color(
+                red = bg.red + (wash.red - bg.red) * wash.alpha,
+                green = bg.green + (wash.green - bg.green) * wash.alpha,
+                blue = bg.blue + (wash.blue - bg.blue) * wash.alpha,
+            )
+            listOf(2, 10).forEach { i ->
+                val green = Color(0xff000000 or scheme.ansi[i])
+                assertContrast("${scheme.id} ansi[$i] on background", green, bg, 4.5f)
+                assertContrast("${scheme.id} ansi[$i] under selection", green, selected, 4.5f)
+            }
+        }
+    }
+
+    @Test
     fun chatAccentTextReadsOnEveryChatSurface() {
         // Chat's accent tint sits on the page, rows, the user's bubble and code chips.
         variants().forEach { (name, tokens) ->

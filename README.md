@@ -95,7 +95,7 @@ install. Details, and the one-tap Obtainium link, are in the
 3. **Key:** copy the phone's public key from
    *Settings › Security & hosts › Keys & certificates* into the host's
    `~/.ssh/authorized_keys`.
-4. **Connect:** on *Hosts* tap *Add host*, enter the address, and compare the
+4. **Connect:** tap *Connect* to open the sidebar, then *Add host*. Enter the address and compare the
    host-key fingerprint with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`
    on the host before trusting it. Choose **herdr-core (herdr-app)** as the
    backend if you use the Herdr desktop app's core.

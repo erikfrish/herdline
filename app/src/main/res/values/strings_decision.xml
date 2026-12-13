@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="approval_approving">Approving…</string>
+    <string name="approval_denying">Denying…</string>
+    <string name="form_result_unconfirmed">The computer did not confirm this in time. It may already have reached the agent, so nothing is resent. Check in Terminal.</string>
+    <string name="deck_unconfirmed">The computer did not confirm these answers in time. They may already have reached the agent, so nothing is resent.</string>
+</resources>

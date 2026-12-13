@@ -83,6 +83,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -119,6 +120,8 @@ import org.json.JSONObject
 internal const val FORM_NOT_OPEN = "not_open"
 internal const val FORM_INVALID = "invalid"
 internal const val FORM_KIND_MISMATCH = "kind_mismatch"
+/** No word came back: the answer may or may not have reached the agent, so nothing is resent. */
+internal const val FORM_UNCONFIRMED = "unconfirmed"
 
 /** The host's word for an answer or a decline it took. */
 private val DIALOG_TAKEN = setOf("submitted", "cancelled")
@@ -204,6 +207,8 @@ sealed interface DialogSettled {
     data object Declined : DialogSettled
     data object NoLongerAsked : DialogSettled
     data object AnsweredElsewhere : DialogSettled
+    /** An approval the host took, shown as the host's confirmed word. */
+    data class Approval(val approved: Boolean, val title: String) : DialogSettled
 }
 
 /** [value] without a trailing ".0" when it is whole. */
@@ -274,6 +279,10 @@ fun ChatFormCard(
     /** When the question closes by itself (OMP's `ask.timeout`), epoch millis. */
     deadline: Long? = null,
 ) {
+    if (settled is DialogSettled.Approval) {
+        ApprovalSettledLine(settled, colors, modifier)
+        return
+    }
     val deck = dialog.form?.takeIf { it.cards.isNotEmpty() }
     if (deck != null && settled == null) {
         DeckFormCard(dialog, deck, colors, submitting, submitError, onSubmit, blocked, modifier)
@@ -298,6 +307,7 @@ fun ChatFormCard(
                     DialogSettled.Declined -> stringResource(R.string.form_settled_declined)
                     DialogSettled.NoLongerAsked -> stringResource(R.string.form_settled_gone)
                     DialogSettled.AnsweredElsewhere -> stringResource(R.string.form_settled_desktop)
+                    is DialogSettled.Approval -> ""
                 },
                 colors,
                 warn = settled is DialogSettled.NoLongerAsked,
@@ -429,12 +439,13 @@ private fun ApprovalCard(
     var chosen by remember(id) { mutableStateOf<ApprovalChoice?>(null) }
     val nowSubmitting by rememberUpdatedState(submitting)
     val nowError by rememberUpdatedState(submitError)
-    LaunchedEffect(chosen) {
-        if (chosen == null) return@LaunchedEffect
-        // The submit starts in the tap itself; two frames on, a tap that went out is submitting or answered.
+    LaunchedEffect(chosen, submitting) {
+        if (chosen == null || submitting) return@LaunchedEffect
+        // The submit starts in the tap itself; two frames on, a tap that went out is submitting. One that
+        // is not never went out, or has ended: the choices come back (with the host's reason, if any).
         withFrameNanos {}
         withFrameNanos {}
-        if (!nowSubmitting && nowError == null) chosen = null
+        if (!nowSubmitting) chosen = null
     }
     // A refusal ends that answer: the choices stay back even once the error is cleared.
     LaunchedEffect(submitError) { if (submitError != null) chosen = null }
@@ -450,19 +461,20 @@ private fun ApprovalCard(
             (androidx.compose.animation.fadeIn(enter) togetherWith androidx.compose.animation.fadeOut(tween(if (motion) 150 else 0))) using
                 androidx.compose.animation.SizeTransform(clip = true) { _, _ -> tween(if (motion) 220 else 0, easing = EmphasizedDecelerate) }
         },
-        contentKey = { it is ApprovalFace.Settled },
+        contentKey = { it is ApprovalFace.Pending },
         label = "approvalFace",
     ) { face ->
     when (face) {
-        is ApprovalFace.Settled -> Row(
-            modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = 4.dp).testTag("chat:approval:settled"),
+        is ApprovalFace.Pending -> Row(
+            modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = 4.dp).testTag("chat:approval:pending")
+                .semantics(mergeDescendants = true) { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val yes = face.choice.approves
-            Icon(if (yes) Icons.Filled.CheckCircle else Icons.Filled.Close, null, tint = if (yes) colors.done else colors.muted, modifier = Modifier.size(18.dp))
+            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.accent)
             Text(
-                listOf(if (yes) approved else denied, prompt.title).filter(String::isNotBlank).joinToString(" · "),
+                listOf(stringResource(if (face.choice.approves) R.string.approval_approving else R.string.approval_denying), prompt.title)
+                    .filter(String::isNotBlank).joinToString(" · "),
                 style = ChatType.meta.copy(color = colors.muted),
                 maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -473,7 +485,16 @@ private fun ApprovalCard(
             Text(prompt.title.ifBlank { stringResource(R.string.form_untitled) }, style = ChatType.heading2.copy(color = colors.text), modifier = Modifier.semantics { heading() })
             if (prompt.details.isNotBlank()) ApprovalDetails(id, prompt.details, colors)
             face.refusal?.let { Notice(submitErrorText(it), colors, warn = it == FORM_NOT_OPEN, modifier = Modifier.testTag("chat:form:result")) }
-            if (!prompt.answerable) {
+            if (face.refusal == FORM_UNCONFIRMED) {
+                // It may already have reached OMP: never resent, the way to check is Terminal.
+                if (onTerminal != null) {
+                    ChatActions {
+                        ChatButton(onTerminal, colors, Modifier.testTag("chat:approval:terminal"), ChatButtonKind.Primary) {
+                            ChatButtonText(stringResource(R.string.chat_answer_in_terminal))
+                        }
+                    }
+                }
+            } else if (!prompt.answerable) {
                 // The agent runs an older Chat integration: every answer would be refused, so none is offered.
                 Notice(stringResource(R.string.approval_integration_outdated), colors, warn = true, modifier = Modifier.testTag("chat:approval:outdated"))
                 if (onTerminal != null) {
@@ -499,8 +520,11 @@ private fun ApprovalCard(
                         }
                         ChatButton(
                             onClick = {
-                                chosen = choice
-                                onSubmit(approvalAnswer(choice), if (choice.approves) approved else denied)
+                                // One answer per card: a second tap before the screen moves on goes nowhere.
+                                if (chosen == null) {
+                                    chosen = choice
+                                    onSubmit(approvalAnswer(choice), if (choice.approves) approved else denied)
+                                }
                             },
                             colors = colors,
                             modifier = Modifier.testTag("chat:approval:$tag"),
@@ -517,6 +541,26 @@ private fun ApprovalCard(
             }
         }
     }
+    }
+}
+
+/** The host's confirmed word on an approval it took, quiet, in place of the card. */
+@Composable
+private fun ApprovalSettledLine(settled: DialogSettled.Approval, colors: ChatColors, modifier: Modifier) {
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = 4.dp).testTag("chat:approval:settled")
+            .semantics(mergeDescendants = true) { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        val yes = settled.approved
+        Icon(if (yes) Icons.Filled.CheckCircle else Icons.Filled.Close, null, tint = if (yes) colors.done else colors.muted, modifier = Modifier.size(18.dp))
+        Text(
+            listOf(stringResource(if (yes) R.string.approval_approved else R.string.approval_denied), settled.title).filter(String::isNotBlank).joinToString(" · "),
+            style = ChatType.meta.copy(color = colors.muted),
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -550,6 +594,7 @@ private fun submitErrorText(code: String): String = when (code) {
     FORM_NOT_OPEN -> stringResource(R.string.form_result_not_open)
     FORM_INVALID -> stringResource(R.string.form_result_invalid)
     FORM_KIND_MISMATCH -> stringResource(R.string.form_result_kind_mismatch)
+    FORM_UNCONFIRMED -> stringResource(R.string.form_result_unconfirmed)
     else -> stringResource(R.string.form_result_failed, code)
 }
 
@@ -590,8 +635,11 @@ private fun FormEditor(
     val form = remember(form) { form.copy(sections = stepSections(form.sections)) }
     val steps = form.sections.size.coerceAtLeast(1)
     val at = step.coerceIn(0, steps - 1)
-    val closed = submitError == FORM_NOT_OPEN
-    val editable = submittable && !submitting && blocked == null && !closed
+    // An unconfirmed send may have reached the agent: the form stops there, nothing is resent.
+    val closed = submitError == FORM_NOT_OPEN || submitError == FORM_UNCONFIRMED
+    // Closed to input from the tap that sends, not from the frame `submitting` arrives in.
+    val latch = rememberSendLatch(id, submitting)
+    val editable = submittable && !submitting && !latch.held && blocked == null && !closed
     val active = activeNames(form, answers)
     val errors = formErrors(form, answers).filterKeys { tried || it in touched }
     // A form that asks one thing with one pick: the pick is the answer, sent at once, as OMP's own dialog does on Enter.
@@ -602,11 +650,13 @@ private fun FormEditor(
         ChatStepTabs(labels, at, colors) { step = it }
     }
     FormContent(form, answers, colors, editable, errors, active, onlyStep = at.takeIf { steps > 1 }) { change ->
+        if (!editable || latch.held) return@FormContent
         answers = change.answers
         if (change.name !in touched) touched = touched + change.name
         val picked = instant?.takeIf { it.name == change.name }?.let(change.answers::choice)
-        if (editable && picked != null && !picked.otherOn && picked.selected.isNotEmpty() && formErrors(form, change.answers).isEmpty()) {
+        if (picked != null && !picked.otherOn && picked.selected.isNotEmpty() && formErrors(form, change.answers).isEmpty()) {
             tried = true
+            latch.fire()
             onSubmit(JSONObject().put("data", formData(form, change.answers)), answerSummary(form, change.answers))
         }
     }
@@ -631,7 +681,13 @@ private fun FormEditor(
     if ((submittable || onCancel != null) && !closed) {
         ChatActions {
             // Decline first, the primary action last; neither takes focus first.
-            if (onCancel != null) DeclineButton(colors, enabled = !submitting && blocked == null, { declining = true; onCancel() })
+            if (onCancel != null) DeclineButton(colors, enabled = !submitting && !latch.held && blocked == null, {
+                if (!latch.held) {
+                    latch.fire()
+                    declining = true
+                    onCancel()
+                }
+            })
             if (at > 0) ChatButton({ step = at - 1 }, colors, Modifier.testTag("chat:form:back")) { ChatButtonText(stringResource(R.string.ask_back)) }
             if (at < steps - 1) {
                 ChatButton({ step = at + 1 }, colors, Modifier.testTag("chat:form:next"), ChatButtonKind.Primary) { ChatButtonText(stringResource(R.string.ask_next)) }
@@ -640,7 +696,10 @@ private fun FormEditor(
                     onClick = {
                         tried = true
                         declining = false
-                        if (formErrors(form, answers).isEmpty()) onSubmit(JSONObject().put("data", formData(form, answers)), answerSummary(form, answers))
+                        if (!latch.held && formErrors(form, answers).isEmpty()) {
+                            latch.fire()
+                            onSubmit(JSONObject().put("data", formData(form, answers)), answerSummary(form, answers))
+                        }
                     },
                     colors = colors, modifier = Modifier.testTag("chat:form:submit"), kind = ChatButtonKind.Primary, enabled = editable,
                 ) { ChatButtonText(stringResource(if (submitError != null) R.string.form_submit_again else R.string.form_submit)) }

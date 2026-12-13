@@ -55,6 +55,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import io.github.erikfrish.herdline.ui.theme.NodeColors
 import androidx.compose.ui.graphics.Color
 import io.github.erikfrish.herdline.ui.components.rememberHaptics
 import androidx.compose.ui.platform.LocalDensity
@@ -98,6 +103,7 @@ private fun DrawerLayout.label() = stringResource(
         DrawerLayout.Compact -> R.string.view_layout_compact
         DrawerLayout.Cards -> R.string.view_layout_cards
         DrawerLayout.Rails -> R.string.view_layout_rails
+        DrawerLayout.All -> R.string.view_layout_all
     },
 )
 
@@ -211,6 +217,8 @@ fun ViewSheet(
             }
             SheetHeading(stringResource(R.string.view_layout))
             for (choice in DrawerLayout.entries) {
+                // "All sessions" is cross-host, so a single host's override sheet omits it.
+                if (host != null && choice == DrawerLayout.All) continue
                 CheckRow(choice.label(), view.layout == choice, "view:layout:${choice.name.lowercase()}") { onChange(view.copy(layout = choice)) }
             }
             SheetHeading(stringResource(R.string.view_order))
@@ -310,10 +318,10 @@ private fun PaneMap(tab: PlaceTab, hereId: String?, modifier: Modifier = Modifie
 
 /** Two cards per line; a lone card leaves the other half empty so widths stay equal. */
 @Composable
-fun CardsLine(row: DrawerRow.Cards, here: Here?, pins: Map<String, List<String>>, actions: DrawerActions) {
+fun CardsLine(row: DrawerRow.Cards, here: Here?, showHost: Boolean, pins: Map<String, List<String>>, actions: DrawerActions) {
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (entry in row.entries) {
-            TabCard(entry, here, row.workspace, entry.tab.key in pins[entry.host.nodeId].orEmpty(), actions, Modifier.weight(1f))
+            TabCard(entry, here, row.workspace, showHost, entry.tab.key in pins[entry.host.nodeId].orEmpty(), actions, Modifier.weight(1f))
         }
         if (row.entries.size == 1) Box(Modifier.weight(1f))
     }
@@ -321,7 +329,7 @@ fun CardsLine(row: DrawerRow.Cards, here: Here?, pins: Map<String, List<String>>
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TabCard(entry: TabEntry, here: Here?, workspace: Boolean, pinned: Boolean, actions: DrawerActions, modifier: Modifier) {
+private fun TabCard(entry: TabEntry, here: Here?, workspace: Boolean, showHost: Boolean, pinned: Boolean, actions: DrawerActions, modifier: Modifier) {
     val (host, space, tab) = entry
     val current = here.holds(host, tab)
     val scheme = MaterialTheme.colorScheme
@@ -331,10 +339,11 @@ private fun TabCard(entry: TabEntry, here: Here?, workspace: Boolean, pinned: Bo
     val split = tab.panes.size > 1
     val shape = MaterialTheme.shapes.large
     val detail = tabDetail(tab) ?: stringResource(R.string.switcher_shell)
+    val hostTint = if (showHost) NodeColors.of(host.node.color) else null
     Column(
         modifier.clip(shape)
             .background(if (current) scheme.secondaryContainer else scheme.surfaceContainerHigh)
-            .border(1.dp, if (tab.status == PlaceStatus.NeedsYou) scheme.error.copy(alpha = 0.7f) else scheme.outlineVariant, shape)
+            .border(1.dp, if (tab.status == PlaceStatus.NeedsYou) scheme.error.copy(alpha = 0.7f) else hostTint?.copy(alpha = 0.45f) ?: scheme.outlineVariant, shape)
             .combinedClickable(
                 onClick = { tab.entry?.let { actions.openPane(host.nodeId, it.id, tab.key) } },
                 onLongClick = { haptics.hold(); open = true },
@@ -374,14 +383,21 @@ private fun TabCard(entry: TabEntry, here: Here?, workspace: Boolean, pinned: Bo
 
 /** One workspace's tabs as chips in a single row that scrolls sideways, ending in a New tab chip. */
 @Composable
-fun RailLine(row: DrawerRow.Rail, here: Here?, pins: Map<String, List<String>>, actions: DrawerActions) {
+fun RailLine(row: DrawerRow.Rail, here: Here?, showHost: Boolean, pins: Map<String, List<String>>, actions: DrawerActions, openSeq: Int = 0) {
+    val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    // Each time the drawer opens, the chip of the place on screen comes into view (a rail of 60 tabs is mostly off screen).
+    androidx.compose.runtime.LaunchedEffect(openSeq) {
+        val at = row.entries.indexOfFirst { here.holds(it.host, it.tab) }
+        if (at >= 0) state.scrollToItem(at)
+    }
     LazyRow(
         Modifier.fillMaxWidth().testTag("drawer:rail:${row.space.id}"),
+        state = state,
         contentPadding = PaddingValues(start = 4.dp, end = 4.dp, bottom = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(row.entries, key = { it.key }) { entry ->
-            TabChip(entry, here.holds(entry.host, entry.tab), entry.tab.key in pins[entry.host.nodeId].orEmpty(), actions)
+            TabChip(entry, here.holds(entry.host, entry.tab), showHost, entry.tab.key in pins[entry.host.nodeId].orEmpty(), actions)
         }
         if (row.newTab) item(key = "new") {
             Row(
@@ -401,17 +417,25 @@ fun RailLine(row: DrawerRow.Rail, here: Here?, pins: Map<String, List<String>>, 
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TabChip(entry: TabEntry, current: Boolean, pinned: Boolean, actions: DrawerActions) {
+private fun TabChip(entry: TabEntry, current: Boolean, showHost: Boolean, pinned: Boolean, actions: DrawerActions) {
     val (host, _, tab) = entry
     val scheme = MaterialTheme.colorScheme
     val haptics = rememberHaptics()
     var open by remember { mutableStateOf(false) }
     val shape = MaterialTheme.shapes.large
     val detail = tabDetail(tab) ?: stringResource(R.string.switcher_shell)
+    val hostTint = if (showHost) NodeColors.of(host.node.color) else null
     Row(
         Modifier.widthIn(min = 132.dp, max = 220.dp).heightIn(min = 56.dp).clip(shape)
             .background(if (current) scheme.secondaryContainer else Color.Transparent)
-            .border(1.dp, if (tab.status == PlaceStatus.NeedsYou) scheme.error.copy(alpha = 0.7f) else scheme.outlineVariant, shape)
+            .border(1.dp, if (tab.status == PlaceStatus.NeedsYou) scheme.error.copy(alpha = 0.7f) else hostTint?.copy(alpha = 0.45f) ?: scheme.outlineVariant, shape)
+            .then(
+                if (hostTint != null) Modifier.drawBehind {
+                    val w = 3.dp.toPx()
+                    val v = 8.dp.toPx()
+                    drawRoundRect(hostTint.copy(alpha = if (current) 0.95f else 0.72f), Offset(0f, v), Size(w, (size.height - v * 2).coerceAtLeast(4f)), CornerRadius(w / 2f, w / 2f))
+                } else Modifier,
+            )
             .combinedClickable(
                 onClick = { tab.entry?.let { actions.openPane(host.nodeId, it.id, tab.key) } },
                 onLongClick = { haptics.hold(); open = true },

@@ -82,6 +82,7 @@ import io.github.erikfrish.herdline.core.transcriptRequest
 import io.github.erikfrish.herdline.core.visibleDialogs
 import io.github.erikfrish.herdline.ui.chat.tsp.OmpAskCard
 import io.github.erikfrish.herdline.ui.chat.tsp.TspCardView
+import io.github.erikfrish.herdline.ui.chat.tsp.JobTiles
 import io.github.erikfrish.herdline.ui.chat.tsp.TspNotices
 import io.github.erikfrish.herdline.ui.chat.tsp.TspSheets
 import io.github.erikfrish.herdline.ui.chat.tsp.rememberTspColors
@@ -583,6 +584,7 @@ private fun ChatContent(
     val tspView = agent.tspView
     val tspColors = rememberTspColors(accent)
     val tspCards = tspView.cards
+    val jobs = if (linkLive && tspView.open && !dense) tspView.jobs else emptyList()
     LaunchedEffect(tsp, linkLive) {
         if (linkLive) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { tsp.hold() }
     }
@@ -917,7 +919,7 @@ private fun ChatContent(
         if (loaded) liveHeld.forEach { held -> held.reply.ts?.let(kept.liveShown::add) }
         withLiveReplies(persisted, if (loaded) liveHeld else emptyList(), kept.liveShown)
     }
-    val aliveKids = remember(items) { aliveSubagents(items) }
+    val aliveKids = remember(items) { activitySubagents(items) }
     var dialogs by remember(dialogTarget) { mutableStateOf<List<ChatDialog>>(emptyList()) }
     var dialogProblem by remember(dialogTarget) { mutableStateOf<HostError?>(null) }
     // The server holds more open dialogs than the snapshot shows: said, never passed off as all of them.
@@ -1007,6 +1009,17 @@ private fun ChatContent(
                 val code = result.getOrNull()
                 dialogCue(code)?.let(haptics::play)
                 when {
+                    // An approval reads "Approved"/"Denied" only now, once the host confirmed it took the answer.
+                    code == "submitted" && approvalPrompt(dialog) != null -> {
+                        settle(dialog, approvalSettled(approvalPrompt(dialog)!!, answer))
+                        // The transcript's own tool row takes over: the confirmation lingers a moment, then leaves.
+                        launch {
+                            delay(APPROVAL_SETTLED_MS)
+                            // A read that still lists it never brings it back.
+                            stopClosed[dialog.id] = Unit
+                            settledDialogs.remove(dialog.id)
+                        }
+                    }
                     // A question the host can decline shows how it ended; OMP's own forms settle in the transcript.
                     dialog.cancellable && code == "submitted" -> settle(dialog, DialogSettled.Answered(summary))
                     dialog.cancellable && code == FORM_NOT_OPEN -> settle(dialog, DialogSettled.NoLongerAsked)
@@ -1017,7 +1030,7 @@ private fun ChatContent(
                     }
                     else -> {
                         if (code == null) uncertainDialogs[dialog.id] = true
-                        dialogErrors[dialog.id] = if (code == DIALOG_ANSWERED_ELSEWHERE) FORM_NOT_OPEN else code ?: "unconfirmed"
+                        dialogErrors[dialog.id] = if (code == DIALOG_ANSWERED_ELSEWHERE) FORM_NOT_OPEN else code ?: FORM_UNCONFIRMED
                     }
                 }
                 if (code == "submitted") wake.trySend(Unit)
@@ -1192,7 +1205,16 @@ private fun ChatContent(
                 draggedScroll = false
             }
             follow = step.follow
-            if (step.pin) pinToEnd()
+            if (step.pin) {
+                // While the viewport shrinks/grows frame-by-frame (keyboard animation), scrollBy keeps the
+                // bottom pinned without jumping the whole list item index first.
+                val past = layout.pastEnd()
+                if (past > 0 && layout.visibleItemsInfo.lastOrNull()?.index == layout.totalItemsCount - 1) {
+                    list.scrollBy(past.toFloat())
+                } else {
+                    pinToEnd()
+                }
+            }
         }
     }
     LaunchedEffect(items, follow) { if (follow) seen = items.lastOrNull()?.key }
@@ -1260,6 +1282,7 @@ private fun ChatContent(
                 // A send before the agent's first session file exists: its bubble shows at once, in an
                 // otherwise empty list, until the history has it.
                 shown == null && outbox.isNotEmpty() && (unavailable.not() || kept.read.pending) -> ChatPhase.List
+                jobs.isNotEmpty() -> ChatPhase.List
                 linkLive && kept.read.pending -> ChatPhase.Empty
                 unavailable -> ChatPhase.Unavailable
                 shown == null -> ChatPhase.Loading
@@ -1457,8 +1480,10 @@ private fun ChatContent(
                         else -> Unit
                     }
                     // The last items of the transcript, as omp ends on them: they scroll away with the chat, never float over it.
-                    if (shown != null && !dense && hasActivity(shown.todos, aliveKids)) {
-                        item(key = "activity") { LiveGap { ChatActivity(shown.todos, aliveKids, colors) } }
+                    if (!dense && hasActivity(shown?.todos, aliveKids, jobs.isNotEmpty())) {
+                        item(key = "activity") { LiveGap {
+                            ChatActivity(shown?.todos, aliveKids, colors, extra = if (jobs.isEmpty()) null else ({ JobTiles(jobs, tspColors) }))
+                        } }
                     }
                 } }
             }

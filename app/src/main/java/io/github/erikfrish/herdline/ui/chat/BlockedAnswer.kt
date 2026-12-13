@@ -14,6 +14,8 @@ internal enum class BlockedAnswer {
 
 /** A supporting agent whose dialogs read still returns none this long after it blocked is asking something Chat cannot answer. */
 internal const val ASK_GRACE_MS = 3_000L
+/** How long an approval the host confirmed stays as its quiet "Approved"/"Denied" line. */
+internal const val APPROVAL_SETTLED_MS = 2_500L
 
 /** A capability or first read that is still unsettled this long after the block stops holding the row back (link down, probes failing). */
 internal const val ASK_SETTLE_CAP_MS = 10_000L

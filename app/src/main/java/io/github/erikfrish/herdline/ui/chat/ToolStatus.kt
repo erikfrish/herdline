@@ -2,8 +2,11 @@ package io.github.erikfrish.herdline.ui.chat
 
 import io.github.erikfrish.herdline.core.TranscriptBlock
 
-/** What a tool card says about its call. Denied (the person or a policy said no) is not Failed (it ran and broke). */
-enum class ToolState { Running, Done, Failed, Denied }
+/**
+ * What a tool card says about its call. Denied (the person or a policy said no) is not Failed (it ran and broke).
+ * [Partial]: the call itself succeeded but a subagent it spawned failed or was stopped, so the parent is never plain Done.
+ */
+enum class ToolState { Running, Done, Failed, Denied, Partial }
 
 /**
  * OMP's own wording for a call it refused, as of OMP 18.18.6: the approval
@@ -28,13 +31,17 @@ private val DENIED = Regex(
 /**
  * What a tool card says about its call: a `task` call's children still
  * running shows Running whatever its own result said — nothing claims Done
- * while a child is alive. Denied (the person or a policy said no) is not
+ * while a child is alive, or after one failed (Partial). Denied (the person or a policy said no) is not
  * Failed (it ran and broke).
  */
 fun toolState(tool: ChatItem.Tool): ToolState {
     val result = tool.result ?: return ToolState.Running
     return when {
-        !result.isError -> if (tool.subagents.any { it.alive }) ToolState.Running else ToolState.Done
+        !result.isError -> when {
+            tool.subagents.any { it.alive } -> ToolState.Running
+            tool.subagents.any { it.unfinished } -> ToolState.Partial
+            else -> ToolState.Done
+        }
         DENIED.containsMatchIn(result.text) -> ToolState.Denied
         else -> ToolState.Failed
     }

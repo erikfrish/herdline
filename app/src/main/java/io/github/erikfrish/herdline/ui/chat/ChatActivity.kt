@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,7 +24,6 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.erikfrish.herdline.R
+import io.github.erikfrish.herdline.ui.components.StatusLabel
 import io.github.erikfrish.herdline.core.TranscriptTodoPhase
 import io.github.erikfrish.herdline.core.TranscriptTodoTask
 
@@ -70,48 +71,71 @@ internal fun todoMark(status: String): String = when (status) {
     else -> "○"
 }
 
-/** Every subagent still pending or running across [items], one per exact id, in history order. */
-internal fun aliveSubagents(items: List<ChatItem>): List<Subagent> =
-    items.asSequence().filterIsInstance<ChatItem.Tool>().flatMap { it.subagents.asSequence() }.filter { it.alive }.distinctBy { it.id }.toList()
+/**
+ * The subagents of the latest turn (after the last message of the person), one per exact id and ordered
+ * failed or stopped first, then live, then completed. Whatever ended badly stays, so a green parent never
+ * hides a failed child. A turn whose children all completed has nothing to show here; its tool row says Done.
+ */
+internal fun activitySubagents(items: List<ChatItem>): List<Subagent> {
+    val start = items.indexOfLast { it is ChatItem.User } + 1
+    val all = items.subList(start, items.size).asSequence().filterIsInstance<ChatItem.Tool>()
+        .flatMap { it.subagents.asSequence() }.distinctBy { it.id }.toList()
+    if (all.none { it.alive || it.unfinished }) return emptyList()
+    return all.sortedBy { if (it.unfinished) 0 else if (it.alive) 1 else 2 }
+}
 
-/** Whether [ChatActivity] has anything to draw: an open todo, or a live subagent. */
-internal fun hasActivity(todos: List<TranscriptTodoPhase>?, subagents: List<Subagent>): Boolean = subagents.isNotEmpty() || todoSummary(todos) != null
+/** Whether [ChatActivity] has anything to draw: an open todo, a section of subagents, or [extra] (live jobs). */
+internal fun hasActivity(todos: List<TranscriptTodoPhase>?, subagents: List<Subagent>, extra: Boolean = false): Boolean =
+    extra || subagents.isNotEmpty() || todoSummary(todos) != null
 
 /**
- * The quiet activity block ending the transcript, inside the list's gutters: the todo line and the live
- * subagents line, each opening on a tap. Nothing is drawn when neither has anything to show.
+ * The quiet activity block ending the transcript, inside the list's gutters: the todo line, one subagents
+ * line (counts of running, done and failed; opens to every child) and [extra], the live jobs, in the same block.
+ * Nothing is drawn when none has anything to show.
  */
 @Composable
-internal fun ChatActivity(todos: List<TranscriptTodoPhase>?, subagents: List<Subagent>, colors: ChatColors, modifier: Modifier = Modifier) {
+internal fun ChatActivity(todos: List<TranscriptTodoPhase>?, subagents: List<Subagent>, colors: ChatColors, modifier: Modifier = Modifier, extra: (@Composable ColumnScope.() -> Unit)? = null) {
     val summary = remember(todos) { todoSummary(todos) }
-    if (!hasActivity(todos, subagents)) return
+    if (!hasActivity(todos, subagents, extra != null)) return
     Column(modifier.fillMaxWidth().testTag("chat:activity")) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.rule))
         if (summary != null) TodoLine(todos.orEmpty(), summary, colors)
         if (subagents.isNotEmpty()) SubagentsLine(subagents, colors)
+        extra?.invoke(this)
     }
 }
 
 @Composable
-private fun ActivityHeader(label: String, open: Boolean, colors: ChatColors, tag: String, onClick: () -> Unit) {
+internal fun ActivityHeader(label: String, open: Boolean, colors: ChatColors, tag: String, trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     val state = stringResource(if (open) R.string.chat_state_expanded else R.string.chat_state_collapsed)
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 40.dp)
+            .heightIn(min = 48.dp)
+            .testTag(tag)
             .clickable(role = Role.Button, onClick = onClick)
             .clearAndSetSemantics {
                 contentDescription = label
                 stateDescription = state
-            }
-            .testTag(tag),
+            },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(label, style = ChatType.meta.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        trailing?.invoke()
         DisclosureArrow(open, 16.dp, colors.dim)
     }
 }
+
+/** `Subagents · 1 running · 2 done · 1 failed · 1 stopped`: each count only when above zero. */
+@Composable
+private fun subagentsLabel(roll: SubagentRollup): String = listOfNotNull(
+    stringResource(R.string.chat_activity_subagents_title),
+    roll.running.takeIf { it > 0 }?.let { stringResource(R.string.chat_activity_running, it) },
+    roll.completed.takeIf { it > 0 }?.let { stringResource(R.string.chat_activity_done, it) },
+    roll.failed.takeIf { it > 0 }?.let { stringResource(R.string.chat_activity_failed, it) },
+    roll.stopped.takeIf { it > 0 }?.let { stringResource(R.string.chat_activity_stopped, it) },
+).joinToString(" · ")
 
 @Composable
 private fun TodoLine(phases: List<TranscriptTodoPhase>, summary: TodoSummary, colors: ChatColors) {
@@ -147,10 +171,18 @@ private fun SubagentsLine(subagents: List<Subagent>, colors: ChatColors) {
     var open by rememberSaveable { mutableStateOf(false) }
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
     Column(Modifier.fillMaxWidth().chatResize()) {
-        ActivityHeader(pluralStringResource(R.plurals.chat_activity_subagents, subagents.size, subagents.size), open, colors, "chat:activity:subagents") { open = !open }
+        val roll = remember(subagents) { rollupOf(subagents) }
+        ActivityHeader(
+            subagentsLabel(roll), open, colors, "chat:activity:subagents",
+            // Failure is a chip of its own, red, so it reads at a glance even while the list is folded.
+            trailing = if (roll.failed + roll.stopped > 0) ({
+                StatusLabel(stringResource(if (roll.failed > 0) R.string.chat_subagents_failed_chip else R.string.chat_subagents_aborted), if (roll.failed > 0) colors.err else colors.blocked, compact = true)
+            }) else null,
+        ) { open = !open }
         if (open) {
             Column(Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
-                SubagentSection(subagents, colors, expanded, "activity")
+                // Completed children are counted above; their detail opens in the task call that spawned them.
+                SubagentSection(subagents.filter { it.status != SubagentStatus.Completed }, colors, expanded, "activity")
             }
         }
     }

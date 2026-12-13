@@ -440,3 +440,65 @@ fn a_prompt_is_answered_by_the_host_that_took_or_refused_it() {
         Prompted::Unsent
     );
 }
+
+fn tile(id: &str, tone: &str) -> Value {
+    json!({"id": id, "k": "col", "p": {"role": "omp.job.tile", "tone": tone},
+        "c": [{"id": format!("{id}/c"), "k": "chart", "p": {"role": "omp.job.tile.chart", "kind": "bars", "series": [{"value": 1}, {"value": 3}]}}]})
+}
+
+fn surface_with(main: Value, dock: Value) -> State {
+    let mut state = State::default();
+    let message = json!({"t": "o", "sf": {"id": "s:1", "mode": "inline", "open": true, "doc": {"root": {"id": "s:1", "k": "col", "c": [
+        {"id": "main", "k": "col", "c": main}, {"id": "dock", "k": "col", "c": dock}]}}}});
+    assert!(state.apply(&message));
+    state
+}
+
+#[test]
+fn a_wait_cards_running_tiles_are_jobs_and_finished_ones_are_not() {
+    let row = |id: &str, tiles: Vec<Value>| json!({"id": id, "k": "row", "p": {"role": "omp.job.tiles"}, "c": tiles});
+    let state = surface_with(
+        json!([
+            row("main/a", vec![tile("main/a/1", "success")]),
+            row(
+                "main/b",
+                vec![tile("main/b/1", "accent"), tile("main/b/2", "error")]
+            )
+        ]),
+        json!([]),
+    );
+    let jobs = state.view()["jobs"].clone();
+    let jobs = jobs.as_array().unwrap();
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0]["id"], "main/b");
+    assert_eq!(
+        nodes(&jobs[0])
+            .iter()
+            .filter(|(_, k, _)| k == "chart")
+            .count(),
+        2
+    );
+    assert!(state.view()["cards"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn a_hud_hovercard_and_tray_job_cards_are_jobs_too() {
+    let hover = json!({"k": "col", "p": {"role": "omp.jobs.hovercard"}, "c": [
+        {"k": "row", "p": {"role": "omp.job.tiles"}, "c": [{"k": "col", "p": {"role": "omp.job.tile", "tone": "accent"},
+            "c": [{"k": "chart", "p": {"kind": "spark", "series": [{"value": 2}]}}]}]}]});
+    let pill = json!({"id": "dock/0", "k": "row", "p": {"role": "omp.hud", "hovercard": hover}});
+    let jobs = surface_with(json!([]), json!([pill])).view()["jobs"].clone();
+    assert_eq!(jobs.as_array().unwrap().len(), 1);
+    assert_eq!(jobs[0]["c"][0]["c"][0]["p"]["kind"], "spark");
+
+    let card = |id: &str, item: &str| json!({"id": id, "k": "col", "p": {"role": "omp.tray.card", "item": item, "status": "running"}});
+    let tray = json!({"id": "dock/t", "k": "col", "p": {"role": "omp.tray"}, "c": [card("dock/t/a", "agent"), card("dock/t/j", "job")]});
+    let jobs = surface_with(json!([]), json!([tray])).view()["jobs"].clone();
+    let ids: Vec<_> = jobs
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|j| j["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["dock/t/j"]);
+}

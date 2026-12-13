@@ -1,15 +1,26 @@
 package io.github.erikfrish.herdline.ui
 
+import io.github.erikfrish.herdline.data.MemoryPrefs
+import io.github.erikfrish.herdline.data.TargetStore
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LaunchConnectsTest {
     @Test
-    fun aHostTheUserDisconnectedStaysDownWhileItIsShown() {
-        // QA 0.6.198: Disconnect from a Hosts card reconnected at once: the shown host lost its link record and the
-        // launch rule brought it back. Disconnected by the user, it is in `left` and stays down.
-        assertFalse(launchConnects("lab", attached = false, left = setOf("lab")))
+    fun disconnectSurvivesRelaunchUntilReconnectOrRemovalOfThatHost() {
+        val prefs = MemoryPrefs()
+        fun launches(host: String) = launchConnects(host, false, TargetStore(prefs).disconnected.value)
+        val targets = TargetStore(prefs)
+        targets.setDisconnected("lab", true)
+        assertFalse(launches("lab"))
+        assertTrue(launches("other"))
+        targets.setDisconnected("other", true)
+        targets.setDisconnected("lab", false)
+        assertTrue(launches("lab"))
+        assertFalse(launches("other"))
+        targets.forget("other")
+        assertTrue(launches("other"))
     }
 
     @Test

@@ -10,8 +10,8 @@ import kotlinx.coroutines.flow.StateFlow
  * live view every time, so a target that is gone is simply not shown, and
  * one whose ID a restarted daemon reused shows what it is now.
  */
-class TargetStore(context: Context) {
-    private val prefs = context.getSharedPreferences("targets", Context.MODE_PRIVATE)
+class TargetStore internal constructor(private val prefs: android.content.SharedPreferences) {
+    constructor(context: Context) : this(context.getSharedPreferences("targets", Context.MODE_PRIVATE))
     private val _pins = MutableStateFlow(load(PIN))
     private val _recent = MutableStateFlow(load(RECENT))
     val pins: StateFlow<Map<String, List<String>>> = _pins
@@ -27,6 +27,18 @@ class TargetStore(context: Context) {
 
     /** The host and pane on screen when the app was last used: where a launch opens. */
     val last: StateFlow<LastViewed?> = _last
+
+    // Explicit disconnect survives process death. A transport failure never sets this flag.
+    private val _disconnected = MutableStateFlow(prefs.getStringSet(LEFT, emptySet()).orEmpty())
+    val disconnected: StateFlow<Set<String>> = _disconnected
+
+    fun setDisconnected(nodeId: String, left: Boolean) {
+        val old = _disconnected.value
+        if ((nodeId in old) == left) return
+        val next = if (left) old + nodeId else old - nodeId
+        prefs.edit().putStringSet(LEFT, next).apply()
+        _disconnected.value = next
+    }
 
     fun viewed(nodeId: String, pane: String?) {
         val next = LastViewed(nodeId, pane)
@@ -76,6 +88,7 @@ class TargetStore(context: Context) {
 
     /** Drops everything kept for [nodeId], as when the node is deleted. */
     fun forget(nodeId: String) {
+        setDisconnected(nodeId, false)
         put(_pins, PIN, nodeId, emptyList())
         put(_recent, RECENT, nodeId, emptyList())
         val old = _places.value.keys.filter { it.nodeId == nodeId }
@@ -99,6 +112,7 @@ class TargetStore(context: Context) {
         const val RECENT = "recent:"
         const val PLACE = "place:"
         const val LAST = "last_viewed"
+        const val LEFT = "disconnected"
         const val SEPARATOR = "\n"
     }
 }

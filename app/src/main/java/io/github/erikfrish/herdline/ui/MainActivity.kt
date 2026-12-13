@@ -26,25 +26,16 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.core.SeekableTransitionState
-import androidx.compose.animation.core.rememberTransition
 import androidx.compose.runtime.IntState
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import io.github.erikfrish.herdline.ui.nodes.Opening
 import kotlinx.coroutines.delay
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -54,19 +45,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Badge
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -93,7 +75,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import io.github.erikfrish.herdline.HerdlineApp
 import io.github.erikfrish.herdline.R
-import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.core.Connection
 import io.github.erikfrish.herdline.data.AppLanguages
 import io.github.erikfrish.herdline.data.Node
@@ -113,7 +94,6 @@ import io.github.erikfrish.herdline.ui.theme.dynamicColor
 import io.github.erikfrish.herdline.ui.theme.isDark
 import io.github.erikfrish.herdline.ui.theme.uiNightMode
 import io.github.erikfrish.herdline.ui.theme.palette
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.Arrangement
@@ -220,6 +200,7 @@ class MainActivity : ComponentActivity() {
     private fun preconnect(app: HerdlineApp) {
         val start = startRoute(app.nodes.nodes.value, app.targets.last.value)
         val node = coldStartHost(opened.value?.node, start)?.let(app.nodes::get) ?: return
+        if (opened.value == null && node.id in app.targets.disconnected.value) return
         if (app.connection(node.id) != null || app.passwordsToAsk(node).isNotEmpty()) return
         val systemDark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         app.connect(node, emptyMap(), app.settings.settings.value.themeMode.isDark(systemDark))
@@ -334,24 +315,11 @@ internal fun isForm(route: String): Boolean = route == "import" || route.startsW
 internal fun formsLeaving(old: List<String>, next: List<String>): Set<String> =
     old.filter { isForm(it) && it !in next }.toSet()
 
-/** The root route: the session (or the add-host onboarding while there is no host). Every other route is a page pushed on it. */
+/** The session is always the root, even before a host is saved. */
 internal const val MAIN = "main"
 
-/** The Hosts list: a page pushed on the session, or the root once Back left the session. */
-internal const val HOSTS = "hosts"
+private const val OPEN_HOLD_MS = 3_000L
 
-/** The page the root shows while it has no host to show: the Hosts list, which [MAIN] holds then. Never in the stack. */
-internal const val HOSTS_ROOT = "main:hosts"
-
-/** The longest a Hosts list stays over the session it opened: a slow link then shows its own progress there. */
-internal const val OPEN_HOLD_MS = 3_000L
-
-/**
- * The navigation shell: the session is the one main screen, and a modal drawer is the switcher for hosts, workspaces,
- * tabs and agents. Settings, Hosts, the host editor and import are pages pushed on it, each with ← back to the session.
- * History is a small saveable stack of route strings; a notification or deep link opens its pane on the session with
- * the drawer closed. A notification intent is applied once.
- */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarget?>, drawerRequested: MutableState<Boolean>, imeDismissals: IntState) {
@@ -364,7 +332,7 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
     val nodes by app.nodes.nodes.collectAsState()
     val last by app.targets.last.collectAsState()
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    val windowClass = rememberWindowClass()
+    val fullWindow = rememberWindowClass()
     val scope = rememberCoroutineScope()
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val places = rememberPlaces(app)
@@ -374,17 +342,14 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
     val snackbar = remember { SnackbarHostState() }
     var request by remember { mutableStateOf<PaneRequest?>(null) }
     var requests by remember { mutableIntStateOf(0) }
-    // Hosts the user disconnected: a launch connects the host last viewed, but never one the user left.
-    val left = remember { mutableSetOf<String>() }
-    // The host a Hosts list just opened: the list stays up, as it stood at the tap, over its session until the
-    // session shows content (or OPEN_HOLD_MS pass), then fades once to it. No blank body, no rows moving on the way.
-    var opening by remember { mutableStateOf<Opening?>(null) }
-    var openingShown by remember { mutableStateOf(false) }
-    LaunchedEffect(opening) {
-        if (opening == null) return@LaunchedEffect
-        delay(OPEN_HOLD_MS)
-        openingShown = true
-    }
+    val left by app.targets.disconnected.collectAsState()
+    val route = stack.last()
+    val onMain = route == MAIN
+    val canPin = fullWindow == WindowClass.Expanded && nodes.isNotEmpty()
+    val pinned = canPin && onMain && app.settings.settings.collectAsState().value.drawerPinned
+    LaunchedEffect(pinned) { if (pinned) drawer.snapTo(DrawerValue.Closed) }
+    var managing by rememberSaveable { mutableStateOf(false) }
+    var opening by remember { mutableStateOf<String?>(null) }
     // A notification opened a place: the field that had the keyboard lets go of it (MainActivity.onNewIntent).
     val focus = LocalFocusManager.current
     LaunchedEffect(imeDismissals.intValue) {
@@ -407,18 +372,27 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
         if (stack.size > 1) replace(stack.dropLast(1))
     }
     fun closeDrawer() {
-        if (drawer.currentValue == DrawerValue.Open || drawer.targetValue == DrawerValue.Open) scope.launch { drawer.close() }
+        opening = null
+        if (pinned) managing = false
+        if (!pinned && (drawer.currentValue == DrawerValue.Open || drawer.targetValue == DrawerValue.Open)) scope.launch { drawer.close() }
     }
     fun openDrawer(host: String?) {
+        managing = false
         drawerHost = host
         drawerSeq++
-        scope.launch { drawer.open() }
+        if (!pinned) scope.launch { drawer.open() }
     }
 
-    fun connect(node: Node, thenShow: Boolean = true) {
+    // Keep the drawer in front until the first real frame, but never hide a slow link indefinitely.
+    LaunchedEffect(opening) {
+        if (opening != null) {
+            delay(OPEN_HOLD_MS)
+            closeDrawer()
+        }
+    }
+    fun connect(node: Node) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-        left -= node.id
-        if (thenShow) current = node.id
+        current = node.id
         val live = app.connection(node.id)?.isOpen == true
         if (!live && app.passwordsToAsk(node).isNotEmpty()) {
             askPasswords = node.id
@@ -440,11 +414,10 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
         }
     }
 
-    /** The user disconnected [nodeId] (drawer or Hosts card): it stays down, the session showing it with no link. */
     fun disconnectHost(nodeId: String) {
-        left += nodeId
+        if (opening == nodeId) opening = null
+        if (opened.value?.node == nodeId) opened.value = null
         app.disconnect(nodeId)
-        if (current == nodeId || here == nodeId) current = app.connections.value.keys.firstOrNull() ?: nodeId
     }
 
     // A cold launch brings the host last viewed up; its session screen shows the progress, or the offline state.
@@ -472,7 +445,6 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
         val (nodeId, pane, _) = target
         if (!connections.containsKey(nodeId)) {
             app.nodes.get(nodeId)?.let { node ->
-                left -= nodeId
                 if (app.passwordsToAsk(node).isEmpty()) app.connect(node, emptyMap(), dark) else askPasswords = nodeId
             }
             return@LaunchedEffect
@@ -485,23 +457,25 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
         if (pane == null) opened.value = null
     }
 
-    val navigation = object : NodesNavigation {
-        override fun open(node: Node) {
-            val link = app.connection(node.id)
-            // A password to ask first shows its dialog over the list; the session then comes up as before.
-            opening = if (link?.isOpen == true || app.passwordsToAsk(node).isEmpty()) {
-                Opening(node.id, app.connections.value.filterValues { it.isOpen }.keys, link?.state?.value)
-            } else {
-                null
-            }
-            openingShown = false
-            replace(listOf(MAIN))
-            connect(node)
+    fun selectHost(node: Node) {
+        if (pinned || (node.id == here && app.connection(node.id) != null) || app.passwordsToAsk(node).isNotEmpty()) {
+            closeDrawer()
+            managing = false
+        } else {
+            opening = node.id
         }
-        override fun edit(node: Node?) { push("edit:${node?.id.orEmpty()}") }
-        override fun importConfig() { push("import") }
-        override fun openFocused(node: Node, pane: String) = openPane(node.id, pane)
-        override fun settings() { push("settings") }
+        connect(node)
+    }
+    fun fromMenu(page: String) {
+        focus.clearFocus(force = true)
+        closeDrawer()
+        push(page)
+    }
+    val navigation = object : NodesNavigation {
+        override fun open(node: Node) = selectHost(node)
+        override fun edit(node: Node?) = fromMenu("edit:${node?.id.orEmpty()}")
+        override fun importConfig() = fromMenu("import")
+        override fun settings() = fromMenu("settings")
         override fun disconnect(node: Node) = disconnectHost(node.id)
     }
 
@@ -510,23 +484,19 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
             openPane = { node, pane, key -> key?.let { app.targets.visited(node, it) }; openPane(node, pane, key) },
             prompt = { node, p -> promptFor = node to p },
             pin = { node, key -> app.targets.togglePin(node, key) },
-            connect = { node -> closeDrawer(); replace(listOf(MAIN)); connect(node) },
-            disconnect = { node -> disconnectHost(node.id) },
-            edit = { node -> closeDrawer(); push("edit:${node.id}") },
-            hosts = { closeDrawer(); push(HOSTS) },
-            addHost = { closeDrawer(); push("edit:") },
-            settings = { closeDrawer(); push("settings") },
+            connect = ::selectHost,
+            disconnect = navigation::disconnect,
+            edit = navigation::edit,
+            hosts = { managing = true },
+            addHost = { navigation.edit(null) },
+            settings = navigation::settings,
+            importConfig = navigation::importConfig,
         )
     )
     // One stable set for the drawer that runs this composition's lambdas: they read `here`, which a set made once would keep stale.
     val actions: DrawerActions = remember(app) { DrawerActions.following { latestActions.value } }
 
-    val route = stack.last()
-    val onMain = route == MAIN
-    val showSession = onMain && here != null
-    // Back pops a page; on the session it goes to the Hosts list, then the root, where Back leaves the app (rootBack).
-    // Declared before the drawer's own, which so takes Back first while the drawer is open; a screen's own handlers outrank both.
-    val back = rootBack(stack, showSession, drawerOpen = drawer.currentValue == DrawerValue.Open)
+    val back = rootBack(stack, drawerOpen = drawer.currentValue == DrawerValue.Open)
     // B6: Back follows the finger. While the gesture runs the page shrinks toward 0.92 and leans 8 dp the
     // way the finger goes; a release goes back, a cancel springs the page home with Glide.
     val backPull = remember { Animatable(0f) }
@@ -548,15 +518,18 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
     }
     BackHandler(enabled = drawer.currentValue == DrawerValue.Open) { closeDrawer() }
 
+    BackHandler(enabled = managing && (pinned || drawer.currentValue == DrawerValue.Open)) { managing = false }
     @Composable
     fun Screen(target: String) {
         when {
             target == "settings" -> SettingsScreen(app, onBack = { pop() })
-            target == HOSTS -> NodesScreen(app, navigation, onBack = if (stack.size > 1) ({ pop() }) else null, opening = opening)
-            target == HOSTS_ROOT -> NodesScreen(app, navigation, opening = opening)
             target == "import" -> ImportConfigScreen(app, onDone = { pop() })
             target.startsWith("edit:") -> NodeEditor(app, app.nodes.get(target.removePrefix("edit:").ifEmpty { null }), onDone = { pop() })
-            here == null -> NodesScreen(app, navigation, opening = opening)
+            here == null -> IdleSession(
+                node = null, needsYou = { 0 }, connecting = false, look = null,
+                settings = app.settings.settings.collectAsState().value, dark = dark,
+                onMenu = { openDrawer(null) }, onConnect = { openDrawer(null) },
+            )
             else -> {
                 val nodeId = here
                 val connection = connections[nodeId]
@@ -581,14 +554,10 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
                             request = request,
                             onRequestHandled = { handled -> if (request == handled) request = null },
                             dark = dark,
-                            onLeave = {
-                                left += nodeId
-                                opened.value = null
-                                current = app.connections.value.keys.firstOrNull { it != nodeId } ?: nodeId
-                            },
+                            onLeave = { opened.value = null },
                             onMenu = { host -> openDrawer(if (host) nodeId else null) },
                             needsYou = { places.value.needsYou },
-                            onContent = { if (opening?.nodeId == nodeId) openingShown = true },
+                            onContent = { if (opening == nodeId) closeDrawer() },
                         )
                     }
                 }
@@ -605,72 +574,66 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
     // The edge swipe starts where the system's back gesture zone ends, so the two never fight over the same touch.
     val systemEdge = with(density) { WindowInsets.systemGestures.getLeft(this, direction).toDp() }
     val edgeTop = with(density) { WindowInsets.statusBars.getTop(this).toDp() } + EDGE_TOP_DP.dp
-    val edgeActive by rememberUpdatedState(showSession && drawer.currentValue == DrawerValue.Closed && direction == LayoutDirection.Ltr)
+    val edgeActive by rememberUpdatedState(onMain && !pinned && drawer.currentValue == DrawerValue.Closed && direction == LayoutDirection.Ltr)
     // The sheet stays composed while closed: its working glyphs stand still there and ask for no frames (LocalShown).
     val drawerShown by remember(drawer) {
         androidx.compose.runtime.derivedStateOf {
             drawer.currentValue == DrawerValue.Open || DrawerDrag.of(drawer).progress(DrawerValue.Closed, DrawerValue.Open) > 0f
         }
     }
-    ModalNavigationDrawer(
-        drawerState = drawer,
-        // Closed, the drawer is opened by the edge swipe alone, never from mid-screen.
-        gesturesEnabled = onMain && drawer.currentValue == DrawerValue.Open,
-        drawerContent = {
-            ModalDrawerSheet(
-                modifier = Modifier.width(minOf(width * 0.85f, 360.dp)),
-                drawerContainerColor = menuColor(),
-                windowInsets = WindowInsets(0),
-            ) {
-                androidx.compose.runtime.CompositionLocalProvider(io.github.erikfrish.herdline.ui.components.LocalShown provides drawerShown) {
+    LaunchedEffect(drawerShown) {
+        if (!drawerShown && !pinned) {
+            managing = false
+            opening = null
+        }
+    }
+    @Composable
+    fun Sidebar() {
+        ModalDrawerSheet(
+            modifier = Modifier.width(minOf(width * 0.85f, 360.dp)),
+            drawerContainerColor = menuColor(), windowInsets = WindowInsets(0),
+        ) {
+            if (managing) {
+                NodesScreen(app, navigation, onBack = { managing = false }, opening = opening)
+            } else {
+                CompositionLocalProvider(io.github.erikfrish.herdline.ui.components.LocalShown provides (pinned || drawerShown)) {
                     DrawerContent(
-                        app = app,
-                        places = places.value,
+                        app = app, places = places.value,
                         here = here?.let { id -> last?.takeIf { it.nodeId == id }?.pane?.let { Here(id, it) } },
-                        openSeq = drawerSeq,
-                        scrollHost = drawerHost,
-                        actions = actions,
+                        openSeq = drawerSeq, scrollHost = drawerHost, actions = actions,
+                        pinned = pinned, onPinDrawer = if (!canPin) null else ({
+                            closeDrawer()
+                            app.settings.update { it.copy(drawerPinned = !pinned) }
+                        }),
                     )
                 }
             }
-        },
-    ) {
+        }
+    }
+    Row(Modifier.fillMaxSize()) {
+        if (pinned) Sidebar()
+        ModalNavigationDrawer(
+            modifier = Modifier.weight(1f), drawerState = drawer,
+            gesturesEnabled = onMain && !pinned && drawer.currentValue == DrawerValue.Open,
+            drawerContent = { if (!pinned) Sidebar() },
+        ) {
         Box(
             Modifier.fillMaxSize().testTag("drawer:edge").drawerEdge(
                 active = { edgeActive },
                 edge = systemEdge, band = EDGE_SWIPE_DP.dp, top = edgeTop,
-                onStart = { drawerHost = null; drawerSeq++; drawerFollow.start() },
+                onStart = { managing = false; drawerHost = null; drawerSeq++; drawerFollow.start() },
                 onDrag = drawerFollow::drag,
                 onEnd = { velocity -> drawerFollow.end(velocity / density.density) },
             ),
         ) {
-            // B6: no wait before a page shows. A push comes 24 dp from the end over 200 ms while the old page
-            // fades in 150; a pop is its mirror in 150 ms. Motion off cuts. A session opened from a Hosts list
-            // is composed under the list at once and revealed by the list fading out (opening above).
             val pageMotion = motionAllowed()
             val lastStack = remember { mutableStateOf(stack) }
             val pops = pagePops(lastStack.value, stack)
             androidx.compose.runtime.SideEffect { lastStack.value = stack }
             val travel = with(density) { 24.dp.roundToPx() } * if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
-            // The root with no host to show is the Hosts list: its own page, so leaving it for a session is a transition too.
-            val page = if (route == MAIN && here == null) HOSTS_ROOT else route
-            val held = page == MAIN && !openingShown && opening?.nodeId == here
-            val pages = remember { SeekableTransitionState(page) }
-            LaunchedEffect(page, held) {
-                if (held) {
-                    pages.seekTo(0f, page)
-                } else {
-                    pages.animateTo(page)
-                    opening = null
-                }
-            }
-            rememberTransition(pages, label = "screen").AnimatedContent(
+            AnimatedContent(targetState = route, label = "screen",
                 transitionSpec = {
                     when {
-                        // The session is drawn whole under the list from the start; the list on top fades away. Without
-                        // motion every duration is zero, so a fade would be gone at the seek: the list holds, then cuts.
-                        opening != null && targetState == MAIN && (initialState == HOSTS || initialState == HOSTS_ROOT) ->
-                            (EnterTransition.None togetherWith if (pageMotion) fadeOut(tween(150)) else ExitTransition.None).apply { targetContentZIndex = -1f }
                         !pageMotion -> fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                         pops -> (fadeIn(tween(150)) + slideInHorizontally(tween(150)) { -travel }) togetherWith
                             (fadeOut(tween(150)) + slideOutHorizontally(tween(150)) { travel })
@@ -687,14 +650,13 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
                     translationX = 8.dp.toPx() * p * if (backFromLeft) 1f else -1f
                 },
             ) { target ->
-                // Under the list it is a picture still to come: TalkBack reads the list alone.
-                Box(Modifier.fillMaxSize().then(if (target == MAIN && held) Modifier.clearAndSetSemantics {} else Modifier)) {
-                    saved.SaveableStateProvider(if (target == MAIN) "main:$here" else target) {
-                        CompositionLocalProvider(LocalWindowClass provides windowClass) { Screen(target) }
-                    }
+                saved.SaveableStateProvider(if (target == MAIN) "main:$here" else target) {
+                    val available = if (pinned) windowClass(width.value.toInt() - 360, LocalConfiguration.current.screenHeightDp) else fullWindow
+                    CompositionLocalProvider(LocalWindowClass provides available) { Screen(target) }
                 }
             }
             GlassSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+        }
         }
     }
 
@@ -712,7 +674,7 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
                     app.connect(node, secrets, dark, remember)
                     if (current == null) current = nodeId
                 },
-                onDismiss = { askPasswords = null; opened.value = null; left += nodeId },
+                onDismiss = { askPasswords = null; opened.value = null; app.targets.setDisconnected(nodeId, true) },
             )
         }
     }
@@ -742,14 +704,18 @@ private fun IdleSession(node: Node?, needsYou: () -> Int, connecting: Boolean, l
                 PlaceButton(
                     tabName = saved.title.orEmpty(), workspace = node.title, marked = false, desktopElsewhere = false, desktop = null,
                     state = Connection.State.Connecting, halo = MaterialTheme.colorScheme.surfaceContainer, spoken = saved.title.orEmpty(),
-                    marks = null, onClick = {}, onRename = null, onClose = null, modifier = Modifier.weight(1f),
+                    marks = null, onClick = onMenu, onRename = null, onClose = null, modifier = Modifier.weight(1f),
                 )
-                ModeSwitch(chat = saved.chat == true, chatAvailable = saved.chatOk == true || saved.chat == true, onMode = {})
+                if (saved.chatOk == true) ModeSwitch(chat = saved.chat == true, chatAvailable = true, onMode = {})
                 Spacer(Modifier.width(4.dp))
                 Icon(Icons.Default.MoreVert, null, Modifier.width(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 Text(
-                    if (connecting && node != null) stringResource(R.string.connecting) else node?.title.orEmpty(),
+                    when {
+                        node == null -> stringResource(R.string.app_name)
+                        connecting -> stringResource(R.string.connecting)
+                        else -> node.title
+                    },
                     style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp),
                 )
             }
@@ -785,9 +751,20 @@ private fun IdleSession(node: Node?, needsYou: () -> Int, connecting: Boolean, l
             }
             return@Column
         }
-        Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Text(stringResource(R.string.session_none), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-            if (node != null) GlassButton(stringResource(R.string.connect), onClick = onConnect, primary = true, modifier = Modifier.padding(top = 16.dp).testTag("session:connect"))
+        Column(Modifier.fillMaxSize().navigationBarsPadding().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Text(
+                look?.title ?: stringResource(if (node == null) R.string.session_none else R.string.disconnected),
+                style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+            val description = node?.let { stringResource(R.string.session_return, it.title) }
+            GlassButton(
+                stringResource(if (node == null) R.string.connect else R.string.reconnect),
+                onClick = onConnect, primary = true,
+                modifier = Modifier.padding(top = 16.dp).testTag("session:connect").semantics {
+                    if (description != null) contentDescription = description
+                },
+            )
         }
     }
 }

@@ -155,7 +155,8 @@ class ChatFormInteractionTest {
             compose.runOnIdle { round = at; submitting = false; sent = null }
             compose.onNodeWithText("Command: ls -la").assertIsDisplayed()
             compose.onNodeWithTag("chat:approval:$tag").performScrollTo().performClick()
-            compose.onNodeWithTag("chat:approval:settled").assertIsDisplayed()
+            compose.onNodeWithTag("chat:approval:pending").assertIsDisplayed()
+            compose.onNodeWithTag("chat:approval:settled").assertDoesNotExist()
             compose.onNodeWithTag("chat:approval").assertDoesNotExist()
             compose.runOnIdle { assertEquals(want, sent!!.get("approval").toString()) }
         }
@@ -171,7 +172,8 @@ class ChatFormInteractionTest {
             }
         }
         compose.onNodeWithTag("chat:approval:once").performClick()
-        compose.onNodeWithTag("chat:approval:settled").assertIsDisplayed()
+        compose.onNodeWithTag("chat:approval:pending").assertIsDisplayed()
+        compose.onNodeWithTag("chat:approval:settled").assertDoesNotExist()
         compose.runOnIdle { submitting = false; error = "invalid" }
         compose.onNodeWithTag("chat:approval").assertIsDisplayed()
         compose.onNodeWithTag("chat:form:result").assertIsDisplayed()
@@ -179,7 +181,32 @@ class ChatFormInteractionTest {
         compose.runOnIdle { error = null; taken = false }
         compose.onNodeWithTag("chat:approval:deny").performClick()
         compose.waitUntil(2_000) { compose.onAllNodesWithTag("chat:approval").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("chat:approval:settled").assertDoesNotExist()
+        compose.onNodeWithTag("chat:approval:pending").assertDoesNotExist()
+    }
+
+    @Test fun anUnconfirmedApprovalIsNeverResentAndPointsToTerminal() {
+        var sent = 0
+        var terminal = 0
+        compose.setContent {
+            HerdlineTheme(dark = true) {
+                ChatFormCard(approval("u1"), chatColors(Color(0xFF57C6BC)), false, FORM_UNCONFIRMED, { _, _ -> sent++ }, onTerminal = { terminal++ })
+            }
+        }
+        compose.onNodeWithTag("chat:form:result").assertIsDisplayed()
+        compose.onNodeWithTag("chat:approval:once").assertDoesNotExist()
+        compose.onNodeWithTag("chat:approval:deny").assertDoesNotExist()
+        compose.onNodeWithTag("chat:approval:terminal").performClick()
+        compose.runOnIdle { assertEquals(1, terminal); assertEquals(0, sent) }
+    }
+
+    @Test fun aConfirmedApprovalShowsTheHostsWord() {
+        compose.setContent {
+            HerdlineTheme(dark = true) {
+                ChatFormCard(approval("c1"), chatColors(Color(0xFF57C6BC)), false, null, { _, _ -> }, settled = DialogSettled.Approval(true, "Allow tool: bash"))
+            }
+        }
+        compose.onNodeWithTag("chat:approval:settled").assertIsDisplayed()
+        compose.onNodeWithText("Approved · Allow tool: bash").assertIsDisplayed()
     }
 
     @Test fun anAgentOnAnOlderIntegrationIsSentToTerminalNotToARefusedAnswer() {

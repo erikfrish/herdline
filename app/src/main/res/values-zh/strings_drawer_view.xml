@@ -7,6 +7,7 @@
     <string name="view_layout_compact">紧凑</string>
     <string name="view_layout_cards">卡片</string>
     <string name="view_layout_rails">横排</string>
+    <string name="view_layout_all">全部会话（平铺）</string>
     <string name="view_order">排序</string>
     <string name="view_order_workspace">按工作区</string>
     <string name="view_order_activity">按最近活动</string>

@@ -96,6 +96,8 @@ class TspView(
     val error: String?,
     /** Notices omp raised (its toasts), each with an id of its own. */
     val toasts: List<TspNode> = emptyList(),
+    /** Read-only activity, never a question or an action awaiting input. */
+    val jobs: List<TspNode> = emptyList(),
 ) {
     companion object {
         val Unavailable = TspView(0, false, false, null, null, null, null, null, null, emptyList(), null, null)
@@ -105,6 +107,7 @@ class TspView(
         fun parse(json: JSONObject): TspView {
             val cards = json.optJSONArray("cards")
             val toasts = json.optJSONArray("toasts")
+            val jobs = json.optJSONArray("jobs")
             fun opt(key: String) = if (json.has(key) && !json.isNull(key)) json.optString(key) else null
             return TspView(
                 rev = json.optLong("rev"),
@@ -120,6 +123,14 @@ class TspView(
                 focus = opt("focus"),
                 error = opt("error"),
                 toasts = if (toasts == null) emptyList() else (0 until toasts.length()).mapNotNull { toasts.optJSONObject(it)?.let(TspNode::parse) },
+                jobs = buildList {
+                    for (i in 0 until (jobs?.length() ?: 0)) {
+                        val row = jobs?.optJSONObject(i)?.let(TspNode::parse) ?: continue
+                        if (row.hidden) continue
+                        if (row.role == "omp.job.tiles") addAll(row.shown.filter { it.role == "omp.job.tile" })
+                        else if (row.role == "omp.tray.card") add(row)
+                    }
+                },
             )
         }
     }

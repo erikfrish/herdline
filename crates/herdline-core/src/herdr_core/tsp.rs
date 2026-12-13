@@ -240,6 +240,10 @@ impl State {
                     .collect()
             })
             .unwrap_or_default();
+        let jobs = active
+            .filter(|s| s.open && self.exited.is_none())
+            .map(jobs)
+            .unwrap_or_default();
         json!({
             "rev": self.rev,
             "available": true,
@@ -252,10 +256,80 @@ impl State {
             "layer": region("layer"),
             "cards": cards,
             "toasts": toasts,
+            "jobs": jobs,
             "focus": active.and_then(|s| s.doc.focus.as_deref()),
             "error": self.error,
         })
     }
+}
+
+/// Role of omp's row of job tiles (a wait card, a HUD hovercard).
+const JOB_TILES: &str = "omp.job.tiles";
+/// Role of one job's card in omp's tray.
+const TRAY_CARD: &str = "omp.tray.card";
+
+/// A tile of a job that still runs: omp tones it `accent`.
+fn running_tile(kind: &str, props: &Map<String, Value>) -> bool {
+    let role = props.get("role").and_then(Value::as_str);
+    kind == "col"
+        && role == Some("omp.job.tile")
+        && props.get("tone").and_then(Value::as_str) == Some("accent")
+}
+
+/// The role of a prop node.
+fn prop_role(node: &Value) -> Option<&str> {
+    node["p"]["role"].as_str()
+}
+
+/// Outermost prop nodes below `node` (itself included) with `role`.
+fn prop_nodes_with_role<'a>(node: &'a Value, role: &str, out: &mut Vec<&'a Value>) {
+    if prop_role(node) == Some(role) {
+        out.push(node);
+        return;
+    }
+    for child in node["c"].as_array().into_iter().flatten() {
+        prop_nodes_with_role(child, role, out);
+    }
+}
+
+/// The live background jobs of a surface, as omp draws them, from the
+/// richest source it has: the job cards of its tray, else the tiles of a HUD
+/// pill's hovercard (running jobs), else running tiles of a wait card in the
+/// newest cards of `main`, the dock or the layer.
+fn jobs(surface: &Surface) -> Vec<Value> {
+    let doc = &surface.doc;
+    let tray: Vec<Value> = doc
+        .with_role_below("dock", TRAY_CARD)
+        .iter()
+        .filter(|id| doc.prop(id, "item").and_then(Value::as_str) == Some("job"))
+        .filter_map(|id| doc.wire(id))
+        .collect();
+    if !tray.is_empty() {
+        return tray;
+    }
+    let mut hover = Vec::new();
+    for card in doc.props_below("dock", "hovercard") {
+        prop_nodes_with_role(card, JOB_TILES, &mut hover);
+    }
+    if !hover.is_empty() {
+        // Hovercards already use the wire shape without ids. They are display-only.
+        return hover.into_iter().cloned().collect();
+    }
+    let main = doc.children("main");
+    let mut ids: Vec<String> = Vec::new();
+    for id in &main[main.len().saturating_sub(CARD_WINDOW)..] {
+        if doc.role(id) == Some(JOB_TILES) {
+            ids.push(id.clone());
+        } else {
+            ids.extend(doc.with_role_below(id, JOB_TILES));
+        }
+    }
+    ids.extend(doc.with_role_below("dock", JOB_TILES));
+    ids.extend(doc.with_role_below("layer", JOB_TILES));
+    ids.iter()
+        .filter(|id| doc.any(id, &running_tile))
+        .filter_map(|id| doc.wire(id))
+        .collect()
 }
 
 /// Role of the ask an older omp draws in place of the composer.

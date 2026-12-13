@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="approval_approving">正在批准…</string>
+    <string name="approval_denying">正在拒绝…</string>
+    <string name="form_result_unconfirmed">电脑未能及时确认。回答可能已送达代理，因此不会重新发送。请在终端中查看。</string>
+    <string name="deck_unconfirmed">电脑未能及时确认这些回答。它们可能已送达代理，因此不会重新发送。</string>
+</resources>

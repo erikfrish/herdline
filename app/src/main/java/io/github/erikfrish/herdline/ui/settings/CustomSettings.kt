@@ -165,8 +165,8 @@ internal fun LazyListScope.interfaceSettings(store: SettingsStore, settings: Set
             }
             ItemRow(
                 title = stringResource(R.string.accent_node),
-                onClick = { store.update { it.copy(accent = 0) } },
-                trailing = { RadioButton(selected = settings.accent == 0, onClick = { store.update { it.copy(accent = 0) } }) },
+                trailing = { RadioButton(selected = settings.accent == 0, onClick = null) },
+                modifier = Modifier.selectable(settings.accent == 0, role = Role.RadioButton) { store.update { it.copy(accent = 0) } },
             )
         }
     }

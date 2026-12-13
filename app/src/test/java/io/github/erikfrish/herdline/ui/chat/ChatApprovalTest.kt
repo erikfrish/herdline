@@ -69,11 +69,24 @@ class ChatApprovalTest {
     }
 
     @Test
-    fun `a tap settles the card at once, and a refusal brings the choices back with its reason`() {
+    fun `a tap shows pending at once, never a result, and a refusal brings the choices back with its reason`() {
         assertEquals(ApprovalFace.Choosing(null), approvalFace(null, null))
-        assertEquals(ApprovalFace.Settled(ApprovalChoice.Deny), approvalFace(ApprovalChoice.Deny, null))
+        assertEquals(ApprovalFace.Pending(ApprovalChoice.Deny), approvalFace(ApprovalChoice.Deny, null))
         assertEquals(ApprovalFace.Choosing("invalid"), approvalFace(ApprovalChoice.Once, "invalid"))
         assertEquals(ApprovalFace.Choosing("not_open"), approvalFace(ApprovalChoice.Session, "not_open"))
+        assertEquals(ApprovalFace.Choosing(FORM_UNCONFIRMED), approvalFace(ApprovalChoice.Once, FORM_UNCONFIRMED))
+    }
+
+    @Test
+    fun `only the host's confirmation turns an answer into Approved or Denied`() {
+        val prompt = ApprovalPrompt("Allow tool: bash", "", listOf(ApprovalChoice.Once, ApprovalChoice.Deny), answerable = true)
+        assertTrue(approvalSettled(prompt, approvalAnswer(ApprovalChoice.Once)).approved)
+        assertTrue(approvalSettled(prompt, approvalAnswer(ApprovalChoice.Session)).approved)
+        val grant = ApprovalChoice.Grant(ApprovalGrant("folder", "f", "F"), always = true)
+        assertTrue(approvalSettled(prompt, approvalAnswer(grant)).approved)
+        val denied = approvalSettled(prompt, approvalAnswer(ApprovalChoice.Deny))
+        assertFalse(denied.approved)
+        assertEquals("Allow tool: bash", denied.title)
     }
 
     @Test

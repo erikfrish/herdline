@@ -16,6 +16,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import io.github.erikfrish.herdline.ui.theme.NodeColors
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -108,6 +113,7 @@ class DrawerActions(
     val hosts: () -> Unit,
     val addHost: () -> Unit,
     val settings: () -> Unit,
+    val importConfig: () -> Unit = hosts,
 ) {
     companion object {
         /**
@@ -125,6 +131,7 @@ class DrawerActions(
             hosts = { latest().hosts() },
             addHost = { latest().addHost() },
             settings = { latest().settings() },
+            importConfig = { latest().importConfig() },
         )
     }
 }
@@ -140,6 +147,10 @@ fun DrawerContent(
     scrollHost: String?,
     actions: DrawerActions,
     modifier: Modifier = Modifier,
+    /** Whether the wide layout keeps this drawer open beside the session; shown by the pin button's state. */
+    pinned: Boolean = false,
+    /** Toggles the pin; the button is there only when this is set. */
+    onPinDrawer: (() -> Unit)? = null,
 ) {
     val nodes by app.nodes.nodes.collectAsState()
     val pins by app.targets.pins.collectAsState()
@@ -172,16 +183,25 @@ fun DrawerContent(
     val rows = remember(places, idle, here, folds, query, view, ranks, own, nodes) { drawerRows(places, idle, here, folds, query, view, ranks, own, nodes) }
     val questions = rememberQuestions(app, places.leaves)
     val state = rememberLazyListState()
-    LaunchedEffect(openSeq) {
-        state.scrollToItem(rows.openIndex(scrollHost))
+    LaunchedEffect(openSeq, query, view.layout) {
+        state.scrollToItem(if (query.isBlank()) rows.openIndex(scrollHost, here) else 0)
     }
     // The place just tapped, highlighted at once while the drawer closes (C2); each open starts clean.
-    val pick = remember(openSeq) { mutableStateOf<Pair<String, String>?>(null) }
+    val pick = remember(openSeq, here) { mutableStateOf<Pair<String, String>?>(null) }
     val motion = motionAllowed()
     Column(modifier.fillMaxSize().statusBarsPadding().testTag("drawer")) {
-        Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Box(Modifier.weight(1f)) { SearchField(query, { query = it }, stringResource(R.string.drawer_jump), tag = "drawer:jump") }
-            ViewPill(view, hiddenTabs) { sheet = true }
+        val empty = rows.singleOrNull() == DrawerRow.NoHosts
+        if (!empty || onPinDrawer != null) {
+            Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                // With no host there is nothing to search or filter: the footer's Add host is the way on.
+                if (!empty) {
+                    Box(Modifier.weight(1f)) { SearchField(query, { query = it }, stringResource(R.string.drawer_jump), tag = "drawer:jump") }
+                    ViewPill(view, hiddenTabs) { sheet = true }
+                } else {
+                    Box(Modifier.weight(1f))
+                }
+                if (onPinDrawer != null) PinDrawerButton(pinned, onPinDrawer)
+            }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
         CompositionLocalProvider(LocalPick provides pick) {
@@ -192,8 +212,8 @@ fun DrawerContent(
                 Box(glides.padding(horizontal = 8.dp)) {
                     when (row) {
                         is DrawerRow.NeedsHeader -> SectionLabel(stringResource(R.string.drawer_needs_you) + " · " + row.count, AgentStatus.Blocked)
-                        is DrawerRow.Needs -> LeafRow(row.leaf, here, showHost, questions[row.leaf.eventKey], null, actions, pins, "needs", ringOn = openSeq)
-                        is DrawerRow.Found -> LeafRow(row.leaf, here, showHost, null, query, actions, pins, "jump")
+                        is DrawerRow.Needs -> LeafRow(row.leaf, here, showHost, places.hosts.firstOrNull { it.nodeId == row.leaf.nodeId }?.node?.color, questions[row.leaf.eventKey], null, actions, pins, "needs", ringOn = openSeq)
+                        is DrawerRow.Found -> LeafRow(row.leaf, here, showHost, places.hosts.firstOrNull { it.nodeId == row.leaf.nodeId }?.node?.color, null, query, actions, pins, "jump")
                         is DrawerRow.Host -> HostHeader(row, actions, { hostSheet = row.host.nodeId }) { host ->
                             folds = folds.copy(hosts = if (host in folds.hosts) folds.hosts - host else folds.hosts + host)
                         }
@@ -202,11 +222,11 @@ fun DrawerContent(
                             val k = row.host.nodeId + ":" + row.space.id
                             folds = folds.copy(spaces = if (k in folds.spaces) folds.spaces - k else folds.spaces + k)
                         }
-                        is DrawerRow.Tab -> TabItem(row, pins[row.host.nodeId].orEmpty(), actions) {
+                        is DrawerRow.Tab -> TabItem(row, showHost, pins[row.host.nodeId].orEmpty(), actions) {
                             val k = row.host.nodeId + ":" + row.tab.id
                             folds = folds.copy(tabs = folds.tabs + (k to !row.open))
                         }
-                        is DrawerRow.Pane -> PaneItem(row, pins[row.host.nodeId].orEmpty(), actions)
+                        is DrawerRow.Pane -> PaneItem(row, showHost, pins[row.host.nodeId].orEmpty(), actions)
                         is DrawerRow.NewTab -> {
                             // I5: a long press makes the tab at once with the program last used on this host (hold, then sent).
                             val quick = stringResource(R.string.new_tab_quick, io.github.erikfrish.herdline.ui.session.quickTabProgram(row.host.nodeId))
@@ -221,11 +241,20 @@ fun DrawerContent(
                         is DrawerRow.NewWorkspace -> ActionRow(stringResource(R.string.new_workspace), Icons.Default.Add, 0.dp, "drawer:new-workspace") {
                             actions.prompt(row.host.nodeId, Prompt.NewWorkspace(null))
                         }
-                        is DrawerRow.Cards -> CardsLine(row, here, pins, actions)
-                        is DrawerRow.Rail -> RailLine(row, here, pins, actions)
+                        is DrawerRow.Cards -> CardsLine(row, here, showHost, pins, actions)
+                        is DrawerRow.Rail -> RailLine(row, here, showHost, pins, actions, openSeq)
+                        is DrawerRow.Scope -> Text(
+                            pluralStringResource(R.plurals.drawer_search_hidden, row.hidden, row.hidden),
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.large)
+                                .clickable(role = Role.Button) { sheet = true }.padding(12.dp).testTag("drawer:scope"),
+                        )
                         is DrawerRow.NoMatch -> Muted(stringResource(R.string.view_none))
                         DrawerRow.NothingFound -> Muted(stringResource(R.string.drawer_nothing))
-                        DrawerRow.NoHosts -> Muted(stringResource(R.string.drawer_no_hosts))
+                        DrawerRow.NoHosts -> Column {
+                            Muted(stringResource(R.string.drawer_no_hosts))
+                            ActionRow(stringResource(R.string.import_ssh_config), Icons.Default.Add, 0.dp, "drawer:import", onClick = actions.importConfig)
+                        }
                     }
                 }
             }
@@ -254,6 +283,24 @@ fun DrawerContent(
             FooterItem(Modifier.weight(1f), stringResource(R.string.settings), Icons.Default.Settings, "drawer:settings", updateDot, actions.settings)
         }
     }
+}
+
+@Composable
+private fun PinDrawerButton(pinned: Boolean, onClick: () -> Unit) {
+    val label = stringResource(if (pinned) R.string.drawer_unpin else R.string.drawer_pin)
+    androidx.compose.material3.IconToggleButton(pinned, { onClick() }, Modifier.testTag("drawer:pin")) {
+        Icon(PushPinIcon, label, tint = if (pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private val PushPinIcon: androidx.compose.ui.graphics.vector.ImageVector by lazy {
+    androidx.compose.ui.graphics.vector.ImageVector.Builder("PushPin", 24.dp, 24.dp, 24f, 24f)
+        .addPath(
+            androidx.compose.ui.graphics.vector.addPathNodes(
+                "M16,9V4l1,0c0.55,0 1,-0.45 1,-1v0c0,-0.55 -0.45,-1 -1,-1H7C6.45,2 6,2.45 6,3v0c0,0.55 0.45,1 1,1l1,0v5c0,1.66 -1.34,3 -3,3h0v2h5.97v7l1,1l1,-1v-7H19v-2h0C17.34,12 16,10.66 16,9z",
+            ),
+            fill = androidx.compose.ui.graphics.SolidColor(androidx.compose.ui.graphics.Color.Black),
+        ).build()
 }
 
 @Composable
@@ -287,7 +334,11 @@ private fun FooterItem(modifier: Modifier, label: String, icon: androidx.compose
         BadgedBox(badge = { if (dot) Badge(containerColor = MaterialTheme.colorScheme.primary) }) {
             Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clearAndSetSemantics { })
+        // Two lines, so "Manage hosts" fits a 272 dp sheet at 150% text.
+        Text(
+            label, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(horizontal = 2.dp).clearAndSetSemantics { },
+        )
     }
 }
 
@@ -347,6 +398,8 @@ private fun Line(
     /** A tap opens what the row names (not a fold): it ticks when that is not what is open already. */
     picks: Boolean = true,
     place: Pair<String, String>? = null,
+    /** Host colour stripe at the leading edge when several hosts are present. */
+    hostTint: androidx.compose.ui.graphics.Color? = null,
 ) {
     val haptics = rememberHaptics()
     var open by remember { mutableStateOf(false) }
@@ -360,6 +413,18 @@ private fun Line(
     Row(
         modifier.fillMaxWidth().padding(start = indent).heightIn(min = minHeight).clip(MaterialTheme.shapes.large)
             .background(fill)
+            .then(
+                if (hostTint != null) Modifier.drawBehind {
+                    val w = 3.dp.toPx()
+                    val v = 7.dp.toPx()
+                    drawRoundRect(
+                        color = hostTint.copy(alpha = if (shown) 0.95f else 0.72f),
+                        topLeft = Offset(0f, v),
+                        size = Size(w, (size.height - v * 2).coerceAtLeast(4f)),
+                        cornerRadius = CornerRadius(w / 2f, w / 2f),
+                    )
+                } else Modifier,
+            )
             .combinedClickable(
                 onClick = {
                     if (picks && !selected) haptics.tick()
@@ -432,7 +497,7 @@ internal fun askedDetail(host: String?, question: String?): String? =
 
 @Composable
 private fun LeafRow(
-    leaf: PlaceLeaf, here: Here?, showHost: Boolean, question: String?, query: String?,
+    leaf: PlaceLeaf, here: Here?, showHost: Boolean, hostColor: Int?, question: String?, query: String?,
     actions: DrawerActions, pins: Map<String, List<String>>, tagPrefix: String, ringOn: Any? = null,
 ) {
     val status = leaf.pane.status.toAgent()
@@ -456,6 +521,7 @@ private fun LeafRow(
         leading = { Glyph(status, leaf.offline, ringOn = ringOn) },
         pinned = pinned,
         menu = { close -> PinItem(pinned, close) { actions.pin(leaf.nodeId, key) } },
+        hostTint = if (showHost && hostColor != null) NodeColors.of(hostColor) else null,
     )
 }
 
@@ -468,6 +534,7 @@ internal fun PinItem(pinned: Boolean, close: () -> Unit, onClick: () -> Unit) {
 private fun HostHeader(row: DrawerRow.Host, actions: DrawerActions, onView: () -> Unit, toggle: (String) -> Unit) {
     val host = row.host
     val node = host.node
+    val accent = NodeColors.of(node.color)
     val state = when {
         !row.attached -> stringResource(R.string.drawer_not_connected)
         host.offline -> stringResource(R.string.disconnected)
@@ -476,9 +543,15 @@ private fun HostHeader(row: DrawerRow.Host, actions: DrawerActions, onView: () -
     }
     var open by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(top = 6.dp).clip(MaterialTheme.shapes.large)
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(top = 8.dp, bottom = 2.dp).clip(MaterialTheme.shapes.large)
+            .background(accent.copy(alpha = 0.10f))
+            .drawBehind {
+                val w = 3.dp.toPx()
+                val v = 8.dp.toPx()
+                drawRoundRect(accent, Offset(0f, v), Size(w, (size.height - v * 2).coerceAtLeast(4f)), CornerRadius(w / 2f, w / 2f))
+            }
             .clickable(onClickLabel = stringResource(if (row.collapsed) R.string.drawer_expand else R.string.drawer_collapse)) { toggle(host.nodeId) }
-            .padding(start = 8.dp).semantics { heading() }.testTag("drawer:host:${host.nodeId}"),
+            .padding(start = 10.dp).semantics { heading() }.testTag("drawer:host:${host.nodeId}"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -567,7 +640,7 @@ private fun SpaceHeader(row: DrawerRow.Space, showHost: Boolean, actions: Drawer
 }
 
 @Composable
-private fun TabItem(row: DrawerRow.Tab, pins: List<String>, actions: DrawerActions, toggle: () -> Unit) {
+private fun TabItem(row: DrawerRow.Tab, showHost: Boolean, pins: List<String>, actions: DrawerActions, toggle: () -> Unit) {
     val (host, tab) = row.host to row.tab
     val split = tab.panes.size > 1
     val status = tab.status.toAgent()
@@ -575,14 +648,15 @@ private fun TabItem(row: DrawerRow.Tab, pins: List<String>, actions: DrawerActio
     val pinned = tab.key in pins
     // An agent tab says who and in what state ("omp · Working"), idle ones too; a shell tab is one line.
     val agentTab = tab.programs.isNotEmpty()
-    val detail = tabDetail(tab)
+    val baseDetail = tabDetail(tab)
+    val detail = if (row.showHost) listOfNotNull(host.label, baseDetail).joinToString(" · ") else baseDetail
     Line(
         title = tab.title,
         detail = detail,
         titlePrefix = rememberPrefix(row),
         dense = row.dense,
         selected = row.current,
-        indent = 8.dp,
+        indent = if (row.showHost) 0.dp else 8.dp,
         tag = "tab-row:${tab.id}",
         onClick = { if (split) toggle() else entry?.let { actions.openPane(host.nodeId, it.id, tab.key) } },
         picks = !split,
@@ -598,11 +672,12 @@ private fun TabItem(row: DrawerRow.Tab, pins: List<String>, actions: DrawerActio
         menu = { close ->
             TabMenuItems(host, tab, pinned, actions, split && entry != null, close)
         },
+        hostTint = if (showHost) NodeColors.of(host.node.color) else null,
     )
 }
 
 @Composable
-private fun PaneItem(row: DrawerRow.Pane, pins: List<String>, actions: DrawerActions) {
+private fun PaneItem(row: DrawerRow.Pane, showHost: Boolean, pins: List<String>, actions: DrawerActions) {
     val (host, pane) = row.host to row.pane
     val status = pane.status.toAgent()
     val pinned = pane.key in pins
@@ -618,5 +693,6 @@ private fun PaneItem(row: DrawerRow.Pane, pins: List<String>, actions: DrawerAct
         pinned = pinned,
         titleStyle = MaterialTheme.typography.bodyMedium,
         menu = { close -> PinItem(pinned, close) { actions.pin(host.nodeId, pane.key) } },
+        hostTint = if (showHost) NodeColors.of(host.node.color) else null,
     )
 }

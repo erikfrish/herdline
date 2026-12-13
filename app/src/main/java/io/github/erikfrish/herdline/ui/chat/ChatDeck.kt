@@ -116,7 +116,10 @@ internal fun DeckFormCard(
             if (formText(section.title).isNotBlank()) FormBlockView(FormBlock.Text(section.title, heading = true), colors)
             section.blocks.forEach { FormBlockView(it, colors) }
         }
-        ChatDeck(dialog.id, form.cards, colors, submitting, submitError != null, blocked, dialog.submittable) { verdicts, summary ->
+        // An unconfirmed send is final here: the host may hold the answers already, so none is resent, and the
+        // "sending" the ChatView keeps for it is not shown as progress.
+        val unconfirmed = submitError == FORM_UNCONFIRMED
+        ChatDeck(dialog.id, form.cards, colors, submitting && !unconfirmed, submitError != null, blocked, dialog.submittable && !unconfirmed, unconfirmed) { verdicts, summary ->
             onSubmit(JSONObject().put("data", BoolDeck.data(form.cards, verdicts)), summary)
         }
     }
@@ -134,7 +137,7 @@ internal fun OmpDeckCard(asked: AskDialog, cards: List<DeckCard>, control: OmpCo
     DeckFrame(colors, modifier.testTag("ask:deck")) {
         Text(stringResource(R.string.form_from_agent), style = ChatType.label.copy(color = colors.muted))
         asked.questions.first().cardIntro.forEach { Text(it, style = ChatType.prose(false).copy(color = colors.text)) }
-        ChatDeck(asked.id, cards, colors, sending, failed, blocked = null, enabled = !uncertain) { verdicts, _ ->
+        ChatDeck(asked.id, cards, colors, sending, failed, blocked = null, enabled = !uncertain, unconfirmed = uncertain) { verdicts, _ ->
             sending = true
             failed = false
             scope.launch {
@@ -174,8 +177,13 @@ private fun ChatDeck(
     failed: Boolean,
     blocked: String?,
     enabled: Boolean,
+    unconfirmed: Boolean = false,
     onSubmit: (List<Verdict>, String) -> Unit,
 ) {
+    // Closed from the tap that sends the answers, not from the frame `sending` arrives in: no card is undone,
+    // no verdict added and nothing sent twice in between.
+    val latch = rememberSendLatch(key, sending)
+    val sending = sending || latch.held
     // The answers so far live beyond this composition: a tab switch or a restart picks up at the same card.
     val context = LocalContext.current
     val store = remember { DeckProgressStore.get(context) }
@@ -228,6 +236,7 @@ private fun ChatDeck(
                 offset.snapTo(Offset.Zero)
                 if (next.size == cards.size) {
                     fade.snapTo(1f)
+                    latch.fire()
                     submit(next, summaryOf(next))
                 } else if (motion) {
                     rise.snapTo(0f)
@@ -243,7 +252,7 @@ private fun ChatDeck(
     }
 
     fun undo() {
-        if (flying || sending || codes.isEmpty()) return
+        if (flying || sending || latch.held || codes.isEmpty()) return
         val last = Verdict.entries[codes.last() - '0']
         haptics.tick()
         codes = codes.dropLast(1)
@@ -273,11 +282,12 @@ private fun ChatDeck(
         DeckSummary(summaryOf(verdicts), lines, colors, key)
         when {
             sending -> Text(stringResource(R.string.deck_sending), style = ChatType.meta.copy(color = colors.muted), modifier = Modifier.testTag("deck:sending"))
+            unconfirmed -> Text(stringResource(R.string.deck_unconfirmed), style = ChatType.body.copy(color = colors.err), modifier = Modifier.testTag("deck:unconfirmed"))
             failed -> {
                 Text(stringResource(R.string.deck_not_taken), style = ChatType.body.copy(color = colors.err), modifier = Modifier.testTag("deck:failed"))
                 ChatActions {
                     ChatButton(::undo, colors, Modifier.testTag("deck:undo")) { ChatButtonText(stringResource(R.string.deck_undo)) }
-                    ChatButton({ submit(verdicts, summaryOf(verdicts)) }, colors, Modifier.testTag("deck:resend"), ChatButtonKind.Primary, enabled = enabled && blocked == null) {
+                    ChatButton({ if (!latch.held) { latch.fire(); submit(verdicts, summaryOf(verdicts)) } }, colors, Modifier.testTag("deck:resend"), ChatButtonKind.Primary, enabled = enabled && blocked == null) {
                         ChatButtonText(stringResource(R.string.deck_send_again))
                     }
                 }

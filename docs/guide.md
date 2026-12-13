@@ -4,9 +4,11 @@ The detailed reference behind the [README](../README.md): what each part of the 
 
 ## Herdr concepts in Herdline
 
+Your session is the home screen. On first launch tap **Connect** to open the sidebar, then **Add host**. Later launches return to the last session. If you explicitly disconnect, **Reconnect** brings it back; temporary link failures still retry automatically. Open the sidebar with ☰ or swipe from just inside the left edge. On a wide screen you can pin it beside the session.
+
 | Herdr concept | In Herdline |
 | --- | --- |
-| Host and session | **Hosts** in the drawer, each a collapsible group with a colour label and status dot; the Hosts page (drawer › Hosts) lists, edits and imports them. Each one names a Herdr session (`default` unless you use named sessions). Several hosts can stay attached at once. |
+| Host and session | Hosts are collapsible groups in the sidebar. **Manage hosts** lets you edit, reorder, duplicate, import and delete hosts. Each one names a Herdr session (`default` unless you use named sessions). Several hosts can stay attached at once. |
 | Workspaces | The drawer lists each host's workspaces as collapsible groups in Herdr's order; **Jump** at its top finds agents and shells by host, workspace, branch, tab, program or directory. |
 | Tabs | The drawer lists a workspace's tabs with a status glyph rolled up from their panes and the current one highlighted; each tab's ⋮ renames, closes or pins it, and **New tab** sits under each workspace. Split tabs show their panes when they hold the pane on screen or one that needs you. |
 | Panes | Drawn as Herdr lays them out, with a chip per pane when a tab has several. Split, zoom and close act on Herdr's shared layout, so the desktop sees them too, and the controls say so. |

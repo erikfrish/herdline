@@ -24,6 +24,20 @@ class ExtraKeyRowsTest {
     private fun ids(pages: KeyPages) = pages.map { page -> page.map { line -> line.map { key -> AllExtraKeys.entries.first { it.value == key }.key } } }
 
     @Test
+    fun talkBackLockActionTogglesTheLockWithoutTheDoubleTap() {
+        val ctrl = android.view.KeyEvent.META_CTRL_ON
+        val locked = lockToggle(0, 0, ctrl)
+        assertEquals(ctrl, locked.latched)
+        assertEquals(ctrl, locked.locked)
+        val released = lockToggle(locked.latched, locked.locked, ctrl)
+        assertEquals(0, released.latched)
+        assertEquals(0, released.locked)
+        // Another modifier's lock is untouched.
+        val alt = android.view.KeyEvent.META_ALT_ON
+        assertEquals(alt, lockToggle(ctrl or alt, ctrl or alt, ctrl).locked)
+    }
+
+    @Test
     fun aPhoneLineHoldsSevenOrEightCapsOfAtLeast44dp() {
         // Common portrait widths: 360 and 393 fit 7, 411 and up fit 8, never more than 8 on two lines.
         assertEquals(7, keyColumns(360f, 2))

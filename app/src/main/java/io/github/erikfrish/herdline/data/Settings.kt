@@ -32,8 +32,8 @@ enum class IconVariant { Default, Mono, Contrast, Ember, Signal, Pasture, Meadow
 /** The black-and-white crook; its alias is the only launcher entry the manifest enables. */
 val DEFAULT_ICON_VARIANT = IconVariant.Contrast
 
-/** How the drawer lists tabs: today's tree, dense rows, a grid of cards with a pane map, or one sideways rail per workspace. */
-enum class DrawerLayout { List, Compact, Cards, Rails }
+/** How the drawer lists tabs: tree, dense rows, cards with a pane map, sideways rails, or one flat list across hosts. */
+enum class DrawerLayout { List, Compact, Cards, Rails, All }
 
 /** The drawer's order: Herdr's workspaces and tabs, or each tab's last state change (docs/ordering.md). */
 enum class DrawerOrder { Workspace, LastActivity }
@@ -92,6 +92,7 @@ data class Settings(
     val composerMenu: List<String> = ComposerMenu.DEFAULT,
     /** Swipes on the session's title row: left/right switch tabs, down opens Tabs, up hides the keyboard. */
     val headerGestures: Boolean = true,
+    val drawerPinned: Boolean = false,
     /** Ticks and buzzes on taps, sends, answers and swipes; the terminal bell has its own [vibrateOnBell]. */
     val haptics: Boolean = true,
     /** The row of tabs under the session header; the header's title and swipes switch tabs without it. */
@@ -145,6 +146,7 @@ data class Settings(
                 hostViews = d.hostViews,
                 composerMenu = d.composerMenu,
                 headerGestures = d.headerGestures,
+                drawerPinned = d.drawerPinned,
                 haptics = d.haptics,
                 showTabStrip = d.showTabStrip,
             )
@@ -209,6 +211,7 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences) {
             hostViews = decodeHostViews(prefs.getString("drawer_host_views", null)),
             composerMenu = ComposerMenu.repaired(savedControls(ids("composer_menu"), ids("composer_menu_known"), ComposerMenu.DEFAULT)),
             headerGestures = prefs.getBoolean("header_gestures", d.headerGestures),
+            drawerPinned = prefs.getBoolean("drawer_pinned", d.drawerPinned),
             haptics = prefs.getBoolean("haptics", d.haptics),
             showTabStrip = prefs.getBoolean("show_tab_strip", d.showTabStrip),
             terminalSuggestions = prefs.getBoolean("terminal_suggestions", d.terminalSuggestions),
@@ -254,6 +257,7 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences) {
             .putString("composer_menu_known", ComposerMenu.DEFAULT.joinToString(","))
             .putBoolean("terminal_suggestions", next.terminalSuggestions)
             .putBoolean("header_gestures", next.headerGestures)
+            .putBoolean("drawer_pinned", next.drawerPinned)
             .putBoolean("haptics", next.haptics)
             .putBoolean("show_tab_strip", next.showTabStrip)
             .putBoolean("notify_attention", next.notifyAttention)
