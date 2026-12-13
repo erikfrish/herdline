@@ -198,13 +198,14 @@ class ConnectionManager(
         hostJob(node, passwords, dark, remember) { document -> Native.setupHerdr(document) }
 
     /**
-     * Start [node]'s server on its host (herdr-core's core or Tern's daemon),
+     * Start [node]'s server on its host (herdr-core's core, Tern's daemon or OpenCode's server),
      * only because the user asked, then reconnect. The node's connection
      * shows the progress and any failure, as setting Herdr up does.
      */
     fun startServer(node: Node, passwords: Map<String, String>, dark: Boolean, remember: Boolean = false) {
         val server = when ((nodes.get(node.id) ?: node).backend) {
             Backend.Tern -> "tern"
+            Backend.OpenCode -> "opencode"
             Backend.HerdrCore -> "herdr-core"
             else -> return
         }

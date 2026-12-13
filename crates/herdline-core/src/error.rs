@@ -74,6 +74,10 @@ pub enum Error {
     SshClosed,
     #[error(transparent)]
     SshKey(#[from] russh::keys::Error),
+    #[error("OpenCode is not installed on the host")]
+    OpenCodeMissing,
+    #[error("no OpenCode server runs on the host")]
+    OpenCodeNotRunning,
     #[error("Tern is not installed on the host")]
     TernMissing,
     #[error("no Tern session daemon runs on the host")]

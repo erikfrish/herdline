@@ -395,6 +395,8 @@ internal enum class HostReason(val text: Int, val tone: HostTone) {
     NoCore(R.string.host_state_no_core, HostTone.Step),
     /** No `tern` command on the host: the user installs it there. */
     NoTern(R.string.host_state_no_tern, HostTone.Step),
+    /** No `opencode` command on the host: the user installs it there. */
+    NoOpenCode(R.string.host_state_no_opencode, HostTone.Step),
     SetupFailed(R.string.host_state_setup_failed, HostTone.Error),
     CannotConnect(R.string.host_state_cannot_connect, HostTone.Error),
     UpdateHerdr(R.string.incompatible_daemon_title, HostTone.Step),
@@ -417,6 +419,7 @@ internal fun hostReason(state: Connection.State, backend: Backend? = Backend.Her
     Connection.State.HerdrMissing -> HostReason.NoHerdr
     Connection.State.CoreMissing -> HostReason.NoCore
     Connection.State.TernMissing -> HostReason.NoTern
+    Connection.State.OpenCodeMissing -> HostReason.NoOpenCode
     is Connection.State.SetupFailed -> HostReason.SetupFailed
     is Connection.State.Incompatible -> when {
         !state.daemonOutdated -> HostReason.UpdateApp
@@ -457,8 +460,12 @@ internal fun nodeMenuActions(state: Connection.State?): List<NodeAction> = when 
     else -> listOf(NodeAction.Connect)
 }
 
-/** What a host's pill says while its server is being set up: a Tern host starts Tern's daemon, the others set up Herdr. */
-internal fun setupPill(backend: Backend?): Int = if (backend == Backend.Tern) R.string.tern_start_running_title else R.string.herdr_setup_pill
+/** What a host's pill says while its server is being set up: a Tern or OpenCode host starts its server, the others set up Herdr. */
+internal fun setupPill(backend: Backend?): Int = when (backend) {
+    Backend.Tern -> R.string.tern_start_running_title
+    Backend.OpenCode -> R.string.opencode_start_running_title
+    else -> R.string.herdr_setup_pill
+}
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable

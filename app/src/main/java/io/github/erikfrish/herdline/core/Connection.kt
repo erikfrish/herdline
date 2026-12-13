@@ -54,6 +54,9 @@ class Connection internal constructor(
 
                 /** Tern has no session daemon running on the host. */
                 const val TERN_NOT_RUNNING = "tern_not_running"
+
+                /** OpenCode has no server running on the host. */
+                const val OPENCODE_NOT_RUNNING = "opencode_not_running"
             }
         }
         /** [host] is `address:port` of the hop whose key is not trusted, [hop] its place in the route. */
@@ -81,6 +84,8 @@ class Connection internal constructor(
         data object CoreMissing : State
         /** The host has no `tern` command. The user installs it there; the app never does. */
         data object TernMissing : State
+        /** The host has no `opencode` command. The user installs it there; the app never does. */
+        data object OpenCodeMissing : State
         /** Herdr is being installed or updated on the host, at the user's request. */
         data object SettingUp : State
         /** Installing or updating Herdr failed; [output] is the end of what the host printed. */
@@ -401,6 +406,11 @@ class Connection internal constructor(
             }
             "tern_missing" -> {
                 _state.value = State.TernMissing
+                finish(session)
+                return true
+            }
+            "opencode_missing" -> {
+                _state.value = State.OpenCodeMissing
                 finish(session)
                 return true
             }

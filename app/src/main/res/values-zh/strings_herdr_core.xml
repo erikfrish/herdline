@@ -52,4 +52,12 @@
     <string name="tern_start_failed_title">Tern 未能启动</string>
     <string name="empty_host_title">此主机上没有打开任何内容</string>
     <string name="empty_host_text">新建一个会话，即可在这里使用 Shell 或代理。</string>
+    <string name="opencode_reason_not_running">主机可以连接，但其上没有运行 OpenCode 服务器。</string>
+    <string name="host_state_no_opencode">未找到 OpenCode</string>
+    <string name="opencode_missing_title">主机上没有 OpenCode</string>
+    <string name="opencode_missing_text">此主机上未找到 opencode 命令。\n\n请自行在主机上安装 OpenCode，然后点按“重新连接”。Herdline 不会安装它。</string>
+    <string name="start_server_opencode">在主机上启动 OpenCode</string>
+    <string name="opencode_start_running_title">正在启动 OpenCode</string>
+    <string name="opencode_start_running_text">正在主机上启动 OpenCode 服务器，随后重新连接。</string>
+    <string name="opencode_start_failed_title">OpenCode 未能启动</string>
 </resources>

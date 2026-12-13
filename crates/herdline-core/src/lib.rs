@@ -25,6 +25,7 @@ mod ingress;
 pub mod input;
 pub mod keys;
 mod launchers;
+pub mod opencode;
 pub(crate) mod render;
 mod reply;
 mod screen;

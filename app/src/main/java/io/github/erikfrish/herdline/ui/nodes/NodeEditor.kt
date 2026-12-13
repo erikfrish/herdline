@@ -306,6 +306,7 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
                                 Backend.Herdr -> R.string.backend_herdr
                                 Backend.HerdrCore -> R.string.backend_herdr_core
                                 Backend.Tern -> R.string.backend_tern
+                                Backend.OpenCode -> R.string.backend_opencode
                             },
                         )
                     },
@@ -318,11 +319,12 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
                         Backend.Herdr -> stringResource(R.string.backend_herdr_help)
                         Backend.HerdrCore -> stringResource(R.string.backend_herdr_core_help)
                         Backend.Tern -> stringResource(R.string.backend_tern_help)
+                        Backend.OpenCode -> stringResource(R.string.backend_opencode_help)
                         null -> stringResource(R.string.backend_unknown_help, initial?.backendKey.orEmpty())
                     },
                 )
-                // Tern runs one daemon per user: there is no session to name.
-                if (backend != Backend.Tern) GlassField(
+                // Tern and OpenCode run one server per user: there is no session to name.
+                if (backend != Backend.Tern && backend != Backend.OpenCode) GlassField(
                     session, { session = it.trim() },
                     label = { Text(sessionLabel) },
                     // The rules show only once the name broke them.

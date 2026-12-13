@@ -58,6 +58,14 @@ class HostJobTest {
         assertNull(hostAction(Connection.State.SettingUp, Backend.Tern))
     }
 
+    @Test fun anOpenCodeServerIsStartedOnlyWhereNoneRunsAndNeverInstalled() {
+        val notRunning = Connection.State.Disconnected(Connection.State.Disconnected.OPENCODE_NOT_RUNNING)
+        assertEquals(HostAction.StartOpenCode, hostAction(notRunning, Backend.OpenCode))
+        assertEquals(HostAction.RetryStart, hostAction(Connection.State.SetupFailed(1, "x"), Backend.OpenCode))
+        assertNull(hostAction(Connection.State.OpenCodeMissing, Backend.OpenCode))
+        assertNull(hostAction(Connection.State.HerdrMissing, Backend.OpenCode))
+    }
+
     @Test fun aFailedTernStartIsRetriedAsAStartNeverAsAHerdrInstall() {
         assertEquals(HostAction.RetryStart, hostAction(Connection.State.SetupFailed(1, "x"), Backend.Tern))
         assertNull(hostAction(Connection.State.HerdrMissing, Backend.Tern))

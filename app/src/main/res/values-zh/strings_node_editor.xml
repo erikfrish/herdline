@@ -19,4 +19,6 @@
     <string name="backend_unknown_help">此主机保存的服务端类型（%1$s）本应用无法识别。在你选择 Herdr、herdr-core 或 Tern 之前不会连接。</string>
     <string name="hc_session">主机上的会话名称</string>
     <string name="hc_session_help">留空即 default。不能是 . 或 ..，不能包含控制字符或 / \\ : * ? \" &lt; &gt; |</string>
+    <string name="backend_opencode">OpenCode</string>
+    <string name="backend_opencode_help">此主机上的 OpenCode 服务器：仅聊天，没有终端。</string>
 </resources>

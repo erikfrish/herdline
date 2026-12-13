@@ -57,6 +57,8 @@ pub enum Backend {
     HerdrCore,
     /// Tern, read only, through its CLI.
     Tern,
+    /// OpenCode v2 server (`opencode serve --service`) over SSH HTTP/SSE.
+    OpenCode,
     /// A backend this build does not know: refused at connect.
     Unsupported,
 }
@@ -137,6 +139,8 @@ pub enum UiEvent {
     CoreMissing,
     /// The host has no `tern` command.
     TernMissing,
+    /// The host has no `opencode` command.
+    OpenCodeMissing,
     Disconnected {
         reason: String,
     },
@@ -259,6 +263,7 @@ impl UiEvent {
             Self::HerdrMissing => json!({"type": "herdr_missing"}),
             Self::CoreMissing => json!({"type": "core_missing"}),
             Self::TernMissing => json!({"type": "tern_missing"}),
+            Self::OpenCodeMissing => json!({"type": "opencode_missing"}),
             Self::Disconnected { reason } => json!({"type": "disconnected", "reason": reason}),
             Self::HerdrConfig(notice) => return notice.to_json(),
         }
@@ -1031,6 +1036,9 @@ impl Session {
                 Link::Open(Box::new(crate::herdr_core::Core::connect(config, slot)?))
             }
             Backend::Tern => Link::Open(Box::new(crate::tern::Core::connect(config, slot)?)),
+            Backend::OpenCode => {
+                Link::Open(Box::new(crate::opencode::Core::connect(config, slot)?))
+            }
             Backend::Unsupported => {
                 let (events, receiver) = bounded(1);
                 let _ = events.try_send(UiEvent::Disconnected {

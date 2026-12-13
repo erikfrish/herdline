@@ -23,6 +23,7 @@ const OUTPUT_LIMIT: usize = 16 * 1024;
 pub enum Server {
     HerdrCore,
     Tern,
+    OpenCode,
 }
 
 impl Server {
@@ -30,6 +31,7 @@ impl Server {
         match name {
             "herdr-core" => Some(Self::HerdrCore),
             "tern" => Some(Self::Tern),
+            "opencode" => Some(Self::OpenCode),
             _ => None,
         }
     }
@@ -68,6 +70,25 @@ echo "Tern's session daemon did not answer on $s" >&2
 exit 1"#,
             find = crate::tern::host::FIND,
             socket = crate::tern::host::SOCKET,
+        ),
+        Server::OpenCode => format!(
+            r#"{find}
+[ -x "$oc" ] || {{ echo "opencode is not installed here"; exit 127; }}
+if command -v systemd-run >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
+    systemd-run --user --quiet --collect --unit "herdline-opencode-$(date +%s)" "$oc" serve --service </dev/null >/dev/null 2>&1 \
+        || nohup setsid "$oc" serve --service </dev/null >/dev/null 2>&1 &
+else
+    nohup setsid "$oc" serve --service </dev/null >/dev/null 2>&1 &
+fi
+i=0
+while [ $i -lt 100 ]; do
+    ls "$HOME/.local/state/opencode"/service*.json >/dev/null 2>&1 && {{ echo "OpenCode started"; exit 0; }}
+    sleep 0.1
+    i=$((i + 1))
+done
+echo "OpenCode server did not publish service.json" >&2
+exit 1"#,
+            find = crate::opencode::client::FIND,
         ),
     }
 }

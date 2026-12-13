@@ -23,6 +23,7 @@ class HostStateTest {
             State.HerdrMissing,
             State.CoreMissing,
             State.TernMissing,
+            State.OpenCodeMissing,
             State.SetupFailed(1, ""),
         )
         val pills = failures.map { hostReason(it)?.text }
@@ -94,6 +95,7 @@ class HostStateTest {
     @Test
     fun aTernHostStartingSaysTernNotHerdr() {
         assertEquals(io.github.erikfrish.herdline.R.string.tern_start_running_title, setupPill(Backend.Tern))
+        assertEquals(io.github.erikfrish.herdline.R.string.opencode_start_running_title, setupPill(Backend.OpenCode))
         assertEquals(io.github.erikfrish.herdline.R.string.herdr_setup_pill, setupPill(Backend.Herdr))
     }
 }

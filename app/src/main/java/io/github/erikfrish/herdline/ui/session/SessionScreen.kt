@@ -519,11 +519,13 @@ fun SessionScreen(
      * Whether the selected supported agent's saved mode is Chat, in [stored]. The screen draws from the
      * collected choices; a choice made on it passes [modes]' current ones, so a mode set just before counts.
      */
+    // A backend without a terminal view (OpenCode) has Chat only.
+    val noTerminal = (state as? Connection.State.Connected)?.capabilities?.supports("terminal.view") == false
     fun chatFor(pane: String?, stored: Map<ModeKey, ModeChoice> = modeChoices): Boolean {
         val shown = view ?: return false
         val agent = pane?.let { shown.agentIn(it)?.agent }
         // A desktop panel Chat reads (omp-native) has no terminal: Chat is the only view.
-        return pane != null && (chatOnly(shown, pane) || showsChat(
+        return pane != null && (noTerminal || chatOnly(shown, pane) || showsChat(
             stored, ModeKey(node.id, node.session, pane), shown.boot, agent,
             chatAvailable = chatOpens(shown, pane, probeBound[pane]), remembered = sessionModes[sessionKey],
             session = sessionOf(pane),
@@ -1193,7 +1195,7 @@ fun SessionScreen(
                                 val trailing = @Composable {
                                     // 4 dp gaps: at 308 dp ←, the place, the chip, the two 40 dp mode glyphs and ⋮ fit one row.
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        if (headerMode != null && !nativePane(displayView, focusedPane ?: displayReading)) {
+                                        if (headerMode != null && !noTerminal && !nativePane(displayView, focusedPane ?: displayReading)) {
                                             ModeSwitch(chat = headerMode, chatAvailable = headerMode || chatPane != null || look?.chatOk == true, tappedTo = modeTap, onMode = ::chooseMode)
                                         }
                                         Box {

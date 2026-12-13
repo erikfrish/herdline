@@ -62,6 +62,20 @@ class TernTest {
     }
 
     @Test
+    fun openCodeHasNoTerminalViewUnlessItsMapSaysSo() {
+        val caps = Capabilities.parse(JSONObject("""{"chat.send":null}"""), Backend.OpenCode)
+        assertNull(caps.reason("chat.send"))
+        assertFalse(caps.supports("terminal.view"))
+    }
+
+    @Test
+    fun anOpenCodeNodeIsSavedAsOpenCodeAndNeedsNoSessionName() {
+        val base = """{"id":"n","name":"","address":"h","user":"u""""
+        assertEquals(Backend.OpenCode, Node.fromJson(JSONObject("""$base,"backend":"opencode"}""")).backend)
+        assertTrue(Node.validSession(Backend.OpenCode, ""))
+    }
+
+    @Test
     fun aTernNodeIsSavedAsTernAndNeedsNoSessionName() {
         val base = """{"id":"n","name":"","address":"h","user":"u""""
         assertEquals(Backend.Tern, Node.fromJson(JSONObject("""$base,"backend":"tern"}""")).backend)

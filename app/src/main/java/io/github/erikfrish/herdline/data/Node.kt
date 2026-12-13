@@ -9,7 +9,7 @@ enum class AuthMethod { Key, Password }
 
 /**
  * Which server a node's SSH route ends at: the classic Herdr daemon,
- * herdr-core shared with herdr-app, or Tern (read only). [key] is the frozen string saved with the
+ * herdr-core shared with herdr-app, Tern (read only), or OpenCode (Chat only). [key] is the frozen string saved with the
  * node and passed to the native config.
  */
 enum class Backend(val key: String) {
@@ -18,6 +18,9 @@ enum class Backend(val key: String) {
 
     /** Tern, read only: sessions, tabs and panes as snapshots; nothing is typed or changed. */
     Tern("tern"),
+
+    /** OpenCode's server: Chat only, no terminal. */
+    OpenCode("opencode"),
     ;
 
     companion object {
@@ -109,6 +112,7 @@ data class Node(
             Backend.HerdrCore -> validCoreSession(name)
             // Tern has one daemon per user: the session name is never used.
             Backend.Tern -> true
+            Backend.OpenCode -> true
             else -> validSession(name)
         }
 

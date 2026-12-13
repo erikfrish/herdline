@@ -21,4 +21,6 @@
     <string name="backend_unknown_help">This host was saved with a server type this app does not know (%1$s). It is not connected until you choose Herdr, herdr-core or Tern.</string>
     <string name="hc_session">Session name on host</string>
     <string name="hc_session_help">Empty = default. No . or .., control characters, or / \\ : * ? \" &lt; &gt; |</string>
+    <string name="backend_opencode">OpenCode</string>
+    <string name="backend_opencode_help">OpenCode’s server on this host: Chat only, with no terminal.</string>
 </resources>

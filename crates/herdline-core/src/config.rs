@@ -87,6 +87,7 @@ pub fn parse(json: &str) -> Result<Config> {
             None | Some("herdr") => Backend::Herdr,
             Some("herdr_core") => Backend::HerdrCore,
             Some("tern") => Backend::Tern,
+            Some("opencode") => Backend::OpenCode,
             Some(_) => Backend::Unsupported,
         },
         route: Route {

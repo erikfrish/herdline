@@ -58,4 +58,12 @@
     <string name="tern_start_failed_title">Tern did not start</string>
     <string name="empty_host_title">Nothing is open on this host</string>
     <string name="empty_host_text">Start a session to get a shell or an agent here.</string>
+    <string name="opencode_reason_not_running">The host is reachable, but OpenCode’s server isn’t running there.</string>
+    <string name="host_state_no_opencode">OpenCode not found</string>
+    <string name="opencode_missing_title">No OpenCode on the host</string>
+    <string name="opencode_missing_text">No opencode command was found on this host.\n\nInstall OpenCode on the host yourself, then tap Reconnect. Herdline does not install it.</string>
+    <string name="start_server_opencode">Start OpenCode on the host</string>
+    <string name="opencode_start_running_title">Starting OpenCode</string>
+    <string name="opencode_start_running_text">Starting OpenCode’s server on the host, then connecting again.</string>
+    <string name="opencode_start_failed_title">OpenCode did not start</string>
 </resources>

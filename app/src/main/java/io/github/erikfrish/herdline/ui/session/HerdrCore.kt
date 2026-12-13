@@ -68,6 +68,7 @@ internal fun coreReasonRes(code: String): Int? = when (code) {
     ReasonCode.TERMINAL_STARTING -> R.string.hc_reason_terminal_starting
     ReasonCode.UNSUPPORTED_BACKEND -> R.string.hc_reason_unsupported_backend
     Connection.State.Disconnected.TERN_NOT_RUNNING -> R.string.tern_reason_not_running
+    Connection.State.Disconnected.OPENCODE_NOT_RUNNING -> R.string.opencode_reason_not_running
     Connection.State.Disconnected.INVALID_SESSION -> R.string.hc_reason_invalid_session
     Connection.State.Disconnected.CORE_RESTARTED -> R.string.hc_reason_core_restarted
     "conflict" -> R.string.hc_reason_conflict
