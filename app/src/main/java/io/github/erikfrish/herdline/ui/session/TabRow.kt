@@ -353,10 +353,14 @@ internal fun TabRow(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            if (t.status != AgentStatus.Unknown) {
+                            // Only reserve the 10 dp glyph slot when something is actually drawn (Working/Blocked/Done,
+                            // offline ring, or unseen mark). An Idle tab draws nothing, so reserving the empty slot +
+                            // 6 dp gap shifted the title 16 dp right of the tab's underline indicator.
+                            val hasGlyph = hostOffline || t.status == AgentStatus.Working || t.status == AgentStatus.Blocked || t.status == AgentStatus.Done
+                            if (hasGlyph) {
                                 StatusGlyph(t.status, 10.dp, Modifier.unseenMark(mark, 10.dp, haloColor, markColor), offline = hostOffline)
                             } else if (mark) {
-                                // NIT-2: a marked tab whose agent fell to Unknown keeps the mark, on a bare glyph-sized box.
+                                // NIT-2: a marked tab whose agent is Idle/Unknown keeps the mark on a bare glyph-sized box.
                                 Box(Modifier.size(10.dp).unseenMark(true, 10.dp, haloColor, markColor))
                             }
                             Text(
