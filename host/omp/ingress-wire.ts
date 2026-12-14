@@ -75,10 +75,22 @@ export interface Queued {
 	queue: "steering" | "followUp";
 }
 
+export interface JobSnapshot {
+	id: string;
+	type: string;
+	status: string;
+	label: string;
+	intent?: string;
+	caption?: string;
+	startTime: number;
+	endTime?: number;
+}
+
 export interface State {
 	idle: boolean;
 	queued: Queued[];
 	subagents: ChildSnapshot[];
+	jobs?: JobSnapshot[];
 }
 
 export type Content = Parameters<ExtensionAPI["sendUserMessage"]>[0];

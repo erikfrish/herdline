@@ -1692,6 +1692,25 @@ fn the_state_keeps_the_live_subagents_in_their_documented_shape() {
 }
 
 #[test]
+fn state_forwards_valid_background_jobs_bounded() {
+    let valid = json!({
+        "id": "bg_1",
+        "type": "bash",
+        "status": "running",
+        "label": "watchexec cargo test",
+        "intent": "Watching Rust tests",
+        "startTime": 1_700_000_000_000u64,
+    });
+    let invalid = json!({"id": "", "type": "bash", "status": "running", "label": "x", "startTime": 1u64});
+    let parsed = state(&json!({
+        "idle": true,
+        "queued": [],
+        "jobs": [valid, invalid],
+    }));
+    assert_eq!(parsed.and_then(|v| v.get("jobs").cloned()), Some(json!([valid])));
+}
+
+#[test]
 fn an_omp_native_send_is_checked_for_its_attachments_like_every_route() {
     let core = transcript::Core {
         identity: expected(),

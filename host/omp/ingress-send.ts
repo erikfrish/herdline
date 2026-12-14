@@ -19,6 +19,7 @@ import {
 	IMAGE_LIMIT,
 	IMAGE_TYPES,
 	type IngressOptions,
+	type JobSnapshot,
 	type Line,
 	type Outcome,
 	type Published,
@@ -114,15 +115,16 @@ export class Sender {
 	 * waiting, as OMP exposes no queue: an idle agent holds none.
 	 */
 	state(ctx: ExtensionContext, profile: SendProfile): State {
+		const jobs = asyncJobs(ctx);
 		if (profile === "BASIC") {
 			const idle = ctx.isIdle();
 			for (const id of this.#basicSteers.keys()) if (idle || this.#journal.endedSeen.has(id)) this.#basicSteers.delete(id);
 			const queued = [...this.#basicSteers].map(([requestId, text]) => ({ requestId, text, queue: "steering" as const }));
-			return { idle, queued, subagents: this.#subagents.snapshot() };
+			return jobs.length > 0 ? { idle, queued, subagents: this.#subagents.snapshot(), jobs } : { idle, queued, subagents: this.#subagents.snapshot() };
 		}
 		const snapshot = ctx.getQueuedMessages();
 		// Entries already steered into the running turn wait no longer, and cannot be withdrawn.
-		return {
+		const base: State = {
 			idle: ctx.isIdle(),
 			queued: [
 				...snapshot.steering.slice(snapshot.liveSteered).map(entry => queued(entry, "steering")),
@@ -130,6 +132,7 @@ export class Sender {
 			],
 			subagents: this.#subagents.snapshot(),
 		};
+		return jobs.length > 0 ? { ...base, jobs } : base;
 	}
 
 	/** The stored outcome of [id] and the state; asks nothing of OMP and never sends. */
@@ -322,4 +325,36 @@ export class Sender {
 		}
 		return images;
 	}
+}
+
+const MAX_JOBS = 32;
+const JOB_STATES: Record<string, true> = { running: true, completed: true, failed: true, cancelled: true };
+
+/** Running background jobs (bash/eval/watchers; subagent tasks are already in `subagents[]`). */
+function asyncJobs(ctx: ExtensionContext): JobSnapshot[] {
+	const fn = (ctx as { getAsyncJobSnapshot?: () => { running?: unknown[] } | null }).getAsyncJobSnapshot;
+	if (typeof fn !== "function") return [];
+	let snapshot: { running?: unknown[] } | null | undefined;
+	try { snapshot = fn.call(ctx); } catch { return []; }
+	const running = Array.isArray(snapshot?.running) ? snapshot.running : [];
+	const out: JobSnapshot[] = [];
+	for (const raw of running) {
+		if (out.length >= MAX_JOBS) break;
+		if (!raw || typeof raw !== "object") continue;
+		const row = raw as Record<string, unknown>;
+		const id = typeof row.id === "string" && row.id.trim() !== "" && row.id.length <= 256 ? row.id : undefined;
+		const type = typeof row.type === "string" && row.type.trim() !== "" && row.type.length <= 64 ? row.type : undefined;
+		const status = typeof row.status === "string" && Object.hasOwn(JOB_STATES, row.status) ? row.status : undefined;
+		const label = typeof row.label === "string" ? row.label.slice(0, 256) : undefined;
+		const startTime = typeof row.startTime === "number" && Number.isSafeInteger(row.startTime) && row.startTime >= 0 ? row.startTime : undefined;
+		if (!id || !type || !status || label === undefined || startTime === undefined) continue;
+		// Task subagents are already tracked via `subagents[]` with richer progress; keep bash/eval/watchers here.
+		if (type === "task") continue;
+		const item: JobSnapshot = { id, type, status, label, startTime };
+		if (typeof row.intent === "string" && row.intent.trim() !== "") item.intent = row.intent.slice(0, 256);
+		if (typeof row.caption === "string" && row.caption.trim() !== "") item.caption = row.caption.slice(0, 256);
+		if (typeof row.endTime === "number" && Number.isSafeInteger(row.endTime) && row.endTime >= 0) item.endTime = row.endTime;
+		out.push(item);
+	}
+	return out;
 }

@@ -974,3 +974,20 @@ describe("run_command", () => {
 		expect(s.omp.pressed).toEqual([]);
 	});
 });
+
+test("state reports running bash/eval watcher jobs from getAsyncJobSnapshot and skips task subagents", async () => {
+	const s = await setup();
+	(s.ctx as unknown as { getAsyncJobSnapshot?: () => unknown }).getAsyncJobSnapshot = () => ({
+		running: [
+			{ id: "bg_1", type: "bash", status: "running", label: "tail -f /var/log/app.log", intent: "Watching app logs", caption: "24 lines", startTime: 1700000000000 },
+			{ id: "task_1", type: "task", status: "running", label: "Subagent", startTime: 1700000001000 },
+			{ id: "eval_1", type: "eval", status: "running", label: "bench.py", startTime: 1700000002000 },
+		],
+		recent: [],
+	});
+	const reply = (await s.ask({ op: "state" })) as { state: { jobs?: unknown[] } };
+	expect(reply.state.jobs).toEqual([
+		{ id: "bg_1", type: "bash", status: "running", label: "tail -f /var/log/app.log", intent: "Watching app logs", caption: "24 lines", startTime: 1700000000000 },
+		{ id: "eval_1", type: "eval", status: "running", label: "bench.py", startTime: 1700000002000 },
+	]);
+});

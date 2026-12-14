@@ -1232,7 +1232,33 @@ pub(crate) fn state(state_in: &Value) -> Option<Value> {
     if let Some(rows) = state_rows(&state_in["subagents"]) {
         state["subagents"] = Value::Array(rows);
     }
+    if let Some(jobs) = state_jobs(&state_in["jobs"]) {
+        state["jobs"] = Value::Array(jobs);
+    }
     Some(state)
+}
+
+fn state_jobs(jobs: &Value) -> Option<Vec<Value>> {
+    let text = |entry: &Value, key: &str, max: usize| {
+        entry[key]
+            .as_str()
+            .is_some_and(|s| !s.is_empty() && s.chars().count() <= max)
+    };
+    let rows: Vec<Value> = jobs
+        .as_array()?
+        .iter()
+        .filter(|entry| {
+            entry.is_object()
+                && text(entry, "id", 256)
+                && text(entry, "type", 64)
+                && text(entry, "status", 32)
+                && entry["label"].is_string()
+                && entry["startTime"].as_u64().is_some()
+        })
+        .take(32)
+        .cloned()
+        .collect();
+    if rows.is_empty() { None } else { Some(rows) }
 }
 
 fn state_rows(subagents: &Value) -> Option<Vec<Value>> {

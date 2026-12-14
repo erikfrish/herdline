@@ -30,8 +30,25 @@ data class IngressQueued(val requestId: String?, val text: String, val queue: St
  */
 data class IngressSubagent(val parentCallId: String?, val child: TranscriptSubagent)
 
+/** One running background job (bash/eval/watcher) reported by OMP's `getAsyncJobSnapshot()`. */
+data class IngressJob(
+    val id: String,
+    val type: String,
+    val status: String,
+    val label: String,
+    val intent: String? = null,
+    val caption: String? = null,
+    val startTime: Long = 0L,
+    val endTime: Long? = null,
+)
+
 /** OMP's queue as the extension reports it, and whether the agent is idle. */
-data class IngressState(val idle: Boolean, val queued: List<IngressQueued>, val subagents: List<IngressSubagent> = emptyList())
+data class IngressState(
+    val idle: Boolean,
+    val queued: List<IngressQueued>,
+    val subagents: List<IngressSubagent> = emptyList(),
+    val jobs: List<IngressJob> = emptyList(),
+)
 
 /** One session this one started, as its program's server lists it (Kilo, OpenCode): its id and title, no state claimed. */
 data class IngressChild(val id: String, val title: String)
@@ -263,6 +280,7 @@ internal fun parseIngressState(json: JSONObject?): IngressState? {
     if (!json.has("idle")) return null
     val queued = json.optJSONArray("queued") ?: JSONArray()
     val subagents = json.optJSONArray("subagents")
+    val jobs = json.optJSONArray("jobs")
     return IngressState(
         idle = json.optBoolean("idle"),
         queued = (0 until queued.length()).mapNotNull { at ->
@@ -279,6 +297,23 @@ internal fun parseIngressState(json: JSONObject?): IngressState? {
             val entry = subagents?.optJSONObject(at) ?: return@mapNotNull null
             val child = TranscriptSubagent.parse(entry) ?: return@mapNotNull null
             IngressSubagent(entry.optString("parentCallId").takeIf { it.isNotBlank() }, child)
+        },
+        jobs = (0 until (jobs?.length() ?: 0).coerceAtMost(32)).mapNotNull { at ->
+            val entry = jobs?.optJSONObject(at) ?: return@mapNotNull null
+            val id = entry.nonEmptyOrNull("id") ?: return@mapNotNull null
+            val type = entry.nonEmptyOrNull("type") ?: return@mapNotNull null
+            val status = entry.nonEmptyOrNull("status") ?: return@mapNotNull null
+            val start = entry.optLong("startTime", -1L).takeIf { it >= 0L } ?: return@mapNotNull null
+            IngressJob(
+                id = id,
+                type = type,
+                status = status,
+                label = entry.optString("label"),
+                intent = entry.nonEmptyOrNull("intent"),
+                caption = entry.nonEmptyOrNull("caption"),
+                startTime = start,
+                endTime = entry.optLong("endTime", -1L).takeIf { it >= 0L },
+            )
         },
     )
 }

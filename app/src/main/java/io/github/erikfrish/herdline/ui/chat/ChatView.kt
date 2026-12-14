@@ -65,6 +65,7 @@ import io.github.erikfrish.herdline.core.HarnessRuntime
 import io.github.erikfrish.herdline.core.HostError
 import io.github.erikfrish.herdline.core.IngressChildren
 import io.github.erikfrish.herdline.core.IngressProbe
+import io.github.erikfrish.herdline.core.IngressJob
 import io.github.erikfrish.herdline.core.MarkerKind
 import io.github.erikfrish.herdline.core.IngressSubagent
 import io.github.erikfrish.herdline.core.ServerProbe
@@ -912,6 +913,7 @@ private fun ChatContent(
     }
     // The endpoint's live children, folded into the task calls that spawned them.
     var liveSubagents by remember(dialogTarget) { mutableStateOf<List<IngressSubagent>>(emptyList()) }
+    var liveJobs by remember(dialogTarget) { mutableStateOf<List<IngressJob>>(emptyList()) }
     val loaded = history != null
     val items = remember(persistedItems, liveSubagents, holdFailure, liveHeld, loaded) {
         val persisted = withLiveSubagents(if (holdFailure) persistedItems.dropLast(1) else persistedItems, liveSubagents)
@@ -984,7 +986,9 @@ private fun ChatContent(
                 if (target.agent.equals("omp", ignoreCase = true)) {
                     connection.ingressState(target).onSuccess { probe ->
                         ompProbe = probe
-                        liveSubagents = (probe as? IngressProbe.Live)?.state?.subagents.orEmpty()
+                        val live = (probe as? IngressProbe.Live)?.state
+                        liveSubagents = live?.subagents.orEmpty()
+                        liveJobs = live?.jobs.orEmpty()
                     }
                 }
                 withTimeoutOrNull(if (push && !busy) PUSH_FALLBACK_MS else BUSY_POLL_MS) { dialogWake.receive() }
@@ -1282,7 +1286,7 @@ private fun ChatContent(
                 // A send before the agent's first session file exists: its bubble shows at once, in an
                 // otherwise empty list, until the history has it.
                 shown == null && outbox.isNotEmpty() && (unavailable.not() || kept.read.pending) -> ChatPhase.List
-                jobs.isNotEmpty() -> ChatPhase.List
+                jobs.isNotEmpty() || liveJobs.isNotEmpty() -> ChatPhase.List
                 linkLive && kept.read.pending -> ChatPhase.Empty
                 unavailable -> ChatPhase.Unavailable
                 shown == null -> ChatPhase.Loading
@@ -1480,9 +1484,19 @@ private fun ChatContent(
                         else -> Unit
                     }
                     // The last items of the transcript, as omp ends on them: they scroll away with the chat, never float over it.
-                    if (!dense && hasActivity(shown?.todos, aliveKids, jobs.isNotEmpty())) {
+                    val hasJobs = jobs.isNotEmpty() || liveJobs.isNotEmpty()
+                    if (!dense && hasActivity(shown?.todos, aliveKids, hasJobs)) {
                         item(key = "activity") { LiveGap {
-                            ChatActivity(shown?.todos, aliveKids, colors, extra = if (jobs.isEmpty()) null else ({ JobTiles(jobs, tspColors) }))
+                            ChatActivity(
+                                shown?.todos,
+                                aliveKids,
+                                colors,
+                                extra = when {
+                                    jobs.isNotEmpty() -> ({ JobTiles(jobs, tspColors) })
+                                    liveJobs.isNotEmpty() -> ({ IngressJobsLine(liveJobs, colors) })
+                                    else -> null
+                                },
+                            )
                         } }
                     }
                 } }

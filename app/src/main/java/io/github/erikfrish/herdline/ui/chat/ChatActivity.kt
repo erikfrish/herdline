@@ -25,6 +25,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.runtime.produceState
+import io.github.erikfrish.herdline.core.IngressJob
+import kotlinx.coroutines.delay
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -183,6 +187,49 @@ private fun SubagentsLine(subagents: List<Subagent>, colors: ChatColors) {
             Column(Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
                 // Completed children are counted above; their detail opens in the task call that spawned them.
                 SubagentSection(subagents.filter { it.status != SubagentStatus.Completed }, colors, expanded, "activity")
+            }
+        }
+    }
+}
+
+/** Background jobs (bash/eval/watchers) reported by OMP's `getAsyncJobSnapshot()` in plain TUI chat. */
+@Composable
+internal fun IngressJobsLine(jobs: List<IngressJob>, colors: ChatColors) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val label = pluralStringResource(R.plurals.chat_jobs, jobs.size, jobs.size)
+    Column(Modifier.fillMaxWidth().chatResize()) {
+        ActivityHeader(label, open, colors, "chat:activity:jobs") { open = !open }
+        if (open) {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()).padding(bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                jobs.forEach { job ->
+                    val failed = job.status == "failed"
+                    ChatCard(colors, Modifier.fillMaxWidth(), if (failed) colors.err else colors.border) {
+                        val title = job.intent?.takeIf { it.isNotBlank() } ?: job.label.ifBlank { job.id }
+                        val elapsed by produceState(
+                            ((job.endTime ?: System.currentTimeMillis()) - job.startTime).coerceAtLeast(0L),
+                            job.id, job.startTime, job.endTime,
+                        ) {
+                            if (job.endTime != null) {
+                                value = (job.endTime - job.startTime).coerceAtLeast(0L)
+                            } else while (true) {
+                                value = (System.currentTimeMillis() - job.startTime).coerceAtLeast(0L)
+                                delay(1000)
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(title, style = ChatType.label.copy(color = colors.text), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Text(subagentDuration(elapsed), style = ChatType.meta.copy(color = colors.muted), maxLines = 1)
+                        }
+                        val detail = job.caption?.takeIf { it.isNotBlank() }
+                            ?: job.label.takeIf { it.isNotBlank() && it != title }
+                        if (detail != null) {
+                            Text(detail, style = ChatType.meta.copy(color = colors.muted), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
             }
         }
     }
