@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10259,
-    "versionName": "0.6.205",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.205/herdline-0.6.205.apk",
-    "sha256": "d0476ebe8815b0c47934f8f4dd156fa66cee32dedc79c770f470666ce100ed4a",
-    "size": 31840270,
+    "versionCode": 10260,
+    "versionName": "0.6.206",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.206/herdline-0.6.206.apk",
+    "sha256": "6e3503217005c5d429b7761b0c8ca5a6b87a573e04b44560e0ec5daac65be4c7",
+    "size": 31880014,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Interactive SSH 2FA (keyboard-interactive): prompts for one-time codes in a Material 3 dialog during login without storing or logging answers.\n- OpenCode backend: connect directly to an OpenCode server (`opencode serve --service`) over SSH alongside Herdr and Tern, with Chat-only mode and a \"Start OpenCode on the host\" action.\n- Wider Chat/Terminal toggle (48 dp) in the session header for landscape touch targets.",
-      "zh": "- 交互式 SSH 2FA（keyboard-interactive）：登录时通过 Material 3 对话框输入一次性验证码，不保存也不记录输入内容。\n- 新增 OpenCode 后端：支持通过 SSH 直接连接 OpenCode 服务（`opencode serve --service`），与 Herdr 和 Tern 并列，默认仅聊天模式并提供主机一键启动。\n- 会话顶栏的 Chat/Terminal 切换按钮加宽至 48 dp，改善横屏点击区域。"
+      "en": "- OMP background jobs and watchers (bash, eval) now appear in the Chat activity section above the composer with live elapsed time and expandable details.",
+      "zh": "- OMP 后台任务和监视器（bash、eval）现已显示在聊天输入框上方的活动区域中，支持实时耗时与展开详情。"
     }
   }
 }
