@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10264,
-    "versionName": "0.6.210",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.210/herdline-0.6.210.apk",
-    "sha256": "8e903a060c0eed308547d38e1485de2c29ab0083e2e84ed131532ea7b70ca2b1",
-    "size": 31909078,
+    "versionCode": 10265,
+    "versionName": "0.6.211",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.211/herdline-0.6.211.apk",
+    "sha256": "76d0404b66ae15c536c4fdd65fdf08414af3694276c474b67fe2c719d2c7adf9",
+    "size": 31944066,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Highlight theme renamed to Prism and set as default: color-coded tool call categories, distinct violet thinking rows, and tighter 2 dp spacing between consecutive collapsed blocks.\n- Expanded `todo` tool calls now render as structured checklist cards with a pulsing active task dot instead of raw monospace text.\n- Full-screen composer automatically collapses back to the chat after Send.\n- Split horizontal swipe zones: swipe right from the left 35% to open the sidebar, swipe left/right on the right 65% to switch tabs, plus a one-time gesture guide on first open.",
-      "zh": "- 代码高亮主题更名为「棱镜」并设为默认：按工具类别区分颜色、思考行使用独立紫色，相邻折叠块间距收紧至 2 dp。\n- 展开的 `todo` 工具调用现以结构化清单卡片展示，进行中任务带脉动圆点，不再显示原始等宽文本。\n- 全屏输入框点击发送后自动收起并返回聊天。\n- 横向手势分区：左侧 35% 向右滑打开侧边栏，右侧 65% 左右滑切换标签页，并新增首次打开的一次性手势提示。"
+      "en": "- In-chat search: open \"Search in chat\" from the session menu to find text across messages, tools, and thinking blocks with Prev/Next navigation.\n- Accessibility & touch targets: 48 dp touch targets on PaneBar, ModeSwitch, and SpaceHeader; non-nested model/effort controls in TSP composer; decorative status glyphs hidden from TalkBack.\n- Chat readability: TodoCard now includes a progress bar, cleaner phase spacing, highlighted active tasks, and no raw JSON arguments; short tool outputs wrap naturally instead of clipping horizontally.",
+      "zh": "- 聊天内搜索：从会话菜单打开“在聊天中搜索”，支持在消息、工具输出和思考块中搜索并上下跳转。\n- 无障碍与触控目标：PaneBar、ModeSwitch 和 SpaceHeader 触控目标提升至 48 dp；拆分 TSP 底部栏嵌套点击；向 TalkBack 隐藏纯装饰状态符号。\n- 聊天可读性：TodoCard 增加进度条、优化阶段间距并高亮进行中任务，隐藏 todo 原始 JSON 参数；短工具输出自动换行，不再在右侧截断。"
     }
   }
 }
