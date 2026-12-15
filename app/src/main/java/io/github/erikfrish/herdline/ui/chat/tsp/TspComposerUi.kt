@@ -123,7 +123,7 @@ fun RowScope.BarParts(
 ) {
     if (modelName != null) {
         Box(
-            Modifier.padding(start = 8.dp).weight(1f, fill = false).widthIn(max = 156.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
+            Modifier.padding(start = 8.dp).weight(1f, fill = false).let { if (rate != null || cost != null) it.widthIn(max = 156.dp) else it }.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                 .let { if (onModel != null) it.clickable(onClick = onModel) else it }
                 .testTag("tsp:model"),
             contentAlignment = Alignment.CenterStart,

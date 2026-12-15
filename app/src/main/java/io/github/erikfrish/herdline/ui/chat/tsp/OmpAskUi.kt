@@ -1,5 +1,9 @@
 package io.github.erikfrish.herdline.ui.chat.tsp
 
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -202,8 +206,9 @@ fun OmpAskCard(asked: AskDialog, control: OmpControl, c: TspColors, modifier: Mo
                 if (oneTap(dialog) && !next.otherOn && next.selected.isNotEmpty() && !sending && !uncertain) OmpAsk.answers(dialog, drafts)?.let(::submit)
             }
             if (noteOpen || draft.note.isNotEmpty()) {
+                val noteLabel = stringResource(R.string.ask_note_hint)
                 OutlinedTextField(
-                    value = draft.note, onValueChange = { drafts[q.id] = draft.copy(note = it) }, modifier = Modifier.fillMaxWidth().testTag("ask:note"),
+                    value = draft.note, onValueChange = { drafts[q.id] = draft.copy(note = it) }, modifier = Modifier.fillMaxWidth().semantics { contentDescription = noteLabel }.testTag("ask:note"),
                     placeholder = { Text(stringResource(R.string.ask_note_hint)) }, textStyle = MaterialTheme.typography.bodyMedium, minLines = 2,
                 )
             } else {
@@ -220,7 +225,7 @@ fun OmpAskCard(asked: AskDialog, control: OmpControl, c: TspColors, modifier: Mo
             AskRefusal.BadAnswer -> stringResource(R.string.ask_refused_bad_answer)
             AskRefusal.Uncertain -> stringResource(R.string.ask_refused_uncertain)
             AskRefusal.Other -> stringResource(R.string.ask_refused_other) + " ($refusedReason)"
-        }, color = chat.err, fontSize = 13.sp, modifier = Modifier.testTag("ask:refused")) }
+        }, color = chat.err, fontSize = 13.sp, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("ask:refused")) }
         val deny = q?.takeIf { n == 1 }?.let(::denyOption)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             when {
@@ -286,7 +291,7 @@ private fun QuestionView(q: AskQuestion, draft: AskDraft, c: TspColors, showHead
         }
         if (q.isText) {
             OutlinedTextField(
-                value = draft.text, onValueChange = { change(draft.copy(text = it)) }, modifier = Modifier.fillMaxWidth().testTag("ask:text"),
+                value = draft.text, onValueChange = { change(draft.copy(text = it)) }, modifier = Modifier.fillMaxWidth().semantics { contentDescription = q.question }.testTag("ask:text"),
                 singleLine = q.text != "textarea", minLines = if (q.text == "textarea") 3 else 1, textStyle = MaterialTheme.typography.bodyMedium,
                 keyboardOptions = KeyboardOptions(keyboardType = when (q.text) {
                     "number", "integer", "range" -> KeyboardType.Number
@@ -314,8 +319,9 @@ private fun QuestionView(q: AskQuestion, draft: AskDraft, c: TspColors, showHead
         }
         if (q.other) {
             if (draft.otherOn) {
+                val otherLabel = stringResource(R.string.ask_type_own)
                 OutlinedTextField(
-                    value = draft.other, onValueChange = { change(draft.copy(other = it)) }, modifier = Modifier.fillMaxWidth(),
+                    value = draft.other, onValueChange = { change(draft.copy(other = it)) }, modifier = Modifier.fillMaxWidth().semantics { contentDescription = otherLabel },
                     singleLine = true, placeholder = { Text(stringResource(R.string.ask_type_own)) }, textStyle = MaterialTheme.typography.bodyMedium,
                 )
             }

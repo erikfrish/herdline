@@ -1,5 +1,7 @@
 package io.github.erikfrish.herdline.ui.chat
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.runtime.LaunchedEffect
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.background
@@ -513,6 +515,8 @@ fun codeStartsCollapsed(code: String): Boolean = code.trimEnd('\n').lines().size
 fun CodeBlock(code: String, colors: ChatColors, language: String = "", modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val tick = io.github.erikfrish.herdline.ui.components.rememberTick()
+    var copied by remember { mutableStateOf(0) }
+    LaunchedEffect(copied) { if (copied > 0) { kotlinx.coroutines.delay(1500); copied = 0 } }
     val total = remember(code) { code.trimEnd('\n').lines().size }
     var all by rememberSaveable(code) { mutableStateOf(!codeStartsCollapsed(code)) }
     val shown = remember(code, all) { if (all) code.trimEnd('\n') else capLines(code, CODE_COLLAPSED_LINES).first }
@@ -561,13 +565,17 @@ fun CodeBlock(code: String, colors: ChatColors, language: String = "", modifier:
                 .clickable(role = Role.Button) {
                     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("code", code))
                     tick()
+                    copied++
                 }
                 .padding(horizontal = 10.dp)
                 .testTag("chat:code:copy"),
             contentAlignment = Alignment.TopCenter,
         ) {
             Box(Modifier.heightIn(min = 28.dp).padding(vertical = 2.dp), contentAlignment = Alignment.Center) {
-                Text(stringResource(R.string.chat_copy), style = ChatType.action.copy(color = colors.accentText))
+                if (copied > 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Icon(Icons.Default.Check, null, Modifier.size(14.dp), tint = colors.accentText)
+                    Text(stringResource(R.string.chat_copied), style = ChatType.action.copy(color = colors.accentText))
+                } else Text(stringResource(R.string.chat_copy), style = ChatType.action.copy(color = colors.accentText))
             }
         }
     }

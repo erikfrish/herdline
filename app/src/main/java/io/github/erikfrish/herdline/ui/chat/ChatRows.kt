@@ -298,7 +298,12 @@ internal fun CopyReply(reply: String, colors: ChatColors, meta: ChatFooterData? 
             }
         }
         if (metrics != null) {
-            AnimatedVisibility(open) {
+            val still = !io.github.erikfrish.herdline.ui.components.motionAllowed()
+            AnimatedVisibility(
+                open,
+                enter = if (still) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(),
+                exit = if (still) androidx.compose.animation.ExitTransition.None else androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically(),
+            ) {
                 // Same inset as the line above: the details sit under the metrics text, Quote under Copy.
                 Column(Modifier.offset(x = (-QUIET_INSET).dp)) {
                     details?.let {
@@ -706,9 +711,10 @@ private fun Aside(
     italic: Boolean,
     content: @Composable () -> Unit,
 ) {
+    val state = stringResource(if (open) R.string.chat_state_expanded else R.string.chat_state_collapsed)
     Column(Modifier.fillMaxWidth().chatResize()) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onToggle),
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onToggle).semantics { stateDescription = state },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -734,9 +740,10 @@ private fun Barred(color: Color, width: androidx.compose.ui.unit.Dp, modifier: M
 
 @Composable
 private fun CompactionDivider(colors: ChatColors, open: Boolean, onToggle: () -> Unit, content: @Composable () -> Unit) {
+    val state = stringResource(if (open) R.string.chat_state_expanded else R.string.chat_state_collapsed)
     Column(Modifier.fillMaxWidth().chatResize()) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onToggle),
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onToggle).semantics { stateDescription = state },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -1081,8 +1088,9 @@ private fun ToolOutput(text: String, colors: ChatColors, follow: Boolean = false
 
 @Composable
 private fun Disclosure(label: String, colors: ChatColors, open: Boolean? = null, onClick: () -> Unit) {
+    val state = open?.let { stringResource(if (it) R.string.chat_state_expanded else R.string.chat_state_collapsed) }
     Row(
-        Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick),
+        Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick).semantics { state?.let { stateDescription = it } },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {

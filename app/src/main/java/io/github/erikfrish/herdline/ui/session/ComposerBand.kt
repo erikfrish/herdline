@@ -323,7 +323,7 @@ internal fun ComposerBand(
         .background(
             when {
                 locked -> MaterialTheme.colorScheme.surfaceContainerLow
-                MaterialTheme.colorScheme.surface.luminance() > 0.5f -> MaterialTheme.colorScheme.surface
+                MaterialTheme.colorScheme.surface.luminance() > 0.5f -> MaterialTheme.colorScheme.surfaceContainerLowest
                 else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
             },
         )
@@ -509,7 +509,7 @@ internal fun ComposerBand(
                         // that names its pane, or files); Chat's field is then just the text, centred in its row.
                         if (!fit.twoRow || line != null || inlineNotice != null) Row(
                             Modifier
-                                .height(toLineDp)
+                                .then(if (lockLine && onUnlock != null) Modifier.heightIn(min = 48.dp) else Modifier.height(toLineDp))
                                 .padding(end = if (expand) EXPAND_TARGET.dp else 0.dp)
                                 .then(if (lockLine && onUnlock != null) Modifier.clickable(onClickLabel = stringResource(R.string.composer_unlock), onClick = onUnlock) else Modifier)
                                 .testTag("composer:to_row"),
@@ -806,13 +806,15 @@ internal fun LargerEditor(
                         Modifier
                             .clip(MaterialTheme.shapes.medium)
                             .clickable(enabled = insertEnabled, role = Role.Button, onClick = onInsert)
+                            .heightIn(min = 48.dp)
                             .padding(horizontal = 14.dp, vertical = 8.dp)
                             .testTag("composer:insert"),
+                        verticalArrangement = Arrangement.Center,
                     ) {
                         Text(
                             stringResource(R.string.composer_insert_no_enter),
                             style = MaterialTheme.typography.labelLarge,
-                            color = if (insertEnabled) accent else MaterialTheme.colorScheme.onSurface.copy(alpha = DISABLED_ALPHA),
+                            color = if (insertEnabled) chatColors(accent).accentText else MaterialTheme.colorScheme.onSurface.copy(alpha = DISABLED_ALPHA),
                         )
                         if (locked) {
                             Text(

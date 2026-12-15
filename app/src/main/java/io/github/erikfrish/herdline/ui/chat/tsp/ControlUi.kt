@@ -1,5 +1,7 @@
 package io.github.erikfrish.herdline.ui.chat.tsp
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -147,8 +149,12 @@ fun OmpFileOver(control: OmpControl, files: HostFiles, cwd: String?, c: TspColor
 fun ContextMeterChip(context: OmpContext?, c: TspColors, cost: String?, onClick: () -> Unit) {
     val meter = remember(context) { contextMeter(context) }
     if (meter == null && cost == null) return
+    val spoken = if (meter != null) {
+        if (meter.total.isEmpty()) meter.label else stringResource(R.string.chat_context_meter, meter.label, meter.total)
+    } else cost.orEmpty()
     Box(
-        Modifier.padding(start = 8.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick)
+        Modifier.padding(start = 8.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .semantics { contentDescription = spoken }
             .testTag(if (meter != null) "tsp:meter" else "tsp:cost"),
         contentAlignment = Alignment.Center,
     ) {

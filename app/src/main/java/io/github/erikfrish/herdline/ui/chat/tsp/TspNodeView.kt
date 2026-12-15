@@ -1,5 +1,9 @@
 package io.github.erikfrish.herdline.ui.chat.tsp
 
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import io.github.erikfrish.herdline.core.tsp.tspFallbackText
 import io.github.erikfrish.herdline.ui.chat.DiffBlock
 import io.github.erikfrish.herdline.core.tsp.TspEvents
@@ -319,7 +323,8 @@ private fun TspKeyValues(n: TspNode, c: TspColors, modifier: Modifier) {
 private fun TspTable(n: TspNode, c: TspColors, live: TspLive, modifier: Modifier) {
     val cols = n.arr("cols")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
     val rows = n.arr("rows")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).border(1.dp, c.outline, RoundedCornerShape(6.dp))) {
+    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).border(1.dp, c.outline, RoundedCornerShape(6.dp)).horizontalScroll(rememberScrollState())) {
+    Column(Modifier.widthIn(min = 360.dp).width(IntrinsicSize.Max)) {
         Row(Modifier.fillMaxWidth().background(c.hover)) {
             for (col in cols) TspText(col.optString("head").ifEmpty { col.optString("id") }, c, Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 5.dp), TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold), c.muted)
         }
@@ -330,6 +335,7 @@ private fun TspTable(n: TspNode, c: TspColors, live: TspLive, modifier: Modifier
                 for (col in cols) TspText(parseTspText(cells?.opt(col.optString("id"))), c, Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 5.dp), TextStyle(fontSize = 13.sp), maxLines = 2)
             }
         }
+    }
     }
 }
 
@@ -407,7 +413,7 @@ private fun TspInput(n: TspNode, c: TspColors, live: TspLive, modifier: Modifier
             }
             value = next
         },
-        modifier = modifier.fillMaxWidth().focusRequester(focus),
+        modifier = modifier.fillMaxWidth().focusRequester(focus).semantics { n.str("placeholder")?.let { contentDescription = it } },
         readOnly = n.bool("readonly"),
         singleLine = n.kind == "input",
         placeholder = n.str("placeholder")?.let { { Text(it) } },

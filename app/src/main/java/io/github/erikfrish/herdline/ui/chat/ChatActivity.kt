@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -148,7 +146,7 @@ private fun TodoLine(phases: List<TranscriptTodoPhase>, summary: TodoSummary, co
         ActivityHeader(todoLine(summary), open, colors, "chat:activity:todo") { open = !open }
         if (open) {
             Column(
-                Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()).padding(bottom = 8.dp),
+                Modifier.fillMaxWidth().heightIn(max = 240.dp).padding(bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 phases.forEach { phase ->
@@ -184,7 +182,7 @@ private fun SubagentsLine(subagents: List<Subagent>, colors: ChatColors) {
             }) else null,
         ) { open = !open }
         if (open) {
-            Column(Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 280.dp).padding(bottom = 8.dp)) {
                 // Completed children are counted above; their detail opens in the task call that spawned them.
                 SubagentSection(subagents.filter { it.status != SubagentStatus.Completed }, colors, expanded, "activity")
             }
@@ -209,7 +207,7 @@ internal fun IngressJobsLine(jobs: List<IngressJob>, colors: ChatColors) {
             )
         }
         Column(
-            Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxWidth().heightIn(max = 240.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             jobs.forEach { job ->
@@ -236,7 +234,8 @@ internal fun IngressJobsLine(jobs: List<IngressJob>, colors: ChatColors) {
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f).shimmer(running, colors.working),
                         )
-                        Text(subagentDuration(elapsed), style = ChatType.meta.copy(color = colors.muted), maxLines = 1)
+                        if (failed) StatusLabel(stringResource(R.string.chat_tool_failed), colors.err, compact = true)
+                        Text(subagentDuration(elapsed), style = ChatType.meta.copy(color = colors.muted, fontFeatureSettings = "tnum"), maxLines = 1)
                     }
                     val detail = job.caption?.takeIf { it.isNotBlank() }
                         ?: job.label.takeIf { it.isNotBlank() && it != title }

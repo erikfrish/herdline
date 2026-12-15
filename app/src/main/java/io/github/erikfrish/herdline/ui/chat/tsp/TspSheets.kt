@@ -1,5 +1,12 @@
 package io.github.erikfrish.herdline.ui.chat.tsp
 
+import io.github.erikfrish.herdline.R
+import androidx.compose.ui.res.stringResource
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import io.github.erikfrish.herdline.ui.components.AppSheet
 import io.github.erikfrish.herdline.ui.components.PickerPill
 import io.github.erikfrish.herdline.ui.glass.GlassSnackbarHost
@@ -224,7 +231,7 @@ private fun ScopeSelector(picker: TspPicker, c: TspColors, onScope: (String) -> 
 private fun PickerSearch(picker: TspPicker, initial: String, c: TspColors, onQuery: (String, String) -> Unit, modifier: Modifier) {
     var typed by remember(picker.id) { mutableStateOf(initial) }
     var sent by remember(picker.id) { mutableStateOf(initial) }
-    Box(modifier.heightIn(min = 36.dp), contentAlignment = Alignment.CenterStart) {
+    Box(modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
         if (typed.isEmpty()) Text(picker.placeholder.orEmpty(), color = c.dim, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         BasicTextField(
             value = typed,
@@ -239,7 +246,7 @@ private fun PickerSearch(picker: TspPicker, initial: String, c: TspColors, onQue
             singleLine = true,
             textStyle = TextStyle(color = c.text, fontSize = 15.sp),
             cursorBrush = SolidColor(c.accent),
-            modifier = Modifier.fillMaxWidth().testTag("tsp:search"),
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = picker.placeholder.orEmpty() }.testTag("tsp:search"),
         )
     }
 }
@@ -305,11 +312,18 @@ fun TspOverlayDialog(node: TspNode, c: TspColors, live: TspLive) {
     }
     Dialog(onDismissRequest = { dismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
-            Modifier.fillMaxWidth(0.94f).heightIn(max = 640.dp).testTag("tsp:overlay"),
+            Modifier.safeDrawingPadding().imePadding().fillMaxWidth(0.94f).heightIn(max = 640.dp).testTag("tsp:overlay"),
             shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             Column(Modifier.padding(horizontal = 20.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (node.has("head")) TspText(node.text("head"), c, style = TextStyle(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold), maxLines = 2)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                    if (node.has("head")) TspText(node.text("head"), c, Modifier.weight(1f), style = TextStyle(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold), maxLines = 2)
+                    else Spacer(Modifier.weight(1f))
+                    // The overlay always has a way out, even when omp drew no close button of its own.
+                    if (tspDismissAction(node) == null) IconButton({ dismiss() }, Modifier.testTag("tsp:overlay:close")) {
+                        Icon(Icons.Default.Close, stringResource(R.string.close))
+                    }
+                }
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     for (ch in node.shown) TspNodeView(ch, c, live)
                 }

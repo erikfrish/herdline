@@ -676,6 +676,7 @@ private fun FormEditor(
                 }
             }),
             style = ChatType.meta.copy(color = colors.err),
+            modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
         )
     }
     if ((submittable || onCancel != null) && !closed) {
@@ -993,6 +994,7 @@ private fun Notice(text: String, colors: ChatColors, warn: Boolean, modifier: Mo
         text,
         style = ChatType.aside.copy(color = colors.text),
         modifier = modifier
+            .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.small)
             .background(if (warn) colors.warnBg else colors.errBg)

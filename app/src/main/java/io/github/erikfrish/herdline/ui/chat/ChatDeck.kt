@@ -467,6 +467,7 @@ private fun sideLabel(card: DeckCard, verdict: Verdict): String = when (verdict)
 @Composable
 private fun DeckDots(verdicts: List<Verdict>, cards: Int, colors: ChatColors) {
     val spoken = stringResource(R.string.deck_progress, verdicts.size, cards)
+    val motion = motionAllowed()
     FlowRow(
         Modifier.fillMaxWidth().padding(horizontal = 104.dp).clearAndSetSemantics { contentDescription = spoken }.testTag("deck:dots"),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
@@ -479,7 +480,7 @@ private fun DeckDots(verdicts: List<Verdict>, cards: Int, colors: ChatColors) {
                 Verdict.Skip -> colors.dim
                 null -> Color.Transparent
             }
-            val shown by animateColorAsState(fill, tween(150), label = "deckDot")
+            val shown by animateColorAsState(fill, io.github.erikfrish.herdline.ui.components.motionSpec(motion, tween(150)), label = "deckDot")
             Box(
                 Modifier
                     .size(8.dp)
