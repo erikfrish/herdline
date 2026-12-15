@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10270,
-    "versionName": "0.6.216",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.216/herdline-0.6.216.apk",
-    "sha256": "db1edf022d26a0d21fb6aaa4120d8bee4a63d3cba9b914e9ef58d8c974ea7af9",
-    "size": 31944890,
+    "versionCode": 10271,
+    "versionName": "0.6.217",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.217/herdline-0.6.217.apk",
+    "sha256": "a20877676e22855c754abdeb72d31bd395ec52fb4ae21831d1243edb1f5b8a6e",
+    "size": 31962766,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked; unit tests + ChatActivitySectionTest + ComposerBaselineTest passed; no live-host QA"
+      "reason": "Emulator-checked against a sandboxed herdr-core and a mock agent; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- Steer and queued messages now go straight into the queue strip under the chat instead of flashing as a chat bubble first.\n- Outgoing messages show animated sending dots immediately until confirmed by the host.",
-      "zh": "- Steer 和排队消息现在直接进入聊天底部的队列条，不再先以聊天气泡闪现。\n- 发送中的消息立即显示三点加载动画，直到主机确认。"
+      "en": "- Theme picker: 3-column grid with Aa + 6-dot palette preview cards (like Tern) and 6 new dark themes: Tokyo Night, Dracula, One Dark, Kanagawa, Monokai, and Amethyst.\n- Context and cost sheet: redesigned into structured cards with a color-coded context progress bar, provider/model card, and tabular token/cost metrics.\n- Chat input & motion: OMP ghost prediction now renders inline inside the empty field, with a contextual Esc/Tab/arrows key strip on native TSP chats and smooth queue/list animations.",
+      "zh": "- 主题选择器：改为 3 列网格与 Aa + 6 色点预览卡片，新增 6 套深色主题：Tokyo Night、Dracula、One Dark、Kanagawa、Monokai、Amethyst。\n- 上下文与费用面板：重构为分组卡片，带进度条、提供商/模型行以及等宽数字的 Token/费用统计。\n- 聊天输入与动效：OMP 预测文本直接内联显示在空输入框内，原生 TSP 聊天新增上下文 Esc/Tab/方向键条，并优化队列与列表动画。"
     }
   }
 }
