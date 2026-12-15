@@ -159,7 +159,7 @@ private fun roleBase(role: CodeRole, dark: Boolean, colors: ChatColors): Color =
 }
 
 /** The fence labels the scanner knows; anything else is left plain, deliberately. */
-private fun syntaxKind(language: String): SyntaxKind? = when (language.trim().lowercase().substringBefore(' ').substringBefore(',')) {
+internal fun syntaxKind(language: String): SyntaxKind? = when (language.trim().lowercase().substringBefore(' ').substringBefore(',')) {
     "sh", "bash", "zsh", "shell", "ksh", "console" -> SyntaxKind.SHELL
     "json", "jsonc" -> SyntaxKind.JSON
     "py", "python", "python3" -> SyntaxKind.PYTHON

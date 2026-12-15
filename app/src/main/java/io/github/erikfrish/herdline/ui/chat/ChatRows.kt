@@ -1000,14 +1000,15 @@ private fun ToolRow(item: ChatItem.Tool, colors: ChatColors, expanded: MutableMa
                 if (result != null && result.answers.isNotEmpty()) {
                     ChatFormAnswers(result.answers, result.timedOut, colors)
                 } else if (live != null) {
-                    ToolOutput(live, colors, follow = true)
+                    ToolOutput(live, colors, follow = true, language = toolOutputLanguage(item.name, item.call?.args, live))
                 } else if (result != null && result.text.isNotBlank()) {
                     val all = expanded["more:" + item.key] == true
                     val (tail, earlier) = remember(result.text) { outputTail(result.text, TOOL_TAIL_LINES) }
                     val shown = if (all) result.text.trimEnd('\n') else tail
                     val todos = remember(shown) { if (item.name == "todo") parseTodoText(shown) else emptyList() }
                     if (todos.isNotEmpty()) TodoCard(todos, colors)
-                    else if (remember(shown) { isUnifiedDiff(shown) }) DiffBlock(shown, colors) else ToolOutput(shown, colors)
+                    else if (remember(shown) { isUnifiedDiff(shown) }) DiffBlock(shown, colors)
+                    else ToolOutput(shown, colors, language = toolOutputLanguage(item.name, item.call?.args, shown))
                     if (!all && earlier > 0) {
                         val total = earlier + TOOL_TAIL_LINES
                         Disclosure(pluralStringResource(R.plurals.chat_show_all_lines, total, total), colors) { expanded["more:" + item.key] = true }
@@ -1022,9 +1023,10 @@ private fun ToolRow(item: ChatItem.Tool, colors: ChatColors, expanded: MutableMa
                     item.call?.takeIf { it.args.isNotBlank() }?.let { call ->
                         val args = expanded["args:" + item.key] == true
                         Disclosure(stringResource(R.string.chat_tool_arguments), colors, open = args) { expanded["args:" + item.key] = !args }
-                        if (args) CodeBlock(call.args, colors)
+                        if (args) CodeBlock(call.args, colors, language = if (call.args.trimStart().startsWith("{")) "json" else "")
                     }
                 }
+
                 if (item.call?.truncated == true || result?.truncated == true) {
                     Text(stringResource(R.string.chat_truncated), style = ChatType.meta.copy(color = colors.dim))
                 }
@@ -1043,11 +1045,32 @@ private val ToolOutputPadV = 8.dp
  * line opens the nearest one ([nearLink]). Only a tap counts: a long press
  * or a drag opens nothing.
  */
+private val PATH_EXT_RE = Regex(""""(?:path|file|file_path)"\s*:\s*"[^"]+\.([A-Za-z0-9]+)(?::[^"]*)?"""")
+
+/** Infers a syntax language for a tool's output from its name, file path extension in args, or JSON shape. */
+internal fun toolOutputLanguage(toolName: String, args: String?, text: String): String {
+    val trimmed = text.trimStart()
+    if (trimmed.startsWith("{") || trimmed.startsWith("[")) return "json"
+    if (args != null) {
+        val ext = PATH_EXT_RE.find(args)?.groupValues?.getOrNull(1)?.lowercase()
+        if (ext != null && syntaxKind(ext) != null) return ext
+    }
+    val lower = toolName.lowercase()
+    return when {
+        "bash" in lower || "shell" in lower || "terminal" in lower || "cmd" in lower -> "sh"
+        "sql" in lower || "pg_" in lower || "clickhouse" in lower -> "sql"
+        "eval" in lower -> if (args?.contains("\"py\"") == true) "py" else if (args?.contains("\"js\"") == true) "js" else ""
+        else -> ""
+    }
+}
+
 @Composable
-private fun ToolOutput(text: String, colors: ChatColors, follow: Boolean = false) {
+private fun ToolOutput(text: String, colors: ChatColors, follow: Boolean = false, language: String = "") {
     val links = remember(text) { outputLinks(text) }
+    val syntax = rememberCodeStyle(colors)
     val linkStyle = TextLinkStyles(SpanStyle(color = colors.accentText, textDecoration = TextDecoration.Underline))
-    val shown = remember(text, links, linkStyle) {
+    val shown = remember(text, links, linkStyle, language, syntax) {
+        val tokens = if (language.isNotEmpty()) codeTokens(text, language) else emptyList()
         buildAnnotatedString {
             var at = 0
             for (link in links) {
@@ -1056,6 +1079,11 @@ private fun ToolOutput(text: String, colors: ChatColors, follow: Boolean = false
                 at = link.last + 1
             }
             append(text, at, text.length)
+            for (token in tokens) {
+                if (token.start < 0 || token.end > text.length || token.end <= token.start) continue
+                if (links.any { token.start <= it.last && token.end > it.first }) continue
+                addStyle(syntax.roles.getValue(token.role), token.start, token.end)
+            }
         }
     }
     val uri = LocalUriHandler.current
