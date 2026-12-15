@@ -230,4 +230,23 @@
     <string name="restart_reason_agent_exited">The agent exited after the restart. Check the terminal.</string>
     <string name="restart_reason_failed">Couldn\'t restart the session.</string>
     <string name="composer_hint_steer">Steer the current run…</string>
+    <string name="live_mic">Start live voice</string>
+    <string name="live_connecting">Connecting…</string>
+    <string name="live_listening">Listening</string>
+    <string name="live_working">Working</string>
+    <string name="live_muted">Muted</string>
+    <string name="live_failed">Live voice failed</string>
+    <string name="live_mute">Mute microphone</string>
+    <string name="live_unmute">Unmute microphone</string>
+    <string name="live_use_speaker">Use speaker</string>
+    <string name="live_use_earpiece">Use earpiece</string>
+    <string name="live_end">End live voice</string>
+    <string name="live_retry">Retry</string>
+    <string name="live_you">You: %1$s</string>
+    <string name="live_omp">OMP: %1$s</string>
+    <string name="live_permission_denied">Microphone permission is needed for live voice.</string>
+    <string name="live_channel">Live voice</string>
+    <string name="live_notification_title">Live voice active</string>
+    <string name="live_notification_text">Tap to return to Herdline</string>
+    <string name="live_notification_stop">Stop</string>
 </resources>

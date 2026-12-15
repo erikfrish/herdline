@@ -3,6 +3,9 @@ package io.github.erikfrish.herdline.ui.session
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import android.os.SystemClock
+import io.github.erikfrish.herdline.core.live.LiveUi
+import io.github.erikfrish.herdline.core.live.LiveVoiceController
+import io.github.erikfrish.herdline.core.live.parseLiveCommand
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -829,7 +832,38 @@ internal fun Editor(
     } else {
         stringResource(R.string.chat_send_route, draftTitle).takeIf { reading }
     }
-    val slotTap: () -> Unit = if (face == SlotFace.Steer) controller::steerTap else controller::send
+    // Phone Live voice: only on an OMP whose extension offers it; /live then starts it here, not on the host's mic.
+    val liveSupported = reading && control != null && controlOn && control.liveSupported.collectAsState().value == true
+    val live = remember(control) { control?.let { LiveVoiceController(context.applicationContext, it) } }
+    val liveUi = live?.ui?.collectAsState()?.value ?: LiveUi()
+    val liveLevel = live?.level?.collectAsState()?.value ?: 0f
+    DisposableEffect(live) { onDispose { live?.stop() } }
+    var liveVoice by remember { mutableStateOf<String?>(null) }
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            keyboard?.hide()
+            live?.start(liveVoice)
+        } else live?.deny(context.getString(R.string.live_permission_denied))
+    }
+    fun startLive(voice: String?) {
+        liveVoice = voice
+        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            keyboard?.hide()
+            live?.start(voice)
+        } else {
+            askMic.launch(android.Manifest.permission.RECORD_AUDIO)
+        }
+    }
+    val sendTap: () -> Unit = if (face == SlotFace.Steer) controller::steerTap else controller::send
+    val slotTap: () -> Unit = {
+        val command = if (liveSupported) parseLiveCommand(value.text) else null
+        if (command != null) {
+            controller.edit(TextFieldValue(""))
+            startLive(command.voice)
+        } else {
+            sendTap()
+        }
+    }
 
     // U6-WRONG-TAB: the panel speaks of the draft's pane (its probe, queue and
     // withdraw); while the draft is for a pane other than the one read, it
@@ -950,7 +984,18 @@ internal fun Editor(
             },
         )
     }
-    ComposerBand(
+    if (liveUi.showsBar && live != null) {
+        LiveVoiceBar(
+            ui = liveUi,
+            level = liveLevel,
+            accent = accent,
+            onMute = live::toggleMute,
+            onSpeaker = live::toggleSpeaker,
+            onEnd = { live.stop() },
+            onRetry = { live.dismiss(); startLive(liveVoice) },
+        )
+    } else ComposerBand(
+        onStartLive = if (liveSupported) ({ startLive(null) }) else null,
         value = value,
         onValueChange = controller::edit,
         accent = accent,

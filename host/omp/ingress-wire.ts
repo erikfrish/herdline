@@ -39,7 +39,11 @@ export type ControlOp =
 	// Closes one of them as Esc does.
 	| "ask_cancel"
 	// A slash command of the list, run by OMP's own dispatcher (ingress-control.ts).
-	| "run_command";
+	| "run_command"
+	// Native Live voice: the phone carries the audio, OMP the Codex signaling (ingress-control.ts).
+	| "live_start"
+	| "live_stop"
+	| "live_state";
 export const CONTROL_OPS = constants.wire_ops.control as readonly ControlOp[];
 /** Sending through `pi.sendUserMessage` alone, for an OMP without the queue and dialog hooks. */
 export type Cap = ControlOp | "send_basic" | "steer_basic";
@@ -213,6 +217,7 @@ export function controlCaps(pi: ExtensionAPI, ctx: ExtensionContext): Cap[] {
 	if (models && typeof pi.setModel === "function") caps.push("set_model");
 	if (typeof pi.setThinkingLevel === "function" && typeof pi.getThinkingLevel === "function") caps.push("set_thinking");
 	if (typeof ctx.getContextUsage === "function") caps.push("context");
+	if (typeof (ctx as { startLive?: unknown }).startLive === "function") caps.push("live_start", "live_stop", "live_state");
 	return caps;
 }
 

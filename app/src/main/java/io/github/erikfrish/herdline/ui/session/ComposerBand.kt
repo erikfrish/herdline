@@ -39,6 +39,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -226,6 +227,8 @@ internal fun ComposerBand(
     cardOpen: Boolean = false,
     /** omp's next-message prediction: the empty field shows it as its muted placeholder. */
     ghost: String? = null,
+    /** Starts phone Live voice; null where Live is unavailable, so Send is exactly as before. */
+    onStartLive: (() -> Unit)? = null,
 ) {
     val requester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -280,6 +283,9 @@ internal fun ComposerBand(
         }
     }
     val sendPress = remember { MutableInteractionSource() }
+    var micArmed by remember { mutableStateOf(false) }
+    // Typing, or the slot becoming Stop, puts Send back.
+    LaunchedEffect(hasText) { if (hasText) micArmed = false }
     val sendSlot: @Composable () -> Unit = {
         AnimatedContent(
             targetState = primaryAction(face, canStop = onStop != null || stopping || stopHeld, hasText = hasText && !stopHeld),
@@ -297,21 +303,54 @@ internal fun ComposerBand(
                 }
                 // Nothing to deliver and nothing to stop: no dead button, the slot keeps its width.
                 PrimaryAction.None -> Box(Modifier.size(48.dp))
-                else -> Box(
-                    Modifier
-                        .heightIn(min = 48.dp)
-                        .widthIn(min = 48.dp)
-                        // The accessibility node must say what the visuals say: a
-                        // greyed Send is disabled even though the tap target stays
-                        // clickable so the precheck notice explains the refusal
-                        // (lab.3 D5).
-                        .semantics { if (!sendEnabled) disabled() }
-                        // No tick on the tap: the answer plays Sent or Failed once it comes (ComposerInputs.cue).
-                        .clickable(enabled = sendEnabled, onClickLabel = sendHint, role = Role.Button, interactionSource = sendPress, indication = LocalIndication.current) { onSend() }
-                        .testTag("composer:send"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    SendFace(sendEnabled, accent, face, sends, sendPress)
+                else -> {
+                    val toggles = micToggles(onStartLive != null, hasText, action)
+                    if (micShown(micArmed, onStartLive != null, hasText, action)) {
+                        Box(
+                            Modifier
+                                .heightIn(min = 48.dp)
+                                .widthIn(min = 48.dp)
+                                .combinedClickable(
+                                    onClickLabel = stringResource(R.string.live_mic),
+                                    role = Role.Button,
+                                    interactionSource = sendPress,
+                                    indication = LocalIndication.current,
+                                    onLongClick = { haptics.hold(); micArmed = false },
+                                ) {
+                                    micArmed = false
+                                    onStartLive?.invoke()
+                                }
+                                .testTag("composer:mic"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(Modifier.pressScale(sendPress, Press.Button).size(40.dp).background(accent, CircleShape), contentAlignment = Alignment.Center) {
+                                Icon(MicGlyph, stringResource(R.string.live_mic), tint = io.github.erikfrish.herdline.ui.theme.onColor(accent), modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    } else Box(
+                        Modifier
+                            .heightIn(min = 48.dp)
+                            .widthIn(min = 48.dp)
+                            // The accessibility node must say what the visuals say: a
+                            // greyed Send is disabled even though the tap target stays
+                            // clickable so the precheck notice explains the refusal
+                            // (lab.3 D5).
+                            .semantics { if (!sendEnabled) disabled() }
+                            // No tick on the tap: the answer plays Sent or Failed once it comes (ComposerInputs.cue).
+                            // An empty Send stays hit-testable when Live is offered: its long press arms the Mic.
+                            .combinedClickable(
+                                enabled = sendEnabled || toggles,
+                                onClickLabel = sendHint,
+                                role = Role.Button,
+                                interactionSource = sendPress,
+                                indication = LocalIndication.current,
+                                onLongClick = if (toggles) ({ haptics.hold(); micArmed = true }) else null,
+                            ) { if (sendEnabled) onSend() }
+                            .testTag("composer:send"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        SendFace(sendEnabled, accent, face, sends, sendPress)
+                    }
                 }
             }
         }

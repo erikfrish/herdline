@@ -8,6 +8,28 @@ import constants from "./herdline-constants.json" with { type: "json" };
 import type { DialogBook } from "./ingress-intercept";
 import { COMMANDS_MAX, CONTROL_OPS, type ControlOp, type Line, MODELS_MAX, type Published, nativeAnswer, parseAnswers } from "./ingress-wire";
 
+const VOICE = /^[A-Za-z0-9_-]{1,64}$/;
+const SDP_MAX = 65536;
+
+type LiveSession = { sdpAnswer: string; voice: string; stop(): Promise<void> | void };
+type LiveStartOptions = {
+	sdpOffer: string;
+	voice?: string;
+	onPhase(phase: string): void;
+	onTranscript(transcript: { role: string; text: string; turn: number; final: boolean }): void;
+	onEnd(error?: Error): void;
+};
+type LiveCtx = { startLive(options: LiveStartOptions): Promise<LiveSession> };
+type LiveState = {
+	active: boolean;
+	phase: string | null;
+	voice: string | null;
+	transcript: { role: string; text: string; turn: number; final: boolean } | null;
+	error: string | null;
+};
+const IDLE: LiveState = { active: false, phase: null, voice: null, transcript: null, error: null };
+const detail = (error: unknown) => String(error instanceof Error ? error.message : error).slice(0, 300);
+
 const COMMAND_SOURCES = ["builtin", "skill", "prompt", "extension"];
 
 export class Control {
@@ -15,6 +37,9 @@ export class Control {
 	readonly #book: DialogBook;
 	readonly #same: (published: Published, given: unknown) => boolean;
 	readonly #runner: Commands;
+	#session: LiveSession | undefined;
+	#token: object | undefined;
+	#live: LiveState = IDLE;
 
 	constructor(pi: ExtensionAPI, book: DialogBook, same: (published: Published, given: unknown) => boolean, commands: Commands) {
 		this.#pi = pi;
@@ -39,6 +64,15 @@ export class Control {
 		if (!caps.includes(op as ControlOp)) return refuse("unsupported");
 		const dialogs = this.#book.dialogs;
 		try {
+			switch (op) {
+				case "live_start":
+					return await this.#liveStart(id, ctx, line);
+				case "live_stop":
+					await this.stopLive();
+					return { id, ok: true };
+				case "live_state":
+					return { id, ok: true, live: this.#live };
+			}
 			switch (op as ControlOp) {
 				case "commands":
 					return { id, ok: true, commands: this.#commands() };
@@ -107,6 +141,59 @@ export class Control {
 			this.#pi.logger.warn("herdline-ingress: control request failed", { op, error: String(error) });
 			return refuse("error");
 		}
+	}
+
+	async #liveStart(id: string, ctx: ExtensionContext, line: Line): Promise<object> {
+		const refuse = (reason: string, why?: string) => ({ id, ok: false, reason, ...(why ? { detail: why } : {}) });
+		const { sdpOffer, voice } = line as { sdpOffer?: unknown; voice?: unknown };
+		if (typeof sdpOffer !== "string" || sdpOffer === "" || sdpOffer.length > SDP_MAX) return refuse("bad_request");
+		if (voice !== undefined && (typeof voice !== "string" || !VOICE.test(voice))) return refuse("bad_request");
+		if (this.#token) return refuse("already_active");
+		// Claimed before the slow signaling call, so a second start meanwhile is refused too.
+		const token = {};
+		this.#token = token;
+		this.#live = { active: true, phase: "connecting", voice: voice ?? null, transcript: null, error: null };
+		const update = (patch: Partial<LiveState>) => {
+			if (this.#token === token) this.#live = { ...this.#live, ...patch };
+		};
+		let session: LiveSession;
+		try {
+			session = await (ctx as unknown as LiveCtx).startLive({
+				sdpOffer,
+				voice,
+				onPhase: phase => update({ phase }),
+				onTranscript: transcript => update({ transcript }),
+				onEnd: error => {
+					if (this.#token !== token) return;
+					this.#token = undefined;
+					this.#session = undefined;
+					this.#live = { ...this.#live, active: false, error: error ? detail(error) : null };
+				},
+			});
+		} catch (error) {
+			if (this.#token === token) {
+				this.#token = undefined;
+				this.#live = { ...IDLE, error: detail(error) };
+			}
+			return refuse("live_failed", detail(error));
+		}
+		if (this.#token !== token) {
+			// Ended or stopped while signaling.
+			await Promise.resolve(session.stop()).catch(() => {});
+			return refuse("live_failed", this.#live.error ?? "ended during start");
+		}
+		this.#session = session;
+		this.#live = { ...this.#live, voice: session.voice };
+		return { id, ok: true, sdpAnswer: session.sdpAnswer, voice: session.voice };
+	}
+
+	/** Ends the live session if there is one; idempotent, never throws. */
+	async stopLive(): Promise<void> {
+		const session = this.#session;
+		this.#session = undefined;
+		this.#token = undefined;
+		if (this.#live.active) this.#live = { ...this.#live, active: false };
+		if (session) await Promise.resolve(session.stop()).catch(() => {});
 	}
 
 	#commands(): object[] {

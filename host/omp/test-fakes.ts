@@ -19,7 +19,7 @@ type QueueEntry = { text: string; requestId?: string };
 type Sent = { content: unknown; options: { deliverAs?: string; requestId?: string } };
 
 /** An OMP session as the extension sees it through the public API, recording what it is asked. */
-export function fakeOmp(options: { hooks?: boolean; control?: boolean; ask?: boolean; entries?: Entry[] } = {}) {
+export function fakeOmp(options: { hooks?: boolean; control?: boolean; ask?: boolean; live?: boolean; entries?: Entry[] } = {}) {
 	const handlers = new Map<string, ((event: unknown, ctx: unknown) => unknown)[]>();
 	const bus = new Map<string, Set<(data: unknown) => void>>();
 	const events = {
@@ -136,6 +136,22 @@ export function fakeOmp(options: { hooks?: boolean; control?: boolean; ask?: boo
 			omp.idle = true;
 		},
 	};
+	// Opt-in: only an OMP with Live voice has `startLive`.
+	const live = { calls: [] as { sdpOffer: string; voice?: string; onPhase(p: string): void; onTranscript(t: unknown): void; onEnd(e?: Error): void }[], stops: 0, fail: undefined as string | undefined, stopFails: false };
+	if (options.live) {
+		ctx.startLive = async (o: (typeof live.calls)[number]) => {
+			if (live.fail) throw new Error(live.fail);
+			live.calls.push(o);
+			return {
+				sdpAnswer: "v=0 answer",
+				voice: o.voice ?? "marin",
+				stop: async () => {
+					live.stops++;
+					if (live.stopFails) throw new Error("boom");
+				},
+			};
+		};
+	}
 	// OMP's UI: the handler context sees it through a proxy of the one object the tools use.
 	ctx.hasUI = true;
 	ctx.mode = "tui";
@@ -180,6 +196,7 @@ export function fakeOmp(options: { hooks?: boolean; control?: boolean; ask?: boo
 	});
 	return {
 		omp,
+		live,
 		control,
 		native,
 		ui,
@@ -196,7 +213,7 @@ export function fakeOmp(options: { hooks?: boolean; control?: boolean; ask?: boo
 
 export const cleanup: (() => Promise<void>)[] = [];
 
-export async function setup(options: { hooks?: boolean; control?: boolean; ask?: boolean; entries?: Entry[] } = {}) {
+export async function setup(options: { hooks?: boolean; control?: boolean; ask?: boolean; live?: boolean; entries?: Entry[] } = {}) {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), "hi-"));
 	const runtimeDir = path.join(root, "run");
 	const stagingRoot = path.join(root, "staging");

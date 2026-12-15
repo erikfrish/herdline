@@ -25,6 +25,9 @@ const NAME_MAX: usize = 256;
 /// Longest command name and its argument line, as the extension takes them.
 const COMMAND_NAME_MAX: usize = 64;
 const COMMAND_ARGS_MAX: usize = 8192;
+const SDP_MAX: usize = 65536;
+const VOICE_MAX: usize = 64;
+const DETAIL_MAX: usize = 300;
 /// Most questions one ask carries.
 const MAX_ANSWERS: usize = 64;
 
@@ -46,6 +49,10 @@ pub enum ControlOp {
     Caps,
     /// A slash command of OMP's list, run by OMP's own dispatcher.
     RunCommand,
+    /// Native Live voice: the phone's WebRTC offer, the host's signaling.
+    LiveStart,
+    LiveStop,
+    LiveState,
 }
 
 impl ControlOp {
@@ -64,13 +71,22 @@ impl ControlOp {
             Self::Cancel => "ask_cancel",
             Self::Caps => "caps",
             Self::RunCommand => "run_command",
+            Self::LiveStart => "live_start",
+            Self::LiveStop => "live_stop",
+            Self::LiveState => "live_state",
         }
     }
 
     fn changes(self) -> bool {
         matches!(
             self,
-            Self::SetModel | Self::SetThinking | Self::Answer | Self::Cancel | Self::RunCommand
+            Self::SetModel
+                | Self::SetThinking
+                | Self::Answer
+                | Self::Cancel
+                | Self::RunCommand
+                | Self::LiveStart
+                | Self::LiveStop
         )
     }
 }
@@ -106,6 +122,12 @@ pub struct Control {
     /// `run_command`: its arguments, one plain line.
     #[serde(default)]
     pub args: Option<String>,
+    /// `live_start`: the phone's SDP offer.
+    #[serde(default, rename = "sdpOffer")]
+    pub sdp_offer: Option<String>,
+    /// `live_start`: the voice token.
+    #[serde(default)]
+    pub voice: Option<String>,
 }
 
 pub(crate) fn failed(reason: &str) -> String {
@@ -178,7 +200,22 @@ pub(super) fn line(request: &Control, endpoint: &Endpoint) -> Option<String> {
                 line.insert("args".into(), json!(args));
             }
         }
+        ControlOp::LiveStart => {
+            let offer = request
+                .sdp_offer
+                .as_deref()
+                .filter(|offer| !offer.is_empty() && offer.len() <= SDP_MAX)?;
+            line.insert("sdpOffer".into(), json!(offer));
+            if let Some(voice) = &request.voice {
+                if !token(voice, 1) || voice.len() > VOICE_MAX {
+                    return None;
+                }
+                line.insert("voice".into(), json!(voice));
+            }
+        }
         ControlOp::Commands
+        | ControlOp::LiveStop
+        | ControlOp::LiveState
         | ControlOp::Models
         | ControlOp::Context
         | ControlOp::Dialogs
@@ -209,6 +246,12 @@ fn shape(op: ControlOp) -> (Required, &'static [&'static str]) {
         ControlOp::SetModel => (&[], &[]),
         ControlOp::SetThinking => (&[], &["thinking"]),
         ControlOp::RunCommand => (&[], &[]),
+        ControlOp::LiveStart => (
+            &[("sdpAnswer", Value::is_string), ("voice", Value::is_string)],
+            &[],
+        ),
+        ControlOp::LiveStop => (&[], &[]),
+        ControlOp::LiveState => (&[("live", Value::is_object)], &[]),
     }
 }
 
@@ -216,7 +259,16 @@ fn shape(op: ControlOp) -> (Required, &'static [&'static str]) {
 pub(super) fn answer_reply(op: ControlOp, answer: &Value) -> String {
     if answer["ok"] != true {
         let reason = answer["reason"].as_str().filter(|reason| token(reason, 1));
-        return failed(reason.unwrap_or("refused"));
+        let reason = reason.unwrap_or("refused");
+        return match answer["detail"].as_str() {
+            Some(detail) => json!({
+                "ok": false,
+                "reason": reason,
+                "detail": detail.chars().take(DETAIL_MAX).collect::<String>(),
+            })
+            .to_string(),
+            None => failed(reason),
+        };
     }
     let (required, optional) = shape(op);
     let mut reply = Map::new();
@@ -278,7 +330,12 @@ pub fn control(
     } else {
         "no_answer"
     };
-    let exchange = match exchange(exec, &endpoint, &line, &request.id, None, Wait::Long) {
+    let wait = if request.op == ControlOp::LiveState {
+        Wait::Short
+    } else {
+        Wait::Long
+    };
+    let exchange = match exchange(exec, &endpoint, &line, &request.id, None, wait) {
         Ok(exchange) => exchange,
         Err(error) => {
             tracing::warn!(%error, op = request.op.name(), "ingress control not answered");

@@ -59,6 +59,9 @@ pub const WIRE_OPS_CONTROL: &[&str] = &[
     "ask_answer",
     "ask_cancel",
     "run_command",
+    "live_start",
+    "live_stop",
+    "live_state",
 ];
 pub const WIRE_OPS_FULL: &[&str] = &["status", "withdraw", "dialogs", "dialog_submit", "abort"];
 pub const WIRE_OPS_BASIC: &[&str] = &["send_basic", "status"];
@@ -85,6 +88,9 @@ pub const APP_OPS_CONTROL: &[&str] = &[
     "cancel",
     "caps",
     "run_command",
+    "live_start",
+    "live_stop",
+    "live_state",
 ];
 pub const OMP_BUILTINS: &[&str] = &[
     "exit",

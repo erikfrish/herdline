@@ -42,10 +42,16 @@ data class OmpModels(val current: OmpModel?, val thinking: String?, val levels: 
 
 data class OmpContext(val tokens: Long?, val contextWindow: Long?, val percent: Double?)
 
+data class OmpLiveTranscript(val role: String, val text: String, val turn: Int, val final: Boolean)
+
+data class OmpLiveState(val active: Boolean, val phase: String?, val voice: String?, val transcript: OmpLiveTranscript?, val error: String?)
+
+data class OmpLiveStart(val sdpAnswer: String, val voice: String)
+
 /** The control line's answers: `{ok:true,…}` or `{ok:false,reason}`. */
 sealed interface OmpReply<out T> {
     data class Ok<T>(val value: T) : OmpReply<T>
-    data class Refused(val reason: String) : OmpReply<Nothing>
+    data class Refused(val reason: String, val detail: String? = null) : OmpReply<Nothing>
 }
 
 object OmpControlJson {
@@ -53,7 +59,7 @@ object OmpControlJson {
 
     internal fun <T> reply(text: String?, read: (JSONObject) -> T): OmpReply<T> {
         val json = try { JSONObject(text ?: return OmpReply.Refused("no_answer")) } catch (e: org.json.JSONException) { return OmpReply.Refused("bad_answer") }
-        if (json.optBoolean("ok") != true) return OmpReply.Refused(json.stringOrNull("reason") ?: "refused")
+        if (json.optBoolean("ok") != true) return OmpReply.Refused(json.stringOrNull("reason") ?: "refused", json.stringOrNull("detail"))
         return try { OmpReply.Ok(read(json)) } catch (e: org.json.JSONException) { OmpReply.Refused("bad_answer") }
     }
 
@@ -99,6 +105,23 @@ object OmpControlJson {
 
     fun ok(text: String?): OmpReply<Unit> = reply(text) { }
 
+    fun liveStart(text: String?): OmpReply<OmpLiveStart> = reply(text) { j ->
+        OmpLiveStart(j.getString("sdpAnswer"), j.getString("voice"))
+    }
+
+    fun liveState(text: String?): OmpReply<OmpLiveState> = reply(text) { j ->
+        val l = j.getJSONObject("live")
+        OmpLiveState(
+            active = l.optBoolean("active"),
+            phase = l.stringOrNull("phase"),
+            voice = l.stringOrNull("voice"),
+            transcript = l.optJSONObject("transcript")?.let {
+                OmpLiveTranscript(it.getString("role"), it.getString("text"), it.optInt("turn"), it.optBoolean("final"))
+            },
+            error = l.stringOrNull("error"),
+        )
+    }
+
     /** The control caps the extension lists now. */
     fun caps(text: String?): OmpReply<Set<String>> = reply(text) { j ->
         j.getJSONArray("caps").let { a -> (0 until a.length()).mapNotNull { a.optString(it).takeIf(String::isNotEmpty) }.toSet() }
@@ -137,6 +160,29 @@ class OmpControl(
     /** Whether the extension can close an ask as Esc does (its `ask_cancel` cap). */
     val canCancelAsk: StateFlow<Boolean> = _askCancel
     private var capsRead = false
+    private val _liveSupported = MutableStateFlow<Boolean?>(null)
+
+    /** Whether this OMP can start Live voice (its `live_start` cap): null until caps are read. */
+    val liveSupported: StateFlow<Boolean?> = _liveSupported
+
+    /** Reads the caps once; a failed read leaves everything as it was. */
+    private suspend fun readCaps() {
+        if (capsRead) return
+        val caps = OmpControlJson.caps(send("caps", emptyMap()))
+        if (caps is OmpReply.Ok) {
+            capsRead = true
+            _askCancel.value = "ask_cancel" in caps.value
+            _liveSupported.value = "live_start" in caps.value
+        }
+    }
+
+    /** Starts Live voice with the phone's SDP offer. Not under [lock]: signaling is slow and must not block the other calls. */
+    suspend fun liveStart(sdpOffer: String, voice: String? = null): OmpReply<OmpLiveStart> =
+        OmpControlJson.liveStart(send("live_start", buildMap { put("sdpOffer", sdpOffer); if (voice != null) put("voice", voice) }))
+
+    suspend fun liveStop(): OmpReply<Unit> = OmpControlJson.ok(send("live_stop", emptyMap()))
+
+    suspend fun liveState(): OmpReply<OmpLiveState> = OmpControlJson.liveState(send("live_state", emptyMap()))
 
     override fun reset() {
         super.reset()
@@ -144,6 +190,7 @@ class OmpControl(
         _dialogs.value = emptyList()
         _asks.value = null
         _askCancel.value = false
+        _liveSupported.value = null
         capsRead = false
     }
 
@@ -159,13 +206,7 @@ class OmpControl(
                 is OmpReply.Ok -> {
                     _asks.value = true
                     _dialogs.value = r.value
-                    if (!capsRead) {
-                        val caps = OmpControlJson.caps(send("caps", emptyMap()))
-                        if (caps is OmpReply.Ok) {
-                            capsRead = true
-                            _askCancel.value = "ask_cancel" in caps.value
-                        }
-                    }
+                    readCaps()
                 }
                 is OmpReply.Refused -> if (r.reason == "unsupported") {
                     _asks.value = false
@@ -194,6 +235,7 @@ class OmpControl(
             take(OmpControlJson.models(send("models", emptyMap()))) { _models.value = it }
             if (_supported.value != true) return@withLock
             take(OmpControlJson.context(send("context", emptyMap()))) { _context.value = it }
+            readCaps()
             if (commands) take(OmpControlJson.commands(send("commands", emptyMap()))) { _commands.value = it }
         }
     }

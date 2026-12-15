@@ -206,6 +206,7 @@ export class Ingress {
 		this.#stopSubagents = [];
 		this.#subagents.clear();
 		this.#live.clear();
+		await this.#control.stopLive();
 		if (!published) return;
 		fs.rmSync(published.sidecar, { force: true });
 		await published.endpoint.close();

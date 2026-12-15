@@ -1887,3 +1887,59 @@ fn a_host_whose_stat_is_bsds_still_finds_and_reaches_its_endpoint() {
         .unwrap_or_else(|_| panic!("the test server ended"));
     assert!(matches!(answer, Exchange::Answer(_)), "{answer:?}");
 }
+
+#[test]
+fn a_live_start_line_carries_the_offer_and_a_valid_voice_or_nothing() {
+    let start = |extra: Value| control_line(&control_request("live_start", extra));
+    let line = start(json!({"sdpOffer": "v=0", "voice": "cedar"})).unwrap_or_default();
+    assert_eq!(
+        (&line["op"], &line["sdpOffer"], &line["voice"]),
+        (&json!("live_start"), &json!("v=0"), &json!("cedar"))
+    );
+    assert_eq!(
+        start(json!({"sdpOffer": "v=0"})).map(|l| l.get("voice").cloned()),
+        Some(None)
+    );
+    assert!(start(json!({"sdpOffer": "x".repeat(65536)})).is_some());
+    for bad in [
+        json!({}),
+        json!({"sdpOffer": ""}),
+        json!({"sdpOffer": "x".repeat(65537)}),
+        json!({"sdpOffer": "v=0", "voice": "a b"}),
+        json!({"sdpOffer": "v=0", "voice": "v".repeat(65)}),
+    ] {
+        assert_eq!(start(bad.clone()), None, "{bad}");
+    }
+}
+
+#[test]
+fn live_answers_keep_their_shape_and_a_refusal_its_bounded_detail() {
+    let reply = |op, answer: Value| -> Value {
+        serde_json::from_str(&control::answer_reply(op, &answer)).unwrap_or_default()
+    };
+    let live = json!({"active": true, "phase": "listening"});
+    assert_eq!(
+        reply(
+            ControlOp::LiveState,
+            json!({"ok": true, "live": live, "junk": 1})
+        ),
+        json!({"ok": true, "live": live})
+    );
+    assert_eq!(
+        reply(ControlOp::LiveState, json!({"ok": true})),
+        json!({"ok": false, "reason": "bad_answer"})
+    );
+    assert_eq!(
+        reply(
+            ControlOp::LiveStart,
+            json!({"ok": true, "sdpAnswer": "a", "voice": "v"})
+        ),
+        json!({"ok": true, "sdpAnswer": "a", "voice": "v"})
+    );
+    let refused = reply(
+        ControlOp::LiveStart,
+        json!({"ok": false, "reason": "live_failed", "detail": "d".repeat(400)}),
+    );
+    assert_eq!(refused["reason"], "live_failed");
+    assert_eq!(refused["detail"].as_str().map(str::len), Some(300));
+}

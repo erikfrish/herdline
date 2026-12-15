@@ -20,6 +20,17 @@ internal fun primaryAction(face: SlotFace, canStop: Boolean, hasText: Boolean): 
     else -> PrimaryAction.Send
 }
 
+/**
+ * Whether the primary slot shows the Mic that starts Live voice: it was long-pressed into it ([armed]), Live
+ * is [available], nothing is typed and the slot is Send (never Stop, Steer or Queue).
+ */
+internal fun micShown(armed: Boolean, available: Boolean, hasText: Boolean, action: PrimaryAction): Boolean =
+    armed && available && !hasText && action == PrimaryAction.Send
+
+/** Whether a long press on the slot may toggle Send into Mic and back: Live is [available], the field empty, the slot Send. */
+internal fun micToggles(available: Boolean, hasText: Boolean, action: PrimaryAction): Boolean =
+    available && !hasText && action == PrimaryAction.Send
+
 /** What the empty field says about the state it is in. */
 internal enum class FieldHint { Message, WorkingSteer, WorkingQueue, Offline }
 

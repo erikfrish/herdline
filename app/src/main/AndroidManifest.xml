@@ -8,6 +8,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Live voice: the phone's microphone and speaker carry the call to OMP. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <!-- Lets the agent dashboard card ask to be a Live Update (Android 16). -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <!-- Hands a verified update to Android's installer; the user confirms there. -->
@@ -153,6 +157,11 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps the SSH connection to the user's Herdr terminal daemon open while agents run" />
         </service>
+
+        <service
+            android:name=".service.LiveVoiceService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <!-- Answer buttons on agent notifications; only this app's own PendingIntents reach it. -->
         <receiver

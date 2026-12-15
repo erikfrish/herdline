@@ -289,6 +289,57 @@ describe("dialogs", () => {
 	});
 });
 
+describe("live voice", () => {
+	const offer = { op: "live_start", sdpOffer: "v=0 offer" };
+	test("caps list live_* only where OMP can start it", async () => {
+		expect((await setup()).sidecar.caps).not.toContain("live_start");
+		expect((await setup({ live: true })).sidecar.caps).toEqual(expect.arrayContaining(["live_start", "live_stop", "live_state"]));
+	});
+
+	test("start, phase, transcript, end and a refused second start", async () => {
+		const s = await setup({ live: true });
+		expect(await s.ask({ ...offer, voice: "cedar" })).toEqual({ id: OTHER, ok: true, sdpAnswer: "v=0 answer", voice: "cedar" });
+		expect(await s.ask({ ...offer })).toMatchObject({ ok: false, reason: "already_active" });
+		const call = s.live.calls[0];
+		call.onPhase("listening");
+		call.onTranscript({ role: "user", text: "hi", turn: 1, final: false });
+		expect(await s.ask({ op: "live_state" })).toEqual({
+			id: OTHER,
+			ok: true,
+			live: { active: true, phase: "listening", voice: "cedar", transcript: { role: "user", text: "hi", turn: 1, final: false }, error: null },
+		});
+		call.onEnd(new Error("dropped"));
+		expect(((await s.ask({ op: "live_state" })).live as { active: boolean; error: string })).toMatchObject({ active: false, error: "dropped" });
+		expect(await s.ask({ ...offer })).toMatchObject({ ok: true });
+	});
+
+	test("bad requests and failures are refused with a bounded detail", async () => {
+		const s = await setup({ live: true });
+		expect(await s.ask({ op: "live_start", sdpOffer: "" })).toMatchObject({ reason: "bad_request" });
+		expect(await s.ask({ ...offer, voice: "no good" })).toMatchObject({ reason: "bad_request" });
+		s.live.fail = "x".repeat(500);
+		const failed = await s.ask({ ...offer });
+		expect(failed).toMatchObject({ ok: false, reason: "live_failed" });
+		expect((failed.detail as string).length).toBe(300);
+		s.live.fail = undefined;
+		expect(await s.ask({ ...offer })).toMatchObject({ ok: true });
+	});
+
+	test("stop is idempotent and swallows errors; unpublish stops a live session", async () => {
+		const s = await setup({ live: true });
+		expect(await s.ask({ op: "live_stop" })).toEqual({ id: OTHER, ok: true });
+		expect(s.live.stops).toBe(0);
+		await s.ask({ ...offer });
+		s.live.stopFails = true;
+		expect(await s.ask({ op: "live_stop" })).toEqual({ id: OTHER, ok: true });
+		expect(s.live.stops).toBe(1);
+		s.live.stopFails = false;
+		await s.ask({ ...offer });
+		await s.ingress.unpublish();
+		expect(s.live.stops).toBe(2);
+	});
+});
+
 describe("control requests", () => {
 	test("commands: name, description, source and argument hint, unknown sources as extension", async () => {
 		const s = await setup();

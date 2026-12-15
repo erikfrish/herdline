@@ -218,6 +218,9 @@ fn the_op_names_are_the_ones_the_app_and_the_extension_use() {
         ControlOp::Answer,
         ControlOp::Cancel,
         ControlOp::RunCommand,
+        ControlOp::LiveStart,
+        ControlOp::LiveStop,
+        ControlOp::LiveState,
     ]
     .into_iter()
     .map(op_name)
@@ -241,6 +244,8 @@ fn op_name(op: ControlOp) -> &'static str {
         answers: Some(json!([{"id": "q", "selected": []}])),
         name: Some("new".into()),
         args: None,
+        sdp_offer: Some("v=0".into()),
+        voice: None,
     };
     let endpoint = Endpoint {
         sidecar: SIDECAR.into(),
