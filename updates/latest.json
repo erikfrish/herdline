@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10272,
-    "versionName": "0.6.218",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.218/herdline-0.6.218.apk",
-    "sha256": "213c01d28fac14ac7d6c03778955b043713206fdb949db2a9ede7748c565f390",
-    "size": 31962766,
+    "versionCode": 10273,
+    "versionName": "0.6.219",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.219/herdline-0.6.219.apk",
+    "sha256": "6750d9f56d1a4953a04e9897e6e62869940300e2fc8a75a829b0304721e71db0",
+    "size": 31965534,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Native chat key strip now shows all 4 arrows (Esc, Tab, Left, Down, Up, Right) in one row matching the terminal ExtraKeys style; Left/Right move the cursor and Right accepts suggestions.",
-      "zh": "- 原生聊天按键栏现已包含全部 4 个方向键（Esc、Tab、←、↓、↑、→），单行样式与终端 ExtraKeys 保持一致；左右键移动光标，右键可接受预测建议。"
+      "en": "- Dual color indication in the sidebar: workspaces sync their color from herdr-app's space.colors (colored pill header, or outline when unset), while rows and cards keep the host color and add a workspace/tab color dot.",
+      "zh": "- 侧边栏双重颜色指示：工作区自动同步 herdr-app 的 space.colors 颜色（彩色圆角边框标题，无颜色时显示淡轮廓），列表行与卡片保留主机色并新增工作区/标签颜色圆点。"
     }
   }
 }
