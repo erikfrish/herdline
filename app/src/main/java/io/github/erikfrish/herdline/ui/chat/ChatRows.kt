@@ -588,12 +588,6 @@ private fun OutgoingStatus(out: Outgoing, phase: OutgoingPhase, colors: ChatColo
         if (left > 0) kotlinx.coroutines.delay(left)
         value = true
     }
-    // A quick answer never flashes a spinner: it shows only once the send has been on its way a moment.
-    val slow by produceState(System.currentTimeMillis() - out.at >= OUTGOING_SPINNER_MS, out) {
-        val left = OUTGOING_SPINNER_MS - (System.currentTimeMillis() - out.at)
-        if (left > 0) kotlinx.coroutines.delay(left)
-        value = true
-    }
     val tick = rememberTick()
     androidx.compose.animation.AnimatedContent(
         phase,
@@ -611,7 +605,7 @@ private fun OutgoingStatus(out: Outgoing, phase: OutgoingPhase, colors: ChatColo
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (slow) CircularProgressIndicator(Modifier.size(10.dp), strokeWidth = 1.5.dp, color = colors.muted)
+                WorkingDots(colors)
                 Text(stringResource(R.string.chat_outgoing_sending), style = meta)
             }
             OutgoingPhase.Sent -> Row(

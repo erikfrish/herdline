@@ -588,15 +588,26 @@ internal class ComposerController(
         val replaced = if (again == null) outbox?.of(key.pane)?.outbox?.let { io.github.erikfrish.herdline.ui.chat.replacedBy(it, text) }.orEmpty() else emptyList()
         replaced.forEach { outbox?.unsend(key.pane, it) }
         val gone = replaced.mapNotNull { it.record }
-        val posted = outbox?.post(key.pane, text, files, record = id)?.also { it.session = instance.path }
-        // The bubble holds the send now: the editor empties at once and stays the user's.
-        val left = if (posted != null && again == null) {
+        // A steer or queue send lands in the queue strip under the chat, not as a chat bubble that then vanishes into the strip.
+        val queues = deliverAs == "steer" || deliverAs == "queue"
+        val posted = if (queues) null else outbox?.post(key.pane, text, files, record = id)?.also { it.session = instance.path }
+        val detach = (posted != null || (queues && now.reading)) && again == null
+        // The bubble (or the queue strip) holds the send now: the editor empties at once and stays the user's.
+        val left = if (detach) {
             value = TextFieldValue("")
             clearedText = text
             clearedAt = SystemClock.uptimeMillis()
             draft.copy(text = "", selectionStart = 0, selectionEnd = 0, attachments = draft.attachments.filterNot { it.id in carried }, queued = draft.queued - gone.toSet()).withoutPending(gone)
         } else draft.copy(queued = draft.queued - gone.toSet()).withoutPending(gone)
-        if (posted != null) flight = id
+        if (detach) flight = id
+        if (queues && now.reading) {
+            val current = (probeRead?.probe as? IngressProbe.Live)
+            if (current != null) {
+                val entry = IngressQueued(id, text, if (deliverAs == "steer") "steering" else "followUp")
+                probeEpoch++
+                probeRead = ProbeRead(instance, IngressProbe.Live(current.state.copy(queued = current.state.queued + entry), current.basic))
+            }
+        }
         // As for the pane route: on disk before the request may leave, so a
         // restart before the answer reads back unconfirmed, with the id Check asks for.
         // The text and files this request carries are kept by its id with it: a
@@ -608,7 +619,7 @@ internal class ComposerController(
         val queuedNow = left.copy(sent = record).queuedWith(id, text, files, after = historyEnd)
         save(if (posted != null) queuedNow.withPending(PendingSend(id, text, files, posted.at, PendingState.Sending, session = instance.path)) else queuedNow)
         // On disk the text stays in the editor until the answer: a restart before it reads back held there, as before the tap.
-        val ahead = if (posted != null && again == null) draft.copy(text = text, selectionStart = text.length, selectionEnd = text.length, attachments = draft.attachments + files) else draft
+        val ahead = if (detach) draft.copy(text = text, selectionStart = text.length, selectionEnd = text.length, attachments = draft.attachments + files) else draft
         scope.launch {
             val outcome = afterWriteAhead({ withContext(Dispatchers.IO) { store.writeAhead(key, ahead) } }, IngressSend.Refused(WRITE_AHEAD_FAILED)) {
                 // Never an endless "Sending…": past the deadline the request may still have gone, so it
@@ -627,6 +638,17 @@ internal class ComposerController(
                 outcome.state?.let { probeEpoch++; probeRead = ProbeRead(instance, IngressProbe.Live(it, (probe as? IngressProbe.Live)?.basic)) }
             } else {
                 // Refused: nothing is queued, so nothing can be withdrawn. Uncertain keeps its record.
+                if (queues) {
+                    val current = (probeRead?.probe as? IngressProbe.Live)
+                    if (current != null) {
+                        val cleaned = current.state.queued.filterNot { it.requestId == id }
+                        if (cleaned.size != current.state.queued.size) {
+                            probeEpoch++
+                            probeRead = ProbeRead(instance, IngressProbe.Live(current.state.copy(queued = cleaned), current.basic))
+                        }
+                    }
+                    if (detach && value.text.isEmpty()) restore(text, files)
+                }
                 save(draft.copy(sent = sent, queued = if (outcome is IngressSend.Refused) draft.queued - id else draft.queued))
             }
             sending = false
@@ -642,12 +664,12 @@ internal class ComposerController(
             val step = if (posted != null) bubbleAfter(outcome, typed, editorFree = !holdsDraft, queuedHere) else null
             if (posted != null) when (step) {
                 BubbleStep.Sent -> posted.phase = OutgoingPhase.Sent
-                BubbleStep.Unsend -> outbox.unsend(key.pane, posted)
+                BubbleStep.Unsend -> outbox?.unsend(key.pane, posted)
                 BubbleStep.Failed -> failedBubble(posted, canRetry = true)
                 // The pane route posts its own bubble once the text is back in the editor.
                 BubbleStep.TypeIn -> {
                     restore(text, files)
-                    outbox.unsend(key.pane, posted)
+                    outbox?.unsend(key.pane, posted)
                 }
                 BubbleStep.FailedNoRetry -> failedBubble(posted, canRetry = false)
                 // Back where Check and Unlock speak for it, held; the bubble waits for the history, not confirmed.
