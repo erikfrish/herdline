@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10262,
-    "versionName": "0.6.208",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.208/herdline-0.6.208.apk",
-    "sha256": "f73524d519866908a5e82edf9947aa5f8367e05b24cf1389ed2cd783ace291f2",
-    "size": 31887774,
+    "versionCode": 10263,
+    "versionName": "0.6.209",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.209/herdline-0.6.209.apk",
+    "sha256": "03fa4c244de50bf1d94916ebce048fdd43de702ca25751ec9ca226a879bb7391",
+    "size": 31890134,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against a sandboxed herdr-core and a mock agent; no live-host QA"
+      "reason": "Emulator-checked unit and instrumentation suites; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- Background jobs in OMP chat stay expanded with WorkingDots, a shimmering title while running, tabular timers, and an explicit Failed label.\n- omp-native tabs on herdr-core now talk directly over their live TSP link for status, send (with images), and stop, without redundant ingress polling; non-accent running job tiles are shown.\n- OMP chat UI/UX polish across light and dark themes: distinct white composer surface in light mode, WCAG AA contrast on Send/Diff/Marker/placeholder, 48 dp touch targets, TalkBack labels and liveRegion errors on forms, reduced-motion compliance, horizontal scrolling on TSP tables, and Copied feedback on code blocks.",
-      "zh": "- OMP 聊天中的后台任务默认展开，运行时显示动态标题、进度点、等宽计时器和明确的失败标签。\n- herdr-core 上的 omp-native 标签页现在直接通过实时 TSP 链路处理状态、发送（含图片）和停止，不再重复轮询 ingress；同时显示非强调色的运行中任务卡片。\n- 优化浅色和深色主题下的 OMP 聊天体验：浅色模式输入框独立白色表面、WCAG AA 对比度、48 dp 触控目标、表单无障碍标签与 liveRegion 错误提示、减弱动态效果支持、TSP 表格横向滚动以及代码块复制反馈。"
+      "en": "- Code & Markdown highlight styles (Settings → Appearance): Accent (default, inline code follows your chosen accent colour), Classic, and OMP (distinct heading, bullet, and syntax hues with WCAG AA contrast).\n- Back gesture on the main session screen now opens the sidebar instead of exiting immediately; tab swipe left/right follows the sidebar's active order (including Last Activity across workspaces).\n- Clearer OMP-style Todo and Subagents cards in Chat: phase counters and vertical guides for Todo, plus accent agent names, tabular metrics, and live stage lines for running subagents.",
+      "zh": "- 代码与 Markdown 高亮样式（设置 → 外观）：支持跟随强调色（默认，行内代码随所选强调色变化）、经典与 OMP（独立标题、列表符号与语法配色，保证 WCAG AA 对比度）。\n- 主会话界面返回手势现在直接打开侧边栏；左右滑动切换标签页与侧边栏当前排序一致（包括按最近活动跨工作区切换）。\n- 聊天内 Todo 与子代理卡片升级为 OMP 风格：Todo 带阶段计数与竖向引导线，运行中的子代理显示强调色名称、等宽指标与当前阶段行。"
     }
   }
 }
