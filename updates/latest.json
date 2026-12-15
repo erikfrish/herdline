@@ -4,10 +4,10 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10266,
-    "versionName": "0.6.212",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.212/herdline-0.6.212.apk",
-    "sha256": "f2447557aba948d11de82293c7ad86267a0a6dded5601996c9388383e2508658",
+    "versionCode": 10267,
+    "versionName": "0.6.213",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.213/herdline-0.6.213.apk",
+    "sha256": "4c6917a4d39e9519113facab8ae14f4a9631a941a9275966090f7a5a6a817ed2",
     "size": 31944890,
     "minSdk": 29,
     "qa": {
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Todo list, subagents, and background jobs now expand inline with the chat — no boxed border or nested vertical scroll.\n- In-chat search disables auto-follow on jump, auto-expands collapsed tools/groups to reveal matches, and snaps under reduced motion.\n- Autocomplete suggestions cap their height so the input box stays usable with the keyboard open and large fonts.\n- Better contrast and accessibility across pending bubbles, ModeSwitch, TabRow, PaneBar, code Copy headers, Drawer, and reduced-motion streaming.",
-      "zh": "- 待办列表、子代理和后台任务现直接随聊天流展开，移除多余边框与嵌套纵向滚动。\n- 聊天内搜索跳转时自动关闭跟随、展开折叠的工具卡片，并在减少动画模式下即时定位。\n- 自动补全列表限制高度，开启键盘与大字体时不再挤压输入框。\n- 提升待发送消息、模式切换、标签栏、面板边框、代码复制栏、侧边栏与减少动画流式输出的对比度和无障碍支持。"
+      "en": "- Fixed OMP autocomplete in Chat mode (slash commands and `@` mentions were clipped to 0 height when the keyboard was open).\n- Synchronized the top Tab strip order and underline animation with the drawer's priority order (Last activity vs Workspace).\n- Added the `todo` label to the bottom pinned todo bar so it matches inline `todo` tool calls.",
+      "zh": "- 修复聊天模式下 OMP 自动补全（斜杠命令和 `@` 提及在键盘打开时被裁切为 0 高度的问题）。\n- 顶部标签栏顺序与下划线动画现已与侧边栏优先级（按最近活动 / 按工作区）同步。\n- 底部固定 todo 栏新增 `todo` 标签，与聊天流中的 `todo` 工具调用保持一致。"
     }
   }
 }
