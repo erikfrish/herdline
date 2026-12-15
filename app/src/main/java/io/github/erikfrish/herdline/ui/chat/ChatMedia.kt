@@ -18,8 +18,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -346,11 +349,12 @@ private fun ImageViewer(image: TranscriptImage, images: ChatImages, colors: Chat
                     style = ChatType.body.copy(color = Color.White),
                     textAlign = TextAlign.Center,
                     modifier = Modifier
-                        .padding(24.dp)
-                        .clickable(role = Role.Button, enabled = now.refusal == null) { attempt++ },
+                        .heightIn(min = 48.dp)
+                        .clickable(role = Role.Button, enabled = now.refusal == null) { attempt++ }
+                        .padding(24.dp),
                 )
             }
-            IconButton(onClick = close, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) {
+            IconButton(onClick = close, modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().displayCutoutPadding().padding(8.dp)) {
                 Icon(Icons.Default.Close, stringResource(R.string.chat_image_close), tint = Color.White)
             }
         }

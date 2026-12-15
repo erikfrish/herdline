@@ -394,8 +394,7 @@ fn prompt_link(answer: fn(&str) -> Value) -> Link {
                 return;
             }
             let prompt: Value = serde_json::from_str(&line).unwrap();
-            assert_eq!(prompt["t"], "prompt");
-            assert_eq!(prompt["text"], "hello");
+            assert!(["prompt", "stop"].contains(&prompt["t"].as_str().unwrap()));
             let reply = answer(prompt["id"].as_str().unwrap());
             writeln!(host, "{reply}").unwrap();
         }
@@ -419,26 +418,32 @@ fn prompt_link(answer: fn(&str) -> Value) -> Link {
 fn a_prompt_is_answered_by_the_host_that_took_or_refused_it() {
     let took = prompt_link(|id| json!({"t": "prompt", "id": id, "ok": true}));
     assert_eq!(
-        took.prompt("r1", "hello", Duration::from_secs(5)),
+        took.prompt("r1", "hello", &[], Duration::from_secs(5)),
         Prompted::Took
     );
     let refused =
         prompt_link(|id| json!({"t": "prompt", "id": id, "ok": false, "reason": "no_composer"}));
     assert_eq!(
-        refused.prompt("r2", "hello", Duration::from_secs(5)),
+        refused.prompt("r2", "hello", &[], Duration::from_secs(5)),
         Prompted::Refused("no_composer".to_owned())
     );
     // Another request's answer is not this prompt's.
     let other = prompt_link(|_| json!({"t": "prompt", "id": "else", "ok": true}));
     assert_eq!(
-        other.prompt("r3", "hello", Duration::from_millis(300)),
+        other.prompt("r3", "hello", &[], Duration::from_millis(300)),
         Prompted::Unanswered
     );
     other.close();
     assert_eq!(
-        other.prompt("r4", "hello", Duration::from_secs(1)),
+        other.prompt("r4", "hello", &[], Duration::from_secs(1)),
         Prompted::Unsent
     );
+}
+
+#[test]
+fn a_stop_is_answered_like_a_prompt() {
+    let link = prompt_link(|id| json!({"t": "stop", "id": id, "ok": true}));
+    assert_eq!(link.stop("s1", Duration::from_secs(5)), Prompted::Took);
 }
 
 fn tile(id: &str, tone: &str) -> Value {
@@ -479,6 +484,26 @@ fn a_wait_cards_running_tiles_are_jobs_and_finished_ones_are_not() {
         2
     );
     assert!(state.view()["cards"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn a_tile_runs_unless_its_tone_or_status_is_terminal() {
+    let props = |v: Value| v.as_object().unwrap().clone();
+    let role = "omp.job.tile";
+    for running in [
+        json!({"role": role, "tone": "warning"}),
+        json!({"role": role}),
+        json!({"role": role, "tone": "info", "status": "running"}),
+    ] {
+        assert!(running_tile("col", &props(running)));
+    }
+    for done in [
+        json!({"role": role, "tone": "muted"}),
+        json!({"role": role, "status": "cancelled"}),
+        json!({"role": role, "tone": "accent", "status": "done"}),
+    ] {
+        assert!(!running_tile("col", &props(done)));
+    }
 }
 
 #[test]

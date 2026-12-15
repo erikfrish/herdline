@@ -51,7 +51,7 @@ internal fun DiffBlock(text: String, colors: ChatColors, modifier: Modifier = Mo
                 val color = when {
                     add -> colors.done
                     del -> colors.err
-                    l.startsWith("@@") -> colors.accent
+                    l.startsWith("@@") -> colors.accentText
                     else -> colors.text
                 }
                 Text(l.ifEmpty { " " }, Modifier.fillMaxWidth().background(if (add || del) color.copy(alpha = 0.12f) else Color.Transparent).padding(horizontal = 12.dp), color = color, style = style, softWrap = false)

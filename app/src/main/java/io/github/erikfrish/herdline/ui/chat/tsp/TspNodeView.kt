@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -98,7 +100,7 @@ private val ANSI = Regex("\u001b\\[[0-9;?]*[ -/]*[@-~]")
 fun TspNodeView(n: TspNode, c: TspColors, live: TspLive, modifier: Modifier = Modifier) {
     if (n.hidden) return
     val click = n.click
-    val tap = if (click != null) modifier.clickable { live.click(n, click) } else modifier
+    val tap = if (click != null) modifier.minimumInteractiveComponentSize().clickable(role = Role.Button) { live.click(n, click) } else modifier
     // The list that holds the option items is the one a pick names; older omp nests more lists and sections around it.
     if (n.kind == "list" && n.role == "omp.ask.options" && n.children.any { it.kind == "item" }) return TspAskOptions(n, c, live, modifier)
     when (n.kind) {

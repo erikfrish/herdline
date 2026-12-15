@@ -487,6 +487,7 @@ impl Core {
         let prompted = link.prompt(
             receipt,
             &attach::with_files(text, attachments),
+            &[],
             TSP_PROMPT_WAIT,
         );
         tracing::info!(
@@ -498,12 +499,28 @@ impl Core {
             tsp::Prompted::Took => Ok(true),
             tsp::Prompted::Unanswered => Ok(false),
             tsp::Prompted::Unsent => Err(Refusal::InstanceUnknown),
-            tsp::Prompted::Refused(reason) => Err(match reason.as_str() {
-                "no_composer" => Refusal::EditorNone,
-                "draft" => Refusal::RemoteDraft,
-                _ => Refusal::EditorUnrecognized,
-            }),
+            tsp::Prompted::Refused(reason) => Err(refusal_of(&reason)),
         }
+    }
+
+    /// A prompt (files in the text, images pasted by the host) over a live link.
+    fn link_prompt(
+        link: &tsp::Link,
+        receipt: &str,
+        text: &str,
+        attachments: &[attach::Attachment],
+    ) -> tsp::Prompted {
+        let images: Vec<String> = attachments
+            .iter()
+            .filter(|file| file.kind == attach::Kind::Image)
+            .map(|file| file.path.clone())
+            .collect();
+        link.prompt(
+            receipt,
+            &composer::clean(&attach::with_files(text, attachments)),
+            &images,
+            TSP_PROMPT_WAIT,
+        )
     }
 
     fn check_instance(
@@ -512,6 +529,15 @@ impl Core {
         expected: &transcript::Identity,
     ) -> std::result::Result<(), Refusal> {
         composer::same_instance(expected, self.current_identity(pane).as_ref())
+    }
+}
+
+/// The refusal for a reason the omp-native host gave.
+fn refusal_of(reason: &str) -> Refusal {
+    match reason {
+        "no_composer" => Refusal::EditorNone,
+        "draft" => Refusal::RemoteDraft,
+        _ => Refusal::EditorUnrecognized,
     }
 }
 
@@ -653,6 +679,33 @@ impl backend::Backend for Core {
             // The rest has no endpoint to ask, as for a draft bound to no instance: the
             // composer's own route, which hands a first prompt to the host too.
             return Ok(NoEndpoint::Absent.json());
+        }
+        // An omp-native pane with a live link: send and stop go straight over it, no SSH exec.
+        if request.session == self.shared.session
+            && matches!(request.op, ingress::Op::Send | ingress::Op::Abort)
+            && let Some(core) = self
+                .instance(&request.pane)
+                .filter(|c| c.host_state.is_some())
+            && let Some(link) = self.host_link(&request.pane, &core)
+        {
+            if self.boot().as_deref() != Some(request.boot.as_str()) {
+                return Ok(delivery::refused(Refusal::BootChanged));
+            }
+            if let Err(reason) = self.check_instance(&request.pane, &request.instance) {
+                return Ok(ingress::refused(reason));
+            }
+            if request.op == ingress::Op::Send {
+                let prompted =
+                    Self::link_prompt(&link, &request.id, &request.text, &request.attachments);
+                return Ok(match prompted {
+                    tsp::Prompted::Took => ingress::accepted(&request.id),
+                    tsp::Prompted::Unanswered => ingress::uncertain(&request.id),
+                    tsp::Prompted::Unsent => ingress::refused(Refusal::InstanceUnknown),
+                    tsp::Prompted::Refused(reason) => ingress::refused(refusal_of(&reason)),
+                });
+            }
+            let aborted = link.stop(&request.id, TSP_PROMPT_WAIT) == tsp::Prompted::Took;
+            return Ok(json!({"endpoint": "live", "aborted": aborted}).to_string());
         }
         chat::ingress(self, request)
     }
@@ -835,6 +888,13 @@ impl Core {
         }
         .json();
         let pane = request.pane.as_str();
+        // An omp-native pane has no terminal to interrupt.
+        if self
+            .native_instance(pane)
+            .is_some_and(|core| core.host_state.is_some())
+        {
+            return uncertain;
+        }
         if self.check_instance(pane, &request.instance).is_err() {
             return refused(pty::Refusal::AgentChanged);
         }
@@ -996,10 +1056,27 @@ impl Core {
         {
             // Files, already checked on the host, ride in the text as the pane route sends them;
             // images go through the host's paste.
+            let receipt = format!("core-{}-{}", self.shared.link, self.shared.next());
+            if let Some(link) = self.host_link(&request.pane, &core) {
+                return Ok(
+                    match Self::link_prompt(&link, &receipt, &request.text, &request.attachments) {
+                        tsp::Prompted::Took => match self.commands.offer(Command::Answered {
+                            receipt: receipt.clone(),
+                        }) {
+                            true => json!({"outcome": "queued", "receipt": receipt}).to_string(),
+                            false => json!({"outcome": "queued", "receipt": ""}).to_string(),
+                        },
+                        tsp::Prompted::Unanswered => {
+                            json!({"outcome": "queued", "receipt": ""}).to_string()
+                        }
+                        tsp::Prompted::Unsent => delivery::refused(Refusal::InstanceUnknown),
+                        tsp::Prompted::Refused(reason) => delivery::refused(refusal_of(&reason)),
+                    },
+                );
+            }
             let Ok(exec) = self.exec() else {
                 return Ok(delivery::refused(Refusal::NotConnected));
             };
-            let receipt = format!("core-{}-{}", self.shared.link, self.shared.next());
             let text = attach::with_files(&request.text, &request.attachments);
             let images: Vec<String> = request
                 .attachments

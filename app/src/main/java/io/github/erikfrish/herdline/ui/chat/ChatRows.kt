@@ -786,7 +786,7 @@ private fun MarkerRow(item: ChatItem.Marker, colors: ChatColors) {
         Text(
             buildAnnotatedString {
                 if (failed) {
-                    withStyle(ChatType.meta.toSpanStyle().copy(color = colors.err.copy(alpha = FAILED_ALPHA))) {
+                    withStyle(ChatType.meta.toSpanStyle().copy(color = colors.err)) {
                         append(word)
                         if (item.text.isNotBlank()) {
                             append(" · ")

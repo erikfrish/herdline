@@ -554,7 +554,7 @@ internal fun ComposerBand(
                                         FieldHint.Message -> if (rowBlank) hint else stringResource(R.string.composer_message_empty)
                                     },
                                     style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.clearAndSetSemantics {},
@@ -990,7 +990,7 @@ private fun SendFace(enabled: Boolean, accent: Color, face: SlotFace, sends: Int
     val allowed = motionAllowed()
     val onSurface = MaterialTheme.colorScheme.onSurface
     val fillTarget = if (enabled) accent else onSurface.copy(alpha = 0.12f)
-    val inkTarget = if (enabled) Color.White else onSurface.copy(alpha = DISABLED_ALPHA)
+    val inkTarget = if (enabled) io.github.erikfrish.herdline.ui.theme.onColor(accent) else onSurface.copy(alpha = DISABLED_ALPHA)
     val fill by animateColorAsState(fillTarget, motionSpec(allowed, glide()), label = "sendFill")
     val ink by animateColorAsState(inkTarget, motionSpec(allowed, glide()), label = "sendInk")
     val pop = remember { Animatable(1f) }

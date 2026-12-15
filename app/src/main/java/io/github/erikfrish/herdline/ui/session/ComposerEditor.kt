@@ -346,7 +346,7 @@ internal fun Editor(
     // Read again at once when Herdr's status turns: until then the slot
     // holds on the earlier read (slotGates), so the wait is one read, not a poll;
     // a read of a turn Herdr already reads over is asked again soon (probePollMs).
-    val probeTarget = controller.composerTarget()?.takeIf { reading && it.instance != null && agentNamed(it.agent, Harness.endpointAgents) }
+    val probeTarget = controller.composerTarget()?.takeIf { reading && !tspView.available && it.instance != null && agentNamed(it.agent, Harness.endpointAgents) }
     val paneStatus = view?.agentIn(key.pane)?.status
     LaunchedEffect(probeTarget, connection, paneStatus) {
         val target = probeTarget ?: return@LaunchedEffect
@@ -429,7 +429,7 @@ internal fun Editor(
         confirmedPaneRoute(probe, checkedPane) && draft.attachments.any { it.kind == AttachmentKind.IMAGE }
     val sendGate = if (coreImageFallback) ComposerCheck.Gate(false, "core_image_needs_ingress") else
         composerSendGate(reading, probe, if (reading) check?.chatSend else check?.send, checkedPane,
-            endpointExpected = draft.instance != null && agentNamed(draft.agent, Harness.endpointAgents))
+            endpointExpected = tspView.available || draft.instance != null && agentNamed(draft.agent, Harness.endpointAgents))
     val precheck = sendGate?.takeIf { !it.ok && holdsDraft && binding == Binding.Bound && pending == null && !steer.active }?.reason
     val precheckHold = remember(key) { PrecheckHold(PRECHECK_SETTLE_MS) }
     // Re-reads the hold once a code may have settled, with no new frame.

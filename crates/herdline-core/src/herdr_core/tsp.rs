@@ -178,7 +178,7 @@ impl State {
                 };
                 self.blobs.insert(id.to_owned(), message["path"].clone());
             }
-            "prompt" => {
+            "prompt" | "stop" => {
                 let Some(id) = message["id"].as_str() else {
                     return false;
                 };
@@ -268,12 +268,17 @@ const JOB_TILES: &str = "omp.job.tiles";
 /// Role of one job's card in omp's tray.
 const TRAY_CARD: &str = "omp.tray.card";
 
-/// A tile of a job that still runs: omp tones it `accent`.
+/// A tile of a job that still runs: any `omp.job.tile` not in a terminal
+/// tone or status.
 fn running_tile(kind: &str, props: &Map<String, Value>) -> bool {
-    let role = props.get("role").and_then(Value::as_str);
+    let text = |key| props.get(key).and_then(Value::as_str);
     kind == "col"
-        && role == Some("omp.job.tile")
-        && props.get("tone").and_then(Value::as_str) == Some("accent")
+        && text("role") == Some("omp.job.tile")
+        && !matches!(text("tone"), Some("success" | "error" | "muted"))
+        && !matches!(
+            text("status"),
+            Some("done" | "failed" | "cancelled" | "exited")
+        )
 }
 
 /// The role of a prop node.
@@ -494,8 +499,21 @@ impl Link {
 
     /// One prompt to omp's live composer through the host, answered within
     /// `wait` or [`Prompted::Unanswered`].
-    pub fn prompt(&self, id: &str, text: &str, wait: Duration) -> Prompted {
-        if !self.send(&json!({"t": "prompt", "id": id, "text": text}).to_string()) {
+    pub fn prompt(&self, id: &str, text: &str, images: &[String], wait: Duration) -> Prompted {
+        let mut message = json!({"t": "prompt", "id": id, "text": text});
+        if !images.is_empty() {
+            message["images"] = json!(images);
+        }
+        self.ask(id, &message, wait)
+    }
+
+    /// Stops omp's running turn through the host, answered within `wait`.
+    pub fn stop(&self, id: &str, wait: Duration) -> Prompted {
+        self.ask(id, &json!({"t": "stop", "id": id}), wait)
+    }
+
+    fn ask(&self, id: &str, message: &Value, wait: Duration) -> Prompted {
+        if !self.send(&message.to_string()) {
             return Prompted::Unsent;
         }
         let deadline = Instant::now() + wait;

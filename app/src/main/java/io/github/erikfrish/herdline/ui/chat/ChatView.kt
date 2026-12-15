@@ -570,7 +570,13 @@ private fun ChatContent(
     val stopClosed = remember(pane) { mutableStateMapOf<String, Unit>() }
     val herdrStatus = view?.agentIn(pane)?.status
     LaunchedEffect(herdrStatus) { if (herdrStatus != AgentStatus.Blocked && herdrStatus != AgentStatus.Working) stopTaken = false }
-    val serverRun = serverRunning?.takeIf { it.first == history?.identity }?.second
+    // An omp-native pane's own live UI (model picker, completion, asks); nothing of Chat changes where the pane has none.
+    val agent = rememberPaneAgentSession(connection, pane)
+    val tsp = agent.tsp
+    val tspView = agent.tspView
+    // The host's own status word runs the turn on an omp-native pane: no ingress poll (as ingress.rs host_idle).
+    val tspRunning = tspView.takeIf { it.available }?.status?.split(':')?.any { it == "state=working" || it == "state=blocked" }
+    val serverRun = tspRunning ?: serverRunning?.takeIf { it.first == history?.identity }?.second
     val status = afterStop(chatStatus(linkLive, pane, view?.agentIn(pane), serverRun), stopTaken, serverRun)
     val busy by rememberUpdatedState(status == AgentStatus.Working || status == AgentStatus.Blocked)
     // B4: what this pane's Chat saw of the link, so its loss says Reconnecting. The link alone, never a session
@@ -579,10 +585,6 @@ private fun ChatContent(
         kept.link = kept.link.observe(connected, if (linkLive) status else kept.link.liveStatus ?: status, System.currentTimeMillis())
     }
     val reconnecting = kept.link.reconnecting
-    // An omp-native pane's own live UI (model picker, completion, asks); nothing of Chat changes where the pane has none.
-    val agent = rememberPaneAgentSession(connection, pane)
-    val tsp = agent.tsp
-    val tspView = agent.tspView
     val tspColors = rememberTspColors(accent)
     val tspCards = tspView.cards
     val jobs = if (linkLive && tspView.open && !dense) tspView.jobs else emptyList()
@@ -775,10 +777,10 @@ private fun ChatContent(
     // Claude Code's hook is polled all the time, not only while blocked: every read tells the hook the phone is attached,
     // and without that it leaves the prompt to Claude's own terminal.
     val claudeAgent = identity?.agent == "claude"
-    val dialogTarget = remember(connection, view?.boot, identity, pane, serverAgent && asked) {
+    val dialogTarget = remember(connection, view?.boot, identity, pane, serverAgent && asked, tspView.available) {
         val boot = view?.boot
         val reads = identity?.agent in ENDPOINT_AGENTS && !readOnlyProbe || serverAgent && asked || claudeAgent && !readOnlyProbe
-        if (boot == null || identity == null || !reads) null else Connection.ComposerTarget(connection.node.id, connection.node.session, boot, pane, identity.agent, identity)
+        if (boot == null || identity == null || !reads || tspView.available) null else Connection.ComposerTarget(connection.node.id, connection.node.session, boot, pane, identity.agent, identity)
     }
     // Stop goes where the program's Harness row says: its server, or one key in its pane.
     val stopTarget = remember(connection, view?.boot, identity, pane) {
@@ -788,9 +790,9 @@ private fun ChatContent(
     // The turn as the program itself reads it: OpenCode's server (GET /api/session/active), and
     // OMP's own endpoint, whose idle stands against Herdr's "working" that a background job keeps
     // up after the turn ended. A read that fails or isn't Live says nothing: the pane's status stands.
-    val stateTarget = remember(connection, view?.boot, identity, pane) {
+    val stateTarget = remember(connection, view?.boot, identity, pane, tspView.available) {
         val boot = view?.boot
-        if (boot == null || identity == null || !turnFromProgram(identity.agent, readOnlyProbe)) null else Connection.ComposerTarget(connection.node.id, connection.node.session, boot, pane, identity.agent, identity)
+        if (boot == null || identity == null || tspView.available || !turnFromProgram(identity.agent, readOnlyProbe)) null else Connection.ComposerTarget(connection.node.id, connection.node.session, boot, pane, identity.agent, identity)
     }
     LaunchedEffect(stateTarget, linkLive) {
         serverRunning = null

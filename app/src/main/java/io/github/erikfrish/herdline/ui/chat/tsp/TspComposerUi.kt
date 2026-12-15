@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -71,9 +72,9 @@ fun TspMeterLine(meter: TspMeter, live: TspLive, c: TspColors, modifier: Modifie
 fun MeterLine(meter: TspMeter, c: TspColors, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     val color = c.tone(meter.tone) ?: c.accent
     Column(
-        modifier.fillMaxWidth().let { if (onClick != null) it.clickable(onClick = onClick) else it }
+        modifier.fillMaxWidth().let { if (onClick != null) it.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick) else it }
             .padding(horizontal = 16.dp, vertical = 3.dp).testTag("tsp:meter"),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
     ) {
         Row(Modifier.fillMaxWidth()) {
             Text(meter.label, color = c.dim, style = monoStyle(10.5.sp), maxLines = 1)

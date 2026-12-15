@@ -1701,13 +1701,17 @@ fn state_forwards_valid_background_jobs_bounded() {
         "intent": "Watching Rust tests",
         "startTime": 1_700_000_000_000u64,
     });
-    let invalid = json!({"id": "", "type": "bash", "status": "running", "label": "x", "startTime": 1u64});
+    let invalid =
+        json!({"id": "", "type": "bash", "status": "running", "label": "x", "startTime": 1u64});
     let parsed = state(&json!({
         "idle": true,
         "queued": [],
         "jobs": [valid, invalid],
     }));
-    assert_eq!(parsed.and_then(|v| v.get("jobs").cloned()), Some(json!([valid])));
+    assert_eq!(
+        parsed.and_then(|v| v.get("jobs").cloned()),
+        Some(json!([valid]))
+    );
 }
 
 #[test]

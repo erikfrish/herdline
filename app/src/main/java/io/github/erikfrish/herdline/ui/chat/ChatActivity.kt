@@ -195,39 +195,53 @@ private fun SubagentsLine(subagents: List<Subagent>, colors: ChatColors) {
 /** Background jobs (bash/eval/watchers) reported by OMP's `getAsyncJobSnapshot()` in plain TUI chat. */
 @Composable
 internal fun IngressJobsLine(jobs: List<IngressJob>, colors: ChatColors) {
-    var open by rememberSaveable { mutableStateOf(false) }
     val label = pluralStringResource(R.plurals.chat_jobs, jobs.size, jobs.size)
-    Column(Modifier.fillMaxWidth().chatResize()) {
-        ActivityHeader(label, open, colors, "chat:activity:jobs") { open = !open }
-        if (open) {
-            Column(
-                Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()).padding(bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                jobs.forEach { job ->
-                    val failed = job.status == "failed"
-                    ChatCard(colors, Modifier.fillMaxWidth(), if (failed) colors.err else colors.border) {
-                        val title = job.intent?.takeIf { it.isNotBlank() } ?: job.label.ifBlank { job.id }
-                        val elapsed by produceState(
-                            ((job.endTime ?: System.currentTimeMillis()) - job.startTime).coerceAtLeast(0L),
-                            job.id, job.startTime, job.endTime,
-                        ) {
-                            if (job.endTime != null) {
-                                value = (job.endTime - job.startTime).coerceAtLeast(0L)
-                            } else while (true) {
-                                value = (System.currentTimeMillis() - job.startTime).coerceAtLeast(0L)
-                                delay(1000)
-                            }
+    val anyRunning = jobs.any { it.endTime == null && it.status != "failed" }
+    Column(Modifier.fillMaxWidth().chatResize().testTag("chat:activity:jobs").padding(top = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (anyRunning) WorkingDots(colors)
+            Text(
+                label,
+                style = ChatType.meta.copy(color = if (anyRunning) colors.working else colors.muted),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).shimmer(anyRunning, colors.text),
+            )
+        }
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            jobs.forEach { job ->
+                val failed = job.status == "failed"
+                val running = job.endTime == null && !failed
+                ChatCard(colors, Modifier.fillMaxWidth(), if (failed) colors.err else colors.border) {
+                    val title = job.intent?.takeIf { it.isNotBlank() } ?: job.label.ifBlank { job.id }
+                    val elapsed by produceState(
+                        ((job.endTime ?: System.currentTimeMillis()) - job.startTime).coerceAtLeast(0L),
+                        job.id, job.startTime, job.endTime,
+                    ) {
+                        if (job.endTime != null) {
+                            value = (job.endTime - job.startTime).coerceAtLeast(0L)
+                        } else while (true) {
+                            value = (System.currentTimeMillis() - job.startTime).coerceAtLeast(0L)
+                            delay(1000)
                         }
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(title, style = ChatType.label.copy(color = colors.text), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            Text(subagentDuration(elapsed), style = ChatType.meta.copy(color = colors.muted), maxLines = 1)
-                        }
-                        val detail = job.caption?.takeIf { it.isNotBlank() }
-                            ?: job.label.takeIf { it.isNotBlank() && it != title }
-                        if (detail != null) {
-                            Text(detail, style = ChatType.meta.copy(color = colors.muted), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            title,
+                            style = ChatType.label.copy(color = colors.text),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).shimmer(running, colors.working),
+                        )
+                        Text(subagentDuration(elapsed), style = ChatType.meta.copy(color = colors.muted), maxLines = 1)
+                    }
+                    val detail = job.caption?.takeIf { it.isNotBlank() }
+                        ?: job.label.takeIf { it.isNotBlank() && it != title }
+                    if (detail != null) {
+                        Text(detail, style = ChatType.meta.copy(color = colors.muted), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
