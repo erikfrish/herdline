@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10273,
-    "versionName": "0.6.219",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.219/herdline-0.6.219.apk",
-    "sha256": "6750d9f56d1a4953a04e9897e6e62869940300e2fc8a75a829b0304721e71db0",
-    "size": 31965534,
+    "versionCode": 10274,
+    "versionName": "0.6.220",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.220/herdline-0.6.220.apk",
+    "sha256": "dd85d438bd1fd3c990f8b1c13375cf2540ba1ada2f5976756fec7c2bc44edb22",
+    "size": 31984090,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Dual color indication in the sidebar: workspaces sync their color from herdr-app's space.colors (colored pill header, or outline when unset), while rows and cards keep the host color and add a workspace/tab color dot.",
-      "zh": "- 侧边栏双重颜色指示：工作区自动同步 herdr-app 的 space.colors 颜色（彩色圆角边框标题，无颜色时显示淡轮廓），列表行与卡片保留主机色并新增工作区/标签颜色圆点。"
+      "en": "- Model picker upgrade: Int intelligence column, reasoning/vision/free badges, expandable Model Details card, and search match highlighting.\n- Subagents & Chat polish: deterministic per-agent colors, running subagents expanded by default, empty `{}` tool arguments hidden, and mini-plan progress segments on the todo bar.\n- Micro-delights: effort capsule scales its border/glow by level with pressScale + haptics, ReconnectingStrip confirms \"Online\" briefly on reconnect, and collapsed workspaces show waiting/working counts.",
+      "zh": "- 模型选择器升级：新增 Int 评分列、reasoning/vision/free 标签、可展开的模型详情卡片及搜索匹配高亮。\n- 子代理与聊天打磨：子代理按名称分配专属配色、运行中默认展开、隐藏空的 `{}` 工具参数，待办栏新增迷你进度分段。\n- 细节体验：Effort 胶囊按强度渐变发光并带按压反馈与触感，重连后短暂提示已上线，折叠的工作区显示等待/运行数量。"
     }
   }
 }
