@@ -223,6 +223,8 @@ pub(super) struct Pump {
     pub attempted_terminal: Option<(String, u64)>,
     pub docs: DocIndex,
     pub claims: Claims,
+    /// Workspace colours from the host's herdr app file, read once on connect.
+    pub space_colors: HashMap<String, String>,
     pub verified: Sender<Verified>,
     pub size: (u16, u16),
     pub cell: (u32, u32),
@@ -303,6 +305,14 @@ pub(super) fn run(
     }
     *lock(&shared.exec) = Some(exec.clone());
     crate::attach::sweep(exec.clone());
+    let space_colors = exec
+        .run(
+            super::colors::COMMAND.to_owned(),
+            super::colors::TIMEOUT,
+            super::colors::LIMIT,
+        )
+        .map(|out| super::colors::parse(&out.tail))
+        .unwrap_or_default();
     let mut pump = Pump {
         boot: String::new(),
         shared,
@@ -334,6 +344,7 @@ pub(super) fn run(
         attempted_terminal: None,
         docs: DocIndex::default(),
         claims: Claims::default(),
+        space_colors,
         verified,
         size: (
             options.surface_size.cols.max(1),

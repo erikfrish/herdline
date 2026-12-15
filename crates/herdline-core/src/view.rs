@@ -34,6 +34,8 @@ pub struct Workspace<'a> {
     pub active_tab: &'a str,
     pub focused: bool,
     pub status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<&'a str>,
 }
 
 #[derive(Debug, Serialize)]
@@ -48,6 +50,8 @@ pub struct Tab<'a> {
     pub zoomed: bool,
     pub focused: bool,
     pub status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<&'a str>,
 }
 
 #[derive(Debug, Serialize)]
@@ -117,6 +121,7 @@ impl<'a> From<&'a ClientShellSnapshot> for ShellView<'a> {
                     active_tab: &w.active_tab_id,
                     focused: w.focused,
                     status: status(w.agent_status),
+                    color: None,
                 })
                 .collect(),
             tabs: snapshot
@@ -131,6 +136,7 @@ impl<'a> From<&'a ClientShellSnapshot> for ShellView<'a> {
                     zoomed: t.zoomed,
                     focused: t.focused,
                     status: status(t.agent_status),
+                    color: None,
                 })
                 .collect(),
             panes: snapshot

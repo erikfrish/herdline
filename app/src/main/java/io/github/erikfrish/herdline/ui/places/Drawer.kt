@@ -2,6 +2,7 @@ package io.github.erikfrish.herdline.ui.places
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -402,6 +403,8 @@ private fun Line(
     place: Pair<String, String>? = null,
     /** Host colour stripe at the leading edge when several hosts are present. */
     hostTint: androidx.compose.ui.graphics.Color? = null,
+    /** Workspace/tab colour, shown as a dot and tinted prefix (distinct from the host stripe). */
+    placeTint: androidx.compose.ui.graphics.Color? = null,
 ) {
     val haptics = rememberHaptics()
     var open by remember { mutableStateOf(false) }
@@ -445,9 +448,10 @@ private fun Line(
         leading()
         Column(Modifier.weight(1f).padding(vertical = if (dense) 3.dp else 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (placeTint != null) PlaceDot(placeTint)
                 if (titlePrefix != null) {
                     Text(
-                        titlePrefix + " › ", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        titlePrefix + " › ", style = MaterialTheme.typography.bodySmall, color = placeTint ?: MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Clip, modifier = Modifier.widthIn(max = 96.dp),
                     )
                 }
@@ -622,10 +626,17 @@ private fun SpaceHeader(row: DrawerRow.Space, showHost: Boolean, actions: Drawer
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        val tint = rememberPlaceColor(space.color)
+        val pill = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
         Text(
-            elidePlace(space.label), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.StartEllipsis, modifier = Modifier.weight(1f),
+            elidePlace(space.label), style = MaterialTheme.typography.labelLarge, color = tint ?: MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.StartEllipsis,
+            modifier = Modifier.weight(1f, fill = false).clip(pill)
+                .background(tint?.copy(alpha = 0.14f) ?: androidx.compose.ui.graphics.Color.Transparent)
+                .border(1.dp, tint?.copy(alpha = 0.55f) ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), pill)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
         )
+        androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
         DisclosureArrow(!row.collapsed, 18.dp, MaterialTheme.colorScheme.onSurfaceVariant)
         if (space.status != PlaceStatus.Idle) StatusGlyph(space.status.toAgent(), 8.dp, slot = 20.dp, offline = host.offline)
         Box {
@@ -675,6 +686,7 @@ private fun TabItem(row: DrawerRow.Tab, showHost: Boolean, pins: List<String>, a
             TabMenuItems(host, tab, pinned, actions, split && entry != null, close)
         },
         hostTint = if (showHost) NodeColors.of(host.node.color) else null,
+        placeTint = rememberPlaceColor(tab.color ?: row.space.color),
     )
 }
 

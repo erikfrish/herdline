@@ -64,6 +64,7 @@ data class PlaceTab(
     val zoomed: Boolean,
     /** Tern's split tree of the tab; null where the host does not say. */
     val layout: io.github.erikfrish.herdline.core.Layout? = null,
+    val color: String? = null,
 ) {
     val key: String get() = "t:$id"
 
@@ -81,6 +82,7 @@ data class PlaceSpace(
     val status: PlaceStatus,
     val tabs: List<PlaceTab>,
     val focused: Boolean,
+    val color: String? = null,
 )
 
 data class PlaceHost(
@@ -172,9 +174,9 @@ fun placesModel(inputs: List<HostInput>): PlacesModel {
                         pane = pane, offline = input.offline,
                     )
                 }
-                PlaceTab(tab.id, tabTitle, tab.number, tab.label, panes.map { it.status }.worst(), panes, tab.focused, tab.zoomed, tab.layout)
+                PlaceTab(tab.id, tabTitle, tab.number, tab.label, panes.map { it.status }.worst(), panes, tab.focused, tab.zoomed, tab.layout, tab.color)
             }
-            PlaceSpace(ws.id, ws.label, ws.number, ws.branch, tabs.map { it.status }.worst(), tabs, ws.focused)
+            PlaceSpace(ws.id, ws.label, ws.number, ws.branch, tabs.map { it.status }.worst(), tabs, ws.focused, ws.color)
         }
         PlaceHost(
             node = input.node,

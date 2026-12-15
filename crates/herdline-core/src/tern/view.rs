@@ -56,6 +56,8 @@ pub struct Workspace {
     pub active_tab: String,
     pub focused: bool,
     pub status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -67,6 +69,8 @@ pub struct Tab {
     pub zoomed: bool,
     pub focused: bool,
     pub status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
     /// The tab's split tree: `{"leaf": pane}` or
     /// `{"split": {"axis": "row"|"column", "ratio": f, "a": …, "b": …}}`;
     /// `null` when Tern's tree was not understood.
@@ -379,6 +383,7 @@ pub fn build(input: &Input<'_>, revision: u64) -> View {
                 zoomed,
                 focused: focused_tab,
                 status: shared::aggregate(tab_statuses.iter().copied()),
+                color: None,
                 layout: tree.as_ref().map(Layout::from),
             });
             if focused_tab {
@@ -402,6 +407,7 @@ pub fn build(input: &Input<'_>, revision: u64) -> View {
             active_tab: active.unwrap_or_default().to_owned(),
             focused: Some(space) == focused_space.as_deref(),
             status: shared::aggregate(space_statuses.iter().copied()),
+            color: None,
         });
     }
     view

@@ -331,6 +331,7 @@ impl Pump {
                     zoomed: self.focus.zoomed.contains_key(tab_id) && tab_focus.is_some(),
                     focused: Some(tab_id) == focused_tab,
                     status: tab_status,
+                    color: None,
                 });
             }
             let name = doc::text(space, "name");
@@ -352,6 +353,7 @@ impl Pump {
                 active_tab,
                 focused: Some(space_id) == focused_space,
                 status: view::aggregate(space_statuses.iter().copied()),
+                color: self.space_colors.get(space_id).map(String::as_str),
             });
         }
         let shell = ShellView {

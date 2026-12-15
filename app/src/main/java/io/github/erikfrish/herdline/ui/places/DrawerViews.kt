@@ -340,6 +340,7 @@ private fun TabCard(entry: TabEntry, here: Here?, workspace: Boolean, showHost: 
     val shape = MaterialTheme.shapes.large
     val detail = tabDetail(tab) ?: stringResource(R.string.switcher_shell)
     val hostTint = if (showHost) NodeColors.of(host.node.color) else null
+    val placeTint = rememberPlaceColor(tab.color ?: space.color)
     Column(
         modifier.clip(shape)
             .background(if (current) scheme.secondaryContainer else scheme.surfaceContainerHigh)
@@ -356,9 +357,10 @@ private fun TabCard(entry: TabEntry, here: Here?, workspace: Boolean, showHost: 
         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
                 if (workspace) {
-                    Text(workspacePrefix(space), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(workspacePrefix(space), style = MaterialTheme.typography.labelSmall, color = placeTint ?: scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (placeTint != null) PlaceDot(placeTint)
                     if (tab.status != PlaceStatus.Idle || host.offline) StatusGlyph(status, 8.dp, slot = 14.dp, offline = host.offline)
                     Text(
                         tab.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
@@ -418,7 +420,8 @@ fun RailLine(row: DrawerRow.Rail, here: Here?, showHost: Boolean, pins: Map<Stri
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TabChip(entry: TabEntry, current: Boolean, showHost: Boolean, pinned: Boolean, actions: DrawerActions) {
-    val (host, _, tab) = entry
+    val (host, space, tab) = entry
+    val placeTint = rememberPlaceColor(tab.color ?: space.color)
     val scheme = MaterialTheme.colorScheme
     val haptics = rememberHaptics()
     var open by remember { mutableStateOf(false) }
@@ -447,6 +450,7 @@ private fun TabChip(entry: TabEntry, current: Boolean, showHost: Boolean, pinned
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         TabGlyph(tab.status.toAgent(), tab.isAgentTab, host.offline)
+        if (placeTint != null) PlaceDot(placeTint)
         Column(Modifier.weight(1f, fill = false).padding(vertical = 6.dp)) {
             Text(
                 tab.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
@@ -480,4 +484,10 @@ internal fun TabMenuItems(host: PlaceHost, tab: PlaceTab, pinned: Boolean, actio
     PinItem(pinned, close) { actions.pin(host.nodeId, tab.key) }
     GlassMenuItem(stringResource(R.string.rename_tab), Icons.Default.Edit, onClick = { close(); actions.prompt(host.nodeId, Prompt.RenameTab(tab.id, tab.label)) })
     GlassMenuItem(stringResource(R.string.close_tab), Icons.Default.Close, onClick = { close(); actions.prompt(host.nodeId, Prompt.CloseTab(tab.id, tab.title)) }, destructive = true)
+}
+
+/** A small dot in the workspace/tab colour, next to (not instead of) the host stripe. */
+@Composable
+internal fun PlaceDot(color: Color) {
+    Box(Modifier.padding(end = 4.dp).size(8.dp).background(color, CircleShape))
 }

@@ -60,6 +60,8 @@ pub struct Workspace<'a> {
     pub active_tab: &'a str,
     pub focused: bool,
     pub status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<&'a str>,
 }
 
 #[derive(Debug, Serialize)]
@@ -71,6 +73,8 @@ pub struct Tab<'a> {
     pub zoomed: bool,
     pub focused: bool,
     pub status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<&'a str>,
 }
 
 #[derive(Debug, Serialize)]
@@ -174,3 +178,32 @@ pub fn aggregate<'a>(statuses: impl IntoIterator<Item = &'a str>) -> &'static st
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests;
+
+#[cfg(test)]
+mod color_tests {
+    use super::Workspace;
+
+    fn space(color: Option<&str>) -> String {
+        serde_json::to_string(&Workspace {
+            id: "w",
+            number: 1,
+            label: "l",
+            branch: None,
+            ahead: None,
+            behind: None,
+            worktree: None,
+            linked_worktree: false,
+            active_tab: "t",
+            focused: false,
+            status: "idle",
+            color,
+        })
+        .unwrap_or_default()
+    }
+
+    #[test]
+    fn workspace_color_is_serialized_only_when_set() {
+        assert!(space(Some("blue")).contains(r#""color":"blue""#));
+        assert!(!space(None).contains("color"));
+    }
+}

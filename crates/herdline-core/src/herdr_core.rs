@@ -9,6 +9,7 @@
 //! libghostty terminal, and publishes frames and views into mailboxes.
 
 pub(crate) mod claude_hook;
+mod colors;
 mod detect;
 pub(crate) mod doc;
 mod docindex;

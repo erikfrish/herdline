@@ -38,6 +38,18 @@ class ShellViewTest {
     }
 
     @Test
+    fun readsWorkspaceAndTabColor() {
+        val view = ShellView.parse(
+            json.replace("\"label\":\"api\"", "\"label\":\"api\",\"color\":\"ansi2\"")
+                .replace("\"label\":\"agent\"", "\"label\":\"agent\",\"color\":\"#ff8800\""),
+        )
+        assertEquals("ansi2", view.workspace?.color)
+        assertEquals("#ff8800", view.tab?.color)
+        assertNull(view.tabsOf("w1").first().color)
+        assertNull(ShellView.parse(json).workspace?.color)
+    }
+
+    @Test
     fun unknownStatusesAreUnknown() {
         assertEquals(AgentStatus.Unknown, AgentStatus.parse("sleeping"))
     }

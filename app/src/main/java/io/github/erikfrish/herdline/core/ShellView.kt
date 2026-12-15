@@ -41,6 +41,7 @@ data class Workspace(
     val activeTab: String,
     val focused: Boolean,
     val status: AgentStatus,
+    val color: String? = null,
 )
 
 data class Tab(
@@ -58,6 +59,7 @@ data class Tab(
      * null where the server does not say (herdr-core, Tern).
      */
     val custom: Boolean? = null,
+    val color: String? = null,
 )
 
 /** A tab's split tree as Tern reports it: panes at the leaves, [Split.ratio] the share of [Split.a]. */
@@ -221,6 +223,7 @@ data class ShellView(
                         activeTab = getString("active_tab"),
                         focused = optBoolean("focused"),
                         status = AgentStatus.parse(optString("status")),
+                        color = optString("color").takeIf { it.isNotBlank() },
                     )
                 },
                 tabs = o.list("tabs") {
@@ -234,6 +237,7 @@ data class ShellView(
                         status = AgentStatus.parse(optString("status")),
                         layout = Layout.parse(optJSONObject("layout")),
                         custom = if (has("custom") && !isNull("custom")) getBoolean("custom") else null,
+                        color = optString("color").takeIf { it.isNotBlank() },
                     )
                 },
                 panes = o.list("panes") {
