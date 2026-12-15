@@ -337,7 +337,7 @@ private fun SubagentRow(child: Subagent, colors: ChatColors, expanded: MutableMa
                         Modifier.drawBehind { drawLine(colors.border, Offset(0f, 0f), Offset(0f, size.height), 1.dp.toPx()) }.padding(start = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Text("└", style = ChatType.toolArg.copy(color = colors.dim))
+                        Text("└", Modifier.clearAndSetSemantics {}, style = ChatType.toolArg.copy(color = colors.dim))
                         Text(it, style = ChatType.toolArg.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }

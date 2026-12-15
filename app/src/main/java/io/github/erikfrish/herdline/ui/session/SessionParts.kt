@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PlayArrow
@@ -324,6 +325,8 @@ internal fun SessionMenu(
     onReconnect: (() -> Unit)?,
     /** Opens "What works here"; null when the focused pane runs no Herdr agent. */
     onWorksHere: (() -> Unit)? = null,
+    /** Opens the in-chat search; null outside Chat. */
+    onSearch: (() -> Unit)? = null,
 ) {
     @Composable
     fun item(
@@ -358,6 +361,10 @@ internal fun SessionMenu(
     GlassMenu(expanded = expanded, onDismissRequest = onDismiss) {
         if (settingsFirst) {
             account()
+            divider()
+        }
+        onSearch?.let {
+            item(R.string.chat_search, Icons.Default.Search, tag = "session:menu:search") { it() }
             divider()
         }
         item(R.string.new_tab, Icons.Default.Add, workspaceId != null, tag = "session:menu:new_tab") { workspaceId?.let { onPrompt(Prompt.NewTab(it)) } }
@@ -534,7 +541,7 @@ internal fun ModeSwitch(
     }
     Row(
         Modifier
-            .height(40.dp)
+            .height(48.dp)
             .clip(CircleShape)
             .background(track)
             .drawBehind {
@@ -617,7 +624,7 @@ internal fun PaneBar(
 ) {
     val split = panes.size > 1
     Row(
-        Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 12.dp),
+        Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -637,15 +644,22 @@ internal fun PaneBar(
                 itemsIndexed(panes, key = { _, pane -> pane.id }) { _, pane ->
                     val chosen = pane.id == focused
                     val outline = if (chosen) accent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
+                    // The 48 dp row is the touch target; the 30 dp outline is drawn inside it.
+                    Box(
+                        Modifier
+                            .height(48.dp)
+                            .widthIn(max = 200.dp)
+                            .clip(CircleShape)
+                            .selectable(selected = chosen, role = Role.Tab) { onPane(pane.id) }
+                            .testTag("pane-chip:${pane.id}"),
+                        contentAlignment = Alignment.Center,
+                    ) {
                     Row(
                         Modifier
                             .height(30.dp)
-                            .widthIn(max = 200.dp)
                             .clip(CircleShape)
                             .border(1.dp, outline, CircleShape)
-                            .clickable(role = Role.Tab) { onPane(pane.id) }
-                            .padding(horizontal = 12.dp)
-                            .testTag("pane-chip:${pane.id}"),
+                            .padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
@@ -657,6 +671,7 @@ internal fun PaneBar(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                    }
                     }
                 }
             }
@@ -672,13 +687,13 @@ internal fun PaneBar(
     }
 }
 
-/** One compact 40 dp pane action of the Terminal toolbar; its name is spoken, not drawn. */
+/** One 48 dp pane action of the Terminal toolbar; its name is spoken, not drawn. */
 @Composable
 private fun PaneAction(icon: ImageVector, label: String, on: Boolean, accent: Color, tag: String, onClick: () -> Unit) {
     val fill by animateColorAsState(if (on) accent.copy(alpha = 0.28f) else Color.Transparent, label = "paneAction")
     Box(
         Modifier
-            .size(40.dp)
+            .size(48.dp)
             .clip(CircleShape)
             .background(fill)
             .clickable(role = Role.Button, onClick = onClick)

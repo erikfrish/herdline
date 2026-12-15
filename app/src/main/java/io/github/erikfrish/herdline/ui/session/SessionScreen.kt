@@ -1226,6 +1226,7 @@ fun SessionScreen(
                                                 onDisconnect = { dialogs.prompt = Prompt.Disconnect(node.title) },
                                                 // The strip can be hidden; the menu keeps a way to retry.
                                                 onReconnect = if (lostLive) ::retry else null,
+                                                onSearch = if (chatMode) ({ dialogs.search = true }) else null,
                                                 onWorksHere = focusedPane?.let { p -> view?.agentIn(p) }?.let { agent -> { banners.showHarnessCard(agent.pane, agent.agent) } },
                                             )
                                         }
@@ -1661,6 +1662,8 @@ fun SessionScreen(
                                         Modifier.onGloballyPositioned { historyBounds = it.boundsInWindow() }
                                     } else Modifier,
                                     onShown = { chatDrawn = true },
+                                    searching = dialogs.search && chatMode,
+                                    onSearchClose = { dialogs.search = false },
                                 )
                               }
                             }

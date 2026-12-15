@@ -43,6 +43,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -166,16 +167,40 @@ private fun TodoLine(phases: List<TranscriptTodoPhase>, summary: TodoSummary, co
 /** A todo list as one card: phase headers, then each task with its mark; the same card in the activity block and under an expanded `todo` call. */
 @Composable
 internal fun TodoCard(phases: List<TranscriptTodoPhase>, colors: ChatColors, modifier: Modifier = Modifier) {
+    val totalTasks = phases.sumOf { it.tasks.size }
+    val doneTasks = phases.sumOf { p -> p.tasks.count { it.status == "completed" } }
+    val progress = if (totalTasks > 0) doneTasks.toFloat() / totalTasks else 0f
     Column(
-        modifier.fillMaxWidth().heightIn(max = 240.dp)
+        modifier.fillMaxWidth().heightIn(max = 260.dp)
             .clip(ChatShapes.card).background(colors.surf).border(1.dp, colors.border, ChatShapes.card)
-            .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+            .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        phases.forEach { phase ->
+        if (totalTasks > 0) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val barShape = androidx.compose.foundation.shape.RoundedCornerShape(2.dp)
+                Box(
+                    Modifier.weight(1f).height(4.dp).clip(barShape).background(colors.border.copy(alpha = 0.6f)),
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(4.dp)
+                            .clip(barShape).background(if (doneTasks == totalTasks) colors.done else colors.working),
+                    )
+                }
+                Text(
+                    "$doneTasks/$totalTasks",
+                    style = ChatType.meta.copy(color = colors.muted, fontFeatureSettings = "tnum"),
+                )
+            }
+        }
+        phases.forEachIndexed { index, phase ->
             if (phase.name.isNotBlank()) {
                 val done = phase.tasks.count { it.status == "completed" }
-                Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = if (index == 0) 2.dp else 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Text(phase.name, style = ChatType.label.copy(color = colors.text), modifier = Modifier.weight(1f, fill = false))
                     Text("$done/${phase.tasks.size}", style = ChatType.meta.copy(color = colors.muted, fontFeatureSettings = "tnum"))
                 }
@@ -184,7 +209,7 @@ internal fun TodoCard(phases: List<TranscriptTodoPhase>, colors: ChatColors, mod
             Column(
                 Modifier.padding(start = 4.dp).drawBehind { drawLine(colors.border, Offset(0f, 0f), Offset(0f, size.height), 1.dp.toPx()) }
                     .padding(start = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 phase.tasks.forEach { task ->
                     val active = task.status == "in_progress"
@@ -202,8 +227,24 @@ internal fun TodoCard(phases: List<TranscriptTodoPhase>, colors: ChatColors, mod
                             label = "todo_dot_alpha",
                         ).value
                     } else 1f
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(todoMark(task.status), style = ChatType.meta.copy(color = color.copy(alpha = color.alpha * dotAlpha)))
+                    val statusWord = stringResource(
+                        when (task.status) {
+                            "completed" -> R.string.chat_tool_done
+                            "in_progress" -> R.string.chat_tool_running
+                            "abandoned" -> R.string.chat_subagents_aborted
+                            else -> R.string.chat_subagents_pending
+                        },
+                    )
+                    val rowMod = if (active) {
+                        Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp)).background(colors.working.copy(alpha = 0.10f)).padding(horizontal = 6.dp, vertical = 3.dp)
+                    } else {
+                        Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 1.dp)
+                    }
+                    Row(
+                        rowMod.semantics(mergeDescendants = true) { stateDescription = statusWord },
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(todoMark(task.status), Modifier.clearAndSetSemantics {}, style = ChatType.meta.copy(color = color.copy(alpha = color.alpha * dotAlpha)))
                         Text(
                             task.content,
                             style = ChatType.meta.copy(

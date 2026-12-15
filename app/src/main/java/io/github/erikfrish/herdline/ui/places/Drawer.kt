@@ -627,7 +627,7 @@ private fun SpaceHeader(row: DrawerRow.Space, showHost: Boolean, actions: Drawer
         Box(Modifier.weight(1f))
         if (space.status != PlaceStatus.Idle) StatusGlyph(space.status.toAgent(), 8.dp, slot = 20.dp, offline = host.offline)
         Box {
-            IconButton(onClick = { open = true }, modifier = Modifier.size(40.dp).testTag("workspace:${space.id}:menu")) {
+            IconButton(onClick = { open = true }, modifier = Modifier.size(48.dp).testTag("workspace:${space.id}:menu")) {
                 Icon(Icons.Default.MoreVert, stringResource(R.string.workspace_actions, space.label), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
             }
             GlassMenu(expanded = open, onDismissRequest = { open = false }, offset = DpOffset(0.dp, 0.dp)) {

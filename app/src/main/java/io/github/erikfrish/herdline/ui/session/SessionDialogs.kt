@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 /** The session's ⋮ menu and the dialogs it and the screen open: a confirmation or form, and the passwords one. */
 internal class SessionDialogs {
     var menu by mutableStateOf(false)
+    var search by mutableStateOf(false)
     var prompt by mutableStateOf<Prompt?>(null)
     var askPasswords by mutableStateOf<List<Node>?>(null)
         private set

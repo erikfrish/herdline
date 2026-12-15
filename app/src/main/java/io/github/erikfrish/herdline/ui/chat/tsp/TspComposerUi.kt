@@ -122,16 +122,14 @@ fun RowScope.BarParts(
     onCost: (() -> Unit)?,
 ) {
     if (modelName != null) {
-        Box(
-            Modifier.padding(start = 8.dp).weight(1f, fill = false).let { if (rate != null || cost != null) it.widthIn(max = 156.dp) else it }.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
-                .let { if (onModel != null) it.clickable(onClick = onModel) else it }
-                .testTag("tsp:model"),
-            contentAlignment = Alignment.CenterStart,
+        Row(
+            Modifier.padding(start = 8.dp).weight(1f, fill = false).let { if (rate != null || cost != null) it.widthIn(max = 156.dp) else it }.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             // The row is the 48 dp target; the 32 dp outline is drawn inside it, so the effort glyph gets the full height too.
             val edge = c.outline
             Row(
-                Modifier.heightIn(min = 48.dp)
+                Modifier.weight(1f, fill = false).heightIn(min = 48.dp)
                     .drawBehind {
                         val inset = 8.dp.toPx()
                         drawRoundRect(
@@ -146,19 +144,24 @@ fun RowScope.BarParts(
                     val described = stringResource(R.string.tsp_effort_description, effort)
                     Text(
                         effortGlyph(effort),
-                        Modifier.fillMaxHeight().widthIn(min = 48.dp).clip(CircleShape).let { if (onEffort != null) it.clickable(onClick = onEffort) else it }
+                        Modifier.fillMaxHeight().widthIn(min = 48.dp).clip(CircleShape).let { if (onEffort != null) it.clickable(role = Role.Button, onClick = onEffort) else it }
                             .wrapContentSize(Alignment.Center).semantics { contentDescription = described }.testTag("tsp:effort"),
                         color = c.accent, fontSize = 14.sp,
                     )
                 }
                 val (prefix, tail) = chipSplit(modelName)
-                Row(Modifier.weight(1f, fill = false).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.weight(1f, fill = false).fillMaxHeight().clip(RoundedCornerShape(24.dp))
+                        .let { if (onModel != null) it.clickable(role = Role.Button, onClick = onModel) else it }
+                        .padding(horizontal = 2.dp).testTag("tsp:model"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     // Read as one id, "provider/model": the provider gives way, ellipsized, before the model does.
                     if (prefix != null) TspText(prefix, c, Modifier.weight(1f, fill = false), TextStyle(fontSize = 13.sp), c.muted, maxLines = 1)
                     TspText(tail, c, Modifier.wrapContentWidth(), TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium), c.accent, maxLines = 1)
+                    if (onModel != null) Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp), tint = c.muted)
+                    else Spacer(Modifier.width(8.dp))
                 }
-                if (onModel != null) Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp), tint = c.muted)
-                else Spacer(Modifier.width(8.dp))
             }
         }
     }

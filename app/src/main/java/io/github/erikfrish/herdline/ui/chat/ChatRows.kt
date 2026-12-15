@@ -1018,10 +1018,12 @@ private fun ToolRow(item: ChatItem.Tool, colors: ChatColors, expanded: MutableMa
                         item.images.forEach { ChatImageThumb(it, colors) }
                     }
                 }
-                item.call?.takeIf { it.args.isNotBlank() }?.let { call ->
-                    val args = expanded["args:" + item.key] == true
-                    Disclosure(stringResource(R.string.chat_tool_arguments), colors, open = args) { expanded["args:" + item.key] = !args }
-                    if (args) CodeBlock(call.args, colors)
+                if (item.name != "todo") {
+                    item.call?.takeIf { it.args.isNotBlank() }?.let { call ->
+                        val args = expanded["args:" + item.key] == true
+                        Disclosure(stringResource(R.string.chat_tool_arguments), colors, open = args) { expanded["args:" + item.key] = !args }
+                        if (args) CodeBlock(call.args, colors)
+                    }
                 }
                 if (item.call?.truncated == true || result?.truncated == true) {
                     Text(stringResource(R.string.chat_truncated), style = ChatType.meta.copy(color = colors.dim))
@@ -1058,7 +1060,7 @@ private fun ToolOutput(text: String, colors: ChatColors, follow: Boolean = false
     }
     val uri = LocalUriHandler.current
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
-    val shape = MaterialTheme.shapes.medium
+    val shape = ChatShapes.card
     val near = if (links.isEmpty()) Modifier else Modifier.pointerInput(links) {
         val reach = 48.dp.toPx()
         val pad = Offset(ToolOutputPadH.toPx(), ToolOutputPadV.toPx())
@@ -1099,16 +1101,18 @@ private fun ToolOutput(text: String, colors: ChatColors, follow: Boolean = false
     } else {
         Modifier
     }
+    // Short outputs (e.g. single-line errors or paths) wrap naturally instead of clipping off the right edge.
+    val wrap = remember(text) { !text.contains('\n') || text.count { it == '\n' } <= 2 }
     val tall = with(androidx.compose.ui.platform.LocalDensity.current) { (ChatType.toolOutput.lineHeight * TOOL_TAIL_LINES).toDp() } + ToolOutputPadV * 2
     Box(Modifier.fillMaxWidth().then(if (follow) Modifier.heightIn(max = tall) else Modifier).clip(shape).background(colors.codeBg).border(1.dp, colors.border, shape)) {
         Text(
             shown,
             style = ChatType.toolOutput.copy(color = colors.text),
-            softWrap = false,
+            softWrap = wrap,
             onTextLayout = { layout = it },
             modifier = Modifier
                 .then(vertical)
-                .horizontalScroll(rememberScrollState())
+                .then(if (wrap) Modifier else Modifier.horizontalScroll(rememberScrollState()))
                 .then(near)
                 .padding(horizontal = ToolOutputPadH, vertical = ToolOutputPadV),
         )

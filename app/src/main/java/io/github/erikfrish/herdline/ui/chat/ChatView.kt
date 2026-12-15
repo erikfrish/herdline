@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -173,6 +174,9 @@ fun ChatView(
     columnMax: Dp? = null,
     /** The page first shows more than its loading skeleton: history, an empty session or why it cannot read. */
     onShown: () -> Unit = {},
+    /** The search row is open above the list; [onSearchClose] is its Close. */
+    searching: Boolean = false,
+    onSearchClose: () -> Unit = {},
 ) {
     // A reconnect is a new Connection and starts over, as a restarted daemon is a new
     // memory (the caller's is keyed on both). A new OMP instance in the pane resets what it
@@ -180,7 +184,7 @@ fun ChatView(
     key(connection, pane, memory) {
         // Wide, prose, bubbles and cards fill the column's gutters, not the phone's 560 dp.
         CompositionLocalProvider(LocalProseMaxWidth provides (columnMax?.minus(32.dp) ?: ProseMaxWidth)) {
-            ChatContent(connection, pane, memory.of(pane), accent, onTerminal, modifier, tabTitle, dense, footerByEditor, historyModifier, sessionReady, columnMax, onShown)
+            ChatContent(connection, pane, memory.of(pane), accent, onTerminal, modifier, tabTitle, dense, footerByEditor, historyModifier, sessionReady, columnMax, onShown, searching, onSearchClose)
         }
     }
 }
@@ -508,6 +512,8 @@ private fun ChatContent(
     sessionReady: Boolean,
     columnMax: Dp?,
     onShown: () -> Unit,
+    searching: Boolean,
+    onSearchClose: () -> Unit,
 ) {
     var history by kept::history
     // Instant open (B1): a pane with nothing read yet starts from its saved page on the first frame.
@@ -1280,6 +1286,25 @@ private fun ChatContent(
         // The read-only binding ended: the page below is the last confirmed one, and a tap identifies anew.
         kept.read.detached?.takeIf { linkLive }?.let { detachment ->
             DetachedStrip(detachment, kept.read.identifying, dense) { identifyTap.trySend(Unit) }
+        }
+        if (searching) {
+            var query by rememberSaveable(pane) { mutableStateOf("") }
+            var at by remember { mutableIntStateOf(Int.MAX_VALUE) }
+            val matches = remember(lines, query) { findChatMatches(lines, query) }
+            val pos = at.coerceIn(0, (matches.size - 1).coerceAtLeast(0))
+            // Rows before the lines: Load older and the new-session divider, so a line's item index is exact.
+            val header = (if (shown?.hasOlder == true) 1 else 0) + (if (shown?.newSession == true) 1 else 0)
+            // Keyed to the query and the chosen match, not the matches, so a reply streaming in never pulls the list.
+            LaunchedEffect(query, pos) { matches.getOrNull(pos)?.let { list.animateScrollToItem(header + it) } }
+            ChatSearchBar(
+                query = query,
+                onQuery = { query = it; at = Int.MAX_VALUE },
+                position = if (matches.isEmpty()) 0 else pos + 1,
+                total = matches.size,
+                onPrevious = { at = if (pos == 0) matches.lastIndex else pos - 1 },
+                onNext = { at = if (pos == matches.lastIndex) 0 else pos + 1 },
+                onClose = { query = ""; onSearchClose() },
+            )
         }
         Box(Modifier.fillMaxWidth().weight(1f).then(historyModifier)) {
             // Loading, empty, unreadable and the history fade into one another instead of cutting.
