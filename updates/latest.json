@@ -4,10 +4,10 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10267,
-    "versionName": "0.6.213",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.213/herdline-0.6.213.apk",
-    "sha256": "4c6917a4d39e9519113facab8ae14f4a9631a941a9275966090f7a5a6a817ed2",
+    "versionCode": 10268,
+    "versionName": "0.6.214",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.214/herdline-0.6.214.apk",
+    "sha256": "50ee1e8d9409c089c1eff650c0d4bfbedd11c06a1069e991037d66554e53e637",
     "size": 31944890,
     "minSdk": 29,
     "qa": {
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Fixed OMP autocomplete in Chat mode (slash commands and `@` mentions were clipped to 0 height when the keyboard was open).\n- Synchronized the top Tab strip order and underline animation with the drawer's priority order (Last activity vs Workspace).\n- Added the `todo` label to the bottom pinned todo bar so it matches inline `todo` tool calls.",
-      "zh": "- 修复聊天模式下 OMP 自动补全（斜杠命令和 `@` 提及在键盘打开时被裁切为 0 高度的问题）。\n- 顶部标签栏顺序与下划线动画现已与侧边栏优先级（按最近活动 / 按工作区）同步。\n- 底部固定 todo 栏新增 `todo` 标签，与聊天流中的 `todo` 工具调用保持一致。"
+      "en": "- Added syntax highlighting to tool call outputs (JSON, file reads by extension, bash/shell, SQL, eval) and JSON tool arguments using the active code highlight theme.",
+      "zh": "- 为工具调用输出（JSON、按扩展名读取的文件、bash/shell、SQL、eval）及 JSON 工具参数添加了语法高亮，遵循当前代码高亮主题。"
     }
   }
 }
