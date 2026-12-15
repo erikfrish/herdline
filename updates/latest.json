@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10263,
-    "versionName": "0.6.209",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.209/herdline-0.6.209.apk",
-    "sha256": "03fa4c244de50bf1d94916ebce048fdd43de702ca25751ec9ca226a879bb7391",
-    "size": 31890134,
+    "versionCode": 10264,
+    "versionName": "0.6.210",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.210/herdline-0.6.210.apk",
+    "sha256": "8e903a060c0eed308547d38e1485de2c29ab0083e2e84ed131532ea7b70ca2b1",
+    "size": 31909078,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked unit and instrumentation suites; no live-host QA"
+      "reason": "Emulator-checked against a sandboxed herdr-core and a mock agent; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- Code & Markdown highlight styles (Settings → Appearance): Accent (default, inline code follows your chosen accent colour), Classic, and OMP (distinct heading, bullet, and syntax hues with WCAG AA contrast).\n- Back gesture on the main session screen now opens the sidebar instead of exiting immediately; tab swipe left/right follows the sidebar's active order (including Last Activity across workspaces).\n- Clearer OMP-style Todo and Subagents cards in Chat: phase counters and vertical guides for Todo, plus accent agent names, tabular metrics, and live stage lines for running subagents.",
-      "zh": "- 代码与 Markdown 高亮样式（设置 → 外观）：支持跟随强调色（默认，行内代码随所选强调色变化）、经典与 OMP（独立标题、列表符号与语法配色，保证 WCAG AA 对比度）。\n- 主会话界面返回手势现在直接打开侧边栏；左右滑动切换标签页与侧边栏当前排序一致（包括按最近活动跨工作区切换）。\n- 聊天内 Todo 与子代理卡片升级为 OMP 风格：Todo 带阶段计数与竖向引导线，运行中的子代理显示强调色名称、等宽指标与当前阶段行。"
+      "en": "- Highlight theme renamed to Prism and set as default: color-coded tool call categories, distinct violet thinking rows, and tighter 2 dp spacing between consecutive collapsed blocks.\n- Expanded `todo` tool calls now render as structured checklist cards with a pulsing active task dot instead of raw monospace text.\n- Full-screen composer automatically collapses back to the chat after Send.\n- Split horizontal swipe zones: swipe right from the left 35% to open the sidebar, swipe left/right on the right 65% to switch tabs, plus a one-time gesture guide on first open.",
+      "zh": "- 代码高亮主题更名为「棱镜」并设为默认：按工具类别区分颜色、思考行使用独立紫色，相邻折叠块间距收紧至 2 dp。\n- 展开的 `todo` 工具调用现以结构化清单卡片展示，进行中任务带脉动圆点，不再显示原始等宽文本。\n- 全屏输入框点击发送后自动收起并返回聊天。\n- 横向手势分区：左侧 35% 向右滑打开侧边栏，右侧 65% 左右滑切换标签页，并新增首次打开的一次性手势提示。"
     }
   }
 }
