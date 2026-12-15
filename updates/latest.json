@@ -4,10 +4,10 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10268,
-    "versionName": "0.6.214",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.214/herdline-0.6.214.apk",
-    "sha256": "50ee1e8d9409c089c1eff650c0d4bfbedd11c06a1069e991037d66554e53e637",
+    "versionCode": 10269,
+    "versionName": "0.6.215",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.215/herdline-0.6.215.apk",
+    "sha256": "bb9df0cf32adf2937376a172379fce2a8b420e9226dbc1a5a42f7f89f7c5d237",
     "size": 31944890,
     "minSdk": 29,
     "qa": {
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Added syntax highlighting to tool call outputs (JSON, file reads by extension, bash/shell, SQL, eval) and JSON tool arguments using the active code highlight theme.",
-      "zh": "- 为工具调用输出（JSON、按扩展名读取的文件、bash/shell、SQL、eval）及 JSON 工具参数添加了语法高亮，遵循当前代码高亮主题。"
+      "en": "- Added support for OMP composer next-message predictions (ghost text) on native TSP tabs: shown as a tappable chip above the empty input field, tapping inserts the prediction into the composer.",
+      "zh": "- 为原生 TSP 标签页添加了 OMP 下一条消息预测（幽灵文本）支持：在空输入框上方显示可点击的建议卡片，点击即可填入输入框。"
     }
   }
 }
