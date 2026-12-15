@@ -26,9 +26,10 @@ jq --arg reason "$qa_reason" '.candidate.qa.reason = $reason' "$out/latest.json"
 mv "$out/latest.json.tmp" "$out/latest.json"
 
 head_sha=$(git -C "$repo" rev-parse HEAD)
+branch=$(git -C "$repo" rev-parse --abbrev-ref HEAD)
 tag="v$ver"
 git -C "$repo" tag -f "$tag" "$head_sha"
-git -C "$repo" push origin "$head_sha:refs/heads/main" "refs/tags/$tag"
+git -C "$repo" push origin "$head_sha:refs/heads/$branch" "refs/tags/$tag"
 
 gh release create "$tag" \
   "$out/herdline-$ver.apk" \
