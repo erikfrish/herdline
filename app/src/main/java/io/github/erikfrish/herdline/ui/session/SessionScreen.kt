@@ -894,9 +894,14 @@ fun SessionScreen(
     /** A tab choice opens and focuses the exact pane remembered on this phone. */
     fun chooseTab(tab: String) = navigator.chooseTab(tab, ready, view, shownTab, swipe::land)
 
+    // The tabs a swipe walks: the drawer's order for this host (Last activity across workspaces, else the workspace's).
+    val swipeOrder = remember(displayView, node, settings, workspace?.id, tab?.id) {
+        displayView?.let { swipeTabs(it, node, settings, workspace?.id, tab?.id) }.orEmpty()
+    }
+
     /** A header or terminal swipe: the next tab. */
     fun step(by: Int) {
-        navigator.stepTarget(view?.boot, workspace?.id, tab?.id, by)?.let(::chooseTab)
+        navigator.stepTarget(view?.boot, swipeOrder, tab?.id, by)?.let(::chooseTab)
     }
 
     // The drawer picked a pane or tab of this host: read it here, as a tap on its row in the old Tabs sheet did.
@@ -909,18 +914,18 @@ fun SessionScreen(
     val navigationTarget = remember(node.id, node.session, view?.boot, workspace?.id, tab?.id, focusedPane, chatMode) { Any() }
     val navigationEnabled = settings.headerGestures && ready && !closed &&
         navigator.pendingTab == null && navigator.terminalOpening == null
-    val tabIndex = tabs.indexOfFirst { it.id == tab?.id }
-    swipe.has = { by -> by != 0 && tabIndex >= 0 && tabs.getOrNull(tabIndex + by) != null }
+    val tabIndex = swipeOrder.indexOfFirst { it.id == tab?.id }
+    swipe.has = { by -> by != 0 && tabIndex >= 0 && swipeOrder.getOrNull(tabIndex + by) != null }
     swipe.onStep = ::step
     val tabSwipes = Modifier.tabSwipe(navigationEnabled, swipe)
     // Since when each tab has been in its status, as this screen saw it: the peek's "Working · 4m".
     var tabClock by remember(node.id, node.session) { mutableStateOf(emptyMap<String, StatusSince>()) }
-    LaunchedEffect(tabs) { tabClock = statusClock(tabClock, tabs, android.os.SystemClock.uptimeMillis()) }
+    LaunchedEffect(swipeOrder) { tabClock = statusClock(tabClock, swipeOrder, android.os.SystemClock.uptimeMillis()) }
     val peekNow = android.os.SystemClock.uptimeMillis()
     val peekHost = app.connections.value.values.map { it.node }.let { hosts -> shortHostLabels(hosts)[node.id] } ?: node.title
-    val previousPeek = displayView?.let { tabPeek(it, tabs, tab?.id, -1, peekHost, tabClock, peekNow) }
-    val nextPeek = displayView?.let { tabPeek(it, tabs, tab?.id, 1, peekHost, tabClock, peekNow) }
-    val othersWorking = othersWorking(tabs, tab?.id)
+    val previousPeek = displayView?.let { tabPeek(it, swipeOrder, tab?.id, -1, peekHost, tabClock, peekNow) }
+    val nextPeek = displayView?.let { tabPeek(it, swipeOrder, tab?.id, 1, peekHost, tabClock, peekNow) }
+    val othersWorking = othersWorking(swipeOrder, tab?.id)
     // TalkBack's Next tab / Previous tab on the title: the same step, and where it went said aloud.
     val nextWords = tabStepWords(nextPeek, 1, othersWorking)
     val previousWords = tabStepWords(previousPeek, -1, othersWorking)

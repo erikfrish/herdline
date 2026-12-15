@@ -68,6 +68,16 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun codeHighlightPersistsAndResets() {
+        val prefs = MemoryPrefs()
+        val store = SettingsStore(prefs)
+        assertEquals(CodeHighlight.Accent, store.settings.value.codeHighlight)
+        store.update { it.copy(codeHighlight = CodeHighlight.Omp) }
+        assertEquals(CodeHighlight.Omp, SettingsStore(prefs).settings.value.codeHighlight)
+        assertEquals(CodeHighlight.Accent, store.settings.value.restored(ResetScope.Appearance).codeHighlight)
+    }
+
+    @Test
     fun anOldDefaultExtraKeyRowTakesTheNewDefaultAndACustomOneKeepsItsKeys() {
         // The sixteen-key default, 0.6.22's flat fourteen, the 7 × 2 grid and the 10 × 2 grid: each is the default again, written back once.
         for (old in listOf(

@@ -17,6 +17,11 @@
     <string name="accent_node">各主机的颜色</string>
     <string name="accent_help">为应用和每个会话着色。未选择时，会话使用其主机的颜色。</string>
     <string name="accent_dynamic_help">覆盖壁纸的颜色。选择“各主机的颜色”即可跟随主机。</string>
+    <string name="code_highlight">代码与文本高亮</string>
+    <string name="code_highlight_accent">强调色</string>
+    <string name="code_highlight_classic">经典</string>
+    <string name="code_highlight_omp">OMP</string>
+    <string name="code_highlight_help">为聊天中的行内代码、标题、列表符号和代码块着色。“强调色”跟随强调色。</string>
 
     <string name="section_gestures">手势</string>
     <string name="header_gestures">导航滑动</string>

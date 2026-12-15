@@ -18,6 +18,11 @@
     <string name="accent_node">Each host\'s colour</string>
     <string name="accent_help">Tints the app and every session. Without a choice, a session wears its host\'s colour.</string>
     <string name="accent_dynamic_help">Overrides the wallpaper\'s colour. Choose “Each host\'s colour” to follow it.</string>
+    <string name="code_highlight">Code and text highlight</string>
+    <string name="code_highlight_accent">Accent</string>
+    <string name="code_highlight_classic">Classic</string>
+    <string name="code_highlight_omp">OMP</string>
+    <string name="code_highlight_help">Colours inline code, headings, list markers and code blocks in chat. Accent follows the accent colour.</string>
 
     <string name="section_gestures">Gestures</string>
     <string name="header_gestures">Navigation swipes</string>

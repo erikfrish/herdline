@@ -109,6 +109,7 @@ import io.github.erikfrish.herdline.data.Settings
 import io.github.erikfrish.herdline.ui.terminal.ExtraKeysRow
 import io.github.erikfrish.herdline.ui.terminal.extraKeysFrom
 import io.github.erikfrish.herdline.ui.session.extraKeyRowCount
+import io.github.erikfrish.herdline.ui.chat.LocalCodeHighlight
 import io.github.erikfrish.herdline.ui.theme.LocalCompact
 import io.github.erikfrish.herdline.ui.theme.terminalScheme
 import io.github.erikfrish.herdline.data.SessionKey
@@ -187,7 +188,7 @@ class MainActivity : ComponentActivity() {
                 // The interface scales on its own; the terminal sizes its text
                 // in sp from the view's resources, which this does not touch.
                 val base = LocalDensity.current
-                CompositionLocalProvider(LocalDensity provides Density(base.density * settings.uiScale, base.fontScale)) {
+                CompositionLocalProvider(LocalDensity provides Density(base.density * settings.uiScale, base.fontScale), LocalCodeHighlight provides settings.codeHighlight) {
                     // Test tags double as resource ids, so UiAutomator end-to-end tests can find them.
                     Box(Modifier.semantics { testTagsAsResourceId = true }) {
                         Root(app, dark, opened, drawerRequested, imeDismissals)
@@ -517,6 +518,8 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
         }
     }
     BackHandler(enabled = drawer.currentValue == DrawerValue.Open) { closeDrawer() }
+    // Deeper handlers (sheets, dialogs, the session's own) register later and win; what reaches here opens the drawer.
+    BackHandler(enabled = onMain && backOpensDrawer(stack, pinned, drawer.currentValue == DrawerValue.Open, managing)) { openDrawer(here) }
 
     BackHandler(enabled = managing && (pinned || drawer.currentValue == DrawerValue.Open)) { managing = false }
     @Composable

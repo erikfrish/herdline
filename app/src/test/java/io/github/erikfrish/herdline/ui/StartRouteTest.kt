@@ -43,5 +43,10 @@ class StartRouteTest {
         assertEquals(listOf(MAIN), rootBack(listOf(MAIN, "settings"), drawerOpen = false))
         assertTrue(pagePops(listOf(MAIN, "settings"), listOf(MAIN)))
         assertFalse(pagePops(listOf(MAIN), listOf(MAIN, "settings")))
+        assertTrue(backOpensDrawer(listOf(MAIN), pinned = false, drawerOpen = false, managing = false))
+        assertFalse(backOpensDrawer(listOf(MAIN), pinned = true, drawerOpen = false, managing = false))
+        assertFalse(backOpensDrawer(listOf(MAIN), pinned = false, drawerOpen = true, managing = false))
+        assertFalse(backOpensDrawer(listOf(MAIN), pinned = false, drawerOpen = false, managing = true))
+        assertFalse(backOpensDrawer(listOf(MAIN, "settings"), pinned = false, drawerOpen = false, managing = false))
     }
 }

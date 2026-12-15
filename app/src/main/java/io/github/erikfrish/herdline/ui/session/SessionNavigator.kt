@@ -9,7 +9,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import io.github.erikfrish.herdline.core.Connection
 import io.github.erikfrish.herdline.core.ShellView
+import io.github.erikfrish.herdline.core.Tab
 import io.github.erikfrish.herdline.core.paneTabTitle
+import io.github.erikfrish.herdline.data.DrawerOrder
+import io.github.erikfrish.herdline.data.Node
+import io.github.erikfrish.herdline.data.Settings
+import io.github.erikfrish.herdline.ui.places.viewFor
+import io.github.erikfrish.herdline.ui.places.HostInput
+import io.github.erikfrish.herdline.ui.places.activityKeys
+import io.github.erikfrish.herdline.ui.places.lastActivityOrder
+import io.github.erikfrish.herdline.ui.places.placesModel
 
 /** What the session's navigation asks of the live link; [connectionLink] is the real one. */
 internal interface SessionLink {
@@ -142,15 +151,13 @@ internal class SessionNavigator(
     }
 
     /**
-     * The tab [step] away from [tab] in [workspace], in the live view of the run on screen ([shownBoot]);
+     * The tab [step] away from [tab] in [order] (see [swipeTabs]), on the run on screen ([shownBoot]);
      * null at either end, or when the link is on another run.
      */
-    fun stepTarget(shownBoot: String?, workspace: String?, tab: String?, step: Int): String? {
-        val shown = link.view ?: return null
-        if (shown.boot != shownBoot) return null
-        val available = workspace?.let(shown::tabsOf).orEmpty()
-        val index = available.indexOfFirst { it.id == tab }
-        return if (index >= 0) available.getOrNull(index + step)?.id else null
+    fun stepTarget(shownBoot: String?, order: List<Tab>, tab: String?, step: Int): String? {
+        if (link.view?.boot != shownBoot) return null
+        val index = order.indexOfFirst { it.id == tab }
+        return if (index >= 0) order.getOrNull(index + step)?.id else null
     }
 
     /** A Terminal tab or workspace choice lands where Herdr puts the focus: that pane is then the one read here. */
@@ -274,6 +281,20 @@ internal class SessionNavigator(
             }
         }
     }
+}
+
+/**
+ * The tabs a swipe walks through, in order. Under the host's Last activity view: the drawer's own order across the
+ * host's workspaces (same filter, same ranking), when it lists [current]; else the workspace's tabs in Herdr's order.
+ */
+internal fun swipeTabs(view: ShellView, node: Node, settings: Settings, workspace: String?, current: String?): List<Tab> {
+    val inWorkspace = workspace?.let(view::tabsOf).orEmpty()
+    val drawer = settings.viewFor(node.id)
+    if (drawer.order != DrawerOrder.LastActivity) return inWorkspace
+    val host = placesModel(listOf(HostInput(node, view))).hosts
+    val byId = view.tabs.associateBy { it.id }
+    val ordered = lastActivityOrder(host.activityKeys(drawer, mapOf(node.id to drawer))).mapNotNull { byId[it.key.substringAfter(':')] }
+    return ordered.takeIf { list -> list.any { it.id == current } } ?: inWorkspace
 }
 
 /** One navigator per connection, sharing the screen's [NavigatorKept]. */

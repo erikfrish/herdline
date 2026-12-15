@@ -15,6 +15,9 @@ enum class ThemeMode { System, Light, Dark }
 /** How tightly rows, keys and the header are packed. */
 enum class Density { Comfortable, Compact }
 
+/** Colours of inline code, headings and fenced code in chat: follow the accent, the classic editor hues, or OMP's. Saved by name. */
+enum class CodeHighlight { Accent, Classic, Omp }
+
 /** What a locked screen shows. Saved by name. */
 enum class LockDetail {
     Hidden,
@@ -75,6 +78,7 @@ data class Settings(
     val density: Density = Density.Comfortable,
     /** 0 follows each node's colour; otherwise 1 + an index into NodeColors. */
     val accent: Int = 0,
+    val codeHighlight: CodeHighlight = CodeHighlight.Accent,
     val extraKeys: List<String> = DEFAULT_EXTRA_KEY_IDS,
     val showExtraKeys: Boolean = true,
     /** Never edit a host's Herdr config.toml; a missing setting is shown to add by hand instead. */
@@ -123,6 +127,7 @@ data class Settings(
                 uiScale = d.uiScale,
                 density = d.density,
                 accent = d.accent,
+                codeHighlight = d.codeHighlight,
                 iconVariant = d.iconVariant,
             )
             ResetScope.Terminal -> copy(
@@ -192,6 +197,7 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences) {
             uiScale = prefs.getFloat("ui_scale", d.uiScale).coerceIn(Settings.UI_SCALES),
             density = enumOf("density", d.density),
             accent = prefs.getInt("accent", d.accent),
+            codeHighlight = enumOf("code_highlight", d.codeHighlight),
             extraKeys = ids("extra_keys")?.let { saved ->
                 // A row saved before the paged panel is read once for it (migratedExtraKeys): an old default takes today's
                 // default, any other row is the user's and keeps every key; written back with the layout version, so this runs once.
@@ -243,6 +249,7 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences) {
             .putFloat("ui_scale", next.uiScale.coerceIn(Settings.UI_SCALES))
             .putString("density", next.density.name)
             .putInt("accent", next.accent)
+            .putString("code_highlight", next.codeHighlight.name)
             .putString("extra_keys", next.extraKeys.joinToString(","))
             .putInt("extra_keys_layout", EXTRA_KEYS_LAYOUT)
             .putBoolean("show_extra_keys", next.showExtraKeys)

@@ -19,6 +19,7 @@ class SettingsResetTest {
         uiScale = 1.2f,
         density = Density.Compact,
         accent = 3,
+        codeHighlight = CodeHighlight.Omp,
         extraKeys = listOf("esc"),
         showExtraKeys = false,
         leaveHerdrConfig = true,
@@ -55,6 +56,7 @@ class SettingsResetTest {
         "uiScale" to { it.uiScale },
         "density" to { it.density },
         "accent" to { it.accent },
+        "codeHighlight" to { it.codeHighlight },
         "extraKeys" to { it.extraKeys },
         "showExtraKeys" to { it.showExtraKeys },
         "leaveHerdrConfig" to { it.leaveHerdrConfig },
@@ -81,7 +83,7 @@ class SettingsResetTest {
 
     // What each section page promises its confirmation restores.
     private val scopes = mapOf(
-        ResetScope.Appearance to setOf("themeMode", "appTheme", "uiScale", "density", "accent", "iconVariant"),
+        ResetScope.Appearance to setOf("themeMode", "appTheme", "uiScale", "density", "accent", "codeHighlight", "iconVariant"),
         ResetScope.Terminal to setOf("font", "fontSize", "darkScheme", "lightScheme", "terminalSuggestions", "vibrateOnBell", "keepScreenOn", "extraKeys", "showExtraKeys", "leaveHerdrConfig"),
         ResetScope.Layout to setOf("drawerLayout", "drawerOrder", "drawerShow", "hideShells", "hideIdleDone", "hostViews", "composerMenu", "headerGestures", "drawerPinned", "haptics", "showTabStrip"),
         ResetScope.Notifications to setOf("notifyAttention", "notifyDone", "notifyConnection", "liveActivity", "notificationFields", "lockDetail"),

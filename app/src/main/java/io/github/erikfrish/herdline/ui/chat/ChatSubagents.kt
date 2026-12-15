@@ -28,6 +28,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -303,8 +305,12 @@ private fun SubagentRow(child: Subagent, colors: ChatColors, expanded: MutableMa
             // leaves the headline all the rest. (A fill = false weight on the name beside the
             // headline's would cap the headline at half, since a Row never hands back the unused share.)
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(child.displayName, style = ChatType.toolName.copy(color = colors.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                child.headline?.let {
+                Text(child.displayName, style = ChatType.toolName.copy(color = if (child.alive) colors.accentText else colors.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (child.alive) {
+                    // Live metrics, like OMP's head line: calls and elapsed time, digits that do not jitter.
+                    val metrics = listOfNotNull(child.requests?.let { "$it ↻" }, child.durationMs?.let(::subagentDuration)).joinToString(" · ")
+                    if (metrics.isNotEmpty()) Text(metrics, style = ChatType.toolArg.copy(color = colors.muted, fontFeatureSettings = "tnum"), maxLines = 1)
+                } else child.headline?.let {
                     Text(it, style = ChatType.toolArg.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 }
             }
@@ -319,6 +325,23 @@ private fun SubagentRow(child: Subagent, colors: ChatColors, expanded: MutableMa
                 else -> if (child.status == SubagentStatus.Pending) StatusLabel(stringResource(R.string.chat_subagents_pending), colors.dim, compact = true)
             }
             DisclosureArrow(open, 16.dp, colors.dim)
+        }
+        if (!open && child.alive) {
+            // What the child does now: its task muted, then its stage as a child line under a thin guide.
+            Column(Modifier.padding(start = SubagentBodyIndent, bottom = 6.dp)) {
+                child.task?.takeIf { it != child.stage }?.let {
+                    Text(it, style = ChatType.meta.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                child.stage?.let {
+                    Row(
+                        Modifier.drawBehind { drawLine(colors.border, Offset(0f, 0f), Offset(0f, size.height), 1.dp.toPx()) }.padding(start = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text("└", style = ChatType.toolArg.copy(color = colors.dim))
+                        Text(it, style = ChatType.toolArg.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
         }
         if (open) {
             Column(Modifier.padding(start = SubagentBodyIndent, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -29,4 +29,8 @@ internal fun coldStartHost(openedNode: String?, start: Start): String? = openedN
 internal fun rootBack(stack: List<String>, drawerOpen: Boolean): List<String>? =
     if (!drawerOpen && stack.size > 1) stack.dropLast(1) else null
 
+/** Back on the session root (nothing to pop, no drawer, no host list) opens the drawer instead of leaving. */
+internal fun backOpensDrawer(stack: List<String>, pinned: Boolean, drawerOpen: Boolean, managing: Boolean): Boolean =
+    stack.size <= 1 && !pinned && !drawerOpen && !managing
+
 internal fun pagePops(before: List<String>, now: List<String>): Boolean = now.size < before.size

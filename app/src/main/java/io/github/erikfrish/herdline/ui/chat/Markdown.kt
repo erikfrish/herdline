@@ -451,7 +451,7 @@ fun Markdown(text: String, colors: ChatColors, modifier: Modifier = Modifier, co
                     is MdBlock.Paragraph -> InlineText(inline[index]!!, body, colors, prose)
                     is MdBlock.Heading -> InlineText(
                         inline[index]!!,
-                        (if (block.level == 1) ChatType.heading1 else ChatType.heading2).copy(color = color),
+                        (if (block.level == 1) ChatType.heading1 else ChatType.heading2).copy(color = codeStyle.heading ?: color),
                         colors,
                         prose,
                     )
@@ -461,7 +461,7 @@ fun Markdown(text: String, colors: ChatColors, modifier: Modifier = Modifier, co
                             // A number shares the text's baseline and fits "99." rather than wrapping "10." to "1".
                             Text(
                                 block.marker,
-                                style = body.copy(color = colors.muted),
+                                style = body.copy(color = codeStyle.bullet ?: colors.muted),
                                 maxLines = 1,
                                 softWrap = false,
                                 modifier = Modifier.widthIn(min = 26.dp).padding(end = 4.dp).alignByBaseline(),
@@ -481,8 +481,8 @@ fun Markdown(text: String, colors: ChatColors, modifier: Modifier = Modifier, co
                                     if (block.task) Icon(Icons.Default.Check, null, tint = colors.codeBg, modifier = Modifier.size(12.dp))
                                 }
                                 // A nested level alternates to a ring, so the outline of a deep list reads at a glance.
-                                block.depth % 2 == 1 -> Box(Modifier.size(5.5.dp).border(1.2.dp, colors.muted, CircleShape))
-                                else -> Box(Modifier.size(4.8.dp).clip(CircleShape).background(colors.muted))
+                                block.depth % 2 == 1 -> Box(Modifier.size(5.5.dp).border(1.2.dp, codeStyle.bullet ?: colors.muted, CircleShape))
+                                else -> Box(Modifier.size(4.8.dp).clip(CircleShape).background(codeStyle.bullet ?: colors.muted))
                             }
                         }
                         InlineText(text, if (block.task == true) body.copy(color = colors.muted) else body, colors)

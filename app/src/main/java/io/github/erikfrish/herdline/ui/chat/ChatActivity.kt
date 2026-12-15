@@ -1,6 +1,14 @@
 package io.github.erikfrish.herdline.ui.chat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -146,20 +154,40 @@ private fun TodoLine(phases: List<TranscriptTodoPhase>, summary: TodoSummary, co
         ActivityHeader(todoLine(summary), open, colors, "chat:activity:todo") { open = !open }
         if (open) {
             Column(
-                Modifier.fillMaxWidth().heightIn(max = 240.dp).padding(bottom = 8.dp),
+                Modifier.fillMaxWidth().heightIn(max = 240.dp).padding(bottom = 8.dp)
+                    .clip(ChatShapes.card).background(colors.surf).border(1.dp, colors.border, ChatShapes.card)
+                    .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 phases.forEach { phase ->
-                    if (phase.name.isNotBlank()) Text(phase.name, style = ChatType.label.copy(color = colors.text), modifier = Modifier.padding(top = 4.dp))
-                    phase.tasks.forEach { task ->
-                        val color = when (task.status) {
-                            "in_progress" -> colors.working
-                            "completed", "abandoned" -> colors.dim
-                            else -> colors.muted
+                    if (phase.name.isNotBlank()) {
+                        val done = phase.tasks.count { it.status == "completed" }
+                        Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(phase.name, style = ChatType.label.copy(color = colors.text), modifier = Modifier.weight(1f, fill = false))
+                            Text("$done/${phase.tasks.size}", style = ChatType.meta.copy(color = colors.muted, fontFeatureSettings = "tnum"))
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(todoMark(task.status), style = ChatType.meta.copy(color = color))
-                            Text(task.content, style = ChatType.meta.copy(color = if (task.status == "in_progress") colors.text else color))
+                    }
+                    // A thin guide runs down the phase's tasks, like the tree in OMP's own list.
+                    Column(
+                        Modifier.padding(start = 4.dp).drawBehind { drawLine(colors.border, Offset(0f, 0f), Offset(0f, size.height), 1.dp.toPx()) }
+                            .padding(start = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        phase.tasks.forEach { task ->
+                            val active = task.status == "in_progress"
+                            val ended = task.status == "completed" || task.status == "abandoned"
+                            val color = if (active) colors.working else if (ended) colors.dim else colors.muted
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(todoMark(task.status), style = ChatType.meta.copy(color = color))
+                                Text(
+                                    task.content,
+                                    style = ChatType.meta.copy(
+                                        color = if (active) colors.text else color,
+                                        fontWeight = if (active) FontWeight.SemiBold else null,
+                                        textDecoration = if (task.status == "completed") TextDecoration.LineThrough else null,
+                                    ),
+                                )
+                            }
                         }
                     }
                 }

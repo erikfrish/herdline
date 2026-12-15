@@ -2,12 +2,14 @@ package io.github.erikfrish.herdline.ui.chat
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
+import io.github.erikfrish.herdline.data.CodeHighlight
 import io.github.erikfrish.herdline.ui.theme.LocalThemeTokens
 import io.github.erikfrish.herdline.ui.theme.ensureContrast
 
@@ -24,7 +26,16 @@ internal data class CodeToken(val start: Int, val end: Int, val role: CodeRole)
 
 /** Inline-code ink and per-role spans for a code ground, valid for one palette. */
 @Immutable
-internal data class CodeStyle(val inline: SpanStyle, val roles: Map<CodeRole, SpanStyle>)
+internal data class CodeStyle(
+    val inline: SpanStyle,
+    val roles: Map<CodeRole, SpanStyle>,
+    /** Heading and list-marker inks; null keeps the chat's own text and muted. */
+    val heading: Color? = null,
+    val bullet: Color? = null,
+)
+
+/** The chosen [CodeHighlight], provided once at the app's root. */
+internal val LocalCodeHighlight = compositionLocalOf { CodeHighlight.Accent }
 
 /** Syntax text keeps the same WCAG AA (4.5:1) as chat's other text roles. */
 private const val CODE_TEXT_CONTRAST = 4.5f
@@ -76,20 +87,53 @@ internal fun highlight(code: String, language: String, roles: Map<CodeRole, Span
 @Composable
 internal fun rememberCodeStyle(colors: ChatColors): CodeStyle {
     val dark = LocalThemeTokens.current.dark
-    return remember(colors, dark) {
-        val grounds = listOf(colors.codeBg, colors.codeChip)
-        val toward = if (dark) Color.White else Color.Black
-        fun lift(base: Color) = ensureContrast(base, grounds, CODE_TEXT_CONTRAST, toward)
-        CodeStyle(
-            inline = SpanStyle(color = lift(if (dark) INLINE_CODE_DARK else INLINE_CODE_LIGHT)),
-            roles = CodeRole.values().associateWith { SpanStyle(color = lift(roleBase(it, dark, colors))) },
-        )
+    val highlight = LocalCodeHighlight.current
+    return remember(colors, dark, highlight) { codeStyle(colors, dark, highlight) }
+}
+
+/** The [CodeStyle] of [highlight] on [colors]' code grounds, every ink lifted to [CODE_TEXT_CONTRAST] on both. */
+internal fun codeStyle(colors: ChatColors, dark: Boolean, highlight: CodeHighlight): CodeStyle {
+    val grounds = listOf(colors.codeBg, colors.codeChip)
+    val toward = if (dark) Color.White else Color.Black
+    fun lift(base: Color) = ensureContrast(base, grounds, CODE_TEXT_CONTRAST, toward)
+    val omp = highlight == CodeHighlight.Omp
+    val inline = when (highlight) {
+        CodeHighlight.Accent -> colors.accentText
+        CodeHighlight.Classic -> if (dark) INLINE_CODE_DARK else INLINE_CODE_LIGHT
+        CodeHighlight.Omp -> if (dark) Color(0xFFBD93F9) else Color(0xFF6D28D9)
     }
+    return CodeStyle(
+        inline = SpanStyle(color = lift(inline)),
+        roles = CodeRole.values().associateWith { SpanStyle(color = lift(if (omp) ompRoleBase(it, dark, colors) else roleBase(it, dark, colors))) },
+        heading = if (omp) lift(if (dark) Color(0xFFFFB86C) else Color(0xFFB45309)) else null,
+        bullet = if (omp) lift(if (dark) Color(0xFFFF79C6) else Color(0xFFBE185D)) else null,
+    )
 }
 
 /** Teal-cyan inline-code ink, one per mode, lifted to the code grounds as the roles are. */
 private val INLINE_CODE_DARK = Color(0xFF4EC9B0)
 private val INLINE_CODE_LIGHT = Color(0xFF0E7A8A)
+
+/** OMP's own palette: pink keywords, cyan types, warm numbers and strings. */
+private fun ompRoleBase(role: CodeRole, dark: Boolean, colors: ChatColors): Color = if (dark) when (role) {
+    CodeRole.Keyword -> Color(0xFFFF79C6)
+    CodeRole.Type -> Color(0xFF8BE9FD)
+    CodeRole.String -> Color(0xFFF1FA8C)
+    CodeRole.Comment -> Color(0xFF8A94B8)
+    CodeRole.Number -> Color(0xFFFFB86C)
+    CodeRole.Operator -> Color(0xFF50FA7B)
+    CodeRole.DiffAdd -> Color(0xFF50FA7B)
+    CodeRole.DiffDel -> Color(0xFFFF5555)
+} else when (role) {
+    CodeRole.Keyword -> Color(0xFFBE185D)
+    CodeRole.Type -> Color(0xFF0E7490)
+    CodeRole.String -> Color(0xFF8A6D00)
+    CodeRole.Comment -> colors.dim
+    CodeRole.Number -> Color(0xFFC2410C)
+    CodeRole.Operator -> Color(0xFF15803D)
+    CodeRole.DiffAdd -> colors.done
+    CodeRole.DiffDel -> colors.err
+}
 
 private fun roleBase(role: CodeRole, dark: Boolean, colors: ChatColors): Color = when {
     dark -> when (role) {

@@ -88,6 +88,7 @@ import io.github.erikfrish.herdline.ui.components.InfoSheet
 import io.github.erikfrish.herdline.HerdlineApp
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.AgentStatus
+import io.github.erikfrish.herdline.data.CodeHighlight
 import io.github.erikfrish.herdline.data.ComposerAction
 import io.github.erikfrish.herdline.data.ComposerMenu
 import io.github.erikfrish.herdline.data.Density
@@ -121,6 +122,7 @@ import io.github.erikfrish.herdline.ui.terminal.SpokenNames
 import io.github.erikfrish.herdline.ui.terminal.extraKeysFrom
 import io.github.erikfrish.herdline.ui.terminal.isDefaultKeySet
 import io.github.erikfrish.herdline.ui.chat.chatPalette
+import io.github.erikfrish.herdline.ui.chat.codeStyle
 import io.github.erikfrish.herdline.ui.theme.HerdlineTheme
 import io.github.erikfrish.herdline.ui.theme.LocalCompact
 import io.github.erikfrish.herdline.ui.theme.LocalThemeTokens
@@ -163,6 +165,14 @@ internal fun LazyListScope.interfaceSettings(store: SettingsStore, settings: Set
                 Help(stringResource(R.string.accent_help), stringResource(R.string.accent))
                 if (settings.dynamicColor && settings.accent != 0) Help(stringResource(R.string.accent_dynamic_help), stringResource(R.string.accent))
             }
+            GlassDivider()
+            Choice(
+                stringResource(R.string.code_highlight),
+                listOf(stringResource(R.string.code_highlight_accent), stringResource(R.string.code_highlight_classic), stringResource(R.string.code_highlight_omp)),
+                CodeHighlight.entries.indexOf(settings.codeHighlight),
+                stringResource(R.string.code_highlight_help),
+            ) { index -> store.update { it.copy(codeHighlight = CodeHighlight.entries[index]) } }
+            GlassDivider()
             ItemRow(
                 title = stringResource(R.string.accent_node),
                 trailing = { RadioButton(selected = settings.accent == 0, onClick = null) },
@@ -558,7 +568,7 @@ internal fun SettingsPreview(app: HerdlineApp, settings: Settings, tall: Boolean
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(if (LocalCompact.current) 4.dp else 6.dp),
                     ) {
-                        PreviewSample(tall)
+                        PreviewSample(tall, dark, settings.codeHighlight)
                     }
                 }
             }
@@ -568,7 +578,7 @@ internal fun SettingsPreview(app: HerdlineApp, settings: Settings, tall: Boolean
 
 /** The rows of [SettingsPreview], in the theme around them. */
 @Composable
-private fun PreviewSample(tall: Boolean) {
+private fun PreviewSample(tall: Boolean, dark: Boolean, highlight: CodeHighlight) {
     val colors = MaterialTheme.colorScheme
     val tokens = LocalThemeTokens.current
     val chat = chatPalette(tokens.chat, colors.primary)
@@ -578,7 +588,7 @@ private fun PreviewSample(tall: Boolean) {
     val reply = buildAnnotatedString {
         append(replyText)
         val at = replyText.indexOf(PREVIEW_CODE)
-        if (at >= 0) addStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = chat.codeChip), at, at + PREVIEW_CODE.length)
+        if (at >= 0) addStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = codeStyle(chat, dark, highlight).inline.color, background = chat.codeChip), at, at + PREVIEW_CODE.length)
         if (tall) {
             append(' ')
             withStyle(SpanStyle(color = chat.accentText, textDecoration = TextDecoration.Underline)) { append(link) }

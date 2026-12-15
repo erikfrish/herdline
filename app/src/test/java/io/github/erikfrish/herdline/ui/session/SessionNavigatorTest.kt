@@ -129,13 +129,13 @@ class SessionNavigatorTest {
     @Test
     fun aStepNamesTheNeighbourTabOnlyOnTheRunOnScreen() {
         val nav = entered(FakeLink(shown))
-        assertEquals("t2", nav.stepTarget("b1", "w1", "t1", 1))
-        assertEquals("t3", nav.stepTarget("b1", "w1", "t2", 1))
-        assertEquals("t1", nav.stepTarget("b1", "w1", "t2", -1))
-        assertNull(nav.stepTarget("b1", "w1", "t3", 1))
-        assertNull(nav.stepTarget("b1", "w1", "t1", -1))
-        assertNull(nav.stepTarget("b0", "w1", "t1", 1))
-        assertNull(nav.stepTarget("b1", "w1", "gone", 1))
+        assertEquals("t2", nav.stepTarget("b1", shown.tabsOf("w1"), "t1", 1))
+        assertEquals("t3", nav.stepTarget("b1", shown.tabsOf("w1"), "t2", 1))
+        assertEquals("t1", nav.stepTarget("b1", shown.tabsOf("w1"), "t2", -1))
+        assertNull(nav.stepTarget("b1", shown.tabsOf("w1"), "t3", 1))
+        assertNull(nav.stepTarget("b1", shown.tabsOf("w1"), "t1", -1))
+        assertNull(nav.stepTarget("b0", shown.tabsOf("w1"), "t1", 1))
+        assertNull(nav.stepTarget("b1", shown.tabsOf("w1"), "gone", 1))
     }
 
     @Test
