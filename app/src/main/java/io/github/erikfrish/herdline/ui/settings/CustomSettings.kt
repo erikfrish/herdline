@@ -168,7 +168,7 @@ internal fun LazyListScope.interfaceSettings(store: SettingsStore, settings: Set
             GlassDivider()
             Choice(
                 stringResource(R.string.code_highlight),
-                listOf(stringResource(R.string.code_highlight_accent), stringResource(R.string.code_highlight_classic), stringResource(R.string.code_highlight_omp)),
+                listOf(stringResource(R.string.code_highlight_accent), stringResource(R.string.code_highlight_classic), stringResource(R.string.code_highlight_prism)),
                 CodeHighlight.entries.indexOf(settings.codeHighlight),
                 stringResource(R.string.code_highlight_help),
             ) { index -> store.update { it.copy(codeHighlight = CodeHighlight.entries[index]) } }

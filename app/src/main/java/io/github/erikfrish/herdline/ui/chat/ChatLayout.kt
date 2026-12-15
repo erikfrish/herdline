@@ -59,6 +59,9 @@ private val AGENT_TOOLS = setOf("task")
 private fun standsAlone(item: ChatItem.Tool, pending: TranscriptBlock.ToolCall?): Boolean =
     item.name == ASK_TOOL || item.name in AGENT_TOOLS || (pending != null && item.call?.callId == pending.callId)
 
+/** A row that rests as one collapsed line: stacked, they sit close. */
+private val ChatItem.isFold get() = this is ChatItem.Tool || this is ChatItem.Thinking || this is ChatItem.Note
+
 private fun isStep(item: ChatItem, pending: TranscriptBlock.ToolCall?): Boolean = when (item) {
     is ChatItem.Thinking -> true
     is ChatItem.Tool -> !standsAlone(item, pending)
@@ -85,7 +88,7 @@ fun chatLines(items: List<ChatItem>, pending: TranscriptBlock.ToolCall? = null):
         val gap = when {
             previous == null -> Gap.None
             turn -> Gap.Turn
-            item is ChatItem.Tool && previous is ChatItem.Tool -> Gap.Tool
+            item.isFold && previous.isFold -> Gap.Tool
             else -> Gap.Block
         }
         var end = i

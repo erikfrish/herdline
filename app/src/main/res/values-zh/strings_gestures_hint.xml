@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gestures_hint_title">手势</string>
+    <string name="gestures_hint_sidebar">从屏幕左侧向右滑动，或按返回键，打开侧边栏：主机、工作区、会话。</string>
+    <string name="gestures_hint_tabs">在屏幕右侧或输入框上左右滑动，切换标签页。</string>
+    <string name="gestures_hint_sheets">从面板标题处向下拉，关闭面板。</string>
+    <string name="gestures_hint_ok">知道了</string>
+</resources>

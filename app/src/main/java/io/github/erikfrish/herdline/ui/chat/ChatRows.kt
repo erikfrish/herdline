@@ -90,6 +90,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import io.github.erikfrish.herdline.ui.theme.LocalThemeTokens
+import io.github.erikfrish.herdline.ui.theme.ensureContrast
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -676,7 +678,7 @@ internal fun ChatRow(item: ChatItem, colors: ChatColors, expanded: MutableMap<St
         }
         is ChatItem.Thinking -> {
             val count = remember(item.text) { item.text.trimEnd().lines().size }
-            Aside(pluralStringResource(R.plurals.chat_thought_lines, count, count), null, colors, open, toggle, italic = true) {
+            Aside(pluralStringResource(R.plurals.chat_thought_lines, count, count), null, colors, open, toggle, italic = true, ink = thinkingInk(colors), bar = thinkingInk(colors)) {
                 Text(item.text, style = ChatType.aside.copy(color = colors.muted), modifier = Modifier.widthIn(max = LocalProseMaxWidth.current))
             }
         }
@@ -700,6 +702,13 @@ internal fun ChatRow(item: ChatItem, colors: ChatColors, expanded: MutableMap<St
     }
 }
 
+/** Thinking's own violet, lifted to AA on the page. */
+@Composable
+private fun thinkingInk(colors: ChatColors): Color {
+    val dark = LocalThemeTokens.current.dark
+    return ensureContrast(Color(if (dark) 0xFFB9A4F0 else 0xFF6D28D9), listOf(colors.bg), 4.5f, if (dark) Color.White else Color.Black)
+}
+
 /** A one-line, plain disclosure (Thinking, notes) that opens to [content] under a 2 dp bar. */
 @Composable
 private fun Aside(
@@ -709,6 +718,8 @@ private fun Aside(
     open: Boolean,
     onToggle: () -> Unit,
     italic: Boolean,
+    ink: Color = colors.dim,
+    bar: Color = colors.rule,
     content: @Composable () -> Unit,
 ) {
     val state = stringResource(if (open) R.string.chat_state_expanded else R.string.chat_state_collapsed)
@@ -719,13 +730,13 @@ private fun Aside(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             DisclosureArrow(open, 16.dp, colors.dim)
-            val style = (if (italic) ChatType.aside.copy(fontStyle = FontStyle.Italic) else ChatType.meta).copy(color = colors.dim)
+            val style = (if (italic) ChatType.aside.copy(fontStyle = FontStyle.Italic) else ChatType.meta).copy(color = ink)
             Text(title, style = style, maxLines = 1)
             if (!open && hint != null) {
                 Text(hint, style = ChatType.meta.copy(color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             }
         }
-        if (open) Barred(colors.rule, 2.dp) { content() }
+        if (open) Barred(bar, 2.dp) { content() }
     }
 }
 
@@ -882,6 +893,22 @@ private fun ToolGlyph(state: ToolState, colors: ChatColors, waiting: Boolean = f
     }
 }
 
+/** A tool's name ink by category (shell, read, edit, todo, agent, web), each lifted to AA on the page; plain text for the rest. */
+@Composable
+private fun toolInk(name: String, colors: ChatColors): Color {
+    val dark = LocalThemeTokens.current.dark
+    val base = when (name) {
+        "bash", "eval", "ssh", "debug" -> if (dark) 0xFFFFB86C else 0xFFB45309
+        "read", "grep", "find", "glob", "lsp", "ast_grep", "search" -> if (dark) 0xFF8BE9FD else 0xFF0E7490
+        "edit", "write", "ast_edit", "notebook" -> if (dark) 0xFFFF79C6 else 0xFFBE185D
+        "todo" -> if (dark) 0xFF50FA7B else 0xFF15803D
+        "task", "ask" -> if (dark) 0xFFBD93F9 else 0xFF6D28D9
+        "web_search", "fetch", "browser" -> if (dark) 0xFF82AAFF else 0xFF1D4ED8
+        else -> return if (name.startsWith("mcp_")) ensureContrast(Color(if (dark) 0xFF82AAFF else 0xFF1D4ED8), listOf(colors.bg), 4.5f, if (dark) Color.White else Color.Black) else colors.text
+    }
+    return ensureContrast(Color(base), listOf(colors.bg), 4.5f, if (dark) Color.White else Color.Black)
+}
+
 /** Where a tool's output starts: under its name, past the 16 dp glyph and the 8 dp gap. */
 private val ToolBodyIndent = 24.dp
 
@@ -939,7 +966,7 @@ private fun ToolRow(item: ChatItem.Tool, colors: ChatColors, expanded: MutableMa
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             ToolGlyph(state, colors, waiting = item.name == ASK_TOOL)
-            Text(item.name, style = ChatType.toolName.copy(color = colors.text), maxLines = 1)
+            Text(item.name, style = ChatType.toolName.copy(color = toolInk(item.name, colors)), maxLines = 1)
             Text(
                 summary,
                 style = ChatType.toolArg.copy(color = colors.muted),
@@ -978,7 +1005,9 @@ private fun ToolRow(item: ChatItem.Tool, colors: ChatColors, expanded: MutableMa
                     val all = expanded["more:" + item.key] == true
                     val (tail, earlier) = remember(result.text) { outputTail(result.text, TOOL_TAIL_LINES) }
                     val shown = if (all) result.text.trimEnd('\n') else tail
-                    if (remember(shown) { isUnifiedDiff(shown) }) DiffBlock(shown, colors) else ToolOutput(shown, colors)
+                    val todos = remember(shown) { if (item.name == "todo") parseTodoText(shown) else emptyList() }
+                    if (todos.isNotEmpty()) TodoCard(todos, colors)
+                    else if (remember(shown) { isUnifiedDiff(shown) }) DiffBlock(shown, colors) else ToolOutput(shown, colors)
                     if (!all && earlier > 0) {
                         val total = earlier + TOOL_TAIL_LINES
                         Disclosure(pluralStringResource(R.plurals.chat_show_all_lines, total, total), colors) { expanded["more:" + item.key] = true }

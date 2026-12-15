@@ -19,7 +19,7 @@ class SettingsResetTest {
         uiScale = 1.2f,
         density = Density.Compact,
         accent = 3,
-        codeHighlight = CodeHighlight.Omp,
+        codeHighlight = CodeHighlight.Classic,
         extraKeys = listOf("esc"),
         showExtraKeys = false,
         leaveHerdrConfig = true,

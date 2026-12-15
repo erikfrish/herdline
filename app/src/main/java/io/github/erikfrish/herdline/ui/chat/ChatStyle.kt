@@ -132,7 +132,7 @@ object ChatType {
 object ChatSpace {
     val turn = 18.dp
     val block = 8.dp
-    val tool = 6.dp
+    val tool = 2.dp
 
     /** TSP's gap names (xs/sm/md/lg), for the live cards. */
     val xs = 2.dp

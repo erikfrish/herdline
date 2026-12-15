@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gestures_hint_title">Gestures</string>
+    <string name="gestures_hint_sidebar">Swipe right from the left side, or press Back, to open the sidebar: hosts, workspaces, sessions.</string>
+    <string name="gestures_hint_tabs">Swipe left or right on the right side, or across the composer, to switch tabs.</string>
+    <string name="gestures_hint_sheets">Pull down from a sheet\'s header to close it.</string>
+    <string name="gestures_hint_ok">Got it</string>
+</resources>

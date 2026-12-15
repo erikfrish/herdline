@@ -21,7 +21,7 @@
     <string name="code_highlight">Code and text highlight</string>
     <string name="code_highlight_accent">Accent</string>
     <string name="code_highlight_classic">Classic</string>
-    <string name="code_highlight_omp">OMP</string>
+    <string name="code_highlight_prism">Prism</string>
     <string name="code_highlight_help">Colours inline code, headings, list markers and code blocks in chat. Accent follows the accent colour.</string>
 
     <string name="section_gestures">Gestures</string>

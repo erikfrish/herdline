@@ -39,10 +39,10 @@ class CodeHighlightTest {
     }
 
     @Test
-    fun ompHasDistinctReadableHeadingBulletAndInlineInks() {
+    fun prismHasDistinctReadableHeadingBulletAndInlineInks() {
         for (dark in listOf(true, false)) {
             val c = colors(dark, NodeColors.all.first())
-            val s = codeStyle(c, dark, CodeHighlight.Omp)
+            val s = codeStyle(c, dark, CodeHighlight.Prism)
             assertReadable(c, s)
             assertEquals(3, setOfNotNull(s.heading, s.bullet, s.inline.color).size)
             assertNotEquals(codeStyle(c, dark, CodeHighlight.Classic).roles, s.roles)

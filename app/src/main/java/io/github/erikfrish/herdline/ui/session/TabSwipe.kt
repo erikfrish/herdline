@@ -55,7 +55,6 @@ import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.core.ShellView
 import io.github.erikfrish.herdline.core.Tab
-import io.github.erikfrish.herdline.ui.EDGE_SWIPE_DP
 import io.github.erikfrish.herdline.core.tabTitle
 import io.github.erikfrish.herdline.ui.components.EmphasizedDecelerate
 import io.github.erikfrish.herdline.ui.components.Haptics
@@ -297,7 +296,7 @@ internal fun rememberTabSwipeState(haptics: Haptics): TabSwipeState {
  * Hears the tab swipe over this surface without taking part in it: it never consumes before it has
  * recognised one ([SwipeIntent]), so taps, scrolling, selection and pinch keep working underneath. A
  * child that scrolls (a wide code block or table, the list, the terminal) consumes the move and the
- * swipe dies for that touch. Touches landing on Back's edges or the drawer's band never start one; a
+ * swipe dies for that touch. Touches landing in the drawer's zone (the left part) or on Back's right edge never start one; a
  * second finger ends it. Once recognised, the touch is the swipe's: its moves are consumed so nothing
  * under it clicks.
  */
@@ -307,7 +306,6 @@ internal fun Modifier.tabSwipe(enabled: Boolean, sink: TabSwipeSink): Modifier =
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     val insets = WindowInsets.systemGestures
-    val leftInset = insets.getLeft(density, direction).toFloat()
     val rightInset = insets.getRight(density, direction).toFloat()
     var left by remember { mutableFloatStateOf(0f) }
     this
@@ -317,7 +315,7 @@ internal fun Modifier.tabSwipe(enabled: Boolean, sink: TabSwipeSink): Modifier =
             awaitEachGesture {
                 // Seen first, before a child consumes the press, so a tap target is no dead zone.
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                val starts = swipeStarts(down.position.x + left, view.width.toFloat(), density.density, leftInset, rightInset, EDGE_SWIPE_DP * density.density)
+                val starts = swipeStarts(down.position.x + left, view.width.toFloat(), density.density, rightInset)
                 if (!enabledNow || !starts) return@awaitEachGesture
                 val tracker = VelocityTracker()
                 tracker.addPosition(down.uptimeMillis, down.position)

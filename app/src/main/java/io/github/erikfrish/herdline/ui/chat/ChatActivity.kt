@@ -1,5 +1,10 @@
 package io.github.erikfrish.herdline.ui.chat
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
@@ -153,47 +158,97 @@ private fun TodoLine(phases: List<TranscriptTodoPhase>, summary: TodoSummary, co
     Column(Modifier.fillMaxWidth().chatResize()) {
         ActivityHeader(todoLine(summary), open, colors, "chat:activity:todo") { open = !open }
         if (open) {
+            TodoCard(phases, colors, Modifier.padding(bottom = 8.dp))
+        }
+    }
+}
+
+/** A todo list as one card: phase headers, then each task with its mark; the same card in the activity block and under an expanded `todo` call. */
+@Composable
+internal fun TodoCard(phases: List<TranscriptTodoPhase>, colors: ChatColors, modifier: Modifier = Modifier) {
+    Column(
+        modifier.fillMaxWidth().heightIn(max = 240.dp)
+            .clip(ChatShapes.card).background(colors.surf).border(1.dp, colors.border, ChatShapes.card)
+            .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        phases.forEach { phase ->
+            if (phase.name.isNotBlank()) {
+                val done = phase.tasks.count { it.status == "completed" }
+                Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(phase.name, style = ChatType.label.copy(color = colors.text), modifier = Modifier.weight(1f, fill = false))
+                    Text("$done/${phase.tasks.size}", style = ChatType.meta.copy(color = colors.muted, fontFeatureSettings = "tnum"))
+                }
+            }
+            // A thin guide runs down the phase's tasks, like the tree in OMP's own list.
             Column(
-                Modifier.fillMaxWidth().heightIn(max = 240.dp).padding(bottom = 8.dp)
-                    .clip(ChatShapes.card).background(colors.surf).border(1.dp, colors.border, ChatShapes.card)
-                    .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
+                Modifier.padding(start = 4.dp).drawBehind { drawLine(colors.border, Offset(0f, 0f), Offset(0f, size.height), 1.dp.toPx()) }
+                    .padding(start = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                phases.forEach { phase ->
-                    if (phase.name.isNotBlank()) {
-                        val done = phase.tasks.count { it.status == "completed" }
-                        Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(phase.name, style = ChatType.label.copy(color = colors.text), modifier = Modifier.weight(1f, fill = false))
-                            Text("$done/${phase.tasks.size}", style = ChatType.meta.copy(color = colors.muted, fontFeatureSettings = "tnum"))
-                        }
-                    }
-                    // A thin guide runs down the phase's tasks, like the tree in OMP's own list.
-                    Column(
-                        Modifier.padding(start = 4.dp).drawBehind { drawLine(colors.border, Offset(0f, 0f), Offset(0f, size.height), 1.dp.toPx()) }
-                            .padding(start = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        phase.tasks.forEach { task ->
-                            val active = task.status == "in_progress"
-                            val ended = task.status == "completed" || task.status == "abandoned"
-                            val color = if (active) colors.working else if (ended) colors.dim else colors.muted
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(todoMark(task.status), style = ChatType.meta.copy(color = color))
-                                Text(
-                                    task.content,
-                                    style = ChatType.meta.copy(
-                                        color = if (active) colors.text else color,
-                                        fontWeight = if (active) FontWeight.SemiBold else null,
-                                        textDecoration = if (task.status == "completed") TextDecoration.LineThrough else null,
-                                    ),
-                                )
-                            }
-                        }
+                phase.tasks.forEach { task ->
+                    val active = task.status == "in_progress"
+                    val ended = task.status == "completed" || task.status == "abandoned"
+                    val color = if (active) colors.working else if (task.status == "completed") colors.done else if (ended) colors.dim else colors.muted
+                    val dotAlpha = if (active && io.github.erikfrish.herdline.ui.components.motionAllowed()) {
+                        val pulse = rememberInfiniteTransition(label = "todo_pulse")
+                        pulse.animateFloat(
+                            initialValue = 1f,
+                            targetValue = 0.25f,
+                            animationSpec = infiniteRepeatable(
+                                animation = tween(750),
+                                repeatMode = RepeatMode.Reverse,
+                            ),
+                            label = "todo_dot_alpha",
+                        ).value
+                    } else 1f
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(todoMark(task.status), style = ChatType.meta.copy(color = color.copy(alpha = color.alpha * dotAlpha)))
+                        Text(
+                            task.content,
+                            style = ChatType.meta.copy(
+                                color = if (active) colors.text else if (ended) colors.dim else colors.muted,
+                                fontWeight = if (active) FontWeight.SemiBold else null,
+                                textDecoration = if (task.status == "completed") TextDecoration.LineThrough else null,
+                            ),
+                        )
                     }
                 }
             }
         }
     }
+}
+
+private val TODO_TASK = Regex("""^\s*[-*]\s*\[(.)]\s*(.*)$""")
+private val TODO_PHASE_COUNT = Regex("""^\s*(?:Phase\s+\d+/\d+\s*)?"?([^"]*?)"?\s*(?:\(\d+/\d+\))?:?\s*$""")
+
+/** The checklist a `todo` call's result prints (`- [x] done`, `- [ ] open`, `(in progress)`), under its phase headings; empty when it has none. */
+internal fun parseTodoText(text: String): List<TranscriptTodoPhase> {
+    val phases = mutableListOf<TranscriptTodoPhase>()
+    var name = ""
+    var tasks = mutableListOf<TranscriptTodoTask>()
+    fun close() { if (tasks.isNotEmpty()) phases += TranscriptTodoPhase(name, tasks); tasks = mutableListOf() }
+    for (line in text.lineSequence()) {
+        val task = TODO_TASK.matchEntire(line)
+        if (task != null) {
+            var content = task.groupValues[2].trim()
+            val progress = content.endsWith("(in progress)", true)
+            if (progress) content = content.dropLast("(in progress)".length).trim()
+            val mark = task.groupValues[1]
+            val status = when {
+                progress || mark == "/" || mark == ">" || mark == "~" -> "in_progress"
+                mark.equals("x", true) -> "completed"
+                mark == "-" -> "abandoned"
+                else -> "pending"
+            }
+            tasks += TranscriptTodoTask(content, status)
+        } else if (line.isNotBlank() && !line.trimStart().startsWith("Overall", true)) {
+            close()
+            name = line.trim().trimStart('#', ' ').trimEnd(':')
+        }
+    }
+    close()
+    return phases
 }
 
 @Composable

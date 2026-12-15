@@ -68,13 +68,19 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun savedOmpReadsAsPrism() {
+        val prefs = MemoryPrefs().apply { values["code_highlight"] = "Omp" }
+        assertEquals(CodeHighlight.Prism, SettingsStore(prefs).settings.value.codeHighlight)
+    }
+
+    @Test
     fun codeHighlightPersistsAndResets() {
         val prefs = MemoryPrefs()
         val store = SettingsStore(prefs)
-        assertEquals(CodeHighlight.Accent, store.settings.value.codeHighlight)
-        store.update { it.copy(codeHighlight = CodeHighlight.Omp) }
-        assertEquals(CodeHighlight.Omp, SettingsStore(prefs).settings.value.codeHighlight)
-        assertEquals(CodeHighlight.Accent, store.settings.value.restored(ResetScope.Appearance).codeHighlight)
+        assertEquals(CodeHighlight.Prism, store.settings.value.codeHighlight)
+        store.update { it.copy(codeHighlight = CodeHighlight.Classic) }
+        assertEquals(CodeHighlight.Classic, SettingsStore(prefs).settings.value.codeHighlight)
+        assertEquals(CodeHighlight.Prism, store.settings.value.restored(ResetScope.Appearance).codeHighlight)
     }
 
     @Test

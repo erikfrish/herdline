@@ -120,6 +120,7 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
+import io.github.erikfrish.herdline.ui.components.DRAWER_ZONE
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.LayoutDirection
@@ -623,7 +624,7 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
         Box(
             Modifier.fillMaxSize().testTag("drawer:edge").drawerEdge(
                 active = { edgeActive },
-                edge = systemEdge, band = EDGE_SWIPE_DP.dp, top = edgeTop,
+                edge = systemEdge, band = (width * DRAWER_ZONE - systemEdge).coerceAtLeast(EDGE_SWIPE_DP.dp), top = edgeTop,
                 onStart = { managing = false; drawerHost = null; drawerSeq++; drawerFollow.start() },
                 onDrag = drawerFollow::drag,
                 onEnd = { velocity -> drawerFollow.end(velocity / density.density) },
@@ -683,7 +684,7 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
     }
 }
 
-/** The width of the drawer's edge band, 24 dp, beside the system's own back gesture zone. */
+/** The narrowest the drawer's swipe zone may be, 24 dp, beside the system's own back gesture zone. */
 internal const val EDGE_SWIPE_DP = 24
 
 /** How far under the status bar the edge band starts: the header's own swipes keep the header. */

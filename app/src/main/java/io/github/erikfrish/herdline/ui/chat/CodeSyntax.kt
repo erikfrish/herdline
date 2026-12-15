@@ -96,17 +96,17 @@ internal fun codeStyle(colors: ChatColors, dark: Boolean, highlight: CodeHighlig
     val grounds = listOf(colors.codeBg, colors.codeChip)
     val toward = if (dark) Color.White else Color.Black
     fun lift(base: Color) = ensureContrast(base, grounds, CODE_TEXT_CONTRAST, toward)
-    val omp = highlight == CodeHighlight.Omp
+    val prism = highlight == CodeHighlight.Prism
     val inline = when (highlight) {
         CodeHighlight.Accent -> colors.accentText
         CodeHighlight.Classic -> if (dark) INLINE_CODE_DARK else INLINE_CODE_LIGHT
-        CodeHighlight.Omp -> if (dark) Color(0xFFBD93F9) else Color(0xFF6D28D9)
+        CodeHighlight.Prism -> if (dark) Color(0xFFBD93F9) else Color(0xFF6D28D9)
     }
     return CodeStyle(
         inline = SpanStyle(color = lift(inline)),
-        roles = CodeRole.values().associateWith { SpanStyle(color = lift(if (omp) ompRoleBase(it, dark, colors) else roleBase(it, dark, colors))) },
-        heading = if (omp) lift(if (dark) Color(0xFFFFB86C) else Color(0xFFB45309)) else null,
-        bullet = if (omp) lift(if (dark) Color(0xFFFF79C6) else Color(0xFFBE185D)) else null,
+        roles = CodeRole.values().associateWith { SpanStyle(color = lift(if (prism) prismRoleBase(it, dark, colors) else roleBase(it, dark, colors))) },
+        heading = if (prism) lift(if (dark) Color(0xFFFFB86C) else Color(0xFFB45309)) else null,
+        bullet = if (prism) lift(if (dark) Color(0xFFFF79C6) else Color(0xFFBE185D)) else null,
     )
 }
 
@@ -114,8 +114,8 @@ internal fun codeStyle(colors: ChatColors, dark: Boolean, highlight: CodeHighlig
 private val INLINE_CODE_DARK = Color(0xFF4EC9B0)
 private val INLINE_CODE_LIGHT = Color(0xFF0E7A8A)
 
-/** OMP's own palette: pink keywords, cyan types, warm numbers and strings. */
-private fun ompRoleBase(role: CodeRole, dark: Boolean, colors: ChatColors): Color = if (dark) when (role) {
+/** Prism palette: pink keywords, cyan types, warm numbers and strings. */
+private fun prismRoleBase(role: CodeRole, dark: Boolean, colors: ChatColors): Color = if (dark) when (role) {
     CodeRole.Keyword -> Color(0xFFFF79C6)
     CodeRole.Type -> Color(0xFF8BE9FD)
     CodeRole.String -> Color(0xFFF1FA8C)

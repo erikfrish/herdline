@@ -37,15 +37,14 @@ class SwipeIntentTest {
     }
 
     @Test
-    fun theEdgesBelongToBackAndTheDrawersBand() {
-        // A 400 px window, no gesture insets (three-button navigation): 24 px each side.
-        assertFalse(swipeStarts(23f, 400f, 1f, 0f, 0f, 24f))
-        assertTrue(swipeStarts(24f, 400f, 1f, 0f, 0f, 24f))
-        assertTrue(swipeStarts(376f, 400f, 1f, 0f, 0f, 24f))
-        assertFalse(swipeStarts(377f, 400f, 1f, 0f, 0f, 24f))
-        // Gesture navigation: Back's 30 px inset, then the drawer's band beside it on the left.
-        assertFalse(swipeStarts(53f, 400f, 1f, 30f, 30f, 24f))
-        assertTrue(swipeStarts(54f, 400f, 1f, 30f, 30f, 24f))
-        assertFalse(swipeStarts(371f, 400f, 1f, 30f, 30f, 24f))
+    fun theLeftThirdBelongsToTheDrawerAndTheRestToTabs() {
+        // A 400 px window: the drawer's zone ends at 140 px; Back's right edge takes 24 px (three-button navigation).
+        assertFalse(swipeStarts(139f, 400f, 1f, 0f))
+        assertTrue(swipeStarts(140f, 400f, 1f, 0f))
+        assertTrue(swipeStarts(376f, 400f, 1f, 0f))
+        assertFalse(swipeStarts(377f, 400f, 1f, 0f))
+        // Gesture navigation: Back's 30 px inset on the right.
+        assertFalse(swipeStarts(371f, 400f, 1f, 30f))
+        assertTrue(swipeStarts(370f, 400f, 1f, 30f))
     }
 }

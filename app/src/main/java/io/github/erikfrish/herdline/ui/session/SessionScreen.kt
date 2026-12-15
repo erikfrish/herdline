@@ -2018,6 +2018,8 @@ fun SessionScreen(
         }
     }
 
+    GesturesHint()
+
     SessionDialogsHost(
         dialogs, connection,
         outlives = scope,

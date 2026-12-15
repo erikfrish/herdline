@@ -1041,7 +1041,10 @@ internal fun Editor(
             face = face,
             insertEnabled = insertEnabled,
             onInsert = { controller.deliver(submit = false) },
-            onSend = slotTap,
+            onSend = {
+                slotTap()
+                editorOpen = false
+            },
             sends = controller.sends,
             onFieldFocus = onFieldFocus,
             onDismiss = { editorOpen = false },

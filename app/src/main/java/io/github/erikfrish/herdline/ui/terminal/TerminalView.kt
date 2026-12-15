@@ -39,7 +39,6 @@ import io.github.erikfrish.herdline.ui.components.TabSwipeSink
 import io.github.erikfrish.herdline.ui.components.ZoomSteps
 import io.github.erikfrish.herdline.ui.components.haptic
 import io.github.erikfrish.herdline.ui.components.swipeStarts
-import io.github.erikfrish.herdline.ui.EDGE_SWIPE_DP
 import io.github.erikfrish.herdline.ui.theme.TerminalSchemes
 import kotlin.math.abs
 import kotlin.math.floor
@@ -830,11 +829,11 @@ class TerminalView(context: Context) : View(context) {
         tabSwipeVelocity = null
     }
 
-    /** Whether a touch landing at [rawX] may be a tab swipe: never on Back's edges or the drawer's band. */
+    /** Whether a touch landing at [rawX] may be a tab swipe: never in the drawer's zone or on Back's right edge. */
     private fun swipeMayStart(rawX: Float): Boolean {
         val insets = ViewCompat.getRootWindowInsets(this)?.getInsets(WindowInsetsCompat.Type.systemGestures())
         val density = resources.displayMetrics.density
-        return swipeStarts(rawX, rootView.width.toFloat(), density, (insets?.left ?: 0).toFloat(), (insets?.right ?: 0).toFloat(), EDGE_SWIPE_DP * density)
+        return swipeStarts(rawX, rootView.width.toFloat(), density, (insets?.right ?: 0).toFloat())
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {

@@ -20,7 +20,7 @@
     <string name="code_highlight">代码与文本高亮</string>
     <string name="code_highlight_accent">强调色</string>
     <string name="code_highlight_classic">经典</string>
-    <string name="code_highlight_omp">OMP</string>
+    <string name="code_highlight_prism">棱镜</string>
     <string name="code_highlight_help">为聊天中的行内代码、标题、列表符号和代码块着色。“强调色”跟随强调色。</string>
 
     <string name="section_gestures">手势</string>
