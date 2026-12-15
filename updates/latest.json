@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10275,
-    "versionName": "0.6.221",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.221/herdline-0.6.221.apk",
-    "sha256": "bf6294d7c4445c3fa56b6a2f0a18025a6a0eb62850160819b3d88eadd6e18fb4",
-    "size": 31984090,
+    "versionCode": 10276,
+    "versionName": "0.6.222",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.222/herdline-0.6.222.apk",
+    "sha256": "d48be27b8308479359f5cc1ac2feb516a4d34532aff6c3c90ee7fff467833e51",
+    "size": 31984930,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Model picker: full-width model names with context, price, Int and capability chips cleanly below; removed narrow side columns, decorative diamond icon, and redundant (i) details card; filter pill now shows \"All\" instead of \"Scope\".\n- Composer: removed nested border on the effort glyph inside the model pill, keeping a clean level-tinted icon.",
-      "zh": "- 模型选择器：模型名称占满行宽，上下文、价格、Int 和能力标签整齐排在下方；移除窄列、装饰性菱形图标和多余的详情卡片；未筛选时显示「全部」而非「范围」。\n- 输入栏：移除模型胶囊内思考强度图标的嵌套边框，保留按级别着色的简洁图标。"
+      "en": "- Model & effort: unified into a single model button with a compact effort indicator; effort level chips now live inside the model picker sheet.\n- Smooth tab switching: cached context meter and animated pill width eliminate the model-name width jump on tab switch.\n- Consistent context meter: omp-native tabs now use the same right-side circular context ring as TUI Chat.\n- Inline SVG in Chat: fenced ```svg blocks render directly in Chat using active theme CSS variables, with a Code/Preview toggle and Copy action.",
+      "zh": "- 模型与思考强度：合并为单个模型按钮与紧凑强度指示点，思考强度切换移至模型选择器顶部。\n- 平滑切换标签：缓存上下文用量并平滑过渡宽度，消除切换标签时模型名跳动。\n- 统一上下文指示：omp-native 标签页改用与普通聊天一致的右侧环形上下文指示器。\n- 聊天内嵌 SVG：```svg 代码块直接按当前主题配色渲染，并支持 Code/Preview 切换与复制。"
     }
   }
 }
