@@ -57,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -68,28 +69,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-
-/** The thin context meter over the field: the bar, its percent label and the window's size; a tap opens the report. */
-@Composable
-fun TspMeterLine(meter: TspMeter, live: TspLive, c: TspColors, modifier: Modifier = Modifier) =
-    MeterLine(meter, c, modifier, meter.action?.let { act -> { live.action(meter.id, act) } })
-
-@Composable
-fun MeterLine(meter: TspMeter, c: TspColors, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
-    val color = c.tone(meter.tone) ?: c.accent
-    Column(
-        modifier.fillMaxWidth().let { if (onClick != null) it.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick) else it }
-            .padding(horizontal = 16.dp, vertical = 3.dp).testTag("tsp:meter"),
-        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
-    ) {
-        Row(Modifier.fillMaxWidth()) {
-            Text(meter.label, color = c.dim, style = monoStyle(10.5.sp), maxLines = 1)
-            Spacer(Modifier.weight(1f))
-            Text(meter.total, color = c.dim, style = monoStyle(10.5.sp), maxLines = 1)
-        }
-        TspBar(meter.value, color, c, Modifier.fillMaxWidth().height(2.dp))
-    }
-}
 
 /**
  * The composer's bottom-row parts from omp's bar: the model chip (effort glyph, name, chevron) at the
@@ -105,9 +84,9 @@ fun RowScope.TspBarParts(composer: TspComposer, live: TspLive, c: TspColors) {
         cost = composer.cost,
         c = c,
         onModel = composer.modelClick?.let { act -> { live.action(model.orEmpty(), act) } },
-        onEffort = composer.effort?.let { e -> e.click?.let { act -> { live.action(e.id, act) } } },
         onCost = composer.costId?.let { id -> composer.costClick?.let { act -> { live.action(id, act) } } },
     )
+    composer.meter?.let { m -> MeterChip(m, c, m.action?.let { act -> { live.action(m.id, act) } }) }
 }
 
 /**
@@ -124,12 +103,11 @@ fun RowScope.BarParts(
     cost: String?,
     c: TspColors,
     onModel: (() -> Unit)?,
-    onEffort: (() -> Unit)?,
     onCost: (() -> Unit)?,
 ) {
     if (modelName != null) {
         Row(
-            Modifier.padding(start = 8.dp).weight(1f, fill = false).let { if (rate != null || cost != null) it.widthIn(max = 156.dp) else it }.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)),
+            Modifier.padding(start = 8.dp).weight(1f, fill = false).let { if (rate != null || cost != null) it.widthIn(max = 156.dp) else it }.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).animateContentSize(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // The row is the 48 dp target; the 32 dp outline is drawn inside it, so the effort glyph gets the full height too.
@@ -146,26 +124,18 @@ fun RowScope.BarParts(
                     .padding(start = 10.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (effort != null) {
-                    val described = stringResource(R.string.tsp_effort_description, effort)
-                    val tick = io.github.erikfrish.herdline.ui.components.rememberTick()
-                    val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                    Text(
-                        effortGlyph(effort),
-                        Modifier.fillMaxHeight().widthIn(min = 36.dp)
-                            .let { if (onEffort != null) it.pressScale(press, Press.Button) else it }
-                            .clip(CircleShape).let { if (onEffort != null) it.clickable(press, null, role = Role.Button) { tick(); onEffort() } else it }
-                            .wrapContentSize(Alignment.Center).clearAndSetSemantics { contentDescription = described }.testTag("tsp:effort"),
-                        color = effortTint(effort, c), fontSize = 14.sp,
-                    )
-                }
                 val (prefix, tail) = chipSplit(modelName)
                 Row(
-                    Modifier.weight(1f, fill = false).fillMaxHeight().widthIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
+                    Modifier.weight(1f, fill = false).fillMaxHeight().clip(RoundedCornerShape(24.dp))
                         .let { if (onModel != null) it.clickable(role = Role.Button, onClick = onModel) else it }
                         .padding(horizontal = 2.dp).testTag("tsp:model"),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    if (effort != null) {
+                        val described = stringResource(R.string.tsp_effort_description, effort)
+                        Text(effortGlyph(effort), Modifier.clearAndSetSemantics { contentDescription = described }.testTag("tsp:effort"), color = effortTint(effort, c), fontSize = 14.sp)
+                    }
                     // Read as one id, "provider/model": the provider gives way, ellipsized, before the model does.
                     if (prefix != null) TspText(prefix, c, Modifier.weight(1f, fill = false), TextStyle(fontSize = 13.sp), c.muted, maxLines = 1)
                     TspText(tail, c, Modifier.wrapContentWidth(), TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium), c.accent, maxLines = 1)
@@ -315,13 +285,6 @@ private fun RowScope.TspKeyCap(label: String?, iconRes: Int?, spoken: String?, o
     }
 }
 
-
-/** The context meter, when omp's composer has one. */
-@Composable
-fun TspMeterOver(view: TspView, live: TspLive, c: TspColors) {
-    val meter = remember(view.dock) { tspComposer(view.dock).meter }
-    if (meter != null) TspMeterLine(meter, live, c)
-}
 
 /** [spec] while [motion] is allowed, else a snap (the finite flavour animation visibility specs need). */
 internal fun <T> finite(motion: Boolean, spec: androidx.compose.animation.core.FiniteAnimationSpec<T>): androidx.compose.animation.core.FiniteAnimationSpec<T> =

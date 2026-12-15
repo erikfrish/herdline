@@ -73,7 +73,6 @@ import io.github.erikfrish.herdline.core.TranscriptUsage
 import io.github.erikfrish.herdline.ui.chat.tsp.OmpFileOver
 import io.github.erikfrish.herdline.ui.chat.tsp.OmpSlashOver
 import io.github.erikfrish.herdline.ui.chat.tsp.TspCompletionOver
-import io.github.erikfrish.herdline.ui.chat.tsp.TspMeterOver
 import io.github.erikfrish.herdline.ui.chat.tsp.rememberTspColors
 import io.github.erikfrish.herdline.ui.components.motionAllowed
 import io.github.erikfrish.herdline.ui.components.BEAT_MS
@@ -528,7 +527,6 @@ internal fun ChatSessionFooter(connection: Connection, pane: String, memory: Cha
         }
         // B4: the run's line while the link is down; it goes, with no fade, the moment the link is back.
         if (kept.workingFooter == null) ReconnectingStripHost(kept.link.reconnecting, kept.link.running, colors)
-        if (tspView.available) TspMeterOver(tspView, tsp, tspColors)
     }
 }
 

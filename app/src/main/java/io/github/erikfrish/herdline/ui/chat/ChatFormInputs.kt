@@ -31,6 +31,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -133,11 +135,27 @@ internal fun svgAspect(markup: String): Float? {
  * The page an SVG is drawn in: nothing it names is fetched (the policy allows inline styles and `data:`
  * pictures only), no script runs, and the picture fills the width it is given.
  */
-internal fun svgPage(markup: String): String =
+internal fun svgPage(markup: String, cssVars: String = ""): String =
     "<!doctype html><html><head><meta charset=\"utf-8\">" +
         "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'\">" +
-        "<style>html,body{margin:0;padding:0;background:transparent;overflow:hidden}svg{display:block;width:100%;height:100%}</style>" +
+        "<style>html,body{margin:0;padding:0;background:transparent;overflow:hidden}svg{display:block;width:100%;height:100%}$cssVars</style>" +
         "</head><body>$markup</body></html>"
+
+private fun androidx.compose.ui.graphics.Color.hex(): String =
+    "#%06X".format(this.toArgb() and 0xFFFFFF)
+
+/** `:root` rules that give an SVG the active chat theme: `currentColor`, `--fg`, `--accent`, `--c1`..`--c6` and the rest. */
+internal fun svgThemeVars(colors: ChatColors): String {
+    val dark = colors.bg.luminance() < 0.5f
+    val v = linkedMapOf(
+        "fg" to colors.text, "muted" to colors.muted, "border" to colors.border, "surface" to colors.surf,
+        "accent" to colors.accent, "success" to colors.done, "warning" to colors.blocked, "error" to colors.err,
+        "c1" to colors.accent, "c2" to colors.done, "c3" to colors.working,
+        "c4" to colors.blocked, "c5" to colors.err, "c6" to colors.muted,
+    )
+    return ":root{color-scheme:${if (dark) "dark" else "light"};color:var(--fg);" +
+        v.entries.joinToString("") { "--${it.key}:${it.value.hex()};" } + "}"
+}
 
 /** The markup of a `data:image/svg+xml` picture (base64 or percent-encoded), or null when it is none. */
 internal fun svgDataMarkup(src: String): String? {
@@ -154,10 +172,10 @@ internal fun svgDataMarkup(src: String): String? {
 
 /** An SVG drawn by the system's WebView with scripts and every load off, as tall as its own proportions say. */
 @Composable
-internal fun SvgPicture(markup: String, description: String, modifier: Modifier = Modifier) {
+internal fun SvgPicture(markup: String, description: String, modifier: Modifier = Modifier, cssVars: String = "") {
     // Height over width, kept between a strip and a tall portrait so one picture never fills the screen.
     val aspect = remember(markup) { (svgAspect(markup) ?: 0.75f).coerceIn(0.15f, 1.5f) }
-    val page = remember(markup) { svgPage(markup) }
+    val page = remember(markup, cssVars) { svgPage(markup, cssVars) }
     AndroidView(
         factory = { context ->
             WebView(context).apply {

@@ -47,6 +47,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import io.github.erikfrish.herdline.core.tsp.effortGlyph
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -152,6 +154,9 @@ fun PickerSheet(
     onAction: (String) -> Unit,
     onPick: (String) -> Unit,
     onDismiss: () -> Unit,
+    levels: List<String> = emptyList(),
+    effort: String = "off",
+    onEffort: (String) -> Unit = {},
 ) {
     AppSheet(
         onDismiss = onDismiss,
@@ -159,6 +164,11 @@ fun PickerSheet(
         header = { PickerHeader(picker, c, onQuery, onScope, Modifier.weight(1f)) },
     ) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.82f).imePadding().navigationBarsPadding()) {
+            if (levels.isNotEmpty()) {
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp).testTag("tsp:efforts"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (l in levels) ChatPill(effortGlyph(l) + " " + l, l == effort, c.chat) { onEffort(l) }
+                }
+            }
             if (picker.tabs.isNotEmpty()) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (t in picker.tabs) ChatPill(t.label + (t.count?.let { " $it" } ?: ""), t.id == picker.tab, c.chat) { onTab(t.id) }

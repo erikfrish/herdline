@@ -199,4 +199,6 @@
     <string name="chat_search_close">Close search</string>
     <string name="picker_clear_search">Clear search</string>
     <string name="chat_online_again">✓ Online · %1$s</string>
+    <string name="chat_svg_code">Code</string>
+    <string name="chat_svg_preview">Preview</string>
 </resources>

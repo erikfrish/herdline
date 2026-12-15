@@ -1019,7 +1019,7 @@ internal fun Editor(
             barControl != null -> {
                 {
                     val scope = rememberCoroutineScope()
-                    OmpControlBar(barControl, barModels, chatKept?.history?.entries, rememberTspColors(accent), onModel = { modelSheet = true }, onEffort = { scope.launch { barControl.cycleThinking() } })
+                    OmpControlBar(barControl, barModels, chatKept?.history?.entries, rememberTspColors(accent), onModel = { modelSheet = true })
                 }
             }
             // Any other agent in Chat: the model its last reply recorded and the session's cost, read-only.

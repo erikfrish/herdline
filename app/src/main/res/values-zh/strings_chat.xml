@@ -125,4 +125,6 @@
     <string name="chat_search_close">关闭搜索</string>
     <string name="picker_clear_search">清除搜索</string>
     <string name="chat_online_again">✓ 已恢复 · %1$s</string>
+    <string name="chat_svg_code">代码</string>
+    <string name="chat_svg_preview">预览</string>
 </resources>

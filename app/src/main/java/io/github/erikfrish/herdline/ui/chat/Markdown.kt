@@ -498,7 +498,9 @@ fun Markdown(text: String, colors: ChatColors, modifier: Modifier = Modifier, co
                         Spacer(Modifier.width(11.dp))
                         InlineText(inline[index]!!, ChatType.quote.copy(color = colors.muted), colors)
                     }
-                    is MdBlock.Code -> CodeBlock(block.code, colors, block.language, gap)
+                    is MdBlock.Code ->
+                        if (block.language.equals("svg", ignoreCase = true) && block.code.contains("<svg", ignoreCase = true)) SvgCodeBlock(block.code, colors, gap)
+                        else CodeBlock(block.code, colors, block.language, gap)
                     is MdBlock.Table -> Table(block, colors, code, link, gap)
                     MdBlock.Rule -> Box(prose.padding(vertical = 12.dp).fillMaxWidth().height(1.dp).background(colors.border))
                 }
@@ -580,6 +582,46 @@ fun CodeBlock(code: String, colors: ChatColors, language: String = "", modifier:
                         .padding(horizontal = 12.dp, vertical = 14.dp),
                 )
             }
+        }
+    }
+}
+
+/** A fenced `svg` block drawn as a picture in the chat theme; the header toggles the highlighted source and copies it. */
+@Composable
+private fun SvgCodeBlock(code: String, colors: ChatColors, modifier: Modifier) {
+    val context = LocalContext.current
+    val tick = io.github.erikfrish.herdline.ui.components.rememberTick()
+    var copied by remember { mutableStateOf(0) }
+    LaunchedEffect(copied) { if (copied > 0) { kotlinx.coroutines.delay(1500); copied = 0 } }
+    var showCode by rememberSaveable(code) { mutableStateOf(false) }
+    val shape = MaterialTheme.shapes.medium
+    val vars = remember(colors) { svgThemeVars(colors) }
+    @Composable
+    fun Action(label: String, tag: String, onClick: () -> Unit) = Box(
+        Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp).testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, style = ChatType.action.copy(color = colors.accentText)) }
+    Column(modifier.fillMaxWidth().clip(shape).background(colors.codeBg).border(1.dp, colors.outline, shape).testTag("chat:svg")) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("svg", style = ChatType.codeBar.copy(color = colors.muted), maxLines = 1, modifier = Modifier.weight(1f))
+            Action(stringResource(if (showCode) R.string.chat_svg_preview else R.string.chat_svg_code), "chat:svg:toggle") { showCode = !showCode }
+            Action(stringResource(if (copied > 0) R.string.chat_copied else R.string.chat_copy), "chat:code:copy") {
+                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("svg", code))
+                tick()
+                copied++
+            }
+        }
+        if (showCode) {
+            val syntax = rememberCodeStyle(colors)
+            val styled = remember(code, syntax) { highlight(code.trimEnd('\n'), "xml", syntax.roles) }
+            Text(
+                styled,
+                style = ChatType.code.copy(color = colors.text),
+                softWrap = false,
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+            )
+        } else {
+            SvgPicture(code, stringResource(R.string.chat_image), Modifier.padding(8.dp), vars)
         }
     }
 }

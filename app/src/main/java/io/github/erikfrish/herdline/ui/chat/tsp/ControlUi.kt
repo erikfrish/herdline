@@ -36,7 +36,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import io.github.erikfrish.herdline.core.AgentControl
 import io.github.erikfrish.herdline.core.HostFiles
@@ -44,17 +47,21 @@ import io.github.erikfrish.herdline.core.OmpContext
 import io.github.erikfrish.herdline.core.OmpControl
 import io.github.erikfrish.herdline.core.OmpModels
 import io.github.erikfrish.herdline.core.TranscriptEntry
+import io.github.erikfrish.herdline.core.tsp.TspMeter
 import io.github.erikfrish.herdline.core.tsp.TspSpan
 import io.github.erikfrish.herdline.ui.chat.UsageSheet
 import io.github.erikfrish.herdline.ui.chat.chatFooterData
 import io.github.erikfrish.herdline.ui.chat.sessionCostText
 import io.github.erikfrish.herdline.ui.chat.usageFacts
 
+private val lastContext = java.util.WeakHashMap<AgentControl, OmpContext>()
+
 /** The model picker of any agent with model controls: its own list in the omp-native sheet, a pick sets the model. */
 @Composable
 fun OmpModelSheet(control: AgentControl, c: TspColors, onDismiss: () -> Unit) {
     val models by control.models.collectAsState()
     val all = models ?: return
+    val effortScope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     var scope by remember { mutableStateOf<String?>(null) }
     val picker = remember(all, query, scope) { modelPicker(all, query, scope) }
@@ -69,6 +76,9 @@ fun OmpModelSheet(control: AgentControl, c: TspColors, onDismiss: () -> Unit) {
             onDismiss()
         },
         onDismiss = onDismiss,
+        levels = all.levels,
+        effort = all.thinking ?: "off",
+        onEffort = { level -> effortScope.launch { control.setEffort(level) } },
     )
 }
 
@@ -78,8 +88,11 @@ fun OmpModelSheet(control: AgentControl, c: TspColors, onDismiss: () -> Unit) {
  * the pill's place while the agent has not published its context.
  */
 @Composable
-fun RowScope.OmpControlBar(control: AgentControl, models: OmpModels?, entries: List<TranscriptEntry>?, c: TspColors, onModel: () -> Unit, onEffort: () -> Unit) {
-    val context by control.context.collectAsState()
+fun RowScope.OmpControlBar(control: AgentControl, models: OmpModels?, entries: List<TranscriptEntry>?, c: TspColors, onModel: () -> Unit) {
+    val live by control.context.collectAsState()
+    // The last context seen for this control, so a tab switch shows its meter at once instead of a model name that then shrinks.
+    val context = live ?: lastContext[control]
+    SideEffect { live?.let { lastContext[control] = it } }
     val cost = remember(entries) { sessionCostText(entries) }
     var usage by remember { mutableStateOf(false) }
     // The names seen while the agent answers, so the same chip reads the same when it cannot be reached.
@@ -92,7 +105,6 @@ fun RowScope.OmpControlBar(control: AgentControl, models: OmpModels?, entries: L
         cost = null,
         c = c,
         onModel = onModel,
-        onEffort = onEffort,
         onCost = null,
     )
     ContextMeterChip(context, c, cost) { usage = true }
@@ -112,7 +124,7 @@ fun RowScope.ChatReadOnlyBar(entries: List<TranscriptEntry>?, context: OmpContex
     BarParts(
         modelName = data?.model?.takeIf { it.isNotBlank() }?.let { recordedModelSpans(it, names.nameOf(it)) },
         effort = null, rate = null, cost = null, c = c,
-        onModel = null, onEffort = null,
+        onModel = null,
         onCost = null,
     )
     ContextMeterChip(context, c, cost) { usage = true }
@@ -151,36 +163,37 @@ fun OmpFileOver(control: OmpControl, files: HostFiles, cwd: String?, c: TspColor
 @Composable
 fun ContextMeterChip(context: OmpContext?, c: TspColors, cost: String?, onClick: () -> Unit) {
     val meter = remember(context) { contextMeter(context) }
-    if (meter == null && cost == null) return
-    val spoken = if (meter != null) {
-        if (meter.total.isEmpty()) meter.label else stringResource(R.string.chat_context_meter, meter.label, meter.total)
-    } else cost.orEmpty()
+    if (meter != null) MeterChip(meter, c, onClick)
+    else if (cost != null) ChipBox(cost, "tsp:cost", onClick) { Text(cost, color = c.muted, fontSize = 13.sp, maxLines = 1, softWrap = false) }
+}
+
+/** The ring and "percent · total" of a [meter]; a 48 dp target when [onClick] is given. */
+@Composable
+fun MeterChip(meter: TspMeter, c: TspColors, onClick: (() -> Unit)?) {
+    val label = if (meter.total.isEmpty()) meter.label else stringResource(R.string.chat_context_meter, meter.label, meter.total)
+    ChipBox(label, "tsp:meter", onClick) {
+        val color = c.tone(meter.tone) ?: c.accent
+        Canvas(Modifier.size(16.dp)) {
+            val stroke = 2.dp.toPx()
+            val inset = stroke / 2
+            val arc = Size(size.width - stroke, size.height - stroke)
+            // A track of the muted ink itself: the palette's hover tint all but vanishes on dark.
+            drawArc(c.muted.copy(alpha = 0.35f), 0f, 360f, false, androidx.compose.ui.geometry.Offset(inset, inset), arc, style = Stroke(stroke))
+            drawArc(color, -90f, 360f * meter.value, false, androidx.compose.ui.geometry.Offset(inset, inset), arc, style = Stroke(stroke, cap = StrokeCap.Round))
+        }
+        Text(label, color = c.muted, fontSize = 13.sp, maxLines = 1, softWrap = false)
+    }
+}
+
+@Composable
+private fun ChipBox(spoken: String, tag: String, onClick: (() -> Unit)?, content: @Composable RowScope.() -> Unit) {
     Box(
-        Modifier.padding(start = 8.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
-            .semantics { contentDescription = spoken }
-            .testTag(if (meter != null) "tsp:meter" else "tsp:cost"),
+        Modifier.padding(start = 8.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
+            .let { if (onClick != null) it.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick) else it }
+            .semantics { contentDescription = spoken }.testTag(tag),
         contentAlignment = Alignment.Center,
     ) {
-        Row(
-            Modifier.padding(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (meter != null) {
-                val color = c.tone(meter.tone) ?: c.accent
-                val label = if (meter.total.isEmpty()) meter.label else stringResource(R.string.chat_context_meter, meter.label, meter.total)
-                Canvas(Modifier.size(16.dp)) {
-                    val stroke = 2.dp.toPx()
-                    val inset = stroke / 2
-                    val arc = Size(size.width - stroke, size.height - stroke)
-                    // A track of the muted ink itself: the palette's hover tint all but vanishes on dark.
-                    drawArc(c.muted.copy(alpha = 0.35f), 0f, 360f, false, androidx.compose.ui.geometry.Offset(inset, inset), arc, style = Stroke(stroke))
-                    drawArc(color, -90f, 360f * meter.value, false, androidx.compose.ui.geometry.Offset(inset, inset), arc, style = Stroke(stroke, cap = StrokeCap.Round))
-                }
-                Text(label, color = c.muted, fontSize = 13.sp, maxLines = 1, softWrap = false)
-            } else {
-                Text(cost.orEmpty(), color = c.muted, fontSize = 13.sp, maxLines = 1, softWrap = false)
-            }
-        }
+        Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically, content = content)
     }
 }
 
