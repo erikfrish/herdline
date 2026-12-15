@@ -12,6 +12,8 @@
     <string name="tab_actions">标签页操作，%1$s</string>
     <string name="drawer_collapse">折叠</string>
     <string name="drawer_expand">展开</string>
+    <string name="drawer_expanded_state">已展开</string>
+    <string name="drawer_collapsed_state">已折叠</string>
     <string name="drawer_hosts">管理主机</string>
     <string name="drawer_open_tab">打开</string>
 </resources>

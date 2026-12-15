@@ -126,16 +126,12 @@ private const val WORD_MAX = 24
  * How far into [text] the next frame shows, from [shown], [frameMs] after the last one: at least
  * two characters, a sixth of what waits, and enough that nothing waits past [REVEAL_LAG_MS].
  * The cut lands after a space (whole words), never inside a character cluster, and holds back the
- * word still being written. [reduced] motion shows whole lines instead. A backlog over
+ * word still being written. A backlog over
  * [REVEAL_SNAP] shows at once.
  */
-internal fun nextReveal(text: String, shown: Int, frameMs: Float, reduced: Boolean): Int {
+internal fun nextReveal(text: String, shown: Int, frameMs: Float): Int {
     val backlog = text.length - shown
     if (backlog <= 0 || backlog > REVEAL_SNAP) return text.length
-    if (reduced) {
-        val line = text.lastIndexOf('\n')
-        return if (line >= shown) line + 1 else shown
-    }
     val step = maxOf(2, backlog / 6, ceil(backlog * frameMs / REVEAL_LAG_MS).toInt())
     var end = minOf(text.length, shown + step)
     if (end < text.length && !text[end - 1].isWhitespace()) {
@@ -224,7 +220,7 @@ private const val LIVE_TEXT = "\u2026"
  * [text] as far as it is revealed while [streaming]: each frame shows a little more ([nextReveal]),
  * so a reply that arrives in bursts reads as it is typed. Only the caller recomposes per frame, and
  * no frame is asked for while nothing waits. A finger on the list ([LocalRevealSnap]) shows all
- * that came at once. Not streaming (or a reply rewritten shorter), it is the whole text at once.
+ * that came at once. Not streaming, with reduced motion, or a reply rewritten shorter, it is the whole text at once.
  */
 @Composable
 internal fun revealed(text: String, streaming: Boolean): String {
@@ -233,19 +229,19 @@ internal fun revealed(text: String, streaming: Boolean): String {
     var shown by remember { mutableIntStateOf(text.length) }
     val target by rememberUpdatedState(text)
     LaunchedEffect(streaming, reduced) {
-        if (!streaming) return@LaunchedEffect
+        if (!streaming || reduced) return@LaunchedEffect
         while (true) {
             snapshotFlow { target.length > shown }.first { it }
             var last = withFrameNanos { it }
             while (shown < target.length) {
                 withFrameNanos { now ->
-                    shown = if (snap()) target.length else nextReveal(target, shown, (now - last) / 1_000_000f, reduced)
+                    shown = if (snap()) target.length else nextReveal(target, shown, (now - last) / 1_000_000f)
                     last = now
                 }
             }
         }
     }
-    return if (!streaming || shown >= text.length) text else text.substring(0, shown)
+    return if (!streaming || reduced || shown >= text.length) text else text.substring(0, shown)
 }
 
 /**

@@ -7,8 +7,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -171,10 +169,8 @@ internal fun TodoCard(phases: List<TranscriptTodoPhase>, colors: ChatColors, mod
     val doneTasks = phases.sumOf { p -> p.tasks.count { it.status == "completed" } }
     val progress = if (totalTasks > 0) doneTasks.toFloat() / totalTasks else 0f
     Column(
-        modifier.fillMaxWidth().heightIn(max = 260.dp)
-            .clip(ChatShapes.card).background(colors.surf).border(1.dp, colors.border, ChatShapes.card)
-            .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (totalTasks > 0) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -197,7 +193,7 @@ internal fun TodoCard(phases: List<TranscriptTodoPhase>, colors: ChatColors, mod
             if (phase.name.isNotBlank()) {
                 val done = phase.tasks.count { it.status == "completed" }
                 Row(
-                    Modifier.fillMaxWidth().padding(top = if (index == 0) 2.dp else 6.dp),
+                    Modifier.fillMaxWidth().padding(top = if (index == 0) 0.dp else 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -208,7 +204,7 @@ internal fun TodoCard(phases: List<TranscriptTodoPhase>, colors: ChatColors, mod
             // A thin guide runs down the phase's tasks, like the tree in OMP's own list.
             Column(
                 Modifier.padding(start = 4.dp).drawBehind { drawLine(colors.border, Offset(0f, 0f), Offset(0f, size.height), 1.dp.toPx()) }
-                    .padding(start = 10.dp),
+                    .padding(start = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 phase.tasks.forEach { task ->
@@ -306,7 +302,7 @@ private fun SubagentsLine(subagents: List<Subagent>, colors: ChatColors) {
             }) else null,
         ) { open = !open }
         if (open) {
-            Column(Modifier.fillMaxWidth().heightIn(max = 280.dp).padding(bottom = 8.dp)) {
+            Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                 // Completed children are counted above; their detail opens in the task call that spawned them.
                 SubagentSection(subagents.filter { it.status != SubagentStatus.Completed }, colors, expanded, "activity")
             }
@@ -319,7 +315,7 @@ private fun SubagentsLine(subagents: List<Subagent>, colors: ChatColors) {
 internal fun IngressJobsLine(jobs: List<IngressJob>, colors: ChatColors) {
     val label = pluralStringResource(R.plurals.chat_jobs, jobs.size, jobs.size)
     val anyRunning = jobs.any { it.endTime == null && it.status != "failed" }
-    Column(Modifier.fillMaxWidth().chatResize().testTag("chat:activity:jobs").padding(top = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().chatResize().testTag("chat:activity:jobs").padding(top = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (anyRunning) WorkingDots(colors)
             Text(
@@ -331,8 +327,8 @@ internal fun IngressJobsLine(jobs: List<IngressJob>, colors: ChatColors) {
             )
         }
         Column(
-            Modifier.fillMaxWidth().heightIn(max = 240.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             jobs.forEach { job ->
                 val failed = job.status == "failed"

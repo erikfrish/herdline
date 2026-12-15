@@ -894,11 +894,13 @@ private fun StopButton(stopping: Boolean, closing: Boolean, shakes: Int, enabled
         })
     }
     val ring = MaterialTheme.colorScheme.onSurface
+    val stopLabel = stringResource(R.string.chat_stop_run)
     Box(
         Modifier
             .heightIn(min = 48.dp)
             .widthIn(min = 48.dp)
             .clickable(enabled = enabled, onClickLabel = stringResource(R.string.chat_stop_run), role = Role.Button, interactionSource = press, indication = LocalIndication.current, onClick = onStop)
+            .semantics { contentDescription = stopLabel }
             .testTag("composer:stop"),
         contentAlignment = Alignment.Center,
     ) {

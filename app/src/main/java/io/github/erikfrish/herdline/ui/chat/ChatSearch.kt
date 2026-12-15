@@ -56,6 +56,23 @@ fun findChatMatches(lines: List<ChatLine>, query: String): List<Int> {
     }
 }
 
+/** Opens what hides the [query] in [line]: the group, each matching tool, its arguments and its full output. */
+internal fun revealMatch(line: ChatLine, query: String, expanded: MutableMap<String, Boolean>) {
+    fun open(item: ChatItem) {
+        if (item !is ChatItem.Tool || !item.searchText().contains(query, ignoreCase = true)) return
+        expanded[item.key] = true
+        expanded["more:" + item.key] = true
+        expanded["args:" + item.key] = true
+    }
+    when (line) {
+        is ChatLine.Single -> open(line.item)
+        is ChatLine.ToolGroup -> {
+            expanded[line.key] = true
+            line.steps.forEach(::open)
+        }
+    }
+}
+
 /** The search row over the list: a field, "n/total", Previous and Next (48 dp targets), and Close. */
 @Composable
 fun ChatSearchBar(

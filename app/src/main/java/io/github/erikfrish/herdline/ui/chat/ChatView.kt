@@ -1295,7 +1295,14 @@ private fun ChatContent(
             // Rows before the lines: Load older and the new-session divider, so a line's item index is exact.
             val header = (if (shown?.hasOlder == true) 1 else 0) + (if (shown?.newSession == true) 1 else 0)
             // Keyed to the query and the chosen match, not the matches, so a reply streaming in never pulls the list.
-            LaunchedEffect(query, pos) { matches.getOrNull(pos)?.let { list.animateScrollToItem(header + it) } }
+            LaunchedEffect(query, pos) {
+                matches.getOrNull(pos)?.let {
+                    // A jump the reader asked for: new events must not pull the view back to the end.
+                    follow = false
+                    revealMatch(lines[it], query, expanded)
+                    if (motion) list.animateScrollToItem(header + it) else list.scrollToItem(header + it)
+                }
+            }
             ChatSearchBar(
                 query = query,
                 onQuery = { query = it; at = Int.MAX_VALUE },

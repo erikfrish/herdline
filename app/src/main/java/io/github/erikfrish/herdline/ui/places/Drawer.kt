@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -78,6 +79,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -205,7 +207,7 @@ fun DrawerContent(
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
         CompositionLocalProvider(LocalPick provides pick) {
-        LazyColumn(Modifier.fillMaxSize().testTag("drawer:list"), state = state) {
+        LazyColumn(Modifier.fillMaxSize().testTag("drawer:list"), state = state, contentPadding = PaddingValues(bottom = 68.dp)) {
             items(rows, key = { it.key }, contentType = { it::class }) { row ->
                 // A fold or a question coming or going moves the rows, never snaps them (C1); nothing fades out over its replacement.
                 val glides = if (motion) Modifier.animateItem(fadeInSpec = enter(), placementSpec = glide(), fadeOutSpec = null) else Modifier
@@ -435,7 +437,7 @@ private fun Line(
                 onLongClickLabel = if (menu != null) stringResource(R.string.more) else null,
             )
             .padding(start = 8.dp)
-            .then(if (state != null) Modifier.semantics { stateDescription = state } else Modifier)
+            .semantics { this.selected = shown; if (state != null) stateDescription = state }
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -612,19 +614,19 @@ private fun HostNote(row: DrawerRow.Note, showHost: Boolean, actions: DrawerActi
 private fun SpaceHeader(row: DrawerRow.Space, showHost: Boolean, actions: DrawerActions, toggle: () -> Unit) {
     val (host, space) = row.host to row.space
     var open by remember { mutableStateOf(false) }
+    val expandedState = stringResource(if (row.collapsed) R.string.drawer_collapsed_state else R.string.drawer_expanded_state)
     Row(
         Modifier.fillMaxWidth().padding(start = if (showHost) 8.dp else 0.dp).heightIn(min = 48.dp).clip(MaterialTheme.shapes.large)
             .clickable(onClickLabel = stringResource(if (row.collapsed) R.string.drawer_expand else R.string.drawer_collapse), onClick = toggle)
-            .padding(start = 12.dp).testTag("drawer:space:${space.id}"),
+            .padding(start = 12.dp).semantics { heading(); stateDescription = expandedState }.testTag("drawer:space:${space.id}"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
             elidePlace(space.label), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.StartEllipsis, modifier = Modifier.weight(1f, fill = false),
+            maxLines = 1, overflow = TextOverflow.StartEllipsis, modifier = Modifier.weight(1f),
         )
         DisclosureArrow(!row.collapsed, 18.dp, MaterialTheme.colorScheme.onSurfaceVariant)
-        Box(Modifier.weight(1f))
         if (space.status != PlaceStatus.Idle) StatusGlyph(space.status.toAgent(), 8.dp, slot = 20.dp, offline = host.offline)
         Box {
             IconButton(onClick = { open = true }, modifier = Modifier.size(48.dp).testTag("workspace:${space.id}:menu")) {

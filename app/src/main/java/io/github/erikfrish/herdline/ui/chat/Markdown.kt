@@ -52,6 +52,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -453,9 +456,11 @@ fun Markdown(text: String, colors: ChatColors, modifier: Modifier = Modifier, co
                         inline[index]!!,
                         (if (block.level == 1) ChatType.heading1 else ChatType.heading2).copy(color = codeStyle.heading ?: color),
                         colors,
-                        prose,
+                        prose.semantics { heading() },
                     )
-                    is MdBlock.Bullet -> Row(prose.padding(start = (block.depth * 16).dp)) {
+                    is MdBlock.Bullet -> {
+                    val taskState = block.task?.let { stringResource(if (it) R.string.chat_tool_done else R.string.chat_subagents_pending) }
+                    Row(prose.padding(start = (block.depth * 16).dp).then(if (taskState != null) Modifier.semantics(mergeDescendants = true) { stateDescription = taskState } else Modifier)) {
                         val text = inline[index]!!
                         if (block.task == null && block.marker != "•") {
                             // A number shares the text's baseline and fits "99." rather than wrapping "10." to "1".
@@ -486,6 +491,7 @@ fun Markdown(text: String, colors: ChatColors, modifier: Modifier = Modifier, co
                             }
                         }
                         InlineText(text, if (block.task == true) body.copy(color = colors.muted) else body, colors)
+                    }
                     }
                     is MdBlock.Quote -> Row(prose.height(IntrinsicSize.Min)) {
                         Box(Modifier.width(3.dp).fillMaxHeight().background(colors.rule))
@@ -532,9 +538,27 @@ fun CodeBlock(code: String, colors: ChatColors, language: String = "", modifier:
                 .border(1.dp, colors.border, shape)
                 .testTag("chat:code"),
         ) {
-            // 28 dp at the default size; a larger font grows the bar instead of pressing the label into the code.
-            Row(Modifier.fillMaxWidth().heightIn(min = 28.dp).padding(start = 12.dp, end = 58.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            // The Copy target is the bar itself (48 dp), so it never covers the first line of code.
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(language, style = ChatType.codeBar.copy(color = colors.muted), maxLines = 1, modifier = Modifier.weight(1f))
+                Box(
+                    Modifier
+                        .heightIn(min = 48.dp)
+                        .widthIn(min = 48.dp)
+                        .clickable(role = Role.Button) {
+                            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("code", code))
+                            tick()
+                            copied++
+                        }
+                        .padding(horizontal = 10.dp)
+                        .testTag("chat:code:copy"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (copied > 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(Icons.Default.Check, null, Modifier.size(14.dp), tint = colors.accentText)
+                        Text(stringResource(R.string.chat_copied), style = ChatType.action.copy(color = colors.accentText))
+                    } else Text(stringResource(R.string.chat_copy), style = ChatType.action.copy(color = colors.accentText))
+                }
             }
             Text(
                 styled,
@@ -555,27 +579,6 @@ fun CodeBlock(code: String, colors: ChatColors, language: String = "", modifier:
                         .clickable(role = Role.Button) { all = true }
                         .padding(horizontal = 12.dp, vertical = 14.dp),
                 )
-            }
-        }
-        Box(
-            Modifier
-                .align(Alignment.TopEnd)
-                .heightIn(min = 48.dp)
-                .widthIn(min = 48.dp)
-                .clickable(role = Role.Button) {
-                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("code", code))
-                    tick()
-                    copied++
-                }
-                .padding(horizontal = 10.dp)
-                .testTag("chat:code:copy"),
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            Box(Modifier.heightIn(min = 28.dp).padding(vertical = 2.dp), contentAlignment = Alignment.Center) {
-                if (copied > 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Icon(Icons.Default.Check, null, Modifier.size(14.dp), tint = colors.accentText)
-                    Text(stringResource(R.string.chat_copied), style = ChatType.action.copy(color = colors.accentText))
-                } else Text(stringResource(R.string.chat_copy), style = ChatType.action.copy(color = colors.accentText))
             }
         }
     }

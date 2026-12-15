@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -55,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -145,13 +147,13 @@ fun RowScope.BarParts(
                     Text(
                         effortGlyph(effort),
                         Modifier.fillMaxHeight().widthIn(min = 48.dp).clip(CircleShape).let { if (onEffort != null) it.clickable(role = Role.Button, onClick = onEffort) else it }
-                            .wrapContentSize(Alignment.Center).semantics { contentDescription = described }.testTag("tsp:effort"),
+                            .wrapContentSize(Alignment.Center).clearAndSetSemantics { contentDescription = described }.testTag("tsp:effort"),
                         color = c.accent, fontSize = 14.sp,
                     )
                 }
                 val (prefix, tail) = chipSplit(modelName)
                 Row(
-                    Modifier.weight(1f, fill = false).fillMaxHeight().clip(RoundedCornerShape(24.dp))
+                    Modifier.weight(1f, fill = false).fillMaxHeight().widthIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                         .let { if (onModel != null) it.clickable(role = Role.Button, onClick = onModel) else it }
                         .padding(horizontal = 2.dp).testTag("tsp:model"),
                     verticalAlignment = Alignment.CenterVertically,
@@ -221,7 +223,7 @@ fun CompletionCard(completion: TspCompletion, c: TspColors, modifier: Modifier =
             val selected = item.id == completion.selected
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 4.dp).clip(RoundedCornerShape(12.dp)).background(if (selected) c.hover else Color.Transparent)
-                    .clickable { onPick(item.id) }.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+                    .selectable(selected = selected, role = Role.Button) { onPick(item.id) }.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
                 TspIconView(item.icon, c.muted, 20.dp)

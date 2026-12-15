@@ -865,7 +865,16 @@ internal fun Editor(
     // Compact and Side have no room for the chip row (J2): the To-line
     // counts the files and the larger editor shows their chips (§2.6).
     if (fit.chips) chips(Modifier)
-    beforeInput?.invoke()
+    // Suggestions above the field get only the height left once the editor and bar rows are reserved.
+    if (beforeInput != null) {
+        val reserve = with(LocalDensity.current) { (120.dp * fontScale.coerceAtLeast(1f)).roundToPx() }
+        androidx.compose.ui.layout.Layout(content = { beforeInput() }) { measurables, constraints ->
+            val cap = if (constraints.hasBoundedHeight) (constraints.maxHeight - reserve).coerceAtLeast(0) else constraints.maxHeight
+            val placeables = measurables.map { it.measure(constraints.copy(minHeight = 0, maxHeight = cap)) }
+            val h = placeables.sumOf { it.height }
+            layout(constraints.maxWidth, h) { var y = 0; placeables.forEach { it.placeRelative(0, y); y += it.height } }
+        }
+    }
     // The To-line names the node first, qualified as Inbox and Tabs do when two share a name (W10152).
     val toHost = hostLabels((context.applicationContext as? HerdlineApp)?.connections?.collectAsState()?.value?.values?.map { it.node }.orEmpty())[connection.node.id]
         ?: connection.node.title

@@ -98,7 +98,7 @@ class ChatLiveTest {
         var shown = 0
         var frames = 0
         while (shown < text.length) {
-            val next = nextReveal(text, shown, 16f, reduced = false)
+            val next = nextReveal(text, shown, 16f)
             assertTrue(next > shown || next == text.length)
             if (next < text.length) assertTrue("cut inside a word at $next", text[next - 1] == ' ')
             shown = next
@@ -108,7 +108,7 @@ class ChatLiveTest {
         assertTrue("took $frames frames", frames * 16 <= REVEAL_LAG_MS + 16)
         val family = "a 👨‍👩‍👧 b 👍🏽 c é"
         for (at in 0 until family.length) {
-            val end = nextReveal(family, at, 1f, reduced = false)
+            val end = nextReveal(family, at, 1f)
             if (end in 1 until family.length) {
                 assertFalse(Character.isLowSurrogate(family[end]))
                 assertFalse(family[end] == '\u200D' || family[end - 1] == '\u200D')
@@ -120,11 +120,9 @@ class ChatLiveTest {
     @Test
     fun a_big_backlog_snaps_and_reduced_motion_shows_whole_lines() {
         val big = "x ".repeat(REVEAL_SNAP)
-        assertEquals(big.length, nextReveal(big, 0, 16f, reduced = false))
-        assertEquals("one\ntwo\n".length, nextReveal("one\ntwo\nthr", 0, 16f, reduced = true))
-        assertEquals(4, nextReveal("one\ntwo", 4, 16f, reduced = true))
+        assertEquals(big.length, nextReveal(big, 0, 16f))
         // The word still being written waits for the rest.
-        assertEquals("Hello ".length, nextReveal("Hello wor", 4, 16f, reduced = false))
+        assertEquals("Hello ".length, nextReveal("Hello wor", 4, 16f))
     }
 
     @Test

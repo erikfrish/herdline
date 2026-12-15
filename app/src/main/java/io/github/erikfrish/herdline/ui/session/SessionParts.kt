@@ -82,6 +82,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -500,7 +501,7 @@ internal fun ModeSwitch(
     onMode: (Boolean) -> Unit,
 ) {
     val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-    val pill = MaterialTheme.colorScheme.secondaryContainer
+    val pill = MaterialTheme.colorScheme.primary
     val allowed = motionAllowed()
     var chatEdges by remember { mutableStateOf<Edges?>(null) }
     var terminalEdges by remember { mutableStateOf<Edges?>(null) }
@@ -561,7 +562,7 @@ internal fun ModeSwitch(
 
 @Composable
 private fun ModeSegment(label: String, selected: Boolean, enabled: Boolean, tag: String, glyph: ImageVector, state: String? = null, onEdges: (Edges) -> Unit, onClick: () -> Unit) {
-    val text = MaterialTheme.colorScheme.onSurface.let { if (enabled) it else it.copy(alpha = 0.38f) }
+    val text = (if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface).let { if (enabled) it else it.copy(alpha = 0.38f) }
     // A stateDescription replaces the Tab's own Selected, so a selected unavailable
     // segment says both itself (M5-U1); unselected, it keeps the harness's reason (N1).
     val unavailable = when {
@@ -623,6 +624,11 @@ internal fun PaneBar(
     onClosePane: () -> Unit,
 ) {
     val split = panes.size > 1
+    // The focused pane's ring is a non-text cue: 3:1 on the bar's surfaceContainer, as on the page.
+    val scheme = MaterialTheme.colorScheme
+    val paneRing = remember(accent, scheme) {
+        io.github.erikfrish.herdline.ui.theme.ensureContrast(accent, listOf(scheme.surfaceContainer, scheme.surface), 3f, if (scheme.background.luminance() < 0.5f) Color.White else Color.Black)
+    }
     Row(
         Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -643,7 +649,7 @@ internal fun PaneBar(
             if (split) {
                 itemsIndexed(panes, key = { _, pane -> pane.id }) { _, pane ->
                     val chosen = pane.id == focused
-                    val outline = if (chosen) accent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
+                    val outline = if (chosen) paneRing else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
                     // The 48 dp row is the touch target; the 30 dp outline is drawn inside it.
                     Box(
                         Modifier

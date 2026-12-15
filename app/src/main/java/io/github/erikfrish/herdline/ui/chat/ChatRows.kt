@@ -496,7 +496,7 @@ private fun RollingCount(count: Int, content: @Composable (Int) -> Unit) {
 
 /**
  * The user's own message: a bubble at the list's end edge, as chats put it, at most [BubbleMaxWidth]
- * wide, so in landscape or on a wide window it sits at the edge, never mid-screen (B6); drawn at [alpha]
+ * wide, so in landscape or on a wide window it sits at the edge, never mid-screen (B6); its container drawn at [alpha] strength
  * (pale while it has left the editor but the history doesn't show it yet); [above] says how OMP took it
  * in, [below] where a send still on its way stands.
  */
@@ -521,9 +521,9 @@ private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifie
                 Modifier
                     .widthIn(max = bubbleWidth)
                     .pressScale(down, Press.Panel)
-                    .graphicsLayer { this.alpha = alpha() }
                     .clip(shape)
-                    .background(colors.userBubble)
+                    // A send in flight fades its container toward the page; the text stays at full contrast.
+                    .drawBehind { drawRect(androidx.compose.ui.graphics.lerp(colors.bg, colors.userBubble, alpha())) }
                     .border(1.dp, colors.bubbleEdge, shape)
                     .let { m ->
                         // One gesture, one menu: the bubble's own actions answer a long press, and its text is

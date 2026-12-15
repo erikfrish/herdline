@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import io.github.erikfrish.herdline.ui.components.rememberHaptics
@@ -66,7 +67,7 @@ import io.github.erikfrish.herdline.ui.components.bumps
 import io.github.erikfrish.herdline.ui.components.statusSpoken
 import io.github.erikfrish.herdline.ui.glass.GlassMenu
 import io.github.erikfrish.herdline.ui.glass.GlassMenuItem
-import io.github.erikfrish.herdline.ui.theme.indicatorAccent
+import io.github.erikfrish.herdline.ui.theme.ensureContrast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.util.lerp
 import io.github.erikfrish.herdline.ui.components.glide
@@ -235,8 +236,11 @@ internal fun TabRow(
         list.animateScrollBy((item.offset + item.size / 2 - viewport / 2).toFloat())
     }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    // Guarded to 3:1 on surface: a raw node colour can fall to 2.59.
-    val indicator = MaterialTheme.colorScheme.indicatorAccent(accent)
+    // Guarded to 3:1 on the bar (surfaceContainer) and the page: a raw node colour can fall to 2.59.
+    val scheme = MaterialTheme.colorScheme
+    val indicator = remember(accent, scheme) {
+        ensureContrast(accent, listOf(scheme.surfaceContainer, scheme.surface), 3f, if (scheme.background.luminance() < 0.5f) Color.White else Color.Black)
+    }
     val heldState = stringResource(R.string.held_state)
     val changedState = stringResource(R.string.tab_changed)
     val markColor = MaterialTheme.colorScheme.onSurface

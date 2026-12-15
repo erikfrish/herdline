@@ -13,6 +13,8 @@
     <string name="tab_actions">Tab actions, %1$s</string>
     <string name="drawer_collapse">Collapse</string>
     <string name="drawer_expand">Expand</string>
+    <string name="drawer_expanded_state">Expanded</string>
+    <string name="drawer_collapsed_state">Collapsed</string>
     <string name="drawer_hosts">Manage hosts</string>
     <string name="drawer_open_tab">Open</string>
 </resources>

@@ -130,14 +130,14 @@ object ChatType {
 
 /** Gaps of the two-level rhythm (§16.1). */
 object ChatSpace {
-    val turn = 18.dp
+    val turn = 16.dp
     val block = 8.dp
     val tool = 2.dp
 
     /** TSP's gap names (xs/sm/md/lg), for the live cards. */
     val xs = 2.dp
-    val sm = 6.dp
-    val md = 10.dp
+    val sm = 8.dp
+    val md = 12.dp
     val lg = 16.dp
 
     /** A live card's inner padding. */
