@@ -56,6 +56,12 @@ import io.github.erikfrish.herdline.core.paneWhere
 import io.github.erikfrish.herdline.core.transcriptRequest
 import io.github.erikfrish.herdline.core.tsp.TspView
 import io.github.erikfrish.herdline.core.tsp.tspComposer
+import io.github.erikfrish.herdline.core.tsp.tspCompletion
+import io.github.erikfrish.herdline.core.tsp.tspLayer
+import io.github.erikfrish.herdline.core.TranscriptBlock
+import io.github.erikfrish.herdline.core.TranscriptKind
+import io.github.erikfrish.herdline.ui.chat.tsp.TspKeyStrip
+import io.github.erikfrish.herdline.ui.components.motionAllowed
 import io.github.erikfrish.herdline.data.AttachmentsState
 import io.github.erikfrish.herdline.data.Backend
 import io.github.erikfrish.herdline.data.Binding
@@ -831,13 +837,28 @@ internal fun Editor(
     // speaks. The probe keeps running for queueSettled.
     if (reading && !mismatched) {
         // An unusable endpoint the notice names is said there, once: the panel's line of the same cause goes.
-        IngressQueuePanel(
-            besideNotice(panel, noticeCause(refusal, steadyPrecheck, notice?.cause)),
-            withdrawing,
-            controller.withdrawNote,
-            controller::withdraw.takeIf { withdrawOffered(probe) },
-            onPromote = if (agentNamed(draft.agent, Harness.queueAgents)) controller::promote else null,
-        )
+        // A steer lifts out of this block into its bubble: the block eases in and out, the last queue held while it leaves.
+        val shownPanel = besideNotice(panel, noticeCause(refusal, steadyPrecheck, notice?.cause))
+        var lastPanel by remember(key) { mutableStateOf(shownPanel) }
+        if (shownPanel != QueuePanel.Hidden) lastPanel = shownPanel
+        val queueMotion = motionAllowed()
+        androidx.compose.animation.AnimatedVisibility(
+            shownPanel != QueuePanel.Hidden || controller.withdrawNote != null || withdrawing != null,
+            enter = androidx.compose.animation.expandVertically(io.github.erikfrish.herdline.ui.chat.tsp.finite(queueMotion, io.github.erikfrish.herdline.ui.components.glide()), expandFrom = androidx.compose.ui.Alignment.Top) +
+                androidx.compose.animation.slideInVertically(io.github.erikfrish.herdline.ui.chat.tsp.finite(queueMotion, io.github.erikfrish.herdline.ui.components.glide())) { it / 2 } +
+                androidx.compose.animation.fadeIn(io.github.erikfrish.herdline.ui.chat.tsp.finite(queueMotion, androidx.compose.animation.core.tween(160))),
+            exit = androidx.compose.animation.shrinkVertically(io.github.erikfrish.herdline.ui.chat.tsp.finite(queueMotion, androidx.compose.animation.core.tween(160)), shrinkTowards = androidx.compose.ui.Alignment.Top) +
+                androidx.compose.animation.slideOutVertically(io.github.erikfrish.herdline.ui.chat.tsp.finite(queueMotion, androidx.compose.animation.core.tween(160))) { -it / 2 } +
+                androidx.compose.animation.fadeOut(io.github.erikfrish.herdline.ui.chat.tsp.finite(queueMotion, androidx.compose.animation.core.tween(120))),
+        ) {
+            IngressQueuePanel(
+                if (shownPanel != QueuePanel.Hidden) shownPanel else lastPanel,
+                withdrawing,
+                controller.withdrawNote,
+                controller::withdraw.takeIf { withdrawOffered(probe) },
+                onPromote = if (agentNamed(draft.agent, Harness.queueAgents)) controller::promote else null,
+            )
+        }
     }
 
     // Compact (J2): the notice is the field's top line (ComposerBand); its
@@ -883,6 +904,39 @@ internal fun Editor(
     // Chat's working line offers Stop only while this composer's button steers (text typed).
     val typed = value.text.isNotBlank()
     androidx.compose.runtime.SideEffect { chatKept?.draftTyped = typed }
+    // Chat on an omp-native pane: a compact key row over the keyboard while a prediction or completion waits or the keyboard is up.
+    val tspGhost = if (tspOn) tspComposer(tspView.dock).ghost?.takeIf { value.text.isEmpty() } else null
+    val tspList = if (tspOn) tspCompletion(tspLayer(tspView.layer).completion)?.takeIf { it.items.isNotEmpty() } else null
+    var historyAt by remember(key) { mutableIntStateOf(-1) }
+    var historyText by remember(key) { mutableStateOf<String?>(null) }
+    if (historyText != value.text) { historyAt = -1; historyText = null }
+    val onStopRun = chatKept?.workingFooter?.takeIf { !it.stopping }?.onStop
+    if (tspLive != null) {
+        TspKeyStrip(
+            visible = tspOn && reading && (tspGhost != null || tspList != null || imeVisible),
+            motion = motionAllowed(),
+            c = rememberTspColors(accent),
+            onEsc = { if (tspList == null && onStopRun != null) onStopRun() else tspLive.keys("\u001b") },
+            onTab = { tspAccept(tspLive, tspGhost, tspList) },
+            onRight = { tspAccept(tspLive, tspGhost, tspList) },
+            onUp = {
+                if (tspList != null) tspLive.keys("\u001b[A") else {
+                    val sent = sentPrompts(chatKept?.history?.entries)
+                    val next = (historyAt + 1).coerceAtMost(sent.lastIndex)
+                    if (next >= 0) { historyAt = next; historyText = sent[next]; controller.edit(TextFieldValue(sent[next], TextRange(sent[next].length))) }
+                }
+            },
+            onDown = {
+                if (tspList != null) tspLive.keys("\u001b[B") else if (historyAt >= 0) {
+                    val sent = sentPrompts(chatKept?.history?.entries)
+                    val next = historyAt - 1
+                    val text = sent.getOrNull(next).orEmpty()
+                    historyAt = next; historyText = text.takeIf { next >= 0 }
+                    controller.edit(TextFieldValue(text, TextRange(text.length)))
+                }
+            },
+        )
+    }
     ComposerBand(
         value = value,
         onValueChange = controller::edit,
@@ -942,6 +996,7 @@ internal fun Editor(
             working = face != SlotFace.Send || outbox?.takeIf { reading }?.of(key.pane)?.workingFooter?.takeIf { !it.stopping } != null,
             queues = face == SlotFace.Queue,
         ),
+        ghost = tspGhost,
         cardOpen = reading && control?.dialogs?.collectAsState()?.value?.isNotEmpty() == true,
         tspBar = when {
             tspOn && tspLive != null -> {
@@ -1091,3 +1146,17 @@ internal fun Editor(
         }
     }
 }
+
+/** Tab / right arrow: the prediction the empty field shows, else the open completion's selected (or first) item, else a plain Tab. */
+private fun tspAccept(live: io.github.erikfrish.herdline.core.tsp.TspLive, ghost: String?, list: io.github.erikfrish.herdline.core.tsp.TspCompletion?) = when {
+    ghost != null -> live.acceptGhost()
+    list != null -> live.accept(list.listId, list.selected ?: list.items.first().id)
+    else -> live.keys("\t")
+}
+
+/** The user's sent prompts in [entries], newest first, each once in a row. */
+private fun sentPrompts(entries: List<io.github.erikfrish.herdline.core.TranscriptEntry>?): List<String> =
+    entries.orEmpty().asReversed().mapNotNull { e ->
+        if (e.kind != TranscriptKind.Message || e.role != "user") null
+        else e.blocks.filterIsInstance<TranscriptBlock.Text>().joinToString("\n") { it.text }.takeIf { it.isNotBlank() }
+    }.fold(mutableListOf<String>()) { acc, t -> if (acc.lastOrNull() != t) acc.add(t); acc }

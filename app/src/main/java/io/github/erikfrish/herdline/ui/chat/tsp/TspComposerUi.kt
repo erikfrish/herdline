@@ -58,6 +58,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -236,36 +238,64 @@ fun CompletionCard(completion: TspCompletion, c: TspColors, modifier: Modifier =
     }
 }
 
-/** omp's completion for what is typed, when it has one open, or its next-message prediction ghost text. */
+/** omp's completion for what is typed, when it has one open; its prediction ghost is the field's own placeholder. */
 @Composable
-fun TspCompletionOver(view: TspView, live: TspLive, c: TspColors, draftTyped: Boolean = false) {
+fun TspCompletionOver(view: TspView, live: TspLive, c: TspColors) {
     val completion = remember(view.layer) { tspCompletion(tspLayer(view.layer).completion) }
-    if (completion != null) {
-        TspCompletionCard(completion, live, c)
-        return
-    }
-    if (!draftTyped) {
-        val ghost = remember(view.dock) { tspComposer(view.dock).ghost }
-        if (ghost != null) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(c.surface)
-                    .border(1.dp, c.outline, RoundedCornerShape(14.dp))
-                    .clickable(role = Role.Button) { live.acceptGhost() }
+    if (completion != null) TspCompletionCard(completion, live, c)
+}
 
-                    .heightIn(min = 44.dp)
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                    .testTag("tsp:ghost"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(ghost, color = c.muted, style = TextStyle(fontSize = 13.5.sp), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Text("Tab", color = c.dim, style = monoStyle(11.sp), maxLines = 1)
-            }
+/**
+ * One compact row of terminal keys over the keyboard: each a 36 dp pill in a 48 dp touch target.
+ * It slides open and closed with [visible]; still when [motion] is off.
+ */
+@Composable
+fun TspKeyStrip(
+    visible: Boolean,
+    motion: Boolean,
+    c: TspColors,
+    onEsc: () -> Unit,
+    onTab: () -> Unit,
+    onUp: () -> Unit,
+    onDown: () -> Unit,
+    onRight: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    androidx.compose.animation.AnimatedVisibility(
+        visible,
+        modifier,
+        enter = androidx.compose.animation.expandVertically(io.github.erikfrish.herdline.ui.chat.tsp.finite(motion, io.github.erikfrish.herdline.ui.components.glide()), expandFrom = Alignment.Top) +
+            androidx.compose.animation.fadeIn(io.github.erikfrish.herdline.ui.chat.tsp.finite(motion, androidx.compose.animation.core.tween(160))),
+        exit = androidx.compose.animation.shrinkVertically(io.github.erikfrish.herdline.ui.chat.tsp.finite(motion, androidx.compose.animation.core.tween(140)), shrinkTowards = Alignment.Top) +
+            androidx.compose.animation.fadeOut(io.github.erikfrish.herdline.ui.chat.tsp.finite(motion, androidx.compose.animation.core.tween(100))),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("tsp:keys"),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            KeyPill("Esc", null, c, onEsc, "tsp:key:esc")
+            KeyPill("Tab", null, c, onTab, "tsp:key:tab")
+            KeyPill("\u2191", stringResource(R.string.extra_key_spoken_up), c, onUp, "tsp:key:up")
+            KeyPill("\u2193", stringResource(R.string.extra_key_spoken_down), c, onDown, "tsp:key:down")
+            KeyPill("\u2192", stringResource(R.string.extra_key_spoken_right), c, onRight, "tsp:key:right")
         }
+    }
+}
+
+@Composable
+private fun KeyPill(label: String, spoken: String?, c: TspColors, onClick: () -> Unit, tag: String) {
+    Box(
+        Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
+            .clickable(role = Role.Button, onClick = onClick).testTag(tag)
+            .let { if (spoken != null) it.clearAndSetSemantics { contentDescription = spoken; role = Role.Button; onClick { onClick(); true } } else it },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.heightIn(min = 36.dp).widthIn(min = 44.dp).clip(RoundedCornerShape(18.dp)).background(c.surface)
+                .border(1.dp, c.outline, RoundedCornerShape(18.dp)).padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center,
+        ) { Text(label, color = c.text, style = monoStyle(13.sp), maxLines = 1) }
     }
 }
 
@@ -276,3 +306,7 @@ fun TspMeterOver(view: TspView, live: TspLive, c: TspColors) {
     val meter = remember(view.dock) { tspComposer(view.dock).meter }
     if (meter != null) TspMeterLine(meter, live, c)
 }
+
+/** [spec] while [motion] is allowed, else a snap (the finite flavour animation visibility specs need). */
+internal fun <T> finite(motion: Boolean, spec: androidx.compose.animation.core.FiniteAnimationSpec<T>): androidx.compose.animation.core.FiniteAnimationSpec<T> =
+    if (motion) spec else androidx.compose.animation.core.snap()

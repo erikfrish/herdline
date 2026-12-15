@@ -25,7 +25,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -156,21 +164,115 @@ internal fun usageFacts(models: OmpModels?, context: OmpContext?, entries: List<
 internal fun sessionCostText(entries: List<TranscriptEntry>?): String? =
     entries?.let { sessionCost(it) }?.takeIf { it > 0 }?.let { replyCost(it) }
 
-/** A tap on the meter or the cost opens this: tokens, window and cost, no host round trip. */
+/** A tap on the meter or the cost opens this: context, model and last reply as three cards, no host round trip. */
 @Composable
 internal fun UsageSheet(facts: UsageFacts, onDismiss: () -> Unit) {
     InfoSheet(stringResource(R.string.chat_usage_title), onDismiss, Modifier.testTag("chat:usage")) {
-        facts.provider?.let { Text(stringResource(R.string.chat_footer_provider, it)) }
-        facts.model?.let { Text(stringResource(R.string.chat_footer_model, it)) }
-        if (facts.tokens != null && facts.window != null) {
-            Text(stringResource(R.string.chat_usage_context, shortCount(facts.tokens), shortCount(facts.window), facts.percent?.let { "${Math.round(it)}%" }.orEmpty()))
-        } else if (facts.tokens != null) {
-            Text(stringResource(R.string.chat_usage_context_tokens, shortCount(facts.tokens)))
-        } else if (facts.window != null) {
-            Text(stringResource(R.string.chat_usage_window, shortCount(facts.window)))
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (facts.tokens != null || facts.window != null) UsageContextCard(facts)
+            if (facts.provider != null || facts.model != null) UsageModelCard(facts.provider, facts.model)
+            if (facts.last != null || facts.sessionCost != null) UsageMetricsCard(facts.last, facts.sessionCost)
         }
-        facts.sessionCost?.let { Text(stringResource(R.string.chat_usage_session_cost, it)) }
-        facts.last?.let { Text(stringResource(R.string.chat_footer_tokens, it.input, it.output, it.totalTokens), style = ChatType.meta.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)) }
+    }
+}
+
+@Composable
+private fun UsageCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Column(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(16.dp).semantics(mergeDescendants = true) {},
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) { content() }
+}
+
+@Composable
+private fun UsageContextCard(facts: UsageFacts) {
+    val percent = facts.percent
+    val colors = chatColors(MaterialTheme.colorScheme.primary)
+    val fill = when {
+        percent == null -> colors.accent
+        percent >= 90 -> colors.err
+        percent >= 75 -> colors.blocked
+        else -> colors.accent
+    }
+    val subtitle = when {
+        facts.tokens != null && facts.window != null -> stringResource(R.string.chat_usage_tokens_of, shortCount(facts.tokens), shortCount(facts.window))
+        facts.tokens != null -> stringResource(R.string.chat_usage_tokens, shortCount(facts.tokens))
+        else -> stringResource(R.string.chat_usage_window_size, shortCount(facts.window ?: 0))
+    }
+    UsageCard {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(stringResource(R.string.chat_usage_context_label), style = MaterialTheme.typography.titleSmall)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (percent != null) {
+                Text("${Math.round(percent)}%", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"))
+            }
+        }
+        if (percent != null) {
+            val progress = (percent / 100).toFloat().coerceIn(0f, 1f)
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).clearAndSetSemantics {},
+                color = fill,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                gapSize = 0.dp,
+                drawStopIndicator = {},
+            )
+        }
+    }
+}
+
+@Composable
+private fun UsageModelCard(provider: String?, model: String?) {
+    UsageCard {
+        provider?.let {
+            UsageRow(stringResource(R.string.chat_usage_provider)) {
+                Text(
+                    it,
+                    Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(horizontal = 10.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                )
+            }
+        }
+        if (provider != null && model != null) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        model?.let {
+            UsageRow(stringResource(R.string.chat_usage_model)) {
+                Text(it, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), textAlign = TextAlign.End)
+            }
+        }
+    }
+}
+
+@Composable
+private fun UsageRow(label: String, value: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { value() }
+    }
+}
+
+@Composable
+private fun UsageMetricsCard(last: TranscriptUsage?, cost: String?) {
+    val cells = buildList {
+        if (last != null) {
+            add(stringResource(R.string.chat_usage_input) to last.input.toString())
+            add(stringResource(R.string.chat_usage_output) to last.output.toString())
+            add(stringResource(R.string.chat_usage_total) to last.totalTokens.toString())
+        }
+        cost?.let { add(stringResource(R.string.chat_usage_cost) to it) }
+    }
+    UsageCard {
+        if (last != null) Text(stringResource(R.string.chat_usage_last_reply), style = MaterialTheme.typography.titleSmall)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            cells.forEach { (label, value) ->
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(value, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"))
+                }
+            }
+        }
     }
 }
 
@@ -378,7 +480,7 @@ internal fun ChatSessionFooter(connection: Connection, pane: String, memory: Cha
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("chat:codex_attach_hint"),
             )
         }
-        if (tspView.available) TspCompletionOver(tspView, tsp, tspColors, kept.draftTyped)
+        if (tspView.available) TspCompletionOver(tspView, tsp, tspColors)
         if (controlOn) OmpSlashOver(control, tspColors)
         if (controlOn) {
             val shell by connection.view.collectAsState()

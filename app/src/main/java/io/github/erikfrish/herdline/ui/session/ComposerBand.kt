@@ -224,6 +224,8 @@ internal fun ComposerBand(
     fieldHint: FieldHint = FieldHint.Message,
     /** A card over the composer waits for an answer: the field shows no caret meanwhile. */
     cardOpen: Boolean = false,
+    /** omp's next-message prediction: the empty field shows it as its muted placeholder. */
+    ghost: String? = null,
 ) {
     val requester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -551,7 +553,7 @@ internal fun ComposerBand(
                                         FieldHint.Offline -> stringResource(R.string.composer_hint_offline)
                                         FieldHint.WorkingQueue -> stringResource(R.string.composer_hint_working)
                                         FieldHint.WorkingSteer -> stringResource(R.string.composer_hint_steer)
-                                        FieldHint.Message -> if (rowBlank) hint else stringResource(R.string.composer_message_empty)
+                                        FieldHint.Message -> ghost ?: if (rowBlank) hint else stringResource(R.string.composer_message_empty)
                                     },
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,

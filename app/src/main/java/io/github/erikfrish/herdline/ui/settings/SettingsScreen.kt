@@ -9,7 +9,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -76,6 +78,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -86,6 +89,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.erikfrish.herdline.ui.components.InfoSheet
+import io.github.erikfrish.herdline.ui.components.Press
+import io.github.erikfrish.herdline.ui.components.pressScale
 import io.github.erikfrish.herdline.HerdlineApp
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.ui.theme.HerdlineShapes
@@ -614,16 +619,25 @@ private fun ThemeRow(selected: String, onSelect: (String) -> Unit) {
     } else {
         AppPalettes.byId(selected).id
     }
-    Row(
-        Modifier.horizontalScroll(rememberScrollState()).height(IntrinsicSize.Min).selectableGroup().padding(horizontal = 16.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val you = AppPalettes.MaterialYou
-            ThemeCard(you, rememberDynamicTokens(dark), you.id == currentId, R.string.theme_material_you_badge) { onSelect(you.id) }
-        }
-        AppPalettes.all.forEach { palette ->
-            ThemeCard(palette, palette.tokens(dark), palette.id == currentId) { onSelect(palette.id) }
+    val cards = buildList {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(AppPalettes.MaterialYou)
+        addAll(AppPalettes.all)
+    }
+    Column(Modifier.selectableGroup().padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        cards.chunked(3).forEach { rowCards ->
+            Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                rowCards.forEach { palette ->
+                    val you = palette.id == AppPalettes.MaterialYouId
+                    ThemeCard(
+                        palette,
+                        if (you) rememberDynamicTokens(dark) else palette.tokens(dark),
+                        palette.id == currentId,
+                        Modifier.weight(1f).fillMaxHeight(),
+                        if (you) R.string.theme_material_you_badge else null,
+                    ) { onSelect(palette.id) }
+                }
+                repeat(3 - rowCards.size) { Spacer(Modifier.weight(1f)) }
+            }
         }
     }
 }
@@ -631,12 +645,12 @@ private fun ThemeRow(selected: String, onSelect: (String) -> Unit) {
 private val ThemeSampleShape = HerdlineShapes.medium
 
 /**
- * One theme: page, a surface strip, two text bars, an accent pill and the
- * status dots, with its name below. The stroke and check carry the
- * selection, not colour alone; TalkBack reads one radio button.
+ * One theme in the 3-column grid: an "Aa" sample on its page with six accent
+ * dots, and its name below. The stroke and check carry the selection, not
+ * colour alone; TalkBack reads one radio button.
  */
 @Composable
-private fun ThemeCard(palette: AppPalette, tokens: ThemeTokens, selected: Boolean, badgeRes: Int? = null, onClick: () -> Unit) {
+private fun ThemeCard(palette: AppPalette, tokens: ThemeTokens, selected: Boolean, modifier: Modifier, badgeRes: Int? = null, onClick: () -> Unit) {
     val scheme = tokens.material
     val described = stringResource(
         if (palette.darkOnly) R.string.app_theme_description_dark_only else R.string.app_theme_description,
@@ -645,13 +659,13 @@ private fun ThemeCard(palette: AppPalette, tokens: ThemeTokens, selected: Boolea
     val badge = badgeRes?.let { stringResource(it) }
     val withBadge = if (badge == null) described else "$described, $badge"
     val description = if (selected) stringResource(R.string.app_theme_selected, withBadge) else withBadge
+    val press = remember { MutableInteractionSource() }
     Column(
-        Modifier
-            .width(88.dp)
-            .fillMaxHeight()
+        modifier
+            .pressScale(press, Press.Panel)
             .clip(ThemeSampleShape)
             .testTag("settings:theme:${palette.id}")
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .selectable(selected = selected, interactionSource = press, indication = LocalIndication.current, role = Role.RadioButton, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = description }
             .padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -659,25 +673,21 @@ private fun ThemeCard(palette: AppPalette, tokens: ThemeTokens, selected: Boolea
     ) {
         Box(
             Modifier
-                .size(80.dp, 72.dp)
+                .fillMaxWidth()
+                .height(72.dp)
                 .clip(ThemeSampleShape)
                 .background(scheme.background)
                 .border(
-                    if (selected) 3.dp else 1.dp,
+                    if (selected) 2.5.dp else 1.dp,
                     if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                     ThemeSampleShape,
                 )
                 .padding(8.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Box(Modifier.fillMaxWidth().height(12.dp).clip(MaterialTheme.shapes.extraSmall).background(scheme.surfaceContainerLow))
-                Box(Modifier.fillMaxWidth(0.8f).height(4.dp).clip(CircleShape).background(scheme.onSurface))
-                Box(Modifier.fillMaxWidth(0.5f).height(4.dp).clip(CircleShape).background(scheme.onSurfaceVariant))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Box(Modifier.size(20.dp, 8.dp).clip(CircleShape).background(scheme.primary))
-                    listOf(AgentStatus.Working, AgentStatus.Blocked, AgentStatus.Done, AgentStatus.Idle).forEach {
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(tokens.status.of(it)))
-                    }
+            Text("Aa", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface, modifier = Modifier.align(Alignment.TopStart))
+            Row(Modifier.align(Alignment.BottomStart), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                listOf(scheme.primary, tokens.status.working, tokens.status.blocked, tokens.status.done, tokens.chat.err, scheme.tertiary).forEach {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(it))
                 }
             }
             if (selected) {
@@ -685,23 +695,15 @@ private fun ThemeCard(palette: AppPalette, tokens: ThemeTokens, selected: Boolea
                     Icons.Default.Check,
                     null,
                     tint = scheme.onPrimary,
-                    modifier = Modifier.align(Alignment.BottomEnd).size(18.dp).clip(CircleShape).background(scheme.primary).padding(2.dp),
+                    modifier = Modifier.align(Alignment.TopEnd).size(18.dp).clip(CircleShape).background(scheme.primary).padding(2.dp),
                 )
             }
         }
-        // At a large font scale the name wraps and the card grows rather than clipping.
-        Text(palette.name, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, minLines = 2)
-        Spacer(Modifier.weight(1f))
-        if (badge != null) {
-            Text(badge, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer, textAlign = TextAlign.Center,
-                modifier = Modifier.clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 4.dp, vertical = 2.dp))
+        Text(palette.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        val note = badge ?: if (palette.darkOnly) stringResource(R.string.app_theme_dark_only) else null
+        if (note != null) {
+            Text(note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         }
-        Text(
-            if (palette.darkOnly) stringResource(R.string.app_theme_dark_only) else "",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
     }
 }
 

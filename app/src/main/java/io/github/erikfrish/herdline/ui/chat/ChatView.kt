@@ -1385,11 +1385,11 @@ private fun ChatContent(
                 ) {
                     // Older history loads only from the top of the list, never from a control over the newest messages.
                     if (shown?.hasOlder == true) {
-                        item(key = "older") { LoadOlder(loadingOlder, colors, ::loadOlder) }
+                        item(key = "older") { Box(if (motion) Modifier.animateItem(placementSpec = glide(), fadeInSpec = null, fadeOutSpec = null) else Modifier) { LoadOlder(loadingOlder, colors, ::loadOlder) } }
                     }
                     // The pane's agent moved to another session: only that session is below (R1, C-2).
                     if (shown?.newSession == true) {
-                        item(key = "new_session") { NewSessionDivider(colors) }
+                        item(key = "new_session") { Box(if (motion) Modifier.animateItem(placementSpec = glide(), fadeInSpec = null, fadeOutSpec = null) else Modifier) { NewSessionDivider(colors) } }
                     }
                     items(lines, key = { it.key }) { line ->
                         CompositionLocalProvider(LocalChatImages provides images, LocalLiveText provides kept.liveText, LocalRevealSnap provides revealSnap) {

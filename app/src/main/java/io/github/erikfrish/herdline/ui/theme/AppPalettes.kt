@@ -1409,8 +1409,107 @@ object AppPalettes {
         ),
     )
 
+    /**
+     * A dark-only palette from its editor-theme swatches. Containers and
+     * on-colours are derived; every accent is nudged until it reads on the page and
+     * the highest surface tier.
+     */
+    private fun darkPalette(
+        id: String, name: String, terminalScheme: String,
+        bg: Long, lowest: Long, low: Long, mid: Long, high: Long, highest: Long, text: Long,
+        primary: Long, secondary: Long, tertiary: Long, error: Long, blocked: Long, done: Long, idle: Long,
+    ): AppPalette {
+        val page = Color(0xFF000000 or bg)
+        val top = Color(0xFF000000 or highest)
+        val fg = Color(0xFF000000 or text)
+        fun ink(c: Long) = ensureContrast(Color(0xFF000000 or c), listOf(page, top), 4.5f, Color.White)
+        fun wash(c: Color, t: Float) = androidx.compose.ui.graphics.lerp(page, c, t)
+        val pri = ink(primary)
+        val sec = ink(secondary)
+        val ter = ink(tertiary)
+        val err = ink(error)
+        val onVariant = ensureContrast(androidx.compose.ui.graphics.lerp(fg, page, 0.25f), listOf(page, top), 4.5f, Color.White)
+        val outline = ensureContrast(androidx.compose.ui.graphics.lerp(page, fg, 0.45f), listOf(page, top), 3f, Color.White)
+        val priC = wash(pri, 0.25f)
+        val secC = wash(sec, 0.25f)
+        val terC = wash(ter, 0.25f)
+        val errC = wash(err, 0.2f)
+        val status = StatusColors(pri, ink(blocked), ink(done), ink(idle))
+        return AppPalette(
+            id = id,
+            name = name,
+            light = null,
+            dark = tokens(
+                dark = true,
+                material = darkColorScheme(
+                    primary = pri, onPrimary = onColor(pri),
+                    primaryContainer = priC, onPrimaryContainer = ensureContrast(pri, listOf(priC), 4.5f, Color.White),
+                    inversePrimary = ensureContrast(pri, listOf(fg), 4.5f, Color.Black),
+                    secondary = sec, onSecondary = onColor(sec),
+                    secondaryContainer = secC, onSecondaryContainer = ensureContrast(fg, listOf(secC), 4.5f, Color.White),
+                    tertiary = ter, onTertiary = onColor(ter),
+                    tertiaryContainer = terC, onTertiaryContainer = ensureContrast(fg, listOf(terC), 4.5f, Color.White),
+                    background = page, onBackground = fg, surface = page, onSurface = fg,
+                    surfaceVariant = top, onSurfaceVariant = onVariant,
+                    surfaceTint = pri, inverseSurface = fg, inverseOnSurface = page,
+                    error = err, onError = onColor(err), errorContainer = errC,
+                    onErrorContainer = ensureContrast(err, listOf(errC), 4.5f, Color.White),
+                    outline = outline, outlineVariant = Color(0xFF000000 or high), scrim = Color.Black,
+                    surfaceContainerLowest = Color(0xFF000000 or lowest), surfaceContainerLow = Color(0xFF000000 or low),
+                    surfaceContainer = Color(0xFF000000 or mid), surfaceContainerHigh = Color(0xFF000000 or high),
+                    surfaceContainerHighest = top,
+                ),
+                chat = ChatTokens(
+                    bg = page, surf = Color(0xFF000000 or low), userBubble = Color(0xFF000000 or mid),
+                    codeChip = Color(0xFF000000 or high), codeBg = Color(0xFF000000 or lowest),
+                    border = top, rule = top, text = fg, muted = onVariant, dim = onVariant,
+                    accentTextToward = Color.White, accentTextMix = 0.55f,
+                    working = pri, blocked = status.blocked, done = status.done, err = err,
+                    warnBg = wash(status.blocked, 0.14f), errBg = wash(err, 0.16f),
+                ),
+                status = status,
+                statusText = status,
+                menu = Color(0xFF000000 or mid),
+                snackbar = top.copy(alpha = 0.95f),
+                onSnackbar = fg,
+                terminalScheme = terminalScheme,
+            ),
+        )
+    }
+
+    val TokyoNight = darkPalette(
+        "tokyo-night", "Tokyo Night", "tokyo-night",
+        0x1a1b26, 0x16161e, 0x1f2335, 0x24283b, 0x292e42, 0x2f334d, 0xc0caf5,
+        0x7aa2f7, 0x7dcfff, 0xbb9af7, 0xf7768e, 0xe0af68, 0x9ece6a, 0x737aa2,
+    )
+    val Dracula = darkPalette(
+        "dracula", "Dracula", "dracula",
+        0x282a36, 0x21222c, 0x2d2f3d, 0x343746, 0x3a3d4f, 0x44475a, 0xf8f8f2,
+        0xbd93f9, 0x8be9fd, 0xff79c6, 0xff5555, 0xffb86c, 0x50fa7b, 0x8591c4,
+    )
+    val OneDark = darkPalette(
+        "one-dark", "One Dark", "one-dark",
+        0x282c34, 0x21252b, 0x2c313a, 0x333842, 0x383e49, 0x3b414d, 0xb4bbc8,
+        0x61afef, 0x56b6c2, 0xc678dd, 0xe06c75, 0xe5c07b, 0x98c379, 0x7f8794,
+    )
+    val Kanagawa = darkPalette(
+        "kanagawa", "Kanagawa", "gruvbox-dark",
+        0x1f1f28, 0x16161d, 0x232330, 0x2a2a37, 0x363646, 0x3d3d4f, 0xdcd7ba,
+        0xe6c384, 0x7e9cd8, 0x957fb8, 0xe46876, 0xffa066, 0x98bb6c, 0x8a8980,
+    )
+    val Monokai = darkPalette(
+        "monokai", "Monokai", "herdline-dark",
+        0x272822, 0x1e1f1c, 0x2d2e27, 0x34352d, 0x3c3d35, 0x46473e, 0xf8f8f2,
+        0xfd971f, 0x66d9ef, 0xae81ff, 0xf92672, 0xe6db74, 0xa6e22e, 0x90908a,
+    )
+    val Amethyst = darkPalette(
+        "amethyst", "Amethyst", "herdline-dark",
+        0x1a1226, 0x130c1d, 0x221733, 0x2a1d3d, 0x322447, 0x3b2c52, 0xece6f7,
+        0xb794f6, 0x9fa8ff, 0xf4a1c4, 0xff8a9b, 0xf2c46d, 0x7fd8a8, 0x9a8fb5,
+    )
+
     /** The catalogue in picker order; Herdline, the default, first. */
-    val all: List<AppPalette> = listOf(Herdline, HerdlineOled, HerdlineHc, Catppuccin, Nord, Gruvbox, Solarized, RosePine, Everforest, Github)
+    val all: List<AppPalette> = listOf(Herdline, HerdlineOled, HerdlineHc, Catppuccin, Nord, Gruvbox, Solarized, RosePine, Everforest, Github, TokyoNight, Dracula, OneDark, Kanagawa, Monokai, Amethyst)
 
     /** The palette stored as [id]; an unknown or removed id falls back to [Herdline]. */
     fun byId(id: String?): AppPalette = all.firstOrNull { it.id == id } ?: Herdline
