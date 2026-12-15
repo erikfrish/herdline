@@ -1235,11 +1235,13 @@ fun SessionScreen(
                                 val readingHereLabel = stringResource(R.string.chat_reading_here)
                                 val onDesktopLabel = stringResource(R.string.chat_on_desktop)
                                 val tabTitle: (Tab) -> String = { t -> displayView?.tabTitle(t.id) ?: readableTitle(t.label) ?: t.number.toString() }
-                                // Optional (Settings › Layout › Tab strip): the title and the header swipes switch tabs without it.
+                                // Optional (Settings › Layout › Tab strip): follows the drawer's order (same as swipeOrder).
+                                val stripTabs = swipeOrder.ifEmpty { tabs }
                                 val tabRow = @Composable {
-                                    if (tabs.isNotEmpty()) {
+                                    if (stripTabs.isNotEmpty()) {
                                         TabRow(
-                                            tabs = tabs,
+                                            tabs = stripTabs,
+
                                             title = tabTitle,
                                             selectedId = tab?.id,
                                             heldPane = { view?.heldPaneOf(it.id, held) },

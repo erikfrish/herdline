@@ -154,8 +154,31 @@ private fun subagentsLabel(roll: SubagentRollup): String = listOfNotNull(
 @Composable
 private fun TodoLine(phases: List<TranscriptTodoPhase>, summary: TodoSummary, colors: ChatColors) {
     var open by rememberSaveable { mutableStateOf(false) }
+    val label = todoLine(summary)
+    val state = stringResource(if (open) R.string.chat_state_expanded else R.string.chat_state_collapsed)
     Column(Modifier.fillMaxWidth().chatResize()) {
-        ActivityHeader(todoLine(summary), open, colors, "chat:activity:todo") { open = !open }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("chat:activity:todo")
+                .clickable(role = Role.Button) { open = !open }
+                .clearAndSetSemantics {
+                    contentDescription = "todo $label"
+                    stateDescription = state
+                },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                "todo",
+                style = ChatType.meta.copy(color = colors.done, fontWeight = FontWeight.Medium),
+                maxLines = 1,
+                softWrap = false,
+            )
+            Text(label, style = ChatType.meta.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            DisclosureArrow(open, 16.dp, colors.dim)
+        }
         if (open) {
             TodoCard(phases, colors, Modifier.padding(bottom = 8.dp))
         }
