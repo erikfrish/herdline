@@ -236,12 +236,39 @@ fun CompletionCard(completion: TspCompletion, c: TspColors, modifier: Modifier =
     }
 }
 
-/** omp's completion for what is typed, when it has one open. */
+/** omp's completion for what is typed, when it has one open, or its next-message prediction ghost text. */
 @Composable
-fun TspCompletionOver(view: TspView, live: TspLive, c: TspColors) {
+fun TspCompletionOver(view: TspView, live: TspLive, c: TspColors, draftTyped: Boolean = false) {
     val completion = remember(view.layer) { tspCompletion(tspLayer(view.layer).completion) }
-    if (completion != null) TspCompletionCard(completion, live, c)
+    if (completion != null) {
+        TspCompletionCard(completion, live, c)
+        return
+    }
+    if (!draftTyped) {
+        val ghost = remember(view.dock) { tspComposer(view.dock).ghost }
+        if (ghost != null) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(c.surface)
+                    .border(1.dp, c.outline, RoundedCornerShape(14.dp))
+                    .clickable(role = Role.Button) { live.acceptGhost() }
+
+                    .heightIn(min = 44.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .testTag("tsp:ghost"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(ghost, color = c.muted, style = TextStyle(fontSize = 13.5.sp), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text("Tab", color = c.dim, style = monoStyle(11.sp), maxLines = 1)
+            }
+        }
+    }
 }
+
 
 /** The context meter, when omp's composer has one. */
 @Composable

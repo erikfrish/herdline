@@ -255,6 +255,15 @@ class TspLive(
         select(listId, item)
     }
 
+    /** A tap on omp's composer prediction ghost text: sends Tab and pulls the inserted text into the mobile field. */
+    @Synchronized
+    fun acceptGhost() {
+        flush()
+        pullUntil = System.currentTimeMillis() + PULL_MS
+        keys("\t")
+    }
+
+
     private companion object {
         const val WAIT_MS = 25_000L
         const val IDLE_MS = 4_000L

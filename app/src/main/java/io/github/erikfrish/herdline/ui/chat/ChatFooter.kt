@@ -378,7 +378,7 @@ internal fun ChatSessionFooter(connection: Connection, pane: String, memory: Cha
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("chat:codex_attach_hint"),
             )
         }
-        if (tspView.available) TspCompletionOver(tspView, tsp, tspColors)
+        if (tspView.available) TspCompletionOver(tspView, tsp, tspColors, kept.draftTyped)
         if (controlOn) OmpSlashOver(control, tspColors)
         if (controlOn) {
             val shell by connection.view.collectAsState()

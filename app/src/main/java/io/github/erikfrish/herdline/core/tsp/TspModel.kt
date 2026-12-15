@@ -120,6 +120,7 @@ private fun TspNode.meterModel(): TspMeter {
 /** The composer's bar as the field's bottom row shows it. */
 data class TspComposer(
     val editor: TspNode?,
+    val ghost: String?,
     val meter: TspMeter?,
     val modelId: String?,
     val modelClick: String?,
@@ -132,6 +133,7 @@ data class TspComposer(
 ) {
     val hasBar: Boolean get() = modelId != null || cost != null || rate != null
 }
+
 
 /** The thinking level as OMP's own status line draws it (pi-tui symbols: `thinking.*`, off is `status.disabled`). */
 fun effortGlyph(level: String?): String = when (level) {
@@ -169,8 +171,9 @@ fun rateText(value: Double, unit: String?): String =
     ((if (value >= 100) value.roundToInt().toString() else "%.1f".format(java.util.Locale.ROOT, value)) + " " + unit.orEmpty()).trim()
 
 fun tspComposer(dock: TspNode?): TspComposer {
-    if (dock == null) return TspComposer(null, null, null, null, null, emptyList(), null, null, null, null)
+    if (dock == null) return TspComposer(null, null, null, null, null, null, emptyList(), null, null, null, null)
     val editor = (dock.find { it.role == "omp.editor" }?.find { it.kind == "editor" && !it.hidden }) ?: dock.find { it.kind == "editor" && !it.hidden }
+    val ghost = editor?.let { e -> plainText(e.text("ghost")).trim().ifEmpty { e.str("ghost")?.trim().orEmpty() } }?.takeIf { it.isNotEmpty() }
     // Found by role, not by id: ids differ between omp versions, and an ask that replaces the composer leaves none of these.
     val meter = (dock.find { it.kind == "meter" && it.role == "omp.composer.context" && !it.hidden } ?: dock.find { it.kind == "meter" && it.role.startsWith("omp.composer") && !it.hidden })?.meterModel()
     val bar = dock.find { it.role == "omp.composer.bar" }
@@ -180,7 +183,9 @@ fun tspComposer(dock: TspNode?): TspComposer {
     val cost = usage?.let { plainText(it.words()).trim() }?.takeIf { it.isNotEmpty() }
     return TspComposer(
         editor = editor,
+        ghost = ghost,
         meter = meter,
+
         modelId = model?.id,
         modelClick = model?.click,
         effort = model?.find { it.kind == "effort" } ?: bar?.find { it.kind == "effort" },
