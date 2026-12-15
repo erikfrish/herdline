@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10269,
-    "versionName": "0.6.215",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.215/herdline-0.6.215.apk",
-    "sha256": "bb9df0cf32adf2937376a172379fce2a8b420e9226dbc1a5a42f7f89f7c5d237",
+    "versionCode": 10270,
+    "versionName": "0.6.216",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.216/herdline-0.6.216.apk",
+    "sha256": "db1edf022d26a0d21fb6aaa4120d8bee4a63d3cba9b914e9ef58d8c974ea7af9",
     "size": 31944890,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against a sandboxed herdr-core and a mock agent; no live-host QA"
+      "reason": "Emulator-checked; unit tests + ChatActivitySectionTest + ComposerBaselineTest passed; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- Added support for OMP composer next-message predictions (ghost text) on native TSP tabs: shown as a tappable chip above the empty input field, tapping inserts the prediction into the composer.",
-      "zh": "- 为原生 TSP 标签页添加了 OMP 下一条消息预测（幽灵文本）支持：在空输入框上方显示可点击的建议卡片，点击即可填入输入框。"
+      "en": "- Steer and queued messages now go straight into the queue strip under the chat instead of flashing as a chat bubble first.\n- Outgoing messages show animated sending dots immediately until confirmed by the host.",
+      "zh": "- Steer 和排队消息现在直接进入聊天底部的队列条，不再先以聊天气泡闪现。\n- 发送中的消息立即显示三点加载动画，直到主机确认。"
     }
   }
 }
