@@ -203,7 +203,6 @@ fun PickerSheet(
 @Composable
 private fun PickerHeader(picker: TspPicker, c: TspColors, onQuery: (String, String) -> Unit, onScope: (String) -> Unit, modifier: Modifier) {
     Row(modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (picker.icon != null) Text(tspGlyph(picker.icon), color = c.muted, fontSize = 18.sp)
         if (picker.title != null) {
             Column {
                 Text(picker.title, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -222,7 +221,7 @@ private fun ScopeSelector(picker: TspPicker, c: TspColors, onScope: (String) -> 
     val current = picker.scopes.firstOrNull { it.id == picker.scope }
     Box {
         PickerPill(
-            current?.label ?: androidx.compose.ui.res.stringResource(io.github.erikfrish.herdline.R.string.tsp_scope),
+            current?.label ?: androidx.compose.ui.res.stringResource(io.github.erikfrish.herdline.R.string.tsp_scope_all),
             Modifier.testTag("tsp:scope"),
             border = c.outline, ink = c.text, chevron = c.muted,
             onClick = { open = true },
@@ -269,83 +268,53 @@ private fun PickerSearch(picker: TspPicker, initial: String, c: TspColors, onQue
 }
 
 @Composable
-private fun GroupHeader(group: TspPickerRow.Group, columns: List<TspColumn>, c: TspColors) {
+private fun GroupHeader(group: TspPickerRow.Group, @Suppress("UNUSED_PARAMETER") columns: List<TspColumn>, c: TspColors) {
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 20.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(group.label, color = c.muted, fontSize = 14.sp)
         group.count?.let { Text(it.toString(), color = c.dim, style = monoStyle(12.sp)) }
-        Spacer(Modifier.weight(1f))
-        for (col in columns) Text(col.head, Modifier.width(factWidth(col)), color = c.dim, style = monoStyle(12.sp), textAlign = TextAlign.End)
     }
 }
 
-private fun factWidth(c: TspColumn) = if (c.format == "price") 92.dp else 44.dp
-
 @Composable
-private fun PickerRow(item: TspPickerItem, columns: List<TspColumn>, c: TspColors, query: String, onPick: () -> Unit) {
+private fun PickerRow(item: TspPickerItem, @Suppress("UNUSED_PARAMETER") columns: List<TspColumn>, c: TspColors, query: String, onPick: () -> Unit) {
     val tick = io.github.erikfrish.herdline.ui.components.rememberTick()
-    var open by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+    val facts = item.facts.filterNotNull()
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (item.selected) c.hover else Color.Transparent)
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedCornerShape(12.dp)).background(if (item.selected) c.hover else Color.Transparent)
             .alpha(if (item.disabled) 0.45f else 1f).clickable(enabled = !item.disabled) { if (!item.selected) tick(); onPick() }
-            .heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+            .heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         when {
             item.mark != null -> MarkBadge(item.mark, 26)
             item.dot != null -> Box(Modifier.size(8.dp).background(c.tone(item.dot) ?: c.muted, CircleShape))
             item.icon != null -> TspIconView(item.icon, c.muted, 22.dp, Modifier.width(26.dp))
         }
-        Column(Modifier.weight(1f)) {
-            // The provider is a small muted line of its own; the id below it takes the width and wraps, never cut.
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             if (item.prefix.isNotEmpty()) TspText(item.prefix, c, Modifier, monoStyle(11.sp, 14.sp), c.muted, mono = true, maxLines = 1)
             run {
                 val mono = item.mono || item.prefix.isNotEmpty()
                 val style = if (mono) monoStyle(13.sp, 18.sp) else TextStyle(fontSize = 14.sp, lineHeight = 19.sp)
-                Text(highlighted(tspAnnotated(item.label, c, mono), query, c), color = c.text, style = style, maxLines = if (item.prefix.isNotEmpty()) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+                Text(highlighted(tspAnnotated(item.label, c, mono), query, c), color = c.text, style = style, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            if (item.chips.isNotEmpty() || item.badges.isNotEmpty()) {
+            if (facts.isNotEmpty() || item.chips.isNotEmpty() || item.badges.isNotEmpty()) {
                 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-                androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    for (f in facts) {
+                        if (f.bar != null) TspBar(f.bar, c.accent, c, Modifier.width(40.dp).height(4.dp))
+                        else if (!f.text.isNullOrEmpty()) Text(f.text, color = if (f.dim) c.dim else c.muted, style = monoStyle(12.sp).copy(fontFeatureSettings = "tnum"), maxLines = 1)
+                    }
                     for (chip in item.chips) TspBadgeChip(chip.text, if (chip.on) c.accent else c.dim, Modifier)
                     for (b in item.badges) TspBadgeChip(b.text, c.tone(b.tone) ?: c.muted, Modifier)
                 }
             }
             if (item.detail.isNotEmpty()) TspText(item.detail, c, style = TextStyle(fontSize = 12.sp), color = c.muted, maxLines = 1)
         }
-        item.facts.forEachIndexed { fi, f ->
-            Box(Modifier.width(columns.getOrNull(fi)?.let { factWidth(it) } ?: 44.dp), contentAlignment = Alignment.CenterEnd) {
-                when {
-                    f == null -> Unit
-                    f.bar != null -> TspBar(f.bar, c.accent, c, Modifier.width(40.dp).height(4.dp))
-                    else -> Text(f.text.orEmpty(), color = if (f.dim) c.dim else c.muted, style = monoStyle(13.sp).copy(fontFeatureSettings = "tnum"), maxLines = 1)
-                }
-            }
-        }
-        Box(Modifier.size(20.dp)) { if (item.current) Icon(Icons.Default.Check, null, tint = c.chat.done) }
-        if (item.specs.isNotEmpty()) IconButton({ open = !open }, Modifier.size(48.dp).testTag("tsp:model-info")) {
-            Icon(Icons.Default.Info, stringResource(R.string.model_details), Modifier.size(20.dp), tint = if (open) c.accent else c.muted)
-        }
-    }
-    val enter = motionAllowed()
-    AnimatedVisibility(open, enter = if (enter) expandVertically() + fadeIn() else EnterTransition.None, exit = if (enter) shrinkVertically() + fadeOut() else ExitTransition.None) {
-        ModelDetails(item.specs, item.badges, c)
-    }
-    }
-}
-
-/** The structured specs of one model: a key-value card under its row. */
-@Composable
-private fun ModelDetails(specs: List<Pair<String, String>>, badges: List<io.github.erikfrish.herdline.core.tsp.TspBadge>, c: TspColors) {
-    Column(
-        Modifier.fillMaxWidth().padding(start = 46.dp, end = 8.dp, bottom = 8.dp).clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(horizontal = 12.dp, vertical = 8.dp).testTag("tsp:model-details"),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        for ((k, v) in specs) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(k, color = c.muted, fontSize = 12.sp)
-            Text(v, color = c.text, style = monoStyle(12.sp).copy(fontFeatureSettings = "tnum"), textAlign = TextAlign.End)
-        }
+        if (item.current) Icon(Icons.Default.Check, null, Modifier.size(20.dp), tint = c.chat.done)
     }
 }
 

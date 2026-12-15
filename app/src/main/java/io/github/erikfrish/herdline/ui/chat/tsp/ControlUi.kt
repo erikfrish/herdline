@@ -188,18 +188,11 @@ private val EffortLow = Color(0xFF5B8DEF)
 private val EffortHigh = Color(0xFF9B6BFF)
 private val EffortMagenta = listOf(Color(0xFFD946EF), Color(0xFFFF4D8D))
 
-/** The effort capsule's character: a quiet outline up to `auto`, cooler at low, the accent at medium, purple at high, a magenta gradient at xhigh/max. */
-@Composable
-internal fun Modifier.effortCapsule(level: String, c: TspColors): Modifier {
-    val shape = RoundedCornerShape(16.dp)
-    val base = padding(vertical = 8.dp)
-    val hot = level == "xhigh" || level == "max"
-    return when {
-        hot -> base.clip(shape).background(Brush.horizontalGradient(EffortMagenta.map { it.copy(alpha = 0.14f) }), shape)
-            .border(1.5.dp, Brush.horizontalGradient(EffortMagenta), shape)
-        level == "high" -> base.clip(shape).background(EffortHigh.copy(alpha = 0.14f)).border(1.dp, EffortHigh, shape)
-        level == "medium" -> base.clip(shape).background(c.accent.copy(alpha = 0.12f)).border(1.dp, c.accent, shape)
-        level == "low" -> base.clip(shape).background(EffortLow.copy(alpha = 0.12f)).border(1.dp, EffortLow.copy(alpha = 0.8f), shape)
-        else -> base.clip(shape).border(1.dp, c.outline, shape)
-    }
+/** Effort glyph tint: quiet up to `auto`, cooler at low, accent at medium, purple at high, magenta at xhigh/max. */
+internal fun effortTint(level: String, c: TspColors): Color = when (level) {
+    "xhigh", "max" -> EffortMagenta.first()
+    "high" -> EffortHigh
+    "medium" -> c.accent
+    "low" -> EffortLow
+    else -> c.muted
 }

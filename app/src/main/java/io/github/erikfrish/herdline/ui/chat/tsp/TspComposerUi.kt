@@ -152,12 +152,11 @@ fun RowScope.BarParts(
                     val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                     Text(
                         effortGlyph(effort),
-                        Modifier.fillMaxHeight().widthIn(min = 48.dp)
+                        Modifier.fillMaxHeight().widthIn(min = 36.dp)
                             .let { if (onEffort != null) it.pressScale(press, Press.Button) else it }
                             .clip(CircleShape).let { if (onEffort != null) it.clickable(press, null, role = Role.Button) { tick(); onEffort() } else it }
-                            .effortCapsule(effort, c)
                             .wrapContentSize(Alignment.Center).clearAndSetSemantics { contentDescription = described }.testTag("tsp:effort"),
-                        color = c.accent, fontSize = 14.sp,
+                        color = effortTint(effort, c), fontSize = 14.sp,
                     )
                 }
                 val (prefix, tail) = chipSplit(modelName)
