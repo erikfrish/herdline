@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10265,
-    "versionName": "0.6.211",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.211/herdline-0.6.211.apk",
-    "sha256": "76d0404b66ae15c536c4fdd65fdf08414af3694276c474b67fe2c719d2c7adf9",
-    "size": 31944066,
+    "versionCode": 10266,
+    "versionName": "0.6.212",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.212/herdline-0.6.212.apk",
+    "sha256": "f2447557aba948d11de82293c7ad86267a0a6dded5601996c9388383e2508658",
+    "size": 31944890,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- In-chat search: open \"Search in chat\" from the session menu to find text across messages, tools, and thinking blocks with Prev/Next navigation.\n- Accessibility & touch targets: 48 dp touch targets on PaneBar, ModeSwitch, and SpaceHeader; non-nested model/effort controls in TSP composer; decorative status glyphs hidden from TalkBack.\n- Chat readability: TodoCard now includes a progress bar, cleaner phase spacing, highlighted active tasks, and no raw JSON arguments; short tool outputs wrap naturally instead of clipping horizontally.",
-      "zh": "- 聊天内搜索：从会话菜单打开“在聊天中搜索”，支持在消息、工具输出和思考块中搜索并上下跳转。\n- 无障碍与触控目标：PaneBar、ModeSwitch 和 SpaceHeader 触控目标提升至 48 dp；拆分 TSP 底部栏嵌套点击；向 TalkBack 隐藏纯装饰状态符号。\n- 聊天可读性：TodoCard 增加进度条、优化阶段间距并高亮进行中任务，隐藏 todo 原始 JSON 参数；短工具输出自动换行，不再在右侧截断。"
+      "en": "- Todo list, subagents, and background jobs now expand inline with the chat — no boxed border or nested vertical scroll.\n- In-chat search disables auto-follow on jump, auto-expands collapsed tools/groups to reveal matches, and snaps under reduced motion.\n- Autocomplete suggestions cap their height so the input box stays usable with the keyboard open and large fonts.\n- Better contrast and accessibility across pending bubbles, ModeSwitch, TabRow, PaneBar, code Copy headers, Drawer, and reduced-motion streaming.",
+      "zh": "- 待办列表、子代理和后台任务现直接随聊天流展开，移除多余边框与嵌套纵向滚动。\n- 聊天内搜索跳转时自动关闭跟随、展开折叠的工具卡片，并在减少动画模式下即时定位。\n- 自动补全列表限制高度，开启键盘与大字体时不再挤压输入框。\n- 提升待发送消息、模式切换、标签栏、面板边框、代码复制栏、侧边栏与减少动画流式输出的对比度和无障碍支持。"
     }
   }
 }
