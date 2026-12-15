@@ -91,6 +91,7 @@ import androidx.compose.ui.unit.dp
 import io.github.erikfrish.herdline.HerdlineApp
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.AgentStatus
+import io.github.erikfrish.herdline.ui.theme.color
 import io.github.erikfrish.herdline.data.DrawerOrder
 import io.github.erikfrish.herdline.data.Node
 import io.github.erikfrish.herdline.ui.components.NodeAvatar
@@ -637,6 +638,7 @@ private fun SpaceHeader(row: DrawerRow.Space, showHost: Boolean, actions: Drawer
                 .padding(horizontal = 8.dp, vertical = 4.dp),
         )
         androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+        if (row.collapsed) CollapsedCounts(space)
         DisclosureArrow(!row.collapsed, 18.dp, MaterialTheme.colorScheme.onSurfaceVariant)
         if (space.status != PlaceStatus.Idle) StatusGlyph(space.status.toAgent(), 8.dp, slot = 20.dp, offline = host.offline)
         Box {
@@ -709,4 +711,16 @@ private fun PaneItem(row: DrawerRow.Pane, showHost: Boolean, pins: List<String>,
         menu = { close -> PinItem(pinned, close) { actions.pin(host.nodeId, pane.key) } },
         hostTint = if (showHost) NodeColors.of(host.node.color) else null,
     )
+}
+
+/** A folded workspace says what is going on inside: waiting tabs first, then working ones. */
+@Composable
+private fun CollapsedCounts(space: PlaceSpace) {
+    val waiting = space.tabs.count { it.status == PlaceStatus.NeedsYou }
+    val working = space.tabs.count { it.status == PlaceStatus.Working }
+    if (waiting == 0 && working == 0) return
+    Row(Modifier.testTag("drawer:space:${space.id}:counts"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (waiting > 0) Text(stringResource(R.string.drawer_count_waiting, waiting), style = MaterialTheme.typography.labelSmall, color = AgentStatus.Blocked.color(), maxLines = 1)
+        if (working > 0) Text(stringResource(R.string.drawer_count_working, working), style = MaterialTheme.typography.labelSmall, color = AgentStatus.Working.color(), maxLines = 1)
+    }
 }

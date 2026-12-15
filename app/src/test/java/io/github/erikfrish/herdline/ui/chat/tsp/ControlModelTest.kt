@@ -161,12 +161,29 @@ class ControlModelTest {
         assertEquals("opus", plainText(opus.label))
         assertEquals(TspMark("An", "anthropic"), opus.mark)
         assertEquals(listOf("200K", "$15·75"), opus.facts.map { it?.text })
-        assertEquals(listOf(TspChip("think", false)), opus.chips)
+        assertEquals(listOf(TspChip("reasoning", false)), opus.chips)
         val tiny = items[1]
         assertEquals(listOf(TspBadge("free", TspTone.Success)), tiny.badges)
         assertEquals(listOf("8K", null), tiny.facts.map { it?.text })
         assertEquals(listOf(null, null), items[2].facts.map { it?.text })
         assertFalse(items[2].current)
+    }
+
+    @Test
+    fun modelPickerShowsIntelligenceColumnAndSpecsWhenKnown() {
+        val rich = OmpModel("p", "a", "A", 1_000_000, true, 0.0, 0.0, intelligence = 62, speed = 41.4, maxOutput = 64_000, vision = true)
+        val plain = OmpModel("p", "b", "B", null, false, null, null)
+        val p = modelPicker(OmpModels(rich, null, emptyList(), listOf(rich, plain), 2), "", null)
+        assertEquals(listOf("int", "ctx", "price"), p.columns.map { it.id })
+        val items = p.rows.filterIsInstance<TspPickerRow.Item>().map { it.item }
+        assertEquals(listOf("62", "1M", null), items[0].facts.map { it?.text })
+        assertEquals(listOf(null, null, null), items[1].facts.map { it?.text })
+        assertEquals(listOf("free", "vision"), items[0].badges.map { it.text })
+        assertEquals(
+            listOf("Intelligence" to "62", "Context" to "1M", "Max output" to "64K", "Speed" to "~41 t/s", "Price" to "free", "Input" to "Text, image", "Reasoning" to "Yes"),
+            items[0].specs,
+        )
+        assertEquals(listOf("Input" to "Text", "Reasoning" to "No"), items[1].specs)
     }
 
     @Test

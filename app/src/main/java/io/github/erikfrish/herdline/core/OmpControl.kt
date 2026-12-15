@@ -28,6 +28,12 @@ data class OmpModel(
     /** Price per million tokens in and out, null where unknown. */
     val costIn: Double?,
     val costOut: Double?,
+    /** What OMP knows beyond the basics; absent from an older host. */
+    val intelligence: Int? = null,
+    /** Tokens per second, approximate. */
+    val speed: Double? = null,
+    val maxOutput: Long? = null,
+    val vision: Boolean = false,
 ) {
     val key: String get() = "$provider/$id"
 }
@@ -61,6 +67,10 @@ object OmpControlJson {
             reasoning = o.optBoolean("reasoning"),
             costIn = cost?.doubleOrNull("input"),
             costOut = cost?.doubleOrNull("output"),
+            intelligence = o.doubleOrNull("intelligence")?.toInt(),
+            speed = o.doubleOrNull("speed"),
+            maxOutput = o.long("maxOutput"),
+            vision = o.optJSONArray("input")?.let { a -> (0 until a.length()).any { a.optString(it) == "image" } } ?: o.optBoolean("vision"),
         )
     }
 

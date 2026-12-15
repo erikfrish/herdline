@@ -45,6 +45,7 @@ import io.github.erikfrish.herdline.ui.components.Press
 import io.github.erikfrish.herdline.ui.components.pressScale
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import io.github.erikfrish.herdline.ui.theme.color
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -316,8 +317,40 @@ private const val DOT_LAG_MS = 150
  * agent keeps running on the host. It is no warning: the composer keeps the draft, and the line goes the
  * moment the link is back.
  */
+/**
+ * [ReconnectingStrip] while [since] is set; when the link returns it stays one line more, "✓ Online · Ns" in the
+ * done tint for [ONLINE_HOLD_MS], then folds away, so the recovery is seen without a height jump.
+ */
 @Composable
-internal fun ReconnectingStrip(since: Long, running: Boolean, colors: ChatColors, modifier: Modifier = Modifier) {
+internal fun ReconnectingStripHost(since: Long?, running: Boolean, colors: ChatColors, modifier: Modifier = Modifier) {
+    var last by remember { mutableStateOf(since) }
+    var online by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(since) {
+        val before = last
+        if (since != null) {
+            last = since
+            online = null
+        } else if (before != null) {
+            online = ((System.currentTimeMillis() - before) / 1000).coerceAtLeast(0)
+            delay(ONLINE_HOLD_MS)
+            online = null
+            last = null
+        }
+    }
+    val live = since ?: last
+    androidx.compose.animation.AnimatedVisibility(
+        visible = live != null && (since != null || online != null),
+        enter = androidx.compose.animation.EnterTransition.None,
+        exit = if (motionAllowed()) fadeOut(tween(220)) + androidx.compose.animation.shrinkVertically(tween(220)) else androidx.compose.animation.ExitTransition.None,
+    ) {
+        ReconnectingStrip(live ?: 0L, running, colors, modifier, online)
+    }
+}
+
+private const val ONLINE_HOLD_MS = 1200L
+
+@Composable
+internal fun ReconnectingStrip(since: Long, running: Boolean, colors: ChatColors, modifier: Modifier = Modifier, onlineSeconds: Long? = null) {
     val now by produceState(System.currentTimeMillis(), since) {
         while (true) {
             value = System.currentTimeMillis()
@@ -329,8 +362,12 @@ internal fun ReconnectingStrip(since: Long, running: Boolean, colors: ChatColors
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(stringResource(if (running) R.string.chat_reconnecting else R.string.outage_reconnecting), style = ChatType.meta.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        Text(turnClock(now - since), style = ChatType.meta.copy(color = colors.dim, fontFeatureSettings = "tnum"), maxLines = 1)
+        if (onlineSeconds != null) {
+            Text(stringResource(R.string.chat_online_again, "${onlineSeconds}s"), style = ChatType.meta.copy(color = io.github.erikfrish.herdline.core.AgentStatus.Done.color()), maxLines = 1, modifier = Modifier.weight(1f).testTag("chat:online"))
+        } else {
+            Text(stringResource(if (running) R.string.chat_reconnecting else R.string.outage_reconnecting), style = ChatType.meta.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(turnClock(now - since), style = ChatType.meta.copy(color = colors.dim, fontFeatureSettings = "tnum"), maxLines = 1)
+        }
     }
 }
 
@@ -490,7 +527,7 @@ internal fun ChatSessionFooter(connection: Connection, pane: String, memory: Cha
             if (working != null) WorkingStrip(working, cached, colors, kept.draftTyped)
         }
         // B4: the run's line while the link is down; it goes, with no fade, the moment the link is back.
-        if (kept.workingFooter == null) kept.link.reconnecting?.let { ReconnectingStrip(it, kept.link.running, colors) }
+        if (kept.workingFooter == null) ReconnectingStripHost(kept.link.reconnecting, kept.link.running, colors)
         if (tspView.available) TspMeterOver(tspView, tsp, tspColors)
     }
 }

@@ -302,6 +302,8 @@ data class TspPickerItem(
     val disabled: Boolean,
     val current: Boolean,
     val selected: Boolean,
+    /** Labelled specs for a details panel the row can open; empty when there are none. */
+    val specs: List<Pair<String, String>> = emptyList(),
 )
 
 sealed interface TspPickerRow {

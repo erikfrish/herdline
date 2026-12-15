@@ -536,4 +536,6 @@
     <string name="chat_claude_hook_install">安装</string>
     <string name="chat_codex_attach_hint">这个 Codex 不是由 Herdline 启动的，这里只能查看。从“新建”标签页启动的 Codex 可以在手机上控制。</string>
     <string name="agent_starting">正在新标签页中启动程序… 启动后即可输入。</string>
+    <string name="drawer_count_waiting">%1$d 等待</string>
+    <string name="drawer_count_working">%1$d 运行中</string>
 </resources>

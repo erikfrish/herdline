@@ -26,16 +26,16 @@ class ChatActivitySectionTest {
         Subagent("c", name = "charlie", status = SubagentStatus.Running),
     )
 
-    @Test fun aFailedChildShowsFoldedAndOpensOnATap() {
+    @Test fun runningSubagentsStartExpandedAndCollapseOnTap() {
         compose.setContent { HerdlineTheme(dark = true) { ChatActivity(null, kids, colors) } }
         compose.onNodeWithTag("chat:activity:subagents").assertIsDisplayed()
-        compose.onNodeWithText("failed", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("bravo").assertDoesNotExist()
-        compose.onNodeWithTag("chat:activity:subagents").performClick()
         compose.onNodeWithText("bravo", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("charlie", useUnmergedTree = true).assertIsDisplayed()
         // Completed detail lives in its task call, not twice.
         compose.onNodeWithText("alpha").assertDoesNotExist()
+        compose.onNodeWithTag("chat:activity:subagents").performClick()
+        compose.onNodeWithText("bravo").assertDoesNotExist()
+        compose.onNodeWithText("charlie").assertDoesNotExist()
     }
 
     @Test fun aCompletedChildsDetailOpensInItsHistoricalTaskCall() {

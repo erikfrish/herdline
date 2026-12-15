@@ -305,4 +305,6 @@
     <string name="chat_gemini_launcher_install">Install</string>
     <string name="chat_claude_hook_install">Install</string>
     <string name="chat_codex_attach_hint">Codex was started outside Herdline, so it is read-only here. A Codex started from the New tab can be controlled from the phone.</string>
+    <string name="drawer_count_waiting">%1$d waiting</string>
+    <string name="drawer_count_working">%1$d working</string>
 </resources>

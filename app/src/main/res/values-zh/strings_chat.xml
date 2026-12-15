@@ -64,6 +64,7 @@
     <string name="chat_select_text">选择文字</string>
     <string name="chat_select_done">完成选择</string>
     <string name="chat_context_meter">%1$s · %2$s</string>
+    <string name="model_details">模型详情</string>
     <string name="chat_copy">复制</string>
     <string name="chat_truncated">已为聊天缩短；完整内容在终端中</string>
     <string name="chat_working">工作中</string>
@@ -122,4 +123,6 @@
     <string name="chat_search_previous">上一个匹配</string>
     <string name="chat_search_next">下一个匹配</string>
     <string name="chat_search_close">关闭搜索</string>
+    <string name="picker_clear_search">清除搜索</string>
+    <string name="chat_online_again">✓ 已恢复 · %1$s</string>
 </resources>

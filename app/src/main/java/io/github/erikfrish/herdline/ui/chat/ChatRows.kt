@@ -927,7 +927,8 @@ private fun ToolRow(item: ChatItem.Tool, colors: ChatColors, expanded: MutableMa
     val state = toolState(item.copy(result = result))
     val exit = remember(result) { result?.let(::exitCode)?.takeIf { it != 0 } }
     // A call whose output streams opens to show it, and folds again when it ends well.
-    val open = expanded[item.key] ?: (state == ToolState.Failed || live != null)
+    val noArgs = item.call?.args?.let(::isEmptyArgs) != false
+    val open = expanded[item.key] ?: (state == ToolState.Failed || (live != null && !noArgs))
     val toggle = { expanded[item.key] = !open }
     val summary = if (item.name == ASK_TOOL && state == ToolState.Running) stringResource(R.string.chat_waiting_answer) else item.summary()
     val spoken = listOfNotNull(
@@ -1014,7 +1015,7 @@ private fun ToolRow(item: ChatItem.Tool, colors: ChatColors, expanded: MutableMa
                     }
                 }
                 if (item.name != "todo") {
-                    item.call?.takeIf { it.args.isNotBlank() }?.let { call ->
+                    item.call?.takeIf { !isEmptyArgs(it.args) }?.let { call ->
                         val args = expanded["args:" + item.key] == true
                         Disclosure(stringResource(R.string.chat_tool_arguments), colors, open = args) { expanded["args:" + item.key] = !args }
                         if (args) CodeBlock(call.args, colors, language = if (call.args.trimStart().startsWith("{")) "json" else "")
@@ -1028,6 +1029,9 @@ private fun ToolRow(item: ChatItem.Tool, colors: ChatColors, expanded: MutableMa
         }
     }
 }
+
+/** Arguments with nothing to show: blank, or an empty JSON object (`{}`). */
+internal fun isEmptyArgs(args: String): Boolean = args.isBlank() || args.filterNot(Char::isWhitespace) == "{}"
 
 private val ToolOutputPadH = 12.dp
 private val ToolOutputPadV = 8.dp

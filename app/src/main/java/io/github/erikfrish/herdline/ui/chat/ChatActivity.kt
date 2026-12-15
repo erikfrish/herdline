@@ -23,6 +23,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.draw.alpha
+import io.github.erikfrish.herdline.ui.components.motionAllowed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -177,10 +187,49 @@ private fun TodoLine(phases: List<TranscriptTodoPhase>, summary: TodoSummary, co
                 softWrap = false,
             )
             Text(label, style = ChatType.meta.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            TodoSegments(todoSegments(phases), colors)
             DisclosureArrow(open, 16.dp, colors.dim)
         }
         if (open) {
             TodoCard(phases, colors, Modifier.padding(bottom = 8.dp))
+        }
+    }
+}
+
+internal enum class TodoSegment { Done, Active, Pending }
+
+/**
+ * The list as at most [cap] segments: one per task, or, past [cap], one per even slice of tasks.
+ * A slice is done when all its tasks are, active when one runs or it is partly done, else pending.
+ */
+internal fun todoSegments(phases: List<TranscriptTodoPhase>, cap: Int = 12): List<TodoSegment> {
+    val tasks = phases.flatMap { it.tasks }
+    if (tasks.isEmpty()) return emptyList()
+    val count = minOf(tasks.size, cap)
+    return List(count) { i ->
+        val slice = tasks.subList(i * tasks.size / count, (i + 1) * tasks.size / count)
+        val done = slice.count { it.status == "completed" }
+        when {
+            done == slice.size -> TodoSegment.Done
+            done > 0 || slice.any { it.status == "in_progress" } -> TodoSegment.Active
+            else -> TodoSegment.Pending
+        }
+    }
+}
+
+@Composable
+private fun TodoSegments(segments: List<TodoSegment>, colors: ChatColors) {
+    if (segments.isEmpty()) return
+    val motion = motionAllowed()
+    Row(Modifier.clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+        segments.forEach { seg ->
+            val target = when (seg) {
+                TodoSegment.Done -> colors.done
+                TodoSegment.Active -> colors.working
+                TodoSegment.Pending -> colors.border
+            }
+            val color = if (motion) animateColorAsState(target, tween(250), label = "todo_seg").value else target
+            Box(Modifier.width(8.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(color))
         }
     }
 }
@@ -311,23 +360,115 @@ internal fun parseTodoText(text: String): List<TranscriptTodoPhase> {
     return phases
 }
 
+private val SUBAGENT_PALETTE_DARK = listOf(0xFFFFA45C, 0xFFFF7EB6, 0xFFC79BFF, 0xFF7DB4FF, 0xFF6FD98F, 0xFF5CD6E6).map { Color(it) }
+private val SUBAGENT_PALETTE_LIGHT = listOf(0xFFB54A00, 0xFFB8275F, 0xFF7A3FC9, 0xFF1F5FBF, 0xFF1A7F3C, 0xFF00788A).map { Color(it) }
+
+/** A subagent's own color, fixed by its name (else id): orange, pink, purple, blue, green or cyan, toned for the theme. */
+internal fun subagentColor(seed: String, dark: Boolean): Color {
+    val palette = if (dark) SUBAGENT_PALETTE_DARK else SUBAGENT_PALETTE_LIGHT
+    return palette[(seed.hashCode() and Int.MAX_VALUE) % palette.size]
+}
+
+internal fun Subagent.colorSeed(): String = name?.takeIf { it.isNotBlank() } ?: id
+
 @Composable
 private fun SubagentsLine(subagents: List<Subagent>, colors: ChatColors) {
-    var open by rememberSaveable { mutableStateOf(false) }
+    // Open by default while any child runs; a tap overrides until the run ends.
+    var choice by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
+    val dark = colors.bg.luminance() < 0.5f
     Column(Modifier.fillMaxWidth().chatResize()) {
         val roll = remember(subagents) { rollupOf(subagents) }
-        ActivityHeader(
-            subagentsLabel(roll), open, colors, "chat:activity:subagents",
+        val open = choice ?: (roll.running > 0)
+        val label = subagentsLabel(roll)
+        val tint = subagentColor("orange", dark).takeIf { roll.running > 0 } ?: colors.muted
+        val state = stringResource(if (open) R.string.chat_state_expanded else R.string.chat_state_collapsed)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("chat:activity:subagents")
+                .clickable(role = Role.Button) { choice = !open }
+                .clearAndSetSemantics {
+                    contentDescription = label
+                    stateDescription = state
+                },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(label, style = ChatType.meta.copy(color = tint, fontWeight = if (roll.running > 0) FontWeight.Medium else null), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             // Failure is a chip of its own, red, so it reads at a glance even while the list is folded.
-            trailing = if (roll.failed + roll.stopped > 0) ({
+            if (roll.failed + roll.stopped > 0) {
                 StatusLabel(stringResource(if (roll.failed > 0) R.string.chat_subagents_failed_chip else R.string.chat_subagents_aborted), if (roll.failed > 0) colors.err else colors.blocked, compact = true)
-            }) else null,
-        ) { open = !open }
+            }
+            DisclosureArrow(open, 16.dp, colors.dim)
+        }
         if (open) {
             Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                 // Completed children are counted above; their detail opens in the task call that spawned them.
-                SubagentSection(subagents.filter { it.status != SubagentStatus.Completed }, colors, expanded, "activity")
+                subagents.filter { it.status != SubagentStatus.Completed }.forEach { child ->
+                    ActivitySubagentRow(child, subagentColor(child.colorSeed(), dark), colors, expanded)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActivitySubagentRow(child: Subagent, accent: Color, colors: ChatColors, expanded: MutableMap<String, Boolean>) {
+    val key = "activity:sub:" + child.id
+    val open = expanded[key] == true
+    val alive = child.alive
+    val state = stringResource(if (open) R.string.chat_state_expanded else R.string.chat_state_collapsed)
+    val spoken = listOfNotNull(child.displayName, child.headline).joinToString(", ")
+    val dotColor = if (alive) accent else if (child.unfinished) colors.err else colors.done
+    val pulse = if (alive && motionAllowed()) {
+        rememberInfiniteTransition(label = "sub_pulse").animateFloat(
+            1f, 0.3f, infiniteRepeatable(tween(750), RepeatMode.Reverse), label = "sub_dot_alpha",
+        ).value
+    } else 1f
+    Column(Modifier.fillMaxWidth().testTag("subagent:$key")) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button) { expanded[key] = !open }
+                .clearAndSetSemantics {
+                    contentDescription = spoken
+                    stateDescription = state
+                },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(Modifier.size(8.dp).alpha(pulse).clip(CircleShape).background(dotColor))
+            Text(child.displayName, style = ChatType.toolName.copy(color = if (alive) accent else colors.text, fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            child.type?.let {
+                Text(
+                    it,
+                    style = ChatType.toolArg.copy(color = accent),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(accent.copy(alpha = 0.14f)).padding(horizontal = 6.dp, vertical = 1.dp).widthIn(max = 96.dp),
+                )
+            }
+            child.headline?.let {
+                Text(it.lineSequence().firstOrNull().orEmpty(), style = ChatType.meta.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            } ?: Box(Modifier.weight(1f))
+            DisclosureArrow(open, 16.dp, colors.dim)
+        }
+        if (open) {
+            Column(Modifier.padding(start = 16.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                child.task?.let { Text(it, style = ChatType.body.copy(color = colors.text)) }
+                child.stage?.takeIf { it != child.task }?.let { Text(it, style = ChatType.meta.copy(color = colors.muted)) }
+                val output = child.outputText
+                if (!output.isNullOrBlank()) {
+                    val (tail, _) = remember(output) { outputTail(output, TOOL_TAIL_LINES) }
+                    Text(
+                        tail,
+                        style = ChatType.toolOutput.copy(color = colors.text),
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(colors.codeBg).border(1.dp, colors.border, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
             }
         }
     }

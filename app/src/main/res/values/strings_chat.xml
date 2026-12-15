@@ -86,6 +86,7 @@
     <string name="chat_select_text">Select text</string>
     <string name="chat_select_done">Done selecting</string>
     <string name="chat_context_meter">%1$s · %2$s</string>
+    <string name="model_details">Model details</string>
     <string name="chat_copy">Copy</string>
     <string name="chat_copied">Copied</string>
     <string name="chat_quote">Quote in reply</string>
@@ -196,4 +197,6 @@
     <string name="chat_search_previous">Previous match</string>
     <string name="chat_search_next">Next match</string>
     <string name="chat_search_close">Close search</string>
+    <string name="picker_clear_search">Clear search</string>
+    <string name="chat_online_again">✓ Online · %1$s</string>
 </resources>

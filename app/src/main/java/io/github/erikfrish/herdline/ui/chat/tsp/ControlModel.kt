@@ -196,6 +196,17 @@ internal fun priceText(i: Double?, o: Double?): String? {
     return if (i == null || o == null) null else if (i == 0.0 && o == 0.0) "free" else "$${p(i)}·${p(o)}"
 }
 
+/** The details panel's rows for [m]: only what is known, Reasoning always. */
+internal fun modelSpecs(m: OmpModel): List<Pair<String, String>> = listOfNotNull(
+    m.intelligence?.let { "Intelligence" to it.toString() },
+    m.contextWindow?.let { "Context" to factNumber(it.toDouble()) },
+    m.maxOutput?.let { "Max output" to factNumber(it.toDouble()) },
+    m.speed?.let { "Speed" to "~${Math.round(it)} t/s" },
+    price(m)?.let { p -> "Price" to if (p == "free") p else "$p per M tokens (in·out)" },
+    "Input" to if (m.vision) "Text, image" else "Text",
+    "Reasoning" to if (m.reasoning) "Yes" else "No",
+)
+
 private fun price(m: OmpModel): String? = priceText(m.costIn, m.costOut)
 
 private val WORD_SPLIT = Regex("[-_/.: ]+")
@@ -253,6 +264,7 @@ fun modelPicker(models: OmpModels, query: String, scope: String?): TspPicker {
     val current = models.current?.key
     val providers = models.items.groupingBy { it.provider }.eachCount()
     val shown = rankModels(models.items.filter { scope == null || scope == "all" || it.provider == scope }, query)
+    val withInt = shown.any { it.intelligence != null }
     val items = shown.map { m ->
         TspPickerItem(
             id = m.key,
@@ -262,16 +274,21 @@ fun modelPicker(models: OmpModels, query: String, scope: String?): TspPicker {
             mark = TspMark(m.provider.take(2).replaceFirstChar { it.uppercase() }, m.provider),
             icon = null,
             dot = null,
-            chips = if (m.reasoning) listOf(TspChip("think", false)) else emptyList(),
-            badges = if (price(m) == "free") listOf(TspBadge("free", TspTone.Success)) else emptyList(),
-            detail = emptyList(),
-            facts = listOf(
-                TspFact(m.contextWindow?.let { factNumber(it.toDouble()) }, null, false).takeIf { m.contextWindow != null },
-                price(m)?.takeIf { it != "free" }?.let { TspFact(it, null, true) },
+            chips = if (m.reasoning) listOf(TspChip("reasoning", false)) else emptyList(),
+            badges = listOfNotNull(
+                TspBadge("free", TspTone.Success).takeIf { price(m) == "free" },
+                TspBadge("vision", TspTone.Info).takeIf { m.vision },
             ),
+            detail = emptyList(),
+            facts = buildList {
+                if (withInt) add(m.intelligence?.let { TspFact(it.toString(), null, false) })
+                add(m.contextWindow?.let { TspFact(factNumber(it.toDouble()), null, false) })
+                add(price(m)?.takeIf { it != "free" }?.let { TspFact(it, null, true) })
+            },
             disabled = false,
             current = m.key == current,
             selected = m.key == current,
+            specs = modelSpecs(m),
         )
     }
     return TspPicker(
@@ -283,7 +300,7 @@ fun modelPicker(models: OmpModels, query: String, scope: String?): TspPicker {
         query = query,
         scopes = providers.map { (p, n) -> TspScope(p, p, TspMark(p.take(2).replaceFirstChar { it.uppercase() }, p), null, n, null, false) },
         scope = scope ?: "all",
-        columns = listOf(TspColumn("ctx", "Ctx", "num"), TspColumn("price", "$/M", "price")),
+        columns = listOfNotNull(TspColumn("int", "Int", "num").takeIf { withInt }, TspColumn("ctx", "Ctx", "num"), TspColumn("price", "$/M", "price")),
         rows = modelRows(items, current, query.isBlank()),
         total = models.total,
         selected = current,

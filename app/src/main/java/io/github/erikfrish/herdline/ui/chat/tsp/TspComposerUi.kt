@@ -1,6 +1,8 @@
 package io.github.erikfrish.herdline.ui.chat.tsp
 
 import androidx.compose.material3.minimumInteractiveComponentSize
+import io.github.erikfrish.herdline.ui.components.Press
+import io.github.erikfrish.herdline.ui.components.pressScale
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
@@ -146,9 +148,14 @@ fun RowScope.BarParts(
             ) {
                 if (effort != null) {
                     val described = stringResource(R.string.tsp_effort_description, effort)
+                    val tick = io.github.erikfrish.herdline.ui.components.rememberTick()
+                    val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                     Text(
                         effortGlyph(effort),
-                        Modifier.fillMaxHeight().widthIn(min = 48.dp).clip(CircleShape).let { if (onEffort != null) it.clickable(role = Role.Button, onClick = onEffort) else it }
+                        Modifier.fillMaxHeight().widthIn(min = 48.dp)
+                            .let { if (onEffort != null) it.pressScale(press, Press.Button) else it }
+                            .clip(CircleShape).let { if (onEffort != null) it.clickable(press, null, role = Role.Button) { tick(); onEffort() } else it }
+                            .effortCapsule(effort, c)
                             .wrapContentSize(Alignment.Center).clearAndSetSemantics { contentDescription = described }.testTag("tsp:effort"),
                         color = c.accent, fontSize = 14.sp,
                     )

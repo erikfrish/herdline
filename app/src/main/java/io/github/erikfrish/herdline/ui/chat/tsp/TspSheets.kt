@@ -53,6 +53,15 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import io.github.erikfrish.herdline.ui.components.motionAllowed
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -158,7 +167,15 @@ fun PickerSheet(
             HorizontalDivider(color = c.outline)
             if (picker.rows.isEmpty()) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Text(picker.empty, color = c.muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(picker.empty, color = c.muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp))
+                        val typed = picker.query.orEmpty()
+                        if (typed.isNotEmpty()) {
+                            androidx.compose.material3.TextButton(
+                                { onQuery(typed, "") }, Modifier.testTag("tsp:search-clear"),
+                            ) { Text(stringResource(R.string.picker_clear_search), color = c.accent, fontSize = 14.sp) }
+                        }
+                    }
                 }
             } else {
                 val firstGroup = picker.rows.indexOfFirst { it is TspPickerRow.Group }
@@ -166,7 +183,7 @@ fun PickerSheet(
                     itemsIndexed(picker.rows, key = { i, r -> if (r is TspPickerRow.Item) "i:" + r.item.id else "g:$i" }) { i, row ->
                         when (row) {
                             is TspPickerRow.Group -> GroupHeader(row, if (i == firstGroup) picker.columns else emptyList(), c)
-                            is TspPickerRow.Item -> PickerRow(row.item, picker.columns, c) { onPick(row.item.id) }
+                            is TspPickerRow.Item -> PickerRow(row.item, picker.columns, c, picker.query.orEmpty()) { onPick(row.item.id) }
                         }
                     }
                 }
@@ -264,10 +281,12 @@ private fun GroupHeader(group: TspPickerRow.Group, columns: List<TspColumn>, c: 
 private fun factWidth(c: TspColumn) = if (c.format == "price") 92.dp else 44.dp
 
 @Composable
-private fun PickerRow(item: TspPickerItem, columns: List<TspColumn>, c: TspColors, onPick: () -> Unit) {
+private fun PickerRow(item: TspPickerItem, columns: List<TspColumn>, c: TspColors, query: String, onPick: () -> Unit) {
     val tick = io.github.erikfrish.herdline.ui.components.rememberTick()
+    var open by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedCornerShape(12.dp)).background(if (item.selected) c.hover else Color.Transparent)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (item.selected) c.hover else Color.Transparent)
             .alpha(if (item.disabled) 0.45f else 1f).clickable(enabled = !item.disabled) { if (!item.selected) tick(); onPick() }
             .heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
@@ -280,7 +299,11 @@ private fun PickerRow(item: TspPickerItem, columns: List<TspColumn>, c: TspColor
         Column(Modifier.weight(1f)) {
             // The provider is a small muted line of its own; the id below it takes the width and wraps, never cut.
             if (item.prefix.isNotEmpty()) TspText(item.prefix, c, Modifier, monoStyle(11.sp, 14.sp), c.muted, mono = true, maxLines = 1)
-            TspText(item.label, c, Modifier, if (item.mono || item.prefix.isNotEmpty()) monoStyle(13.sp, 18.sp) else TextStyle(fontSize = 14.sp, lineHeight = 19.sp), c.text, mono = item.mono || item.prefix.isNotEmpty(), maxLines = if (item.prefix.isNotEmpty()) Int.MAX_VALUE else 2)
+            run {
+                val mono = item.mono || item.prefix.isNotEmpty()
+                val style = if (mono) monoStyle(13.sp, 18.sp) else TextStyle(fontSize = 14.sp, lineHeight = 19.sp)
+                Text(highlighted(tspAnnotated(item.label, c, mono), query, c), color = c.text, style = style, maxLines = if (item.prefix.isNotEmpty()) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+            }
             if (item.chips.isNotEmpty() || item.badges.isNotEmpty()) {
                 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
                 androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -295,11 +318,34 @@ private fun PickerRow(item: TspPickerItem, columns: List<TspColumn>, c: TspColor
                 when {
                     f == null -> Unit
                     f.bar != null -> TspBar(f.bar, c.accent, c, Modifier.width(40.dp).height(4.dp))
-                    else -> Text(f.text.orEmpty(), color = if (f.dim) c.dim else c.muted, style = monoStyle(13.sp), maxLines = 1)
+                    else -> Text(f.text.orEmpty(), color = if (f.dim) c.dim else c.muted, style = monoStyle(13.sp).copy(fontFeatureSettings = "tnum"), maxLines = 1)
                 }
             }
         }
         Box(Modifier.size(20.dp)) { if (item.current) Icon(Icons.Default.Check, null, tint = c.chat.done) }
+        if (item.specs.isNotEmpty()) IconButton({ open = !open }, Modifier.size(48.dp).testTag("tsp:model-info")) {
+            Icon(Icons.Default.Info, stringResource(R.string.model_details), Modifier.size(20.dp), tint = if (open) c.accent else c.muted)
+        }
+    }
+    val enter = motionAllowed()
+    AnimatedVisibility(open, enter = if (enter) expandVertically() + fadeIn() else EnterTransition.None, exit = if (enter) shrinkVertically() + fadeOut() else ExitTransition.None) {
+        ModelDetails(item.specs, item.badges, c)
+    }
+    }
+}
+
+/** The structured specs of one model: a key-value card under its row. */
+@Composable
+private fun ModelDetails(specs: List<Pair<String, String>>, badges: List<io.github.erikfrish.herdline.core.tsp.TspBadge>, c: TspColors) {
+    Column(
+        Modifier.fillMaxWidth().padding(start = 46.dp, end = 8.dp, bottom = 8.dp).clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(horizontal = 12.dp, vertical = 8.dp).testTag("tsp:model-details"),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        for ((k, v) in specs) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(k, color = c.muted, fontSize = 12.sp)
+            Text(v, color = c.text, style = monoStyle(12.sp).copy(fontFeatureSettings = "tnum"), textAlign = TextAlign.End)
+        }
     }
 }
 
@@ -343,6 +389,23 @@ fun TspCardView(node: TspNode, c: TspColors, live: TspLive, focus: String?, modi
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (node.kind == "col" || node.kind == "row") for (ch in node.shown) TspNodeView(ch, c, live) else TspNodeView(node, c, live)
+        }
+    }
+}
+
+/** [label] with every case-insensitive hit of [query] in the accent, semibold. */
+internal fun highlighted(label: androidx.compose.ui.text.AnnotatedString, query: String, c: TspColors): androidx.compose.ui.text.AnnotatedString {
+    val q = query.trim()
+    if (q.isEmpty()) return label
+    val plain = label.text
+    return androidx.compose.ui.text.buildAnnotatedString {
+        append(label)
+        var at = 0
+        while (true) {
+            val hit = plain.indexOf(q, at, ignoreCase = true)
+            if (hit < 0) break
+            addStyle(androidx.compose.ui.text.SpanStyle(color = c.accent, fontWeight = FontWeight.SemiBold), hit, hit + q.length)
+            at = hit + q.length
         }
     }
 }
