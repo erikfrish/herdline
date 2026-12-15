@@ -918,7 +918,20 @@ internal fun Editor(
             c = rememberTspColors(accent),
             onEsc = { if (tspList == null && onStopRun != null) onStopRun() else tspLive.keys("\u001b") },
             onTab = { tspAccept(tspLive, tspGhost, tspList) },
-            onRight = { tspAccept(tspLive, tspGhost, tspList) },
+            onLeft = {
+                if (tspList != null) tspLive.keys("\u001b[D")
+                else {
+                    val pos = (value.selection.start - 1).coerceAtLeast(0)
+                    controller.edit(value.copy(selection = TextRange(pos)))
+                }
+            },
+            onRight = {
+                if (tspGhost != null || tspList != null) tspAccept(tspLive, tspGhost, tspList)
+                else {
+                    val pos = (value.selection.end + 1).coerceAtMost(value.text.length)
+                    controller.edit(value.copy(selection = TextRange(pos)))
+                }
+            },
             onUp = {
                 if (tspList != null) tspLive.keys("\u001b[A") else {
                     val sent = sentPrompts(chatKept?.history?.entries)

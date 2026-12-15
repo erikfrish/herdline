@@ -246,7 +246,7 @@ fun TspCompletionOver(view: TspView, live: TspLive, c: TspColors) {
 }
 
 /**
- * One compact row of terminal keys over the keyboard: each a 36 dp pill in a 48 dp touch target.
+ * One compact row of terminal keys over the keyboard matching ExtraKeys' keycaps.
  * It slides open and closed with [visible]; still when [motion] is off.
  */
 @Composable
@@ -256,8 +256,9 @@ fun TspKeyStrip(
     c: TspColors,
     onEsc: () -> Unit,
     onTab: () -> Unit,
-    onUp: () -> Unit,
+    onLeft: () -> Unit,
     onDown: () -> Unit,
+    onUp: () -> Unit,
     onRight: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -270,32 +271,41 @@ fun TspKeyStrip(
             androidx.compose.animation.fadeOut(io.github.erikfrish.herdline.ui.chat.tsp.finite(motion, androidx.compose.animation.core.tween(100))),
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("tsp:keys"),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).testTag("tsp:keys"),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            KeyPill("Esc", null, c, onEsc, "tsp:key:esc")
-            KeyPill("Tab", null, c, onTab, "tsp:key:tab")
-            KeyPill("\u2191", stringResource(R.string.extra_key_spoken_up), c, onUp, "tsp:key:up")
-            KeyPill("\u2193", stringResource(R.string.extra_key_spoken_down), c, onDown, "tsp:key:down")
-            KeyPill("\u2192", stringResource(R.string.extra_key_spoken_right), c, onRight, "tsp:key:right")
+            TspKeyCap("Esc", null, null, onEsc, "tsp:key:esc")
+            TspKeyCap("Tab", null, null, onTab, "tsp:key:tab")
+            TspKeyCap(null, R.drawable.ic_key_left, stringResource(R.string.extra_key_spoken_left), onLeft, "tsp:key:left")
+            TspKeyCap(null, R.drawable.ic_key_down, stringResource(R.string.extra_key_spoken_down), onDown, "tsp:key:down")
+            TspKeyCap(null, R.drawable.ic_key_up, stringResource(R.string.extra_key_spoken_up), onUp, "tsp:key:up")
+            TspKeyCap(null, R.drawable.ic_key_right, stringResource(R.string.extra_key_spoken_right), onRight, "tsp:key:right")
         }
     }
 }
 
 @Composable
-private fun KeyPill(label: String, spoken: String?, c: TspColors, onClick: () -> Unit, tag: String) {
+private fun RowScope.TspKeyCap(label: String?, iconRes: Int?, spoken: String?, onClick: () -> Unit, tag: String) {
+    val colors = androidx.compose.material3.MaterialTheme.colorScheme
+    val fill = colors.surfaceContainerHighest
+    val ink = colors.onSurface
     Box(
-        Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
+        Modifier.weight(1f).heightIn(min = 48.dp)
             .clickable(role = Role.Button, onClick = onClick).testTag(tag)
             .let { if (spoken != null) it.clearAndSetSemantics { contentDescription = spoken; role = Role.Button; onClick { onClick(); true } } else it },
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.heightIn(min = 36.dp).widthIn(min = 44.dp).clip(RoundedCornerShape(18.dp)).background(c.surface)
-                .border(1.dp, c.outline, RoundedCornerShape(18.dp)).padding(horizontal = 12.dp),
+            Modifier.fillMaxWidth().height(44.dp).clip(io.github.erikfrish.herdline.ui.theme.HerdlineShapes.medium).background(fill),
             contentAlignment = Alignment.Center,
-        ) { Text(label, color = c.text, style = monoStyle(13.sp), maxLines = 1) }
+        ) {
+            if (iconRes != null) {
+                Icon(androidx.compose.ui.res.painterResource(iconRes), contentDescription = null, tint = ink, modifier = Modifier.size(20.dp))
+            } else if (label != null) {
+                Text(label, color = ink, style = monoStyle(13.sp), fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+            }
+        }
     }
 }
 
