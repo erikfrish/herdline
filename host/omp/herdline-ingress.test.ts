@@ -298,7 +298,7 @@ describe("live voice", () => {
 
 	test("start, phase, transcript, end and a refused second start", async () => {
 		const s = await setup({ live: true });
-		expect(await s.ask({ ...offer, voice: "cedar" })).toEqual({ id: OTHER, ok: true, sdpAnswer: "v=0 answer", voice: "cedar" });
+		expect(await s.ask({ ...offer, voice: "cedar" })).toMatchObject({ id: OTHER, ok: true, sdpAnswer: "v=0 answer", voice: "cedar", token: expect.any(String) });
 		expect(await s.ask({ ...offer })).toMatchObject({ ok: false, reason: "already_active" });
 		const call = s.live.calls[0];
 		call.onPhase("listening");
@@ -306,8 +306,19 @@ describe("live voice", () => {
 		expect(await s.ask({ op: "live_state" })).toEqual({
 			id: OTHER,
 			ok: true,
-			live: { active: true, phase: "listening", voice: "cedar", transcript: { role: "user", text: "hi", turn: 1, final: false }, error: null },
+			live: {
+				active: true,
+				phase: "listening",
+				voice: "cedar",
+				transcript: { role: "user", text: "hi", turn: 1, final: false },
+				error: null,
+				seq: 1,
+				transcripts: [{ role: "user", text: "hi", turn: 1, final: false, seq: 1 }],
+			},
 		});
+		call.onTranscript({ role: "assistant", text: "yo", turn: 1, final: true });
+		const since = (await s.ask({ op: "live_state", since: 1 })).live as { seq: number; transcripts: { seq: number }[] };
+		expect([since.seq, since.transcripts.map(t => t.seq)]).toEqual([2, [2]]);
 		call.onEnd(new Error("dropped"));
 		expect(((await s.ask({ op: "live_state" })).live as { active: boolean; error: string })).toMatchObject({ active: false, error: "dropped" });
 		expect(await s.ask({ ...offer })).toMatchObject({ ok: true });
@@ -323,6 +334,15 @@ describe("live voice", () => {
 		expect((failed.detail as string).length).toBe(300);
 		s.live.fail = undefined;
 		expect(await s.ask({ ...offer })).toMatchObject({ ok: true });
+	});
+
+	test("a stale token never stops the active session", async () => {
+		const s = await setup({ live: true });
+		const { token } = (await s.ask({ ...offer })) as { token: string };
+		await s.ask({ op: "live_stop", token: "other" });
+		expect(s.live.stops).toBe(0);
+		await s.ask({ op: "live_stop", token });
+		expect(s.live.stops).toBe(1);
 	});
 
 	test("stop is idempotent and swallows errors; unpublish stops a live session", async () => {

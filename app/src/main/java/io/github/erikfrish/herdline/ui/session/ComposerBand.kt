@@ -310,8 +310,10 @@ internal fun ComposerBand(
                             Modifier
                                 .heightIn(min = 48.dp)
                                 .widthIn(min = 48.dp)
+                                .clip(CircleShape)
                                 .combinedClickable(
                                     onClickLabel = stringResource(R.string.live_mic),
+                                    onLongClickLabel = stringResource(R.string.live_switch_to_send),
                                     role = Role.Button,
                                     interactionSource = sendPress,
                                     indication = LocalIndication.current,
@@ -331,16 +333,18 @@ internal fun ComposerBand(
                         Modifier
                             .heightIn(min = 48.dp)
                             .widthIn(min = 48.dp)
+                            .clip(CircleShape)
                             // The accessibility node must say what the visuals say: a
                             // greyed Send is disabled even though the tap target stays
                             // clickable so the precheck notice explains the refusal
                             // (lab.3 D5).
-                            .semantics { if (!sendEnabled) disabled() }
+                            .semantics { if (!sendEnabled && !toggles) disabled() }
                             // No tick on the tap: the answer plays Sent or Failed once it comes (ComposerInputs.cue).
                             // An empty Send stays hit-testable when Live is offered: its long press arms the Mic.
                             .combinedClickable(
                                 enabled = sendEnabled || toggles,
                                 onClickLabel = sendHint,
+                                onLongClickLabel = if (toggles) stringResource(R.string.live_switch_to_voice) else null,
                                 role = Role.Button,
                                 interactionSource = sendPress,
                                 indication = LocalIndication.current,

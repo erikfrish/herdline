@@ -1906,10 +1906,25 @@ fn a_live_start_line_carries_the_offer_and_a_valid_voice_or_nothing() {
         json!({"sdpOffer": ""}),
         json!({"sdpOffer": "x".repeat(65537)}),
         json!({"sdpOffer": "v=0", "voice": "a b"}),
+        json!({"sdpOffer": "v=0", "voice": "voz\u{e9}"}),
         json!({"sdpOffer": "v=0", "voice": "v".repeat(65)}),
     ] {
         assert_eq!(start(bad.clone()), None, "{bad}");
     }
+}
+
+#[test]
+fn live_stop_and_state_lines_forward_token_and_since() {
+    let line = |op: &str, extra: Value| control_line(&control_request(op, extra));
+    assert_eq!(
+        line("live_stop", json!({"token": "abc-1"})).map(|l| l["token"].clone()),
+        Some(json!("abc-1"))
+    );
+    assert_eq!(line("live_stop", json!({"token": "a b"})), None);
+    assert_eq!(
+        line("live_state", json!({"since": 7})).map(|l| l["since"].clone()),
+        Some(json!(7))
+    );
 }
 
 #[test]

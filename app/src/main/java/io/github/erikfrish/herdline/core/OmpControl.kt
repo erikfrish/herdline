@@ -44,9 +44,18 @@ data class OmpContext(val tokens: Long?, val contextWindow: Long?, val percent: 
 
 data class OmpLiveTranscript(val role: String, val text: String, val turn: Int, val final: Boolean)
 
-data class OmpLiveState(val active: Boolean, val phase: String?, val voice: String?, val transcript: OmpLiveTranscript?, val error: String?)
+/** [transcripts] are those after the `since` asked for, oldest first; [seq] is the host's latest transcript number. */
+data class OmpLiveState(
+    val active: Boolean,
+    val phase: String?,
+    val voice: String?,
+    val transcript: OmpLiveTranscript?,
+    val error: String?,
+    val transcripts: List<OmpLiveTranscript> = emptyList(),
+    val seq: Long = 0,
+)
 
-data class OmpLiveStart(val sdpAnswer: String, val voice: String)
+data class OmpLiveStart(val sdpAnswer: String, val voice: String?, val token: String?)
 
 /** The control line's answers: `{ok:true,…}` or `{ok:false,reason}`. */
 sealed interface OmpReply<out T> {
@@ -106,8 +115,10 @@ object OmpControlJson {
     fun ok(text: String?): OmpReply<Unit> = reply(text) { }
 
     fun liveStart(text: String?): OmpReply<OmpLiveStart> = reply(text) { j ->
-        OmpLiveStart(j.getString("sdpAnswer"), j.getString("voice"))
+        OmpLiveStart(j.getString("sdpAnswer"), j.stringOrNull("voice"), j.stringOrNull("token"))
     }
+
+    private fun transcript(it: JSONObject) = OmpLiveTranscript(it.getString("role"), it.getString("text"), it.optInt("turn"), it.optBoolean("final"))
 
     fun liveState(text: String?): OmpReply<OmpLiveState> = reply(text) { j ->
         val l = j.getJSONObject("live")
@@ -115,10 +126,10 @@ object OmpControlJson {
             active = l.optBoolean("active"),
             phase = l.stringOrNull("phase"),
             voice = l.stringOrNull("voice"),
-            transcript = l.optJSONObject("transcript")?.let {
-                OmpLiveTranscript(it.getString("role"), it.getString("text"), it.optInt("turn"), it.optBoolean("final"))
-            },
+            transcript = l.optJSONObject("transcript")?.let(::transcript),
             error = l.stringOrNull("error"),
+            transcripts = l.optJSONArray("transcripts")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(::transcript) } }.orEmpty(),
+            seq = l.optLong("seq"),
         )
     }
 
@@ -180,9 +191,12 @@ class OmpControl(
     suspend fun liveStart(sdpOffer: String, voice: String? = null): OmpReply<OmpLiveStart> =
         OmpControlJson.liveStart(send("live_start", buildMap { put("sdpOffer", sdpOffer); if (voice != null) put("voice", voice) }))
 
-    suspend fun liveStop(): OmpReply<Unit> = OmpControlJson.ok(send("live_stop", emptyMap()))
+    /** Ends Live; with [token] only the session that token names, so a late stop never kills a newer one. */
+    suspend fun liveStop(token: String? = null): OmpReply<Unit> =
+        OmpControlJson.ok(send("live_stop", if (token != null) mapOf("token" to token) else emptyMap()))
 
-    suspend fun liveState(): OmpReply<OmpLiveState> = OmpControlJson.liveState(send("live_state", emptyMap()))
+    suspend fun liveState(since: Long? = null): OmpReply<OmpLiveState> =
+        OmpControlJson.liveState(send("live_state", if (since != null) mapOf("since" to since) else emptyMap()))
 
     override fun reset() {
         super.reset()

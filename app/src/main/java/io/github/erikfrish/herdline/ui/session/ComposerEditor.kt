@@ -836,8 +836,12 @@ internal fun Editor(
     val liveSupported = reading && control != null && controlOn && control.liveSupported.collectAsState().value == true
     val live = remember(control) { control?.let { LiveVoiceController(context.applicationContext, it) } }
     val liveUi = live?.ui?.collectAsState()?.value ?: LiveUi()
-    val liveLevel = live?.level?.collectAsState()?.value ?: 0f
     DisposableEffect(live) { onDispose { live?.stop() } }
+    LaunchedEffect(liveUi.transcript, liveUi.transcripts, liveUi.sessionEpoch, chatKept) {
+        val kept = chatKept ?: return@LaunchedEffect
+        liveUi.transcripts.forEach { kept.recordLive(liveUi.sessionEpoch, it) }
+        liveUi.transcript?.let { kept.recordLive(liveUi.sessionEpoch, it) }
+    }
     var liveVoice by remember { mutableStateOf<String?>(null) }
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
@@ -984,15 +988,23 @@ internal fun Editor(
             },
         )
     }
-    if (liveUi.showsBar && live != null) {
+    androidx.compose.animation.Crossfade(
+        targetState = liveUi.showsBar && live != null,
+        animationSpec = androidx.compose.animation.core.tween(if (motionAllowed()) 180 else 0),
+        label = "liveBar",
+    ) { liveShown ->
+    if (liveShown && live != null) {
         LiveVoiceBar(
             ui = liveUi,
-            level = liveLevel,
+            levelsFlow = live.levels,
             accent = accent,
             onMute = live::toggleMute,
-            onSpeaker = live::toggleSpeaker,
+            onSetMuted = live::setMuted,
+            onSelectRoute = live::selectRoute,
+            onClearRouteError = live::clearRouteError,
             onEnd = { live.stop() },
-            onRetry = { live.dismiss(); startLive(liveVoice) },
+            onRetry = { startLive(liveVoice) },
+            modifier = Modifier.padding(top = 12.dp),
         )
     } else ComposerBand(
         onStartLive = if (liveSupported) ({ startLive(null) }) else null,
@@ -1086,6 +1098,7 @@ internal fun Editor(
             AttachBlock.Full -> stringResource(R.string.attach_full, MAX_ATTACHMENTS)
         },
     )
+    }
 
     consentAsk?.let { (node, action) ->
         ConfirmDialog(

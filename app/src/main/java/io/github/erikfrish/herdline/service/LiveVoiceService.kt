@@ -47,7 +47,9 @@ class LiveVoiceService : Service() {
             .setContentIntent(open)
             .addAction(0, getString(R.string.live_notification_stop), stop)
             .build()
+        // Always promoted, even when a stop already followed the start: Android requires it after startForegroundService.
         ServiceCompat.startForeground(this, NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        if (!wanted) stopSelf()
         return START_NOT_STICKY
     }
 
@@ -60,11 +62,17 @@ class LiveVoiceService : Service() {
         @Volatile
         var onStop: (() -> Unit)? = null
 
+        /** False once a stop followed the last start, even if the service has not yet processed that start. */
+        @Volatile
+        private var wanted = false
+
         fun start(context: Context) {
+            wanted = true
             ContextCompat.startForegroundService(context, Intent(context, LiveVoiceService::class.java))
         }
 
         fun stop(context: Context) {
+            wanted = false
             context.stopService(Intent(context, LiveVoiceService::class.java))
         }
     }

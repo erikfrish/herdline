@@ -246,6 +246,8 @@ fn op_name(op: ControlOp) -> &'static str {
         args: None,
         sdp_offer: Some("v=0".into()),
         voice: None,
+        token: None,
+        since: None,
     };
     let endpoint = Endpoint {
         sidecar: SIDECAR.into(),

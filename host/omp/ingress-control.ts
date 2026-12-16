@@ -11,7 +11,7 @@ import { COMMANDS_MAX, CONTROL_OPS, type ControlOp, type Line, MODELS_MAX, type 
 const VOICE = /^[A-Za-z0-9_-]{1,64}$/;
 const SDP_MAX = 65536;
 
-type LiveSession = { sdpAnswer: string; voice: string; stop(): Promise<void> | void };
+type LiveSession = { sdpAnswer: string; voice?: string; stop(): Promise<void> | void };
 type LiveStartOptions = {
 	sdpOffer: string;
 	voice?: string;
@@ -20,14 +20,16 @@ type LiveStartOptions = {
 	onEnd(error?: Error): void;
 };
 type LiveCtx = { startLive(options: LiveStartOptions): Promise<LiveSession> };
+type LiveTranscript = { role: string; text: string; turn: number; final: boolean };
 type LiveState = {
 	active: boolean;
 	phase: string | null;
 	voice: string | null;
-	transcript: { role: string; text: string; turn: number; final: boolean } | null;
+	transcript: LiveTranscript | null;
 	error: string | null;
 };
 const IDLE: LiveState = { active: false, phase: null, voice: null, transcript: null, error: null };
+const TRANSCRIPTS_MAX = 16;
 const detail = (error: unknown) => String(error instanceof Error ? error.message : error).slice(0, 300);
 
 const COMMAND_SOURCES = ["builtin", "skill", "prompt", "extension"];
@@ -40,6 +42,9 @@ export class Control {
 	#session: LiveSession | undefined;
 	#token: object | undefined;
 	#live: LiveState = IDLE;
+	#sessionId: string | undefined;
+	#seq = 0;
+	#recent: (LiveTranscript & { seq: number })[] = [];
 
 	constructor(pi: ExtensionAPI, book: DialogBook, same: (published: Published, given: unknown) => boolean, commands: Commands) {
 		this.#pi = pi;
@@ -67,11 +72,17 @@ export class Control {
 			switch (op) {
 				case "live_start":
 					return await this.#liveStart(id, ctx, line);
-				case "live_stop":
+				case "live_stop": {
+					const given = (line as { token?: unknown }).token;
+					if (typeof given === "string" && given !== this.#sessionId) return { id, ok: true };
 					await this.stopLive();
 					return { id, ok: true };
-				case "live_state":
-					return { id, ok: true, live: this.#live };
+				}
+				case "live_state": {
+					const since = (line as { since?: unknown }).since;
+					const after = typeof since === "number" ? since : -1;
+					return { id, ok: true, live: { ...this.#live, seq: this.#seq, transcripts: this.#recent.filter(t => t.seq > after) } };
+				}
 			}
 			switch (op as ControlOp) {
 				case "commands":
@@ -152,6 +163,8 @@ export class Control {
 		// Claimed before the slow signaling call, so a second start meanwhile is refused too.
 		const token = {};
 		this.#token = token;
+		this.#sessionId = crypto.randomUUID();
+		this.#recent = [];
 		this.#live = { active: true, phase: "connecting", voice: voice ?? null, transcript: null, error: null };
 		const update = (patch: Partial<LiveState>) => {
 			if (this.#token === token) this.#live = { ...this.#live, ...patch };
@@ -162,7 +175,11 @@ export class Control {
 				sdpOffer,
 				voice,
 				onPhase: phase => update({ phase }),
-				onTranscript: transcript => update({ transcript }),
+				onTranscript: transcript => {
+					if (this.#token !== token) return;
+					this.#recent = [...this.#recent, { ...transcript, seq: ++this.#seq }].slice(-TRANSCRIPTS_MAX);
+					update({ transcript });
+				},
 				onEnd: error => {
 					if (this.#token !== token) return;
 					this.#token = undefined;
@@ -182,9 +199,10 @@ export class Control {
 			await Promise.resolve(session.stop()).catch(() => {});
 			return refuse("live_failed", this.#live.error ?? "ended during start");
 		}
+		const resolvedVoice = typeof session.voice === "string" ? session.voice : voice;
 		this.#session = session;
-		this.#live = { ...this.#live, voice: session.voice };
-		return { id, ok: true, sdpAnswer: session.sdpAnswer, voice: session.voice };
+		this.#live = { ...this.#live, voice: resolvedVoice ?? null };
+		return { id, ok: true, sdpAnswer: session.sdpAnswer, token: this.#sessionId, ...(resolvedVoice ? { voice: resolvedVoice } : {}) };
 	}
 
 	/** Ends the live session if there is one; idempotent, never throws. */
@@ -192,6 +210,7 @@ export class Control {
 		const session = this.#session;
 		this.#session = undefined;
 		this.#token = undefined;
+		this.#sessionId = undefined;
 		if (this.#live.active) this.#live = { ...this.#live, active: false };
 		if (session) await Promise.resolve(session.stop()).catch(() => {});
 	}

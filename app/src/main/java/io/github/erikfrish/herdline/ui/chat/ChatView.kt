@@ -10,7 +10,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -285,6 +288,14 @@ fun rememberHarnessRuntime(connection: Connection, memory: ChatMemory, pane: Str
     return HarnessRuntime(server = probe, ambiguousSession = ambiguousSession(pane?.let { memory.of(it).read.refusal }))
 }
 
+/** One spoken turn with the Live session ([epoch]) it came from. */
+internal data class LiveSpeech(val epoch: Int, val transcript: io.github.erikfrish.herdline.core.OmpLiveTranscript) {
+    val role get() = transcript.role
+    val turn get() = transcript.turn
+    val text get() = transcript.text
+    val final get() = transcript.final
+}
+
 internal class ChatKept {
     var history by mutableStateOf<ChatHistory?>(null)
     /** The saved page Chat opened on (B1), until the first live read replaces or continues it. */
@@ -300,6 +311,21 @@ internal class ChatKept {
     var draftTyped by mutableStateOf(false)
     /** Chat sends the history doesn't show yet, oldest first. */
     val outbox = mutableStateListOf<Outgoing>()
+    /** Live voice spoken turns for this pane, shown inline in the chat feed like OMP's TUI. */
+    val liveLines = mutableStateListOf<LiveSpeech>()
+
+    /** Turns are keyed by (epoch, role, turn): a later Live session never overwrites an earlier one's. */
+    fun recordLive(epoch: Int, t: io.github.erikfrish.herdline.core.OmpLiveTranscript) {
+        if (t.text.isBlank()) return
+        val line = LiveSpeech(epoch, t)
+        val at = liveLines.indexOfLast { it.epoch == epoch && it.role == t.role && it.turn == t.turn }
+        if (at >= 0) {
+            liveLines[at] = line
+        } else {
+            liveLines.add(line)
+            if (liveLines.size > 60) liveLines.removeAt(0)
+        }
+    }
     /** History rows of user messages that replaced a pale bubble: drawn in place, never faded in a second time. Plain, not state. */
     val handedOff = HashSet<String>()
     /** Timestamps of the messages Chat drew live: their history rows keep the live rows' keys (withLiveReplies). Plain, not state. */
@@ -1230,7 +1256,7 @@ private fun ChatContent(
         }
     }
     LaunchedEffect(items, follow) { if (follow) seen = items.lastOrNull()?.key }
-    LaunchedEffect(lines, status, tspCards.size) {
+    LaunchedEffect(lines, status, tspCards.size, kept.liveLines.size, kept.liveLines.lastOrNull()?.text) {
         val kept = anchor
         if (kept != null) {
             // Older messages went in above: the one being read stays where it was on screen.
@@ -1320,13 +1346,14 @@ private fun ChatContent(
                 // A send before the agent's first session file exists: its bubble shows at once, in an
                 // otherwise empty list, until the history has it.
                 shown == null && outbox.isNotEmpty() && (unavailable.not() || kept.read.pending) -> ChatPhase.List
+                kept.liveLines.isNotEmpty() -> ChatPhase.List
                 jobs.isNotEmpty() || liveJobs.isNotEmpty() -> ChatPhase.List
                 linkLive && kept.read.pending -> ChatPhase.Empty
                 unavailable -> ChatPhase.Unavailable
                 shown == null -> ChatPhase.Loading
                 // An empty session says so in the middle of the page; older history, if any, is still one tap away.
                 // A new session in the pane keeps its divider above even while it is empty (R1).
-                items.isEmpty() && outbox.isEmpty() && !shown.hasOlder && !shown.newSession && status != AgentStatus.Working && status != AgentStatus.Blocked -> ChatPhase.Empty
+                items.isEmpty() && outbox.isEmpty() && kept.liveLines.isEmpty() && !shown.hasOlder && !shown.newSession && status != AgentStatus.Working && status != AgentStatus.Blocked -> ChatPhase.Empty
                 else -> ChatPhase.List
             }
             val shownNow by rememberUpdatedState(onShown)
@@ -1378,6 +1405,7 @@ private fun ChatContent(
                             dense -> 2.dp
                             // A question card open: 8 dp between it and the composer.
                             footerByEditor && (askDialogs.isNotEmpty() || dialogs.isNotEmpty()) -> 8.dp
+                            footerByEditor && kept.liveLines.isNotEmpty() -> 12.dp
                             footerByEditor -> 0.dp
                             else -> 12.dp
                         },
@@ -1428,6 +1456,9 @@ private fun ChatContent(
                         // A new send rises from the composer into its place (S5); one already in the list when Chat opens stays put.
                         val rise = Modifier.riseIn(32.dp, fresh = System.currentTimeMillis() - out.at < OUTGOING_RISE_MS, scaleFrom = 0.96f, origin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f))
                         OutgoingBubble(out, colors, dense, shift.then(rise).padding(top = ChatSpace.turn))
+                    }
+                    items(kept.liveLines, key = { "live:${it.epoch}:${it.role}:${it.turn}" }) { speech ->
+                        SpokenTurn(speech, Modifier.padding(top = 6.dp))
                     }
                     // A Stop on its way takes the waiting card with it: drawn again only if the Stop did nothing.
                     (if (!stopping && tspCards.isEmpty() && askDialogs.isEmpty()) dialogs else emptyList()).forEach { dialog ->
@@ -1696,4 +1727,42 @@ internal fun runClock(kept: Long?, keptTurn: String?, status: AgentStatus, sawId
         return if (retrying && sameTurn) kept to keptTurn else null to null
     }
     return runStart(kept?.takeIf { sameTurn || keptTurn == null }, status, sawIdle, items, now) to turn
+}
+
+/** One spoken turn of a phone Live session: the user's on the right, OMP's on the left with a tertiary rail; italic until it settles. */
+@Composable
+private fun SpokenTurn(speech: LiveSpeech, modifier: Modifier = Modifier) {
+    val scheme = androidx.compose.material3.MaterialTheme.colorScheme
+    val mine = speech.role == "user"
+    val ink = if (mine) scheme.onPrimaryContainer else scheme.onSurface
+    Box(modifier.fillMaxWidth().testTag("chat:live_turn"), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
+        androidx.compose.material3.Surface(
+            Modifier.fillMaxWidth(0.85f),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+            color = if (mine) scheme.primaryContainer else scheme.surfaceContainerLow,
+            contentColor = ink,
+        ) {
+            Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min)) {
+                if (!mine) Box(Modifier.width(2.dp).fillMaxHeight().background(scheme.tertiary))
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        androidx.compose.material3.Icon(
+                            if (mine) io.github.erikfrish.herdline.ui.session.MicGlyph else io.github.erikfrish.herdline.ui.session.VoiceWaveGlyph,
+                            null,
+                            Modifier.size(16.dp),
+                            tint = if (mine) ink else scheme.tertiary,
+                        )
+                        Text(
+                            stringResource(if (mine) R.string.live_speaker_you else R.string.live_speaker_omp),
+                            style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+                            color = ink,
+                        )
+                        if (!speech.final) Box(Modifier.size(6.dp).background(if (mine) ink else scheme.tertiary, androidx.compose.foundation.shape.CircleShape))
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(speech.text, style = ChatType.body.copy(fontStyle = if (speech.final) androidx.compose.ui.text.font.FontStyle.Normal else androidx.compose.ui.text.font.FontStyle.Italic), color = ink)
+                }
+            }
+        }
+    }
 }

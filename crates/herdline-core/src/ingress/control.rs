@@ -128,6 +128,19 @@ pub struct Control {
     /// `live_start`: the voice token.
     #[serde(default)]
     pub voice: Option<String>,
+    /// `live_stop`: the session token `live_start` answered; a stale one stops nothing.
+    #[serde(default)]
+    pub token: Option<String>,
+    /// `live_state`: only transcripts after this sequence number.
+    #[serde(default)]
+    pub since: Option<u64>,
+}
+
+fn voice_name(voice: &str) -> bool {
+    (1..=VOICE_MAX).contains(&voice.len())
+        && voice
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
 pub(crate) fn failed(reason: &str) -> String {
@@ -207,15 +220,26 @@ pub(super) fn line(request: &Control, endpoint: &Endpoint) -> Option<String> {
                 .filter(|offer| !offer.is_empty() && offer.len() <= SDP_MAX)?;
             line.insert("sdpOffer".into(), json!(offer));
             if let Some(voice) = &request.voice {
-                if !token(voice, 1) || voice.len() > VOICE_MAX {
+                if !voice_name(voice) {
                     return None;
                 }
                 line.insert("voice".into(), json!(voice));
             }
         }
+        ControlOp::LiveStop => {
+            if let Some(session) = &request.token {
+                if !token(session, 1) {
+                    return None;
+                }
+                line.insert("token".into(), json!(session));
+            }
+        }
+        ControlOp::LiveState => {
+            if let Some(since) = request.since {
+                line.insert("since".into(), json!(since));
+            }
+        }
         ControlOp::Commands
-        | ControlOp::LiveStop
-        | ControlOp::LiveState
         | ControlOp::Models
         | ControlOp::Context
         | ControlOp::Dialogs
@@ -246,10 +270,7 @@ fn shape(op: ControlOp) -> (Required, &'static [&'static str]) {
         ControlOp::SetModel => (&[], &[]),
         ControlOp::SetThinking => (&[], &["thinking"]),
         ControlOp::RunCommand => (&[], &[]),
-        ControlOp::LiveStart => (
-            &[("sdpAnswer", Value::is_string), ("voice", Value::is_string)],
-            &[],
-        ),
+        ControlOp::LiveStart => (&[("sdpAnswer", Value::is_string)], &["voice", "token"]),
         ControlOp::LiveStop => (&[], &[]),
         ControlOp::LiveState => (&[("live", Value::is_object)], &[]),
     }
