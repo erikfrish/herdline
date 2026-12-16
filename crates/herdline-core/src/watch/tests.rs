@@ -587,12 +587,16 @@ fn endpoint() -> Endpoint {
     let folder = dir.path().join("run").join("herdline-ingress");
     fs::create_dir_all(&folder).unwrap();
     fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+    let side = folder.join("s1-4242.json");
     fs::write(
-        folder.join("s1-4242.json"),
+        &side,
         serde_json::json!({"v": 1, "pid": 4242, "sessionId": "s1", "sessionFile": SESSION, "nonce": "n"}).to_string(),
     )
     .unwrap();
-    let listener = std::os::unix::net::UnixListener::bind(folder.join("s1-4242.sock")).unwrap();
+    fs::set_permissions(&side, fs::Permissions::from_mode(0o600)).unwrap();
+    let sock = folder.join("s1-4242.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+    fs::set_permissions(&sock, fs::Permissions::from_mode(0o600)).unwrap();
     let file = dir.path().join("s1.jsonl");
     fs::write(&file, "{}\n").unwrap();
     let exec = Exec::local(vec![
