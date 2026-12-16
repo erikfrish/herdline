@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10280,
-    "versionName": "0.6.226",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.226/herdline-0.6.226.apk",
-    "sha256": "a5e97aa7fb54732c7da1fae896e3fc7c94f714951b593393f77f24691fc61170",
-    "size": 57054224,
+    "versionCode": 10281,
+    "versionName": "0.6.227",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.227/herdline-0.6.227.apk",
+    "sha256": "ca38bfa90a31e039a4b38043ee352b7f7a0b13a93caee4b13b9d6f9a2e422f4e",
+    "size": 57070608,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against sandboxed herdr-core and mock agent; no live-host QA"
+      "reason": "Emulator-checked against a sandboxed herdr-core and a mock agent; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- Unified per-pane ingressState polling into a single shared StateFlow (IngressStateHub), eliminating redundant SSH exec channels between ChatView and ComposerEditor.\n- Implemented OpenCode v2 interactive dialogs (Op::Dialogs, Op::DialogSubmit, Op::DialogCancel) for permissions and forms.",
-      "zh": "- 将每个面板的 ingressState 轮询合并为单一共享 StateFlow（IngressStateHub），减少 ChatView 与 ComposerEditor 之间重复的 SSH exec 通道。\n- 实现 OpenCode v2 权限与表单交互弹窗（Op::Dialogs、Op::DialogSubmit、Op::DialogCancel）。"
+      "en": "- OpenCode: fixed ShellView JSON schema (active_tab, workspace, tab, pane, label) so connecting to an OpenCode server loads sessions cleanly.\n- Edit host: Server selector now uses wrapping chips so Herdr, herdr-core, Tern, and OpenCode never break mid-word.\n- Code highlight: Accent mode now applies to both code syntax and tool call names (no rainbow) and is the new default.",
+      "zh": "- OpenCode：修复 ShellView JSON 字段（active_tab、workspace、tab、pane、label），连接 OpenCode 服务器时可正常加载会话。\n- 编辑主机：服务器选择器改为可换行芯片，Herdr、herdr-core、Tern 和 OpenCode 不再断字。\n- 代码高亮：Accent 模式现同时应用于代码语法和工具调用名称（无彩虹色），并设为默认模式。"
     }
   }
 }
