@@ -655,7 +655,7 @@ impl backend::Backend for Core {
     /// no Enter. A submit is refused: Chat sends through omp's endpoint.
     fn composer_deliver(&self, request: &str) -> Result<String> {
         let mut request: crate::composer::Request = serde_json::from_str(request)?;
-        request.text = crate::composer::clean(&request.text);
+        request.text = crate::composer::clean_marked(&request.text, &mut request.attachments);
         let boot = lock(&self.shared.boot).clone();
         if request.session != self.shared.session || boot.as_deref() != Some(request.boot.as_str())
         {

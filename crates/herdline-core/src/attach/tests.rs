@@ -66,6 +66,7 @@ fn attachment(kind: Kind, name: &str) -> Attachment {
         boot: "boot-1".into(),
         pane: "w1:p1".into(),
         instance: Some(instance()),
+        at: None,
     }
 }
 
@@ -415,4 +416,70 @@ fn a_links_uploads_end_with_it_and_no_other_links_do() {
     assert_eq!(settled(1), 1);
     cancel(on_stays);
     assert_eq!(settled(0), 0);
+}
+
+fn image_at(name: &str, at: Option<usize>) -> Attachment {
+    Attachment {
+        at,
+        ..attachment(Kind::Image, name)
+    }
+}
+
+#[test]
+fn an_image_is_pasted_where_it_sits_in_the_text() {
+    let one = image_at("one.png", Some(6));
+    let two = image_at("two.png", Some(6));
+    let end = image_at("end.png", Some(11));
+    let file = attachment(Kind::File, "notes.txt");
+    let events = pastes(
+        "hello world",
+        &[end.clone(), one.clone(), two.clone(), file.clone()],
+    );
+    assert_eq!(
+        pasted(&events),
+        [
+            "hello ",
+            one.path.as_str(),
+            two.path.as_str(),
+            "world",
+            end.path.as_str(),
+            &format!("@\"{}\"", file.path),
+        ]
+    );
+}
+
+#[test]
+fn an_image_without_a_position_keeps_going_first() {
+    let first = image_at("a.png", None);
+    let later = image_at("b.png", Some(3));
+    let events = pastes("abcdef", &[later.clone(), first.clone()]);
+    assert_eq!(
+        pasted(&events),
+        [first.path.as_str(), "abc", later.path.as_str(), "def"]
+    );
+}
+
+#[test]
+fn a_position_counts_utf16_units_and_never_splits_a_character() {
+    // "a😀b": the emoji is two UTF-16 units, four bytes.
+    let after = image_at("a.png", Some(3));
+    let inside = image_at("b.png", Some(2));
+    let past = image_at("c.png", Some(99));
+    let text = "a😀b";
+    let all = [after, inside, past];
+    let points = image_points(text, &all);
+    let offsets: Vec<_> = points.iter().map(|(o, a)| (*o, a.name.as_str())).collect();
+    assert_eq!(offsets, [(1, "b.png"), (5, "a.png"), (6, "c.png")]);
+    let events = pastes(text, &all);
+    assert_eq!(
+        pasted(&events),
+        [
+            "a",
+            all[1].path.as_str(),
+            "😀",
+            all[0].path.as_str(),
+            "b",
+            all[2].path.as_str()
+        ]
+    );
 }

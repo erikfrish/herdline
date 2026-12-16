@@ -133,6 +133,13 @@ pub struct Attachment {
     pub boot: String,
     pub pane: String,
     pub instance: Option<Identity>,
+    /// Where an image sits in the delivery's text, in UTF-16 units of the
+    /// text as the phone sent it; [`composer::clean_marked`] re-measures it
+    /// against the cleaned text. `None` (every older draft) puts the image
+    /// before the text, as it always went. Only an inline-capable route reads
+    /// it (see [`image_points`]); it is never stored with the staged file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<usize>,
 }
 
 /// The target a delivery names, as attachments are bound to it.
@@ -220,15 +227,49 @@ pub fn admit(attachments: &[Attachment], bound: Bound<'_>) -> std::result::Resul
     }
 }
 
-/// The pastes one delivery makes: each image alone, so OMP reads it as an
-/// image path, then the text with each file mentioned after it.
-pub fn pastes(text: &str, attachments: &[Attachment]) -> Vec<ClientPaneInputEvent> {
-    let mut events: Vec<ClientPaneInputEvent> = attachments
+/// Each image of `attachments` with the byte offset in `text` it sits at,
+/// in the order OMP numbers them: by position, equal positions and images
+/// without one (before the text) in the order given. An offset in UTF-16
+/// units is cut back to the start of the character it falls in, and past the
+/// end it is the end, so it never splits a character.
+pub fn image_points<'a>(text: &str, attachments: &'a [Attachment]) -> Vec<(usize, &'a Attachment)> {
+    let mut points: Vec<(usize, &Attachment)> = attachments
         .iter()
         .filter(|a| a.kind == Kind::Image)
-        .map(|a| ClientPaneInputEvent::Paste(a.path.clone()))
+        .map(|a| (a.at.map_or(0, |units| byte_offset(text, units)), a))
         .collect();
-    let body = with_files(text, attachments);
+    points.sort_by_key(|(offset, _)| *offset);
+    points
+}
+
+/// The byte offset of the `units`th UTF-16 unit of `text`.
+fn byte_offset(text: &str, units: usize) -> usize {
+    let mut seen = 0;
+    for (offset, ch) in text.char_indices() {
+        let next = seen + ch.len_utf16();
+        if units < next {
+            return offset;
+        }
+        seen = next;
+    }
+    text.len()
+}
+
+/// The pastes one delivery makes: the text in pieces with each image pasted
+/// alone where it sits, so OMP reads it as an image path and puts its
+/// `[Image #N]` there, then the last piece with each file mentioned after
+/// it. Without positions every image goes first, then the text, as before.
+pub fn pastes(text: &str, attachments: &[Attachment]) -> Vec<ClientPaneInputEvent> {
+    let mut events = Vec::new();
+    let mut done = 0;
+    for (offset, image) in image_points(text, attachments) {
+        if offset > done {
+            events.push(ClientPaneInputEvent::Paste(text[done..offset].to_owned()));
+            done = offset;
+        }
+        events.push(ClientPaneInputEvent::Paste(image.path.clone()));
+    }
+    let body = with_files(&text[done..], attachments);
     if !body.is_empty() {
         events.push(ClientPaneInputEvent::Paste(body));
     }
@@ -541,6 +582,7 @@ pub fn finish(id: i64, sha256: &str) -> Result<String> {
         boot: begin.boot.clone(),
         pane: begin.pane.clone(),
         instance: begin.instance.clone(),
+        at: None,
     };
     Ok(serde_json::json!({"outcome": "staged", "attachment": attachment}).to_string())
 }

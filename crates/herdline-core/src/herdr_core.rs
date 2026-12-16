@@ -988,7 +988,7 @@ impl Core {
     /// held from the enqueue until the core answers it.
     fn deliver(&self, request: &str) -> Result<String> {
         let mut request: composer::Request = serde_json::from_str(request)?;
-        request.text = composer::clean(&request.text);
+        request.text = composer::clean_marked(&request.text, &mut request.attachments);
         if request.session != self.shared.session {
             return Ok(delivery::refused(Refusal::BootChanged));
         }

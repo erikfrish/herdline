@@ -355,7 +355,7 @@ fn run_once(
     }
     let send = request.op == Op::Send;
     if send {
-        request.text = composer::clean(&request.text);
+        request.text = composer::clean_marked(&request.text, &mut request.attachments);
         // Every route takes the same attachments: limits and kinds first.
         if let Err(reason) = attach::admit(&request.attachments, request.bound()) {
             return Ok(refused(reason));
@@ -980,12 +980,15 @@ fn valid_id(id: &str) -> bool {
 /// The wire's send request: images go as images, files as `@"path"`
 /// mentions after the text, as the PTY route sends them.
 fn send_line(request: &Request, endpoint: &Endpoint, basic: bool) -> String {
-    let attachments: Vec<Value> = request
-        .attachments
-        .iter()
-        .filter(|a| a.kind == Kind::Image)
-        .map(|a| json!({"path": a.path, "mimeType": mime(&a.name)}))
-        .collect();
+    // OMP's sendUserMessage joins text parts with newlines and takes a
+    // parallel image list. Use its editor's positional markers instead.
+    let images = attach::image_points(&request.text, &request.attachments);
+    let mut body = attach::with_files(&request.text, &request.attachments);
+    if images.iter().any(|(_, image)| image.at.is_some()) {
+        for (i, (at, _)) in images.iter().enumerate().rev() {
+            body.insert_str(*at, &format!("[Image #{}]", i + 1));
+        }
+    }
     let mut line = Map::new();
     line.insert("v".into(), json!(1));
     line.insert("id".into(), json!(request.id));
@@ -1001,11 +1004,12 @@ fn send_line(request: &Request, endpoint: &Endpoint, basic: bool) -> String {
             "nonce": endpoint.nonce,
         }),
     );
-    line.insert(
-        "text".into(),
-        json!(attach::with_files(&request.text, &request.attachments)),
-    );
-    if !attachments.is_empty() {
+    line.insert("text".into(), Value::String(body));
+    if !images.is_empty() {
+        let attachments = images
+            .into_iter()
+            .map(|(_, a)| json!({"path": a.path, "mimeType": mime(&a.name)}))
+            .collect();
         line.insert("attachments".into(), Value::Array(attachments));
     }
     let deliver_as = match request.deliver_as {

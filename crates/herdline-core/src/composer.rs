@@ -868,6 +868,36 @@ pub fn clean(text: &str) -> String {
         .collect()
 }
 
+/// [`clean`], and each image's `at` (UTF-16 units of `text`) moved to the same
+/// place in the cleaned text, where removed characters no longer count.
+pub fn clean_marked(text: &str, attachments: &mut [attach::Attachment]) -> String {
+    if attachments.iter().all(|a| a.at.is_none()) {
+        return clean(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    // `kept[u]`: UTF-16 units of the cleaned text before raw unit `u`.
+    let mut kept: Vec<usize> = Vec::with_capacity(text.len() + 1);
+    let mut chars = text.chars().peekable();
+    let mut units = 0;
+    while let Some(ch) = chars.next() {
+        kept.extend(std::iter::repeat_n(units, ch.len_utf16()));
+        let ch = match ch {
+            '\r' if chars.peek() == Some(&'\n') => continue,
+            '\r' => '\n',
+            other => other,
+        };
+        if ch == '\n' || ch == '\t' || !ch.is_control() {
+            out.push(ch);
+            units += ch.len_utf16();
+        }
+    }
+    kept.push(units);
+    for a in attachments {
+        a.at = a.at.map(|at| kept[at.min(kept.len() - 1)]);
+    }
+    out
+}
+
 /// The rows of `pane` in the frame, each trimmed of trailing blanks; `None`
 /// when the pane is not on the surface.
 pub fn pane_rows(frame: &RenderFrame, pane: &str) -> Option<Vec<String>> {

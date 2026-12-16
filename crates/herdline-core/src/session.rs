@@ -729,7 +729,7 @@ impl backend::Backend for Herdr {
     /// instance on the host, so this blocks: call it from a background thread.
     fn composer_deliver(&self, request: &str) -> Result<String> {
         let mut request: composer::Request = serde_json::from_str(request)?;
-        request.text = composer::clean(&request.text);
+        request.text = composer::clean_marked(&request.text, &mut request.attachments);
         let refused = delivery::refused;
         let Some(receipt) = *lock(&self.shared.receipt) else {
             return Ok(refused(Refusal::NoReceipt));

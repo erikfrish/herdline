@@ -870,6 +870,7 @@ fn attachment(kind: Kind, name: &str) -> Attachment {
         boot: "b".into(),
         pane: "w1:p1".into(),
         instance: Some(expected()),
+        at: None,
     }
 }
 
@@ -922,6 +923,23 @@ fn images_go_as_images_and_files_as_mentions() {
             "deliverAs": "steer",
         })
     );
+}
+
+#[test]
+fn inline_images_follow_their_markers_even_when_the_second_was_pasted_first() -> Result<()> {
+    let mut right = attachment(Kind::Image, "right.png");
+    right.at = Some(5);
+    let mut left = attachment(Kind::Image, "left.jpg");
+    left.at = Some(2);
+    let line: Value = serde_json::from_str(&send_line(
+        &request("𐐀 и тут", vec![right, left], None),
+        &endpoint_for_line(),
+        true,
+    ))?;
+    assert_eq!(line["text"], "𐐀[Image #1] и [Image #2]тут");
+    assert_eq!(line["attachments"][0]["mimeType"], "image/jpeg");
+    assert_eq!(line["attachments"][1]["mimeType"], "image/png");
+    Ok(())
 }
 
 #[test]

@@ -1301,6 +1301,7 @@ fn attachment() -> attach::Attachment {
         boot: "boot-1".into(),
         pane: "w1:p1".into(),
         instance: Some(instance()),
+        at: None,
     }
 }
 
@@ -1740,4 +1741,36 @@ fn claude_chat_send_needs_its_caret_or_a_cursor_in_the_box() {
         };
         assert_eq!(admit(&idle, &surface, &send), expected, "{name}");
     }
+}
+
+#[test]
+fn cleaning_moves_image_positions_with_the_text() {
+    let mut image = attachment();
+    // "ab\r\ncd\u{7}e😀f": the image sits before "e" (unit 7) and before "f" (unit 10).
+    let text = "ab\r\ncd\u{7}e😀f";
+    let mut files = vec![
+        attach::Attachment {
+            at: Some(7),
+            ..image.clone()
+        },
+        attach::Attachment {
+            at: Some(10),
+            ..image.clone()
+        },
+        attach::Attachment {
+            at: None,
+            ..image.clone()
+        },
+    ];
+    let cleaned = clean_marked(text, &mut files);
+    assert_eq!(cleaned, "ab\ncde😀f");
+    assert_eq!(
+        files[0].at,
+        Some(5),
+        "the CRLF counts once, the bell not at all"
+    );
+    assert_eq!(files[1].at, Some(8));
+    assert_eq!(files[2].at, None);
+    image.at = None;
+    assert_eq!(clean_marked(text, &mut [image]), clean(text));
 }
