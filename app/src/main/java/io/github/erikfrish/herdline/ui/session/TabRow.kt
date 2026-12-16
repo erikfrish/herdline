@@ -184,10 +184,10 @@ internal fun changedFirst(changed: String?, others: List<String?>): String? =
 
 /** A tab's Rename and Close tab, from a long press on it in the strip or on the session's place button. */
 @Composable
-internal fun TabMenu(expanded: Boolean, onDismiss: () -> Unit, onRename: () -> Unit, onClose: () -> Unit) {
+internal fun TabMenu(expanded: Boolean, onDismiss: () -> Unit, onRename: () -> Unit, onClose: (() -> Unit)?) {
     GlassMenu(expanded = expanded, onDismissRequest = onDismiss) {
         GlassMenuItem(stringResource(R.string.rename_tab), Icons.Default.Edit, onClick = { onDismiss(); onRename() })
-        GlassMenuItem(stringResource(R.string.session_close_tab), Icons.Default.Close, onClick = { onDismiss(); onClose() }, destructive = true)
+        if (onClose != null) GlassMenuItem(stringResource(R.string.session_close_tab), Icons.Default.Close, onClick = { onDismiss(); onClose() }, destructive = true)
     }
 }
 
@@ -213,7 +213,7 @@ internal fun TabRow(
     accent: Color,
     onTab: (String) -> Unit,
     onRename: (Tab) -> Unit,
-    onClose: (Tab) -> Unit,
+    onClose: ((Tab) -> Unit)?,
     // Required: the row draws on the header's colour, not surface, and a default would hide a missed caller.
     backdrop: Color,
     heldPane: (Tab) -> String? = { null },
@@ -379,7 +379,7 @@ internal fun TabRow(
                                 Icon(Icons.Filled.Lock, null, tint = muted, modifier = Modifier.size(12.dp).testTag("held:$held"))
                             }
                         }
-                        TabMenu(menu, onDismiss = { menu = false }, onRename = { onRename(t) }, onClose = { onClose(t) })
+                        TabMenu(menu, onDismiss = { menu = false }, onRename = { onRename(t) }, onClose = onClose?.let { close -> { close(t) } })
                     }
                 }
             }

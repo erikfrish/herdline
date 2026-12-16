@@ -469,7 +469,7 @@ internal fun TabMenuItems(host: PlaceHost, tab: PlaceTab, pinned: Boolean, actio
     }
     PinItem(pinned, close) { actions.pin(host.nodeId, tab.key) }
     GlassMenuItem(stringResource(R.string.rename_tab), Icons.Default.Edit, onClick = { close(); actions.prompt(host.nodeId, Prompt.RenameTab(tab.id, tab.label)) })
-    GlassMenuItem(stringResource(R.string.close_tab), Icons.Default.Close, onClick = { close(); actions.prompt(host.nodeId, Prompt.CloseTab(tab.id, tab.title)) }, destructive = true)
+    if (host.node.backend != io.github.erikfrish.herdline.data.Backend.OpenCode) GlassMenuItem(stringResource(R.string.close_tab), Icons.Default.Close, onClick = { close(); actions.prompt(host.nodeId, Prompt.CloseTab(tab.id, tab.title)) }, destructive = true)
 }
 
 /** A small dot in the workspace/tab colour, the only workspace colour in a quiet row. */

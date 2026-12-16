@@ -554,7 +554,7 @@ impl Backend for Core {
             });
             return Ok(id);
         }
-        if !matches!(method, "tab.create" | "tab.close" | "tab.rename") {
+        if !matches!(method, "tab.create" | "tab.rename") {
             self.shared.outbox.emit(UiEvent::Rejected {
                 request_id: Some(id.clone()),
                 reason: UNSUPPORTED.to_owned(),
@@ -773,6 +773,10 @@ fn tab_request(
     params: &Value,
 ) -> std::result::Result<Value, String> {
     let fail = |e: Error| e.to_string();
+    // Closing a local tab must never delete a server-side conversation.
+    if !matches!(method, "tab.create" | "tab.rename") {
+        return Err(UNSUPPORTED.to_owned());
+    }
     let (exec, ep) = shared.endpoint().map_err(fail)?;
     let call = |verb: &str, path: &str, body: Option<&Value>| {
         let res = client::request(&exec, &ep, verb, path, body).map_err(fail)?;
@@ -808,10 +812,6 @@ fn tab_request(
                 "tab": {"tab_id": id},
                 "root_pane": {"pane_id": id, "terminal_id": id},
             }}))
-        }
-        "tab.close" => {
-            call("DELETE", &format!("/api/session/{}", tab()?), None)?;
-            Ok(json!({"ok": true}))
         }
         _ => {
             let title = params
@@ -1669,7 +1669,10 @@ mod tests {
             sessions: Mutex::default(),
         };
         // Not connected: refused as not ready, never a silent ok.
-        assert!(tab_request(&shared, "tab.close", &json!({"tab_id": "a/b"})).is_err());
+        assert_eq!(
+            tab_request(&shared, "tab.close", &json!({"tab_id": "ses_valid"})),
+            Err(UNSUPPORTED.to_owned())
+        );
         assert!(tab_request(&shared, "tab.rename", &json!({"tab_id": "x", "label": "y"})).is_err());
     }
 

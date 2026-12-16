@@ -335,6 +335,7 @@ internal fun SessionMenu(
     /** Toggles the focused pane's zoom. */
     onZoom: () -> Unit = { pane?.let(connection::toggleZoom) },
     settingsFirst: Boolean,
+    canCloseTab: Boolean,
     onPrompt: (Prompt) -> Unit,
     onDisconnect: () -> Unit,
     /** Set while the link is lost: Retry stays here when the outage strip is hidden. */
@@ -389,7 +390,7 @@ internal fun SessionMenu(
         item(R.string.new_tab, Icons.Default.Add, workspaceId != null, tag = "session:menu:new_tab") { workspaceId?.let { onPrompt(Prompt.NewTab(it)) } }
         item(R.string.new_workspace, Icons.Default.AddCircle, tag = "session:menu:new_workspace") { onPrompt(Prompt.NewWorkspace(workspaceId)) }
         item(R.string.rename_tab, Icons.Default.Edit, tabId != null) { tabId?.let { onPrompt(Prompt.RenameTab(it, tabLabel.orEmpty())) } }
-        item(R.string.session_close_tab, Icons.Default.Close, tabId != null, destructive = true) { tabId?.let { onPrompt(Prompt.CloseTab(it, tabLabel.orEmpty())) } }
+        if (canCloseTab) item(R.string.session_close_tab, Icons.Default.Close, tabId != null, destructive = true) { tabId?.let { onPrompt(Prompt.CloseTab(it, tabLabel.orEmpty())) } }
         onWorksHere?.let {
             divider()
             item(R.string.harness_works_here, Icons.Default.Info, tag = "session:menu:works_here") { it() }
@@ -483,7 +484,7 @@ internal fun PlaceButton(
 ) {
     val haptics = rememberHaptics()
     var menu by remember { mutableStateOf(false) }
-    val canMenu = onRename != null && onClose != null
+    val canMenu = onRename != null
     Box(
         modifier
             .heightIn(min = 48.dp)
@@ -545,7 +546,7 @@ internal fun PlaceButton(
                 }
             }
         }
-        if (onRename != null && onClose != null) TabMenu(menu, onDismiss = { menu = false }, onRename = onRename, onClose = onClose)
+        if (onRename != null) TabMenu(menu, onDismiss = { menu = false }, onRename = onRename, onClose = onClose)
     }
 }
 

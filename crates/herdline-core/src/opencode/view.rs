@@ -35,7 +35,7 @@ pub(crate) fn capabilities() -> Value {
         "pane.rename": UNSUPPORTED,
         "pane.focus": Value::Null,
         "tab.create": Value::Null,
-        "tab.close": Value::Null,
+        "tab.close": UNSUPPORTED,
         "tab.rename": Value::Null,
         "workspace.create": UNSUPPORTED,
         "workspace.rename": UNSUPPORTED,

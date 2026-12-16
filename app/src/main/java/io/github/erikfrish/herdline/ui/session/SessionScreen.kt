@@ -1227,6 +1227,7 @@ fun SessionScreen(
                                                 wide = wide,
                                                 zoomed = tab?.zoomed == true,
                                                 settingsFirst = short,
+                                                canCloseTab = node.backend != Backend.OpenCode,
                                                 onPrompt = { dialogs.prompt = it },
                                                 onDisconnect = { dialogs.prompt = Prompt.Disconnect(node.title) },
                                                 // The strip can be hidden; the menu keeps a way to retry.
@@ -1267,7 +1268,7 @@ fun SessionScreen(
                                             lean = { swipe.lean },
                                             onTab = ::chooseTab,
                                             onRename = { dialogs.prompt = Prompt.RenameTab(it.id, it.label) },
-                                            onClose = { dialogs.prompt = Prompt.CloseTab(it.id, it.label) },
+                                            onClose = if (node.backend == Backend.OpenCode) null else { tab -> dialogs.prompt = Prompt.CloseTab(tab.id, tab.label) },
                                         )
                                     }
                                 }
@@ -1368,7 +1369,7 @@ fun SessionScreen(
                                             dotColor = header.dotColor,
                                             onClick = { openDrawer(true) },
                                             onRename = tab?.let { t -> { dialogs.prompt = Prompt.RenameTab(t.id, t.label) } },
-                                            onClose = tab?.let { t -> { dialogs.prompt = Prompt.CloseTab(t.id, t.label) } },
+                                            onClose = tab?.takeUnless { node.backend == Backend.OpenCode }?.let { t -> { dialogs.prompt = Prompt.CloseTab(t.id, t.label) } },
                                             modifier = modifier.then(headerGestures).semantics { customActions = tabActions },
                                         )
                                     }
