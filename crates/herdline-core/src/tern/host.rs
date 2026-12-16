@@ -79,12 +79,12 @@ const NOT_RUNNING: &str = "no Tern is running";
 /// Finds the CLI as the user's shells do: `$TERN_EXE`, `tern` on PATH, then
 /// `~/.local/bin`; and gives an SSH shell the runtime directory the daemon's
 /// default socket lives in.
-pub(crate) const FIND: &str = r#"t=${TERN_EXE:-}; [ -n "$t" ] && [ -x "$t" ] || t=$(command -v tern 2>/dev/null || true); [ -x "$t" ] || t=$HOME/.local/bin/tern; [ -x "$t" ] || t=/opt/homebrew/bin/tern; [ -x "$t" ] || t=/usr/local/bin/tern; [ -x "$t" ] || { echo "tern is not installed here"; exit 127; }; [ -n "${XDG_RUNTIME_DIR:-}" ] || { [ -d "/run/user/$(id -u)" ] && export XDG_RUNTIME_DIR="/run/user/$(id -u)"; }"#;
+pub(crate) const FIND: &str = r#"t=${TERN_EXE:-}; [ -n "$t" ] && [ -x "$t" ] || t=$(command -v tern 2>/dev/null || true); [ -x "$t" ] || t=$HOME/.local/bin/tern; [ -x "$t" ] || t=/opt/homebrew/bin/tern; [ -x "$t" ] || t=/usr/local/bin/tern; [ -x "$t" ] || t="/Applications/Tern.app/Contents/MacOS/tern"; [ -x "$t" ] || { echo "tern is not installed here"; exit 127; }; [ -n "${XDG_RUNTIME_DIR:-}" ] || { [ -d "/run/user/$(id -u)" ] && export XDG_RUNTIME_DIR="/run/user/$(id -u)"; }"#;
 
 /// Sets `$s` to the daemon's socket as the CLI finds it: `$TERN_DAEMON_SOCKET`,
-/// else `tern/daemon.sock` in the runtime directory [`FIND`] gave the shell;
-/// empty when the host has neither. Every script that names the socket uses it.
-pub(crate) const SOCKET: &str = r#"s=${TERN_DAEMON_SOCKET:-}; [ -n "$s" ] || { [ -n "${XDG_RUNTIME_DIR:-}" ] && s=$XDG_RUNTIME_DIR/tern/daemon.sock; }"#;
+/// else `tern/daemon.sock` in the runtime directory [`FIND`] gave the shell,
+/// else `~/Library/Application Support/Tern/daemon.sock` on macOS.
+pub(crate) const SOCKET: &str = r#"s=${TERN_DAEMON_SOCKET:-}; [ -n "$s" ] || { if [ -n "${XDG_RUNTIME_DIR:-}" ]; then s="$XDG_RUNTIME_DIR/tern/daemon.sock"; elif [ "$(uname -s 2>/dev/null)" = Darwin ]; then s="$HOME/Library/Application Support/Tern/daemon.sock"; fi; }"#;
 
 /// The events a change hint is taken from. A CLI call by this app makes
 /// `client_connected` and `client_left` only, which are left out.
