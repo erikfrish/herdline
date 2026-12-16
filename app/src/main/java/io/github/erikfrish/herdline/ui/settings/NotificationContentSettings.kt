@@ -75,7 +75,7 @@ internal fun LazyListScope.notificationContentSettings(store: SettingsStore, set
 private fun NotificationPreview(settings: Settings, active: NotificationCardPreview?, level: io.github.erikfrish.herdline.data.LockDetail) {
     val context = LocalContext.current
     if (settings.liveActivity) {
-        Text(stringResource(R.string.live_activity_help), style = MaterialTheme.typography.bodySmall)
+        Text(liveActivityHelp(), style = MaterialTheme.typography.bodySmall)
         return
     }
     // Labelled generic sample only; never personal data or a pretend live agent.

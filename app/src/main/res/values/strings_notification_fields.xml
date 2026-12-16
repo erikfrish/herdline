@@ -14,5 +14,5 @@
     <string name="notification_yes">yes</string>
     <string name="notification_no">no</string>
     <string name="notification_promotion_unavailable">Not available on this Android version</string>
-    <string name="notification_promotion_details">Promotion requested: %1$s · allowed by system: %2$s · eligible: %3$s · shown as live: %4$s. Android promotion does not prove Samsung Now Bar placement.</string>
+    <string name="notification_promotion_details">Promotion requested: %1$s · allowed by system: %2$s · eligible: %3$s · promoted: %4$s. Placement depends on your device.</string>
 </resources>

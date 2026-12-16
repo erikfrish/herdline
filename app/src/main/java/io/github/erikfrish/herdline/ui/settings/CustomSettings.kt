@@ -362,7 +362,7 @@ internal fun LazyListScope.notificationSettings(store: SettingsStore, settings: 
                 store.update { it.copy(notifyConnection = on) }
             }
             GlassDivider()
-            Toggle(stringResource(R.string.live_activity), stringResource(R.string.live_activity_help), settings.liveActivity, Icons.Default.Star, Color(0xFF4C8DF6)) { on ->
+            Toggle(stringResource(R.string.live_activity), liveActivityHelp(), settings.liveActivity, Icons.Default.Star, Color(0xFF4C8DF6)) { on ->
                 store.update { it.copy(liveActivity = on) }
             }
             if (settings.liveActivity) {
@@ -862,6 +862,15 @@ private fun Toggle(
 
 /** Whether a row's one-line [helpLine] hides something: more sentences, or a line too long for a row beside its control. */
 internal fun needsInfo(detail: String): Boolean = helpLine(detail).let { it != detail || it.length > 36 }
+
+@Composable
+internal fun liveActivityHelp(): String {
+    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.BAKLAVA) return stringResource(R.string.live_activity_legacy)
+    val help = stringResource(R.string.live_activity_help)
+    return if (android.os.Build.MANUFACTURER.equals("samsung", ignoreCase = true)) {
+        help + "\n" + stringResource(R.string.live_activity_samsung)
+    } else help
+}
 
 /** The live card's promotion state as Android reports it, re-read whenever Settings resumes. */
 @Composable

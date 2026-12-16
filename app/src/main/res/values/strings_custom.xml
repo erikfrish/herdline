@@ -66,8 +66,10 @@
     <string name="notify_done">When an agent finishes</string>
     <string name="notify_connection">When a connection drops</string>
     <string name="notify_connection_help">Quiet, and only while Herdline is in the background.</string>
-    <string name="live_activity">Agent counts in the Now Bar</string>
-    <string name="live_activity_help">Herdline\'s notification shows how many agents work, need input or are idle across all connected sessions, as a live update in the Now Bar and on the lock screen. No names or messages. Samsung shows third-party live updates in the Now Bar only with Developer options → Live notifications for all apps.</string>
+    <string name="live_activity">Live agent status</string>
+    <string name="live_activity_help">Shows counts without names or messages. On Android 16+, your device decides whether to show a Live Update in the status bar or on the lock screen.</string>
+    <string name="live_activity_legacy">Shows agent counts in the notification shade without names or messages.</string>
+    <string name="live_activity_samsung">On supported Galaxy devices, check Now Bar settings. Some versions also require Live notifications for all apps in Developer options.</string>
     <plurals name="live_summary_waiting">
         <item quantity="one">%1$d agent needs you</item>
         <item quantity="other">%1$d agents need you</item>
@@ -101,8 +103,8 @@
     <string name="promotion_unsupported">Android 16 or newer is required; this version shows an ordinary notification instead.</string>
     <string name="promotion_not_allowed">Live Updates are off for Herdline</string>
     <string name="promotion_not_promotable">Ordinary ongoing notification: Android reports it does not qualify as a Live Update.</string>
-    <string name="promotion_requested">Requested; Android or Samsung hasn\'t promoted it</string>
-    <string name="promotion_promoted">Promoted by Android. Samsung Now Bar placement must be checked on the lock screen.</string>
+    <string name="promotion_requested">Live Update requested. The system has not promoted it yet.</string>
+    <string name="promotion_promoted">Android promoted the notification. Your device controls where it appears.</string>
     <string name="lock_detail">On the lock screen</string>
     <string name="lock_hidden">Hidden</string>
     <string name="lock_names">Names</string>

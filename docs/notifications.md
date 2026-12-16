@@ -104,11 +104,12 @@ cover every agent on every attached host.
 
 ### All-agent status dashboard
 
-With Settings › Notifications › Agent counts in the Now Bar on (the
+With Settings › Notifications › Live agent status on (the
 default), the foreground notification is always the dashboard: working,
 need input and idle counts across every connected session, promoted as a
-live update the whole time it is current, idle included, so the Now Bar
-always holds it. It never contains names, paths, tasks or messages, so the
+live update while current, idle included. Android 16+ devices decide whether
+to show a chip or a lock screen activity; earlier versions keep an ongoing
+notification. It never contains names, paths, tasks or messages, so the
 lock screen and the Now Bar show the same counts. There is no separate
 switch or Hide action: a swipe takes it down until the next change raises
 it again. With the setting off the notification is the quiet Attached
