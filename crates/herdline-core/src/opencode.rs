@@ -41,9 +41,8 @@ const REFRESH_DEBOUNCE: Duration = Duration::from_millis(120);
 const MAX_TRANSIENT: u8 = 3;
 /// Messages one transcript page returns.
 const PAGE: usize = 100;
-/// Messages fetched per read; a session's messages are append-only, so a
-/// message's index from the oldest is its stable offset.
-const FETCH: usize = 1000;
+/// Messages fetched per read (OpenCode v2 caps `limit` at 200).
+const FETCH: usize = 200;
 
 static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
 
@@ -476,19 +475,25 @@ impl Backend for Core {
             None,
         )?;
         if !(200..300).contains(&res.status) {
-            return Ok(serde_json::to_string(&transcript::Answer::from(
-                transcript::Stop::Pending,
-            ))?);
+            return Err(Error::BadReply);
         }
         let body = res.json()?;
-        let rows = body
+        let mut rows: Vec<Value> = body
             .get("data")
             .and_then(Value::as_array)
             .or_else(|| body.as_array())
-            .map(Vec::as_slice)
+            .cloned()
             .unwrap_or_default();
+        // OpenCode v2 returns messages newest-first; normalize to oldest-first.
+        if rows.len() >= 2 {
+            let first_t = row_created_ms(&rows[0]);
+            let last_t = row_created_ms(&rows[rows.len() - 1]);
+            if first_t > last_t {
+                rows.reverse();
+            }
+        }
         let identity = self.instance_now(&req.pane)?;
-        Ok(page(rows, req.read, identity).to_string())
+        Ok(page(&rows, req.read, identity).to_string())
     }
 
     fn composer_check(&self, _pane: &str, _viewport: Option<&str>) -> Result<String> {
@@ -706,53 +711,176 @@ fn page(rows: &[Value], read: transcript::Read, identity: Option<Identity>) -> V
     })
 }
 
+fn row_created_ms(row: &Value) -> u64 {
+    row.pointer("/time/created")
+        .or_else(|| row.get("time_created"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
+}
+
 fn entry(row: &Value, idx: usize) -> Option<Entry> {
-    let role = row
-        .pointer("/info/role")
-        .or_else(|| row.get("role"))
+    let msg_type = row
+        .get("type")
         .and_then(Value::as_str)
+        .or_else(|| row.pointer("/info/role").and_then(Value::as_str))
+        .or_else(|| row.get("role").and_then(Value::as_str))
         .unwrap_or("assistant");
+    if msg_type == "idle" {
+        return None;
+    }
+    let kind = match msg_type {
+        "compaction" => Kind::Compaction,
+        "user" | "assistant" | "system" | "synthetic" | "skill" | "shell" => Kind::Message,
+        _ => Kind::Other,
+    };
+    let role = (kind == Kind::Message).then(|| msg_type.to_owned());
     let id = row
-        .pointer("/info/id")
-        .or_else(|| row.get("id"))
+        .get("id")
+        .or_else(|| row.pointer("/info/id"))
         .and_then(Value::as_str)
         .map(str::to_owned)
         .unwrap_or_else(|| format!("m-{idx}"));
     let mut blocks = Vec::new();
-    let mut text = |t: Option<&str>| {
-        if let Some(t) = t.filter(|t| !t.is_empty()) {
+    match msg_type {
+        "user" | "system" | "synthetic" | "skill" => {
+            if let Some(t) = row.get("text").and_then(Value::as_str).filter(|t| !t.is_empty()) {
+                blocks.push(Block::Text {
+                    text: t.to_owned(),
+                    truncated: false,
+                });
+            }
+        }
+        "compaction" => {
+            if let Some(t) = row.get("summary").and_then(Value::as_str).filter(|t| !t.is_empty()) {
+                blocks.push(Block::Text {
+                    text: t.to_owned(),
+                    truncated: false,
+                });
+            }
+        }
+        "shell" => {
+            let cmd = row.get("command").and_then(Value::as_str).unwrap_or_default();
+            if !cmd.is_empty() {
+                blocks.push(Block::Text {
+                    text: format!("$ {cmd}"),
+                    truncated: false,
+                });
+            }
+            if let Some(out) = row.get("output").and_then(Value::as_str).filter(|t| !t.is_empty()) {
+                blocks.push(Block::Text {
+                    text: out.to_owned(),
+                    truncated: false,
+                });
+            }
+        }
+        _ => {}
+    }
+    if let Some(content) = row.get("content").and_then(Value::as_array) {
+        for part in content {
+            match part.get("type").and_then(Value::as_str).unwrap_or_default() {
+                "text" => {
+                    if let Some(t) = part.get("text").and_then(Value::as_str).filter(|t| !t.is_empty()) {
+                        blocks.push(Block::Text {
+                            text: t.to_owned(),
+                            truncated: false,
+                        });
+                    }
+                }
+                "reasoning" => {
+                    if let Some(t) = part.get("text").and_then(Value::as_str).filter(|t| !t.is_empty()) {
+                        blocks.push(Block::Thinking {
+                            text: t.to_owned(),
+                            truncated: false,
+                        });
+                    }
+                }
+                "tool" => {
+                    let call_id = part.get("id").and_then(Value::as_str).unwrap_or_default();
+                    let name = part.get("name").and_then(Value::as_str).unwrap_or_default();
+                    let state = &part["state"];
+                    let args = state["input"]
+                        .as_str()
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| state["input"].to_string());
+                    blocks.push(Block::ToolCall {
+                        call_id: call_id.to_owned(),
+                        name: name.to_owned(),
+                        args,
+                        intent: None,
+                        truncated: false,
+                    });
+                    if matches!(state["status"].as_str(), Some("completed" | "error")) {
+                        let output = state["content"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|p| p["text"].as_str())
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        let output = if output.is_empty() {
+                            state["error"]["data"]["message"]
+                                .as_str()
+                                .unwrap_or_default()
+                                .to_owned()
+                        } else {
+                            output
+                        };
+                        blocks.push(Block::ToolResult {
+                            call_id: call_id.to_owned(),
+                            name: name.to_owned(),
+                            text: output,
+                            is_error: state["status"].as_str() == Some("error"),
+                            exit_code: None,
+                            answers: Vec::new(),
+                            timed_out: false,
+                            subagents: Vec::new(),
+                            truncated: false,
+                            images: Vec::new(),
+                        });
+                    }
+                }
+                _ => {}
+            }
+        }
+    } else if blocks.is_empty() {
+        if let Some(parts) = row.get("parts").and_then(Value::as_array) {
+            for part in parts {
+                if let Some(t) = part.get("text").and_then(Value::as_str).filter(|t| !t.is_empty()) {
+                    blocks.push(Block::Text {
+                        text: t.to_owned(),
+                        truncated: false,
+                    });
+                }
+            }
+        } else if let Some(t) = row.get("text").and_then(Value::as_str).filter(|t| !t.is_empty()) {
             blocks.push(Block::Text {
                 text: t.to_owned(),
                 truncated: false,
             });
         }
-    };
-    if let Some(parts) = row.get("parts").and_then(Value::as_array) {
-        for part in parts {
-            text(part.get("text").and_then(Value::as_str));
-        }
-    } else {
-        text(row.get("text").and_then(Value::as_str));
     }
     if blocks.is_empty() {
         return None;
     }
     let pos = idx as u64;
+    let model = row.pointer("/model/id").and_then(Value::as_str).map(str::to_owned);
+    let provider = row.pointer("/model/providerID").and_then(Value::as_str).map(str::to_owned);
+    let stop_reason = row.get("finish").and_then(Value::as_str).map(str::to_owned);
     Some(Entry {
         id: Some(id),
         parent_id: None,
         offset: pos,
         end: pos + 1,
-        kind: Kind::Message,
-        role: Some(role.to_owned()),
+        kind,
+        role,
         blocks,
         timestamp: None,
         usage: None,
-        stop_reason: None,
+        stop_reason,
         steer: None,
         subagent_ends: Vec::new(),
-        model: None,
-        provider: None,
+        model,
+        provider,
     })
 }
 
@@ -1265,8 +1393,40 @@ mod tests {
 
     fn rows(n: usize) -> Vec<Value> {
         (0..n)
-            .map(|i| json!({"info": {"id": format!("m{i}"), "role": "user"}, "parts": [{"text": format!("t{i}")}]}))
+            .map(|i| json!({"id": format!("m{i}"), "type": "user", "text": format!("t{i}"), "time": {"created": 1000 + i}}))
             .collect()
+    }
+
+    #[test]
+    fn parses_live_opencode_v2_messages_in_chronological_order() {
+        // Exact shape returned by OpenCode v2.4.6 GET /api/session/<sid>/message?limit=20 (newest-first).
+        let mut raw = vec![
+            json!({"id": "msg_idle", "type": "idle", "outcome": "succeeded", "time": {"created": 300}}),
+            json!({
+                "id": "msg_asst",
+                "type": "assistant",
+                "model": {"id": "glm-5.3", "providerID": "astra-proxy"},
+                "finish": "stop",
+                "time": {"created": 200},
+                "content": [
+                    {"type": "reasoning", "text": "Simple test"},
+                    {"type": "text", "text": "ASTRA_OK"}
+                ]
+            }),
+            json!({"id": "msg_user", "type": "user", "text": "Reply with ASTRA_OK", "time": {"created": 100}}),
+        ];
+        if row_created_ms(&raw[0]) > row_created_ms(&raw[raw.len() - 1]) {
+            raw.reverse();
+        }
+        let p = page(&raw, transcript::Read::Tail, None);
+        let entries = p["entries"].as_array().unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0]["role"], "user");
+        assert_eq!(entries[0]["blocks"][0]["text"], "Reply with ASTRA_OK");
+        assert_eq!(entries[1]["role"], "assistant");
+        assert_eq!(entries[1]["model"], "glm-5.3");
+        assert_eq!(entries[1]["blocks"][0]["type"], "thinking");
+        assert_eq!(entries[1]["blocks"][1]["text"], "ASTRA_OK");
     }
 
     #[test]
