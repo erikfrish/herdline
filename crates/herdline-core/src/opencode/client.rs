@@ -44,7 +44,9 @@ impl Endpoint {
 /// Shell snippet that locates `opencode` (matching `server_start::Server::OpenCode`).
 pub(crate) const FIND: &str = r#"oc=$(command -v opencode 2>/dev/null || true)
 [ -x "$oc" ] || oc="$HOME/.opencode/bin/opencode"
-[ -x "$oc" ] || oc="$HOME/.local/bin/opencode""#;
+[ -x "$oc" ] || oc="$HOME/.local/bin/opencode"
+[ -x "$oc" ] || oc="/opt/homebrew/bin/opencode"
+[ -x "$oc" ] || oc="/usr/local/bin/opencode""#;
 
 /// Discover a live OpenCode v2 server on the host over `exec`.
 pub(crate) fn discover(exec: &Exec) -> Result<Endpoint> {

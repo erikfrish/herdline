@@ -79,7 +79,7 @@ const NOT_RUNNING: &str = "no Tern is running";
 /// Finds the CLI as the user's shells do: `$TERN_EXE`, `tern` on PATH, then
 /// `~/.local/bin`; and gives an SSH shell the runtime directory the daemon's
 /// default socket lives in.
-pub(crate) const FIND: &str = r#"t=${TERN_EXE:-}; [ -n "$t" ] && [ -x "$t" ] || t=$(command -v tern) || t=$HOME/.local/bin/tern; [ -x "$t" ] || { echo "tern is not installed here"; exit 127; }; [ -n "${XDG_RUNTIME_DIR:-}" ] || { [ -d "/run/user/$(id -u)" ] && export XDG_RUNTIME_DIR="/run/user/$(id -u)"; }"#;
+pub(crate) const FIND: &str = r#"t=${TERN_EXE:-}; [ -n "$t" ] && [ -x "$t" ] || t=$(command -v tern 2>/dev/null || true); [ -x "$t" ] || t=$HOME/.local/bin/tern; [ -x "$t" ] || t=/opt/homebrew/bin/tern; [ -x "$t" ] || t=/usr/local/bin/tern; [ -x "$t" ] || { echo "tern is not installed here"; exit 127; }; [ -n "${XDG_RUNTIME_DIR:-}" ] || { [ -d "/run/user/$(id -u)" ] && export XDG_RUNTIME_DIR="/run/user/$(id -u)"; }"#;
 
 /// Sets `$s` to the daemon's socket as the CLI finds it: `$TERN_DAEMON_SOCKET`,
 /// else `tern/daemon.sock` in the runtime directory [`FIND`] gave the shell;

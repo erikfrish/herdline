@@ -73,7 +73,7 @@ pub fn command(session: &str) -> String {
         format!("HC_SESSION={} ", shell_quote(session))
     };
     let script = format!(
-        "p=$(command -v herdr-core) || p=$HOME/.local/bin/herdr-core; [ -x \"$p\" ] || {{ echo {NOT_INSTALLED:?}; exit 127; }}; {env}exec \"$p\" connect"
+        "p=$(command -v herdr-core 2>/dev/null || true); [ -x \"$p\" ] || p=$HOME/.local/bin/herdr-core; [ -x \"$p\" ] || p=/opt/homebrew/bin/herdr-core; [ -x \"$p\" ] || p=/usr/local/bin/herdr-core; [ -x \"$p\" ] || {{ echo {NOT_INSTALLED:?}; exit 127; }}; {env}exec \"$p\" connect"
     );
     sh(&script)
 }

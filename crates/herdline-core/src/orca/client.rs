@@ -84,13 +84,18 @@ pub(crate) fn discover(exec: &Exec) -> Result<Endpoint> {
 /// then waits for a live runtime file; the script body for `/bin/sh -c`.
 pub(crate) const START: &str = r#"o=$(command -v orca-ide 2>/dev/null || true)
 [ -x "$o" ] || o=/opt/stably-orca/resources/bin/orca-ide
+[ -x "$o" ] || o=/opt/homebrew/bin/orca-ide
+[ -x "$o" ] || o=/usr/local/bin/orca-ide
+[ -x "$o" ] || o=/Applications/Orca.app/Contents/Resources/bin/orca-ide
 [ -x "$o" ] || { echo "orca-ide is not installed here" >&2; exit 127; }
 f="$HOME/.config/orca/orca-runtime.json"
 if command -v systemd-run >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
     systemd-run --user --quiet --collect --unit "herdline-orca-$(date +%s)" "$o" serve --no-pairing </dev/null >/dev/null 2>&1 \
-        || nohup setsid "$o" serve --no-pairing </dev/null >/dev/null 2>&1 &
-else
+        || { if command -v setsid >/dev/null 2>&1; then nohup setsid "$o" serve --no-pairing </dev/null >/dev/null 2>&1 & else nohup "$o" serve --no-pairing </dev/null >/dev/null 2>&1 & fi; }
+elif command -v setsid >/dev/null 2>&1; then
     nohup setsid "$o" serve --no-pairing </dev/null >/dev/null 2>&1 &
+else
+    nohup "$o" serve --no-pairing </dev/null >/dev/null 2>&1 &
 fi
 i=0
 while [ $i -lt 150 ]; do

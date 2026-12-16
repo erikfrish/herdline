@@ -46,7 +46,10 @@ impl Server {
 /// detached from the SSH session, then waited for on its socket.
 pub fn script(server: Server) -> String {
     match server {
-        Server::HerdrCore => r#"p=$(command -v herdr-core) || p=$HOME/.local/bin/herdr-core
+        Server::HerdrCore => r#"p=$(command -v herdr-core 2>/dev/null || true)
+[ -x "$p" ] || p=$HOME/.local/bin/herdr-core
+[ -x "$p" ] || p=/opt/homebrew/bin/herdr-core
+[ -x "$p" ] || p=/usr/local/bin/herdr-core
 [ -x "$p" ] || { echo "herdr-core is not installed here"; exit 127; }
 exec "$p" server start </dev/null"#
             .to_owned(),
@@ -60,9 +63,11 @@ mkdir -p "$(dirname "$s")"
 # without one, detached from the SSH command.
 if command -v systemd-run >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
     systemd-run --user --quiet --collect --unit "herdline-tern-$(date +%s)" "$t" daemon --socket "$s" </dev/null >/dev/null 2>&1 \
-        || nohup setsid "$t" daemon --socket "$s" </dev/null >/dev/null 2>&1 &
-else
+        || {{ if command -v setsid >/dev/null 2>&1; then nohup setsid "$t" daemon --socket "$s" </dev/null >/dev/null 2>&1 & else nohup "$t" daemon --socket "$s" </dev/null >/dev/null 2>&1 & fi; }}
+elif command -v setsid >/dev/null 2>&1; then
     nohup setsid "$t" daemon --socket "$s" </dev/null >/dev/null 2>&1 &
+else
+    nohup "$t" daemon --socket "$s" </dev/null >/dev/null 2>&1 &
 fi
 i=0
 while [ $i -lt 100 ]; do
@@ -80,9 +85,11 @@ exit 1"#,
 [ -x "$oc" ] || {{ echo "opencode is not installed here"; exit 127; }}
 if command -v systemd-run >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
     systemd-run --user --quiet --collect --unit "herdline-opencode-$(date +%s)" "$oc" serve --service </dev/null >/dev/null 2>&1 \
-        || nohup setsid "$oc" serve --service </dev/null >/dev/null 2>&1 &
-else
+        || {{ if command -v setsid >/dev/null 2>&1; then nohup setsid "$oc" serve --service </dev/null >/dev/null 2>&1 & else nohup "$oc" serve --service </dev/null >/dev/null 2>&1 & fi; }}
+elif command -v setsid >/dev/null 2>&1; then
     nohup setsid "$oc" serve --service </dev/null >/dev/null 2>&1 &
+else
+    nohup "$oc" serve --service </dev/null >/dev/null 2>&1 &
 fi
 i=0
 while [ $i -lt 100 ]; do

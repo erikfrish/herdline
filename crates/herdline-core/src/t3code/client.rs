@@ -54,6 +54,8 @@ macro_rules! find_t3 {
         r#"t3=$(command -v t3 2>/dev/null || true)
 [ -x "$t3" ] || t3="$HOME/.local/bin/t3"
 [ -x "$t3" ] || t3="$HOME/.t3/bin/t3"
+[ -x "$t3" ] || t3="/opt/homebrew/bin/t3"
+[ -x "$t3" ] || t3="/usr/local/bin/t3"
 "#
     };
 }
@@ -87,9 +89,11 @@ pub(crate) const START: &str = concat!(
     r#"[ -x "$t3" ] || { echo "t3 is not installed here" >&2; exit 127; }
 if command -v systemd-run >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
     systemd-run --user --quiet --collect --unit "herdline-t3code-$(date +%s)" "$t3" serve --no-browser </dev/null >/dev/null 2>&1 \
-        || nohup setsid "$t3" serve --no-browser </dev/null >/dev/null 2>&1 &
-else
+        || { if command -v setsid >/dev/null 2>&1; then nohup setsid "$t3" serve --no-browser </dev/null >/dev/null 2>&1 & else nohup "$t3" serve --no-browser </dev/null >/dev/null 2>&1 & fi; }
+elif command -v setsid >/dev/null 2>&1; then
     nohup setsid "$t3" serve --no-browser </dev/null >/dev/null 2>&1 &
+else
+    nohup "$t3" serve --no-browser </dev/null >/dev/null 2>&1 &
 fi
 i=0
 while [ $i -lt 150 ]; do
