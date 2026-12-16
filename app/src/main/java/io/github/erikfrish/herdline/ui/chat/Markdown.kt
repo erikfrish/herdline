@@ -513,7 +513,7 @@ fun Markdown(text: String, colors: ChatColors, modifier: Modifier = Modifier, co
                     is MdBlock.Code ->
                         if (block.language.equals("svg", ignoreCase = true) && block.code.contains("<svg", ignoreCase = true)) SvgCodeBlock(block.code, colors, gap)
                         else CodeBlock(block.code, colors, block.language, gap)
-                    is MdBlock.Table -> Table(block, colors, code, link, gap)
+                    is MdBlock.Table -> androidx.compose.foundation.text.selection.DisableSelection { Table(block, colors, code, link, gap) }
                     MdBlock.Rule -> Box(prose.padding(vertical = 12.dp).fillMaxWidth().height(1.dp).background(colors.border))
                 }
             }
@@ -545,6 +545,9 @@ fun CodeBlock(code: String, colors: ChatColors, language: String = "", modifier:
     val top = remember { BringIntoViewRequester() }
     val syntax = rememberCodeStyle(colors)
     val styled = remember(shown, language, syntax) { highlight(shown, language, syntax.roles) }
+    // Opened full screen over the chat: closing it returns to the block, the list untouched.
+    var wide by rememberSaveable(code) { mutableStateOf(false) }
+    if (wide) CodeViewer(code, language, colors) { wide = false }
     Box(modifier.fillMaxWidth()) {
         Column(
             Modifier
@@ -558,6 +561,10 @@ fun CodeBlock(code: String, colors: ChatColors, language: String = "", modifier:
             // The Copy target is the bar itself (48 dp), so it never covers the first line of code.
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(language, style = ChatType.codeBar.copy(color = colors.muted), maxLines = 1, modifier = Modifier.weight(1f))
+                if (total > CODE_COLLAPSE_OVER) Box(
+                    Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clickable(role = Role.Button) { wide = true }.padding(horizontal = 10.dp).testTag("chat:code:open"),
+                    contentAlignment = Alignment.Center,
+                ) { Text(stringResource(R.string.chat_viewer_open), style = ChatType.action.copy(color = colors.accentText)) }
                 Box(
                     Modifier
                         .heightIn(min = 48.dp)
@@ -680,6 +687,10 @@ private fun Table(table: MdBlock.Table, colors: ChatColors, code: SpanStyle, lin
     val compact = remember(table) { BooleanArray(columns) { c -> table.rows.all { IDENTIFIER.matches(it[c]) } } }
     val scroll = rememberScrollState()
     var pinned by remember { mutableStateOf(false) }
+    // The cell whose long-press menu is open (row * columns + column), and whether the wide viewer is up.
+    var menuCell by remember { mutableStateOf(-1) }
+    var wide by remember { mutableStateOf(false) }
+    if (wide) TableViewer(table, colors) { wide = false }
     val fade = colors.border
     BoxWithConstraints(
         modifier.clip(shape).border(1.dp, colors.border, shape).testTag("chat:table")
@@ -698,9 +709,11 @@ private fun Table(table: MdBlock.Table, colors: ChatColors, code: SpanStyle, lin
                     val pin = pinned && column == 0
                     val rule = colors.border
                     val bg = colors.bg
+                    val cellIndex = row * columns + column
                     Box(
                         Modifier
                             .heightIn(min = 30.dp)
+                            .onCellLongPress { menuCell = cellIndex }
                             .then(if (pin) Modifier.background(bg) else Modifier)
                             .drawBehind {
                                 if (row < count - 1) drawLine(rule, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
@@ -719,6 +732,7 @@ private fun Table(table: MdBlock.Table, colors: ChatColors, code: SpanStyle, lin
                             fontFamily = if (row > 0 && column == 0 && idColumn) FontFamily.Monospace else null,
                         )
                         InlineText(cells[row][column], style, colors)
+                        if (menuCell == cellIndex) TableCellMenu(table, row, column, true, { menuCell = -1 }, { wide = true })
                     }
                 }
             },

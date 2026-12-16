@@ -336,7 +336,7 @@ internal class ChatKept {
     var prefill by mutableStateOf<String?>(null)
     val read = ChatReadState()
     val expanded = mutableStateMapOf<String, Boolean>()
-    var seen by mutableStateOf<String?>(null)
+    var seen by mutableStateOf<ReadBoundary?>(null)
     // Made on the first image row: a pane that shows none never builds its caches.
     val media by lazy { ChatMedia() }
     private val rechecking = Mutex()
@@ -1160,13 +1160,13 @@ private fun ChatContent(
     // Rows above the first line: Load older, then the new-session divider (R1).
     val header = (if (shown?.hasOlder == true) 1 else 0) + (if (shown?.newSession == true) 1 else 0)
 
+    fun readingPosition() = list.layoutInfo.readingPosition(lines, header)
+
     fun loadOlder() {
         val known = history ?: return
         if (!linkLive || loadingOlder || !known.hasOlder) return
         loadingOlder = true
-        anchor = list.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { info ->
-            lines.firstOrNull { it.key == info.key }?.let { it.anchorKey to info.offset }
-        }
+        anchor = readingPosition()
         scope.launch {
             connection.transcript(transcriptRequest(pane, known.identity, TranscriptRead.Before(known.start)))
                 .onSuccess { page -> history = history?.merge(page, appended = false) ?: ChatHistory.of(page) }
@@ -1185,6 +1185,11 @@ private fun ChatContent(
     var follow by rememberSaveable { mutableStateOf(true) }
     // The newest item the reader has seen at the bottom; anything after it is "new" for the Latest pill.
     var seen by kept::seen
+    var origin by remember(kept) { mutableStateOf<Pair<String, Int>?>(null) }
+    fun beginJump() {
+        if (origin == null) origin = readingPosition()
+        follow = false
+    }
     val band = with(LocalDensity.current) { FollowBand.roundToPx() }
     // A run held open because it was seen live folds when the next user turn arrives, only while
     // the reader follows the end (releasedRuns): nothing above a reader who scrolled up changes.
@@ -1216,6 +1221,7 @@ private fun ChatContent(
     var outboxSeen by remember { mutableStateOf(outbox.size) }
     LaunchedEffect(outbox.size) {
         if (outbox.size > outboxSeen) {
+            origin = null
             follow = true
             // The bubble is laid out on the next frame; then the end includes it.
             androidx.compose.runtime.withFrameNanos { }
@@ -1276,7 +1282,14 @@ private fun ChatContent(
             }
         }
     }
-    LaunchedEffect(items, follow) { if (follow) seen = items.lastOrNull()?.key }
+    val writing = working || trailing || (items.lastOrNull() as? ChatItem.Assistant)?.streaming == true
+    val pendingReply = writing || status == AgentStatus.Blocked || holdFailure
+    LaunchedEffect(items.lastOrNull()?.key, follow, pendingReply) {
+        if (follow) {
+            origin = null
+            seen = items.lastOrNull()?.let { ReadBoundary(it.key, pendingReply) }
+        }
+    }
     LaunchedEffect(lines, status, tspCards.size, kept.liveLines.size, kept.liveLines.lastOrNull()?.text) {
         val kept = anchor
         if (kept != null) {
@@ -1291,9 +1304,8 @@ private fun ChatContent(
             pinToEnd()
         }
     }
-    val fresh = when {
-        follow -> 0
-        else -> items.indexOfFirst { it.key == seen }.let { if (it < 0) items.size else items.size - 1 - it }
+    val fresh = remember(items, seen, follow, pendingReply) {
+        if (follow) 0 else unreadReplies(items, seen, pendingReply)
     }
     val pill = shown != null && !follow && fresh > 0
     // Scrolled up with nothing new: a bare arrow back to the newest message, as Tern offers.
@@ -1339,13 +1351,12 @@ private fun ChatContent(
             var at by remember { mutableIntStateOf(Int.MAX_VALUE) }
             val matches = remember(lines, query) { findChatMatches(lines, query) }
             val pos = at.coerceIn(0, (matches.size - 1).coerceAtLeast(0))
-            // Rows before the lines: Load older and the new-session divider, so a line's item index is exact.
-            val header = (if (shown?.hasOlder == true) 1 else 0) + (if (shown?.newSession == true) 1 else 0)
+
             // Keyed to the query and the chosen match, not the matches, so a reply streaming in never pulls the list.
             LaunchedEffect(query, pos) {
                 matches.getOrNull(pos)?.let {
                     // A jump the reader asked for: new events must not pull the view back to the end.
-                    follow = false
+                    beginJump()
                     revealMatch(lines[it], query, expanded)
                     if (motion) list.animateScrollToItem(header + it) else list.scrollToItem(header + it)
                 }
@@ -1448,7 +1459,9 @@ private fun ChatContent(
                                 when (line) {
                                     is ChatLine.Single -> {
                                         if (line.labelled) AgentLabel(colors, tabTitle.takeIf { line.key == titled }, identity?.agent ?: view?.agentIn(pane)?.agent.orEmpty())
-                                        ChatRow(line.item, colors, expanded, dense, onPrefill = prefill.takeIf { line.item.key == newestUser && status != AgentStatus.Working && status != AgentStatus.Blocked })
+                                        ReplyQuoteScope(prefill.takeIf { sessionReady && line.item is ChatItem.Assistant }) {
+                                            ChatRow(line.item, colors, expanded, dense, onPrefill = prefill.takeIf { line.item.key == newestUser && status != AgentStatus.Working && status != AgentStatus.Blocked })
+                                        }
                                     }
                                     is ChatLine.ToolGroup -> {
                                         if (line.labelled) AgentLabel(colors, tabTitle.takeIf { line.key == titled }, identity?.agent ?: view?.agentIn(pane)?.agent.orEmpty())
@@ -1590,7 +1603,10 @@ private fun ChatContent(
             }
             }
             if (phase == ChatPhase.List && !dense && lines.size >= 8) {
-                ChatMinimap(lines, list, colors, Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(10.dp).padding(vertical = 10.dp))
+                ReadingMap(lines, list, colors, Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(36.dp), header) { index ->
+                    beginJump()
+                    scope.launch { list.scrollToItem(header + index) }
+                }
             }
             if (phase == ChatPhase.List && !dense) {
                 Box(
@@ -1619,6 +1635,19 @@ private fun ChatContent(
                         .padding(horizontal = 10.dp, vertical = 2.dp).testTag("chat:cached"),
                 )
             }
+            val back = origin
+            val returnIndex = remember(lines, back) { back?.let { lines.indexOfItem(it.first) } ?: -1 }
+            val canReturn = !follow && back != null && returnIndex >= 0
+            if (canReturn && back != null) {
+                androidx.compose.material3.FilledTonalButton(
+                    onClick = {
+                        origin = null
+                        if (searching) onSearchClose()
+                        scope.launch { list.scrollToItem(header + returnIndex, -back.second) }
+                    },
+                    modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 12.dp).testTag("chat:return"),
+                ) { Text(stringResource(R.string.chat_return_reading)) }
+            }
             // The arrow or the pill as last shown, so it leaves where and as it stood.
             val floating = pill || away
             var lastAway by remember { mutableStateOf(away) }
@@ -1631,7 +1660,7 @@ private fun ChatContent(
             // It moves to the end gutter instead, where it covers at most a long line's trailing end.
             val place = when {
                 lastAway -> Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 12.dp)
-                dense -> Modifier.align(Alignment.BottomEnd).padding(end = DensePillEnd, bottom = DensePillGap)
+                dense || canReturn -> Modifier.align(Alignment.BottomEnd).padding(end = DensePillEnd, bottom = DensePillGap)
                 else -> Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
             }
             val jump = {
@@ -1661,7 +1690,8 @@ private fun ChatContent(
                     },
                     label = "latestMorph",
                 ) { counted ->
-                    if (counted) LatestPill(lastFresh, colors, Modifier, compact = dense, onClick = jump) else JumpToLatest(colors, Modifier, onClick = jump)
+                    if (counted) LatestPill(lastFresh, colors, Modifier, compact = dense || canReturn, onClick = jump) else JumpToLatest(colors, Modifier, writing, onClick = jump)
+
                 }
             }
         }
@@ -1672,48 +1702,6 @@ private const val CONTROL_REFRESH_MS = 20_000L
 
 /** Where a new list starts: past any end, which the list clamps to its last item. */
 private const val OPEN_AT_END = Int.MAX_VALUE / 2
-
-/** Thin right-edge minimap showing user turns and the current viewport position. */
-@Composable
-private fun ChatMinimap(
-    lines: List<ChatLine>,
-    list: androidx.compose.foundation.lazy.LazyListState,
-    colors: ChatColors,
-    modifier: Modifier = Modifier,
-) {
-    val total = lines.size.coerceAtLeast(1)
-    val first = list.firstVisibleItemIndex.coerceIn(0, total - 1)
-    val visible = list.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1)
-    val userTick = colors.dim.copy(alpha = 0.55f)
-    val toolTick = colors.rule.copy(alpha = 0.65f)
-    val viewMark = colors.accent
-    androidx.compose.foundation.Canvas(modifier) {
-        val h = size.height
-        if (h <= 0f) return@Canvas
-        val w = size.width
-        lines.forEachIndexed { idx, line ->
-            val y = (idx.toFloat() / total) * h
-            val isUser = (line as? ChatLine.Single)?.item is ChatItem.User
-            val tickW = if (isUser) 6.dp.toPx() else 3.dp.toPx()
-            val stroke = if (isUser) 1.5.dp.toPx() else 1.dp.toPx()
-            drawLine(
-                color = if (isUser) userTick else toolTick,
-                start = androidx.compose.ui.geometry.Offset(w - tickW, y),
-                end = androidx.compose.ui.geometry.Offset(w - 1.dp.toPx(), y),
-                strokeWidth = stroke,
-            )
-        }
-        val top = (first.toFloat() / total) * h
-        val span = ((visible.toFloat() / total) * h).coerceAtLeast(12.dp.toPx())
-        drawLine(
-            color = viewMark,
-            start = androidx.compose.ui.geometry.Offset(w - 2.dp.toPx(), top),
-            end = androidx.compose.ui.geometry.Offset(w - 2.dp.toPx(), (top + span).coerceAtMost(h)),
-            strokeWidth = 2.dp.toPx(),
-            cap = androidx.compose.ui.graphics.StrokeCap.Round,
-        )
-    }
-}
 
 /**
  * Where a jump to [last] first snaps to, from [first] with [visible] items on screen: two items short of the

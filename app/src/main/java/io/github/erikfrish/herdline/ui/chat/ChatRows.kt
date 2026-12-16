@@ -429,8 +429,8 @@ internal fun EmptyChat(colors: ChatColors, modifier: Modifier) {
 
 /** Back to the newest message from a history read with nothing new below: an arrow in a 48 dp circle. */
 @Composable
-internal fun JumpToLatest(colors: ChatColors, modifier: Modifier, onClick: () -> Unit) {
-    val spoken = stringResource(R.string.chat_jump_latest)
+internal fun JumpToLatest(colors: ChatColors, modifier: Modifier, writing: Boolean, onClick: () -> Unit) {
+    val spoken = if (writing) stringResource(R.string.chat_jump_writing) else stringResource(R.string.chat_jump_latest)
     val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Box(
         modifier
@@ -445,6 +445,7 @@ internal fun JumpToLatest(colors: ChatColors, modifier: Modifier, onClick: () ->
         contentAlignment = Alignment.Center,
     ) {
         Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(24.dp), tint = colors.accentText)
+        if (writing) Box(Modifier.align(Alignment.TopEnd).padding(9.dp).size(7.dp).background(colors.accent, CircleShape))
     }
 }
 

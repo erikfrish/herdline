@@ -15,6 +15,8 @@
     <string name="chat_strip_saved_short">%1$s 保存 · %2$s</string>
     <string name="chat_strip_cannot_read">无法读取</string>
     <string name="chat_strip_not_refreshed">未刷新</string>
+    <string name="chat_return_reading">返回原位</string>
+    <string name="chat_jump_writing">跳到最新消息，正在回复</string>
     <plurals name="chat_latest_new">
         <item quantity="other">最新 · %d 条新消息</item>
     </plurals>

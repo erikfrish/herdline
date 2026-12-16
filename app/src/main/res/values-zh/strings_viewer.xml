@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_viewer_open">全屏</string>
+    <string name="chat_viewer_close">关闭查看器</string>
+    <string name="chat_viewer_search">搜索</string>
+    <string name="chat_viewer_search_hint">在文本中查找</string>
+    <string name="chat_viewer_no_match">无匹配</string>
+    <string name="chat_viewer_count">%1$d / %2$d</string>
+    <string name="chat_viewer_prev">上一个匹配</string>
+    <string name="chat_viewer_next">下一个匹配</string>
+    <string name="chat_viewer_wrap">换行</string>
+    <string name="chat_viewer_code">代码</string>
+    <string name="chat_viewer_table">表格</string>
+</resources>

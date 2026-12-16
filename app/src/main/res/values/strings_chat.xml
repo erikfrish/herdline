@@ -14,6 +14,8 @@
     <string name="chat_strip_cannot_read">Cannot read</string>
     <string name="chat_strip_not_refreshed">Not refreshed</string>
     <string name="chat_open_terminal">Open Terminal</string>
+    <string name="chat_return_reading">Return</string>
+    <string name="chat_jump_writing">Jump to latest, reply in progress</string>
     <plurals name="chat_latest_new">
         <item quantity="one">Latest · %d new</item>
         <item quantity="other">Latest · %d new</item>

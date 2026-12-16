@@ -106,6 +106,14 @@ harness support.
   OMP exposes the live question/queue/withdrawal interface.
 - Newest messages load first; **Load older messages** brings back earlier
   ones, keeping your place.
+- While scrolling a longer chat, drag the right-hand map to preview a question.
+  Release to jump. **Return** goes back to where you started searching or
+  dragging the map. The down arrow goes to the latest message instead; its
+  count is completed replies, not individual tool calls.
+- Select part of a reply and choose **Quote** to append it to your draft without
+  sending. In the image viewer, pinch or double-tap to zoom and drag to pan.
+- Hold a table cell to copy a value, row or table, or open the table full screen.
+  Long code and diff blocks also have a full-screen view.
 - With the compatible endpoint, Chat renders open HTML forms and submits only
   the user's explicit answer to the exact dialog. Nested host dialogs are hidden
   while their parent is open; non-submittable dialogs have no Submit action.

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_table_copy_value">复制值</string>
+    <string name="chat_table_copy_row">复制行</string>
+    <string name="chat_table_copy_table">复制表格 (TSV)</string>
+    <string name="chat_table_copy_markdown">复制为 Markdown</string>
+    <string name="chat_table_open">宽屏打开</string>
+</resources>

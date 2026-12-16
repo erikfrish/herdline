@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_viewer_open">Open</string>
+    <string name="chat_viewer_close">Close viewer</string>
+    <string name="chat_viewer_search">Search</string>
+    <string name="chat_viewer_search_hint">Find in text</string>
+    <string name="chat_viewer_no_match">No matches</string>
+    <string name="chat_viewer_count">%1$d / %2$d</string>
+    <string name="chat_viewer_prev">Previous match</string>
+    <string name="chat_viewer_next">Next match</string>
+    <string name="chat_viewer_wrap">Wrap</string>
+    <string name="chat_viewer_code">Code</string>
+    <string name="chat_viewer_table">Table</string>
+</resources>

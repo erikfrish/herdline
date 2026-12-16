@@ -11,6 +11,12 @@ import androidx.compose.ui.unit.dp
  */
 internal val FollowBand = 24.dp
 
+/** Keep the actual transcript key, not a list index that changes when older rows arrive. */
+internal fun LazyListLayoutInfo.readingPosition(lines: List<ChatLine>, header: Int): Pair<String, Int>? =
+    visibleItemsInfo.firstNotNullOfOrNull { info ->
+        lines.getOrNull(info.index - header)?.takeIf { it.key == info.key }?.let { it.anchorKey to info.offset }
+    }
+
 /**
  * Whether the list shows its end: the last of [totalItems] is laid out
  * ([lastVisibleIndex]) and ends ([lastVisibleEnd]) at most [band] px past

@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -46,7 +47,19 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -85,8 +98,8 @@ internal const val THUMB_EDGE = 512
 internal const val THUMB_PIXELS = 512L * 512
 
 /** The longest edge and the most pixels of the bitmap the viewer decodes. */
-internal const val FULL_EDGE = 2048
-internal const val FULL_PIXELS = 2048L * 2048
+internal const val FULL_EDGE = 4096
+internal const val FULL_PIXELS = 12_000_000L
 
 /** A source image with more pixels is not decoded at all, sampled or not. */
 internal const val MAX_SOURCE_PIXELS = 100_000_000L
@@ -338,12 +351,7 @@ private fun ImageViewer(image: TranscriptImage, images: ChatImages, colors: Chat
         ) {
             when (val now = load) {
                 ImageLoad.Loading -> CrookSpinner(Modifier.size(24.dp), color = colors.accent)
-                is ImageLoad.Shown -> Image(
-                    now.bitmap.asImageBitmap(),
-                    stringResource(R.string.chat_image),
-                    Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Fit,
-                )
+                is ImageLoad.Shown -> ZoomableImage(now.bitmap)
                 is ImageLoad.Failed -> Text(
                     failureText(now.refusal),
                     style = ChatType.body.copy(color = Color.White),
@@ -359,6 +367,78 @@ private fun ImageViewer(image: TranscriptImage, images: ChatImages, colors: Chat
             }
         }
     }
+}
+
+private const val MAX_ZOOM = 6f
+private const val DOUBLE_TAP_ZOOM = 2.5f
+
+/** [bitmap] fitted to the window, pinch-zoomed about the fingers, panned within its edges, double tap toggling zoom. */
+@Composable
+internal fun ZoomableImage(bitmap: Bitmap) {
+    var zoom by remember(bitmap) { mutableFloatStateOf(1f) }
+    var offset by remember(bitmap) { mutableStateOf(Offset.Zero) }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    // How far the zoomed, fitted image may be dragged from centre on each axis.
+    fun clamp(o: Offset, z: Float): Offset {
+        if (size == IntSize.Zero) return Offset.Zero
+        val fit = minOf(size.width / bitmap.width.toFloat(), size.height / bitmap.height.toFloat())
+        val mx = maxOf(0f, (bitmap.width * fit * z - size.width) / 2)
+        val my = maxOf(0f, (bitmap.height * fit * z - size.height) / 2)
+        return Offset(o.x.coerceIn(-mx, mx), o.y.coerceIn(-my, my))
+    }
+    // The point under [focus] (from the centre) stays put while the zoom changes and the image moves by [pan].
+    fun transform(focus: Offset, pan: Offset, factor: Float) {
+        val z = (zoom * factor).coerceIn(1f, MAX_ZOOM)
+        val f = z / zoom
+        offset = clamp(focus + pan - (focus - offset) * f, z)
+        zoom = z
+    }
+    Image(
+        bitmap.asImageBitmap(),
+        stringResource(R.string.chat_image),
+        Modifier
+            .fillMaxSize()
+            .onSizeChanged {
+                size = it
+                offset = clamp(offset, zoom)
+            }
+            .pointerInput(bitmap) {
+                detectTapGestures(onDoubleTap = { tap ->
+                    if (zoom > 1f) {
+                        zoom = 1f
+                        offset = Offset.Zero
+                    } else {
+                        transform(tap - Offset(size.width / 2f, size.height / 2f), Offset.Zero, DOUBLE_TAP_ZOOM)
+                    }
+                })
+            }
+            .pointerInput(bitmap) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        val multi = event.changes.count { it.pressed } > 1
+                        // One finger at rest zoom is not ours: it keeps its taps and the dialog's back and close.
+                        if (multi || zoom > 1f) {
+                            val factor = event.calculateZoom()
+                            val pan = event.calculatePan()
+                            if (factor != 1f || pan != Offset.Zero) {
+                                val c = event.calculateCentroid(useCurrent = false)
+                                if (c.isSpecified) transform(c - Offset(size.width / 2f, size.height / 2f), pan, factor)
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            }
+            .graphicsLayer {
+                scaleX = zoom
+                scaleY = zoom
+                translationX = offset.x
+                translationY = offset.y
+            },
+        contentScale = ContentScale.Fit,
+    )
 }
 
 @Composable

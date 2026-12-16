@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_table_copy_value">Copy value</string>
+    <string name="chat_table_copy_row">Copy row</string>
+    <string name="chat_table_copy_table">Copy table (TSV)</string>
+    <string name="chat_table_copy_markdown">Copy as Markdown</string>
+    <string name="chat_table_open">Open wide</string>
+</resources>

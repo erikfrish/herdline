@@ -3,6 +3,19 @@ package io.github.erikfrish.herdline.ui.chat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import io.github.erikfrish.herdline.R
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -47,26 +60,46 @@ internal fun diffTextColor(base: Color, ground: Color): Color {
     return ensureContrast(base, listOf(row), 4.5f, if (ground.luminance() > 0.5f) Color.Black else Color.White)
 }
 
+/** The diff's monospace face, shared by the block and its full-screen viewer. */
+internal val DIFF_STYLE = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.5.sp, lineHeight = 18.sp)
+
+/** A diff line's text colour and its row wash ([Color.Transparent] for none): added green, removed red, hunk headers in the accent. */
+internal fun diffLineColors(line: String, colors: ChatColors): Pair<Color, Color> {
+    val add = line.startsWith("+") && !line.startsWith("+++")
+    val del = line.startsWith("-") && !line.startsWith("---")
+    val tint = if (add) colors.done else if (del) colors.err else null
+    val ink = when {
+        tint != null -> diffTextColor(tint, colors.codeBg)
+        line.startsWith("@@") -> colors.accentText
+        else -> colors.text
+    }
+    return ink to (tint?.copy(alpha = DIFF_TINT) ?: Color.Transparent)
+}
+
 /**
  * A unified diff: added lines green, removed red, both tinted across the block's whole width (or the
- * longest line's, which scrolls sideways), hunk headers in the accent.
+ * longest line's, which scrolls sideways), hunk headers in the accent. Past [CODE_COLLAPSE_OVER] lines
+ * a header offers it full screen ([DiffViewer]).
  */
 @Composable
 internal fun DiffBlock(text: String, colors: ChatColors, modifier: Modifier = Modifier) {
     val lines = text.trimEnd('\n').lines()
-    val style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.5.sp, lineHeight = 18.sp)
+    var open by rememberSaveable(text) { mutableStateOf(false) }
+    if (open) DiffViewer(text, colors) { open = false }
     BoxWithConstraints(modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(colors.codeBg)) {
-        Column(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 8.dp).width(IntrinsicSize.Max).widthIn(min = maxWidth)) {
-            for (l in lines) {
-                val add = l.startsWith("+") && !l.startsWith("+++")
-                val del = l.startsWith("-") && !l.startsWith("---")
-                val tint = if (add) colors.done else if (del) colors.err else null
-                val color = when {
-                    tint != null -> diffTextColor(tint, colors.codeBg)
-                    l.startsWith("@@") -> colors.accentText
-                    else -> colors.text
+        Column {
+            if (lines.size > CODE_COLLAPSE_OVER) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("diff", style = ChatType.codeBar.copy(color = colors.muted), maxLines = 1, modifier = Modifier.weight(1f))
+                Box(
+                    Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clickable(role = Role.Button) { open = true }.padding(horizontal = 10.dp).testTag("chat:diff:open"),
+                    contentAlignment = Alignment.Center,
+                ) { Text(stringResource(R.string.chat_viewer_open), style = ChatType.action.copy(color = colors.accentText)) }
+            }
+            Column(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 8.dp).width(IntrinsicSize.Max).widthIn(min = this@BoxWithConstraints.maxWidth)) {
+                for (l in lines) {
+                    val (color, wash) = diffLineColors(l, colors)
+                    Text(l.ifEmpty { " " }, Modifier.fillMaxWidth().background(wash).padding(horizontal = 12.dp), color = color, style = DIFF_STYLE, softWrap = false)
                 }
-                Text(l.ifEmpty { " " }, Modifier.fillMaxWidth().background(tint?.copy(alpha = DIFF_TINT) ?: Color.Transparent).padding(horizontal = 12.dp), color = color, style = style, softWrap = false)
             }
         }
     }
