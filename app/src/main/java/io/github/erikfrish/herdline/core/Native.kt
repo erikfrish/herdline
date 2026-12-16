@@ -242,6 +242,21 @@ object Native {
     /** Removes a staged attachment's directory on the host; blocks. */
     external fun attachmentDiscard(id: Long, attachmentJson: String)
 
+    /** Hex dictation on the host: its install state, version and models, as JSON; blocks. */
+    external fun hexStatus(id: Long): String
+
+    /** Switches the host's Hex to an installed [model]; blocks. */
+    external fun hexUseModel(id: Long, model: String): String
+
+    /** Downloads [model] on the host and selects it; blocks. */
+    external fun hexInstallModel(id: Long, model: String): String
+
+    /** Installs Hex on the host; blocks. */
+    external fun hexInstall(id: Long): String
+
+    /** Transcribes a 16 kHz mono 16-bit [wav] with the host's Hex; blocks. */
+    external fun hexTranscribe(id: Long, wav: ByteArray): String
+
     external fun setTheme(id: Long, themeJson: String)
 
     external fun selectionText(id: Long, startColumn: Int, startRow: Int, endColumn: Int, endRow: Int): String

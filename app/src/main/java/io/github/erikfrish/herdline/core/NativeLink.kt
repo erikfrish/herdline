@@ -50,6 +50,11 @@ internal interface NativeLink {
     fun claudeChatIntegration(session: Long, action: String): String
     fun geminiChatIntegration(session: Long, action: String): String
     fun undoHerdrConfig(session: Long, before: String, after: String): String
+    fun hexStatus(session: Long): String
+    fun hexUseModel(session: Long, model: String): String
+    fun hexInstallModel(session: Long, model: String): String
+    fun hexInstall(session: Long): String
+    fun hexTranscribe(session: Long, wav: ByteArray): String
 
     object Real : NativeLink {
         override fun connect(configJson: String) = Native.connect(configJson)
@@ -104,5 +109,10 @@ internal interface NativeLink {
         override fun claudeChatIntegration(session: Long, action: String) = Native.claudeChatIntegration(session, action)
         override fun geminiChatIntegration(session: Long, action: String) = Native.geminiChatIntegration(session, action)
         override fun undoHerdrConfig(session: Long, before: String, after: String) = Native.undoHerdrConfig(session, before, after)
+        override fun hexStatus(session: Long) = Native.hexStatus(session)
+        override fun hexUseModel(session: Long, model: String) = Native.hexUseModel(session, model)
+        override fun hexInstallModel(session: Long, model: String) = Native.hexInstallModel(session, model)
+        override fun hexInstall(session: Long) = Native.hexInstall(session)
+        override fun hexTranscribe(session: Long, wav: ByteArray) = Native.hexTranscribe(session, wav)
     }
 }

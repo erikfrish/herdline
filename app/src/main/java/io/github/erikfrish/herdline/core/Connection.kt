@@ -226,6 +226,21 @@ class Connection internal constructor(
     val events: SharedFlow<Event> = _events
     private val _deliveries = MutableSharedFlow<DeliveryUpdate>(extraBufferCapacity = 16)
     val deliveries: SharedFlow<DeliveryUpdate> = _deliveries
+    /** Hex dictation on this host: each call answers the core's JSON, or an unavailable error when not connected. */
+    private suspend fun hex(call: (Long) -> String): String = withContext(io) {
+        val session = live().takeIf { it != 0L } ?: return@withContext HEX_UNAVAILABLE
+        try {
+            call(session)
+        } catch (e: IOException) {
+            HEX_UNAVAILABLE
+        }
+    }
+    suspend fun hexStatus(): String = hex { link.hexStatus(it) }
+    suspend fun hexUseModel(model: String): String = hex { link.hexUseModel(it, model) }
+    suspend fun hexInstallModel(model: String): String = hex { link.hexInstallModel(it, model) }
+    suspend fun hexInstall(): String = hex { link.hexInstall(it) }
+    suspend fun hexTranscribe(wav: ByteArray): String = hex { link.hexTranscribe(it, wav) }
+
     /** Put back the config [notice] reported changed, then have Herdr reload it. */
     suspend fun undoHerdrConfig(notice: HerdrConfigNotice.Changed): HerdrConfigUndo = withContext(io) {
         val session = live().takeIf { it != 0L } ?: return@withContext HerdrConfigUndo.Failed
@@ -877,6 +892,9 @@ internal const val REQUEST_FAILED = "request_failed"
 
 /** An answer with neither a readable error nor a result: never taken for a success. */
 internal const val BAD_REPLY = "bad_reply"
+
+/** The answer when Hex dictation has no live session. */
+internal const val HEX_UNAVAILABLE = "{\"ok\":false,\"code\":\"unavailable\",\"message\":\"Not connected\"}"
 
 /** Replies kept for an `awaitRequest` that has not registered yet; same bound. */
 private const val EARLY_REPLIES = 32

@@ -230,6 +230,10 @@ internal fun ComposerBand(
     ghost: String? = null,
     /** Starts phone Live voice; null where Live is unavailable, so Send is exactly as before. */
     onStartLive: (() -> Unit)? = null,
+    /** Starts Hex dictation on the host; null where it can't run. Also what the armed Mic does when Live is unavailable. */
+    onDictate: (() -> Unit)? = null,
+    /** Opens the host's Hex setup and model picker. */
+    onHexModels: (() -> Unit)? = null,
     transformation: VisualTransformation = VisualTransformation.None,
     pasteImages: PasteImages? = null,
     blocks: List<PasteBlock> = emptyList(),
@@ -309,8 +313,9 @@ internal fun ComposerBand(
                 // Nothing to deliver and nothing to stop: no dead button, the slot keeps its width.
                 PrimaryAction.None -> Box(Modifier.size(48.dp))
                 else -> {
-                    val toggles = micToggles(onStartLive != null, hasText, action)
-                    if (micShown(micArmed, onStartLive != null, hasText, action)) {
+                    val micAvailable = onStartLive != null || onDictate != null
+                    val toggles = micToggles(micAvailable, hasText, action)
+                    if (micShown(micArmed, micAvailable, hasText, action)) {
                         Box(
                             Modifier
                                 .heightIn(min = 48.dp)
@@ -326,7 +331,7 @@ internal fun ComposerBand(
                                     onLongClick = { haptics.hold(); micArmed = false },
                                 ) {
                                     micArmed = false
-                                    onStartLive?.invoke()
+                                    (onStartLive ?: onDictate)?.invoke()
                                 }
                                 .testTag("composer:mic"),
                             contentAlignment = Alignment.Center,
@@ -431,6 +436,21 @@ internal fun ComposerBand(
                     },
                     onClick = { onMenu(false); onStartLive() },
                     modifier = Modifier.testTag("composer:menu_live"),
+                )
+                if (onDictate != null) DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(stringResource(R.string.hex_dictate))
+                            Text(stringResource(R.string.hex_dictate_help), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    },
+                    onClick = { onMenu(false); onDictate() },
+                    modifier = Modifier.testTag("composer:menu_hex"),
+                )
+                if (onHexModels != null) DropdownMenuItem(
+                    text = { Text(stringResource(R.string.hex_models_menu)) },
+                    onClick = { onMenu(false); onHexModels() },
+                    modifier = Modifier.testTag("composer:menu_hex_models"),
                 )
                 menuItems.forEach { action ->
                     when (action) {

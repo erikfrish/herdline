@@ -1229,6 +1229,26 @@ impl Session {
         self.conn()?.gemini_chat_integration(action)
     }
 
+    pub fn hex_status(&self) -> Result<String> {
+        self.conn()?.hex_status()
+    }
+
+    pub fn hex_use_model(&self, model: &str) -> Result<String> {
+        self.conn()?.hex_use_model(model)
+    }
+
+    pub fn hex_install_model(&self, model: &str) -> Result<String> {
+        self.conn()?.hex_install_model(model)
+    }
+
+    pub fn hex_install(&self) -> Result<String> {
+        self.conn()?.hex_install()
+    }
+
+    pub fn hex_transcribe(&self, wav: &[u8]) -> Result<String> {
+        self.conn()?.hex_transcribe(wav)
+    }
+
     pub fn composer_instance(&self, pane: &str) -> Result<String> {
         self.conn()?.composer_instance(pane)
     }

@@ -42,4 +42,9 @@ internal open class FakeNativeLink : NativeLink {
     override fun claudeChatIntegration(session: Long, action: String) = "{}"
     override fun geminiChatIntegration(session: Long, action: String) = "{}"
     override fun undoHerdrConfig(session: Long, before: String, after: String) = "{}"
+    override fun hexStatus(session: Long) = "{}"
+    override fun hexUseModel(session: Long, model: String) = "{}"
+    override fun hexInstallModel(session: Long, model: String) = "{}"
+    override fun hexInstall(session: Long) = "{}"
+    override fun hexTranscribe(session: Long, wav: ByteArray) = "{}"
 }

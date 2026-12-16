@@ -957,6 +957,82 @@ pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_claudeChatI
     .resolve::<ThrowIo>()
 }
 
+/// Hex's state and models on the host. One JSON line. Blocks on the host.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_hexStatus<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+) -> JString<'local> {
+    env.with_env(|env| -> Result<_> {
+        let reply = session(id)?.hex_status()?;
+        Ok(env.new_string(reply)?)
+    })
+    .resolve::<ThrowIo>()
+}
+
+/// Switches Hex to an installed model. One JSON line. Blocks on the host.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_hexUseModel<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+    model: JString<'local>,
+) -> JString<'local> {
+    env.with_env(|env| -> Result<_> {
+        let model = string(env, &model)?;
+        let reply = session(id)?.hex_use_model(&model)?;
+        Ok(env.new_string(reply)?)
+    })
+    .resolve::<ThrowIo>()
+}
+
+/// Downloads a Hex model and switches to it. One JSON line. Blocks on the host.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_hexInstallModel<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+    model: JString<'local>,
+) -> JString<'local> {
+    env.with_env(|env| -> Result<_> {
+        let model = string(env, &model)?;
+        let reply = session(id)?.hex_install_model(&model)?;
+        Ok(env.new_string(reply)?)
+    })
+    .resolve::<ThrowIo>()
+}
+
+/// Installs Hex on the host. One JSON line. Blocks on the host.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_hexInstall<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+) -> JString<'local> {
+    env.with_env(|env| -> Result<_> {
+        let reply = session(id)?.hex_install()?;
+        Ok(env.new_string(reply)?)
+    })
+    .resolve::<ThrowIo>()
+}
+
+/// Transcribes a WAV recording with Hex on the host. One JSON line. Blocks on the host.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_hexTranscribe<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+    wav: JByteArray<'local>,
+) -> JString<'local> {
+    env.with_env(|env| -> Result<_> {
+        let wav = env.convert_byte_array(&wav)?;
+        let reply = session(id)?.hex_transcribe(&wav)?;
+        Ok(env.new_string(reply)?)
+    })
+    .resolve::<ThrowIo>()
+}
+
 /// `status`, `install` or `uninstall` of Herdline's Gemini launcher and
 /// session hook on the host; one JSON line. Blocks on the host.
 #[unsafe(no_mangle)]

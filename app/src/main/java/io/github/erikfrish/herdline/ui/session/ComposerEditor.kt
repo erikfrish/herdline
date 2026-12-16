@@ -1,5 +1,8 @@
 package io.github.erikfrish.herdline.ui.session
 
+import io.github.erikfrish.herdline.core.hex.HexDictationController
+import io.github.erikfrish.herdline.core.hex.HexPhase
+import io.github.erikfrish.herdline.core.hex.insertDictatedText
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import android.os.SystemClock
@@ -878,6 +881,37 @@ internal fun Editor(
             askMic.launch(android.Manifest.permission.RECORD_AUDIO)
         }
     }
+    // Hex dictation: the phone records, the host's Hex transcribes, the text lands at the caret.
+    val insertSpoken by rememberUpdatedState<(String) -> Unit> { spoken -> controller.edit(insertDictatedText(controller.value, spoken)) }
+    val hex = remember(connection) { HexDictationController(connection) { insertSpoken(it) } }
+    DisposableEffect(hex) { onDispose { hex.close() } }
+    val hexUi by hex.ui.collectAsState()
+    var hexSheet by remember { mutableStateOf(false) }
+    val hexMicMissing = stringResource(R.string.hex_mic_unavailable)
+    val askHexMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            keyboard?.hide()
+            hex.startRecording(hexMicMissing)
+        } else android.widget.Toast.makeText(context, R.string.hex_permission_denied, android.widget.Toast.LENGTH_SHORT).show()
+    }
+    fun startHex() {
+        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            keyboard?.hide()
+            hex.startRecording(hexMicMissing)
+        } else {
+            askHexMic.launch(android.Manifest.permission.RECORD_AUDIO)
+        }
+    }
+    LaunchedEffect(hexUi.needsSetup) {
+        if (hexUi.needsSetup) {
+            hexSheet = true
+            hex.setupHandled()
+        }
+    }
+    if (hexSheet) {
+        LaunchedEffect(Unit) { hex.refreshStatus() }
+        HexDictationSheet(ui = hexUi, accent = accent, onInstall = hex::installHex, onSelect = hex::selectModel, onDismiss = { hexSheet = false })
+    }
     val sendTap: () -> Unit = if (face == SlotFace.Steer) controller::steerTap else controller::send
     val slotTap: () -> Unit = {
         val command = if (liveSupported) parseLiveCommand(value.text) else null
@@ -1051,8 +1085,19 @@ internal fun Editor(
             onRetry = { startLive(liveVoice) },
             modifier = Modifier.padding(top = 12.dp),
         )
+    } else if (hexUi.phase != HexPhase.Idle) {
+        HexDictationBar(
+            ui = hexUi,
+            levelsFlow = { hex.levels },
+            accent = accent,
+            onSettings = { hexSheet = true },
+            onCancel = hex::cancel,
+            onDone = hex::stopAndTranscribe,
+        )
     } else ComposerBand(
         onStartLive = if (liveSupported) ({ startLive(null) }) else null,
+        onDictate = if (sessionReady) ::startHex else null,
+        onHexModels = if (sessionReady) ({ hexSheet = true }) else null,
         transformation = pasteVisuals(inlineFiles, numbers, controller.blocks, accent),
         pasteImages = pasteImages,
         blocks = controller.blocks,

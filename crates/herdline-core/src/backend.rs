@@ -20,7 +20,7 @@ use crate::{
     chat::{self, ChatHost},
     composer::{self, Refusal, Registry},
     herdr_core::{claude_hook, gemini_launcher, omp_discovery},
-    hold,
+    hex, hold,
     input::{self, Modifiers, Touch},
     render::RenderFrame,
     session::UiEvent,
@@ -276,6 +276,27 @@ pub(crate) trait Backend: ChatHost + std::fmt::Debug + Send + Sync {
     /// See [`gemini_launcher`]. Blocks on the host.
     fn gemini_chat_integration(&self, action: &str) -> Result<String> {
         gemini_launcher::run(&self.watch_exec()?, gemini_launcher::Action::parse(action)?)
+    }
+
+    /// See [`hex`]. Blocks on the host.
+    fn hex_status(&self) -> Result<String> {
+        hex::status(&self.watch_exec()?)
+    }
+
+    fn hex_use_model(&self, model: &str) -> Result<String> {
+        hex::use_model(&self.watch_exec()?, model)
+    }
+
+    fn hex_install_model(&self, model: &str) -> Result<String> {
+        hex::install_model(&self.watch_exec()?, model)
+    }
+
+    fn hex_install(&self) -> Result<String> {
+        hex::install(&self.watch_exec()?)
+    }
+
+    fn hex_transcribe(&self, wav: &[u8]) -> Result<String> {
+        hex::transcribe(&self.watch_exec()?, wav)
     }
 
     /// Start staging one attachment for the target `request` names, on this
