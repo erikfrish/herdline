@@ -1880,7 +1880,7 @@ fun SessionScreen(
                             // goes at entry, and dropping them until the frame came resized the grid, so the host redrew
                             // the pane blank at the new size first (QA 0.6.198 F3).
                             val keysEntered = ready && !chatMode
-                            if ((terminalReady || keysComing || keysEntered) && settings.showExtraKeys && paneInteractive != false && paneUnsupported == null) {
+                            if (!noTerminal && (terminalReady || keysComing || keysEntered) && settings.showExtraKeys && paneInteractive != false && paneUnsupported == null) {
                               Box {
                                 ExtraKeysRow(
                                     keys = remember(settings.extraKeys) { extraKeysFrom(settings.extraKeys) },
