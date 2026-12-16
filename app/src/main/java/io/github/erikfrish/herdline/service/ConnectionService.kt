@@ -306,6 +306,7 @@ class ConnectionService : Service() {
                     // without a switch. Live updates off leaves the plain Attached content.
                     summary = if (settings.liveActivity) agentSummary(snapshots) else null,
                 )
+                tileSummary.value = next.summary
                 notes.card = next.summary?.let { if (it.available) Promotion.Requested else Promotion.Stale }
                     ?: Promotion.NoCard
                 if (next != shown && next.count > 0) {
@@ -429,6 +430,7 @@ class ConnectionService : Service() {
         shown = null
         preview.value = null
         LockGate.onLockChange = null
+        tileSummary.value = null
         notes.card = Promotion.NoCard
         notes.promotionRequested = false
         // The lost notes belong to connections that are gone.
@@ -447,6 +449,7 @@ class ConnectionService : Service() {
         private const val ACTION_DISCONNECT_ALL = "io.github.erikfrish.herdline.DISCONNECT_ALL"
 
         internal val preview = MutableStateFlow<NotificationCardPreview?>(null)
+        internal val tileSummary = MutableStateFlow<AgentSummary?>(null)
 
         fun update(context: Context) {
             val app = context.applicationContext as HerdlineApp

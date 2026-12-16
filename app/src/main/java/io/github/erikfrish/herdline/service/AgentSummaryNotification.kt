@@ -15,7 +15,8 @@ internal class AgentSummaryNotification(context: Context, summary: AgentSummary)
         summary.unknown > 0 -> LiveGlyph.Partial
         else -> LiveGlyph.Done
     }
-    private val title: String
+    val title: String
+    val icon get() = glyph.icon
     private val detail: String
     private val chip: String
 

@@ -186,6 +186,9 @@ example no split left/up, no pane resize and no desktop mod panels.
   only when you tap *Install Herdr*, Herdr's own installer
   (`https://herdr.dev/install.sh`) fetched and run on the host.
 - The live-update notification shows agent counts only: no names or messages.
+- If your Android skin doesn't show a live capsule, add **Herdline** in Quick
+  Settings → Edit. With Live agent status enabled, the tile shows the current
+  priority count while the shade is open. Tap it to open the agent list.
 
 Report vulnerabilities privately: see [SECURITY.md](SECURITY.md).
 
