@@ -1190,7 +1190,7 @@ fun SessionScreen(
                                 .background(headerColor),
                         )
                             Column(Modifier.statusBarsPadding()) {
-                                val up = @Composable { MenuButton(needsYou(), { openDrawer(false) }) }
+                                val up = @Composable { MenuButton(needsYou(), { openDrawer(false) }, state) }
                                 val workspaceName = workspace?.let { readableTitle(it.label) }
                                 val title = workspaceName ?: node.title
                                 val hosts = app.connections.value.values.map { it.node }

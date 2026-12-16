@@ -49,7 +49,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -98,6 +97,7 @@ import io.github.erikfrish.herdline.ui.components.rememberHaptics
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -464,7 +464,6 @@ internal fun PlaceButton(
                 if (chevron) Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ConnectionGlyph(state, Modifier.size(8.dp), lostIsError = true)
                 PlaceLine(workspace, null, marked, desktopElsewhere, desktop, halo, Modifier.weight(1f, fill = false).testTag("session:context"))
                 // The loss survives the strip being dismissed: said in words, not only by the dot.
                 if (state is Connection.State.Disconnected) {
@@ -1163,17 +1162,22 @@ internal fun fitAfterTap(core: Boolean, pane: String): String? = pane.takeIf { c
 internal fun resumeTakes(chatMode: Boolean, controlPane: String, fitPane: String?): Boolean =
     !chatMode || fitPane == controlPane
 
-/** The header's ☰: opens the drawer; a dot or count while something needs the user, spoken with it. */
+/** The crook opens the drawer. Its centre shows the link; the badge counts requests separately. */
 @Composable
-fun MenuButton(needsYou: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun MenuButton(needsYou: Int, onClick: () -> Unit, state: Connection.State?) {
     val spoken = if (needsYou > 0) {
         stringResource(R.string.drawer_menu_needs, pluralStringResource(R.plurals.need_you_chip, needsYou, needsYou))
     } else stringResource(R.string.drawer_menu)
-    IconButton(onClick = onClick, modifier = modifier.semantics { contentDescription = spoken }.testTag("session:menu")) {
+    IconButton(onClick = onClick, modifier = Modifier.semantics { contentDescription = spoken }.testTag("session:menu")) {
         BadgedBox(badge = {
             if (needsYou > 0) Badge(containerColor = AgentStatus.Blocked.color()) { Text(if (needsYou > 99) "99+" else needsYou.toString()) }
         }) {
-            Icon(Icons.Default.Menu, contentDescription = null)
+            Box(Modifier.size(28.dp), contentAlignment = Alignment.TopCenter) {
+                Icon(painterResource(R.drawable.ic_session_crook), contentDescription = null, modifier = Modifier.fillMaxSize())
+                if (state != null) {
+                    ConnectionGlyph(state, Modifier.padding(top = 5.dp).size(8.dp), lostIsError = true)
+                }
+            }
         }
     }
 }

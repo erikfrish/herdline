@@ -702,7 +702,7 @@ private fun IdleSession(node: Node?, needsYou: () -> Int, connecting: Boolean, l
             Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).statusBarsPadding().height(56.dp).padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            MenuButton(needsYou(), onMenu)
+            MenuButton(needsYou(), onMenu, if (connecting) Connection.State.Connecting else null)
             val saved = look?.takeIf { connecting && node != null && it.title != null && it.chat != null }
             if (saved != null && node != null) {
                 // The header the session will wear, from how it last looked: nothing is revealed when the link comes up.
