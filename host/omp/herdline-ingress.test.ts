@@ -345,6 +345,24 @@ describe("live voice", () => {
 		expect(s.live.stops).toBe(1);
 	});
 
+	test("a client token binds the session; a stop for an older generation never kills a newer one", async () => {
+		const s = await setup({ live: true });
+		const first = "gen-1-token-aaaa";
+		const second = "gen-2-token-bbbb";
+		// Generation 1 is cancelled before its start reaches the host: its stop arrives first.
+		await s.ask({ op: "live_stop", token: first });
+		expect(await s.ask({ ...offer, token: first })).toMatchObject({ ok: false, reason: "live_failed" });
+		expect(s.live.calls.length).toBe(0);
+		expect(await s.ask({ ...offer, token: second })).toMatchObject({ ok: true, token: second });
+		// A late stop for generation 1 is a no-op for generation 2.
+		await s.ask({ op: "live_stop", token: first });
+		expect(s.live.stops).toBe(0);
+		expect(((await s.ask({ op: "live_state" })).live as { active: boolean }).active).toBe(true);
+		await s.ask({ op: "live_stop", token: second });
+		expect(s.live.stops).toBe(1);
+		expect(await s.ask({ ...offer, token: "bad token!" })).toMatchObject({ reason: "bad_request" });
+	});
+
 	test("stop is idempotent and swallows errors; unpublish stops a live session", async () => {
 		const s = await setup({ live: true });
 		expect(await s.ask({ op: "live_stop" })).toEqual({ id: OTHER, ok: true });

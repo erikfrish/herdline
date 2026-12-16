@@ -569,7 +569,8 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
         }
     }
 
-    val width = LocalConfiguration.current.screenWidthDp.dp
+    val unscale = uiUnscale()
+    val width = (LocalConfiguration.current.screenWidthDp * unscale).dp
     val density = LocalDensity.current
     val drawerFollow = remember(drawer, scope) {
         DrawerFollow(scope, { DrawerDrag.of(drawer) }) { open -> if (open) drawer.open() else drawer.close() }
@@ -655,7 +656,7 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
                 },
             ) { target ->
                 saved.SaveableStateProvider(if (target == MAIN) "main:$here" else target) {
-                    val available = if (pinned) windowClass(width.value.toInt() - 360, LocalConfiguration.current.screenHeightDp) else fullWindow
+                    val available = if (pinned) windowClass(width.value.toInt() - 360, (LocalConfiguration.current.screenHeightDp * unscale).toInt()) else fullWindow
                     CompositionLocalProvider(LocalWindowClass provides available) { Screen(target) }
                 }
             }

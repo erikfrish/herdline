@@ -26,6 +26,8 @@ use std::{
 const STATE_WAIT: Duration = Duration::from_secs(10);
 /// A state file is a few small fields.
 const STATE_LIMIT: usize = 4096;
+/// A host line longer than this is a broken or hostile host.
+const MAX_LINE: u64 = 1 << 22;
 /// A write to the host that takes longer than this is a lost link.
 const WRITE_WAIT: Duration = Duration::from_secs(5);
 /// The newest children of `main` that may be live cards.
@@ -557,8 +559,9 @@ fn read_host(read: impl Read, shared: &Shared) {
     let mut line = String::new();
     loop {
         line.clear();
-        match lines.read_line(&mut line) {
+        match (&mut lines).take(MAX_LINE).read_line(&mut line) {
             Ok(0) | Err(_) => break,
+            Ok(_) if !line.ends_with('\n') => break,
             Ok(_) => {}
         }
         let Ok(message) = serde_json::from_str::<Value>(&line) else {

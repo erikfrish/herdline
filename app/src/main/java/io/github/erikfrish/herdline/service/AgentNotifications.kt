@@ -441,6 +441,8 @@ class AgentNotifications(private val context: Context) {
         val connection = note?.let { connections[it.key.nodeId] }
         // Below Android 12 the action cannot ask for unlock itself: approving waits for the app.
         val unlocked = action == ACTION_DENY || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S || !LockGate.isDeviceLocked(context)
+        // A second tap on the same question while this one is in flight finds no ask and is refused.
+        if (ask != null && note != null) notes[tag] = note.copy(ask = null)
         val code = if (ask != null && body != null && connection != null && unlocked) {
             withTimeoutOrNull(ANSWER_WAIT_MS) { connection.ingressSubmitDialog(ask.target, dialogId, body).getOrNull() }
         } else null
@@ -461,7 +463,7 @@ class AgentNotifications(private val context: Context) {
             .setAutoCancel(true)
             .setGroup(group(key.nodeId))
             .setSilent(true)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(visibility(lock))
         if (result is ShadeResult.Done) child.setTimeoutAfter(SHADE_DONE_MS)
         NotificationPostTime.mark()
         manager.notify(key.tag, AGENT_ID, child.build())

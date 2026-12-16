@@ -122,7 +122,7 @@ class Keychain(context: Context) {
 
     private fun store(id: String, name: String, private: String, info: JSONObject?): Identity {
         val details = info ?: JSONObject(Native.importKey(private, null)).getJSONObject("info")
-        File(dir, id).writeBytes(encrypt(private.toByteArray()))
+        writeAtomic(File(dir, id), encrypt(private.toByteArray()))
         val identity = Identity(
             id = id,
             name = name,
@@ -164,11 +164,20 @@ class Keychain(context: Context) {
     }
 
     fun savePassword(nodeId: String, password: String) = synchronized(this) {
-        File(passwordDir, nodeId).writeBytes(encrypt(password.toByteArray()))
+        writeAtomic(File(passwordDir, nodeId), encrypt(password.toByteArray()))
     }
 
     fun forgetPassword(nodeId: String) = synchronized(this) {
         File(passwordDir, nodeId).delete()
+    }
+
+    private fun writeAtomic(file: File, bytes: ByteArray) {
+        val tmp = File(file.parentFile, file.name + ".tmp")
+        tmp.writeBytes(bytes)
+        if (!tmp.renameTo(file)) {
+            tmp.delete()
+            throw java.io.IOException("Could not save ${file.name}")
+        }
     }
 
     private fun secret(): SecretKey {
@@ -194,7 +203,8 @@ class Keychain(context: Context) {
     }
 
     private fun decrypt(sealed: ByteArray): ByteArray {
-        val ivLength = sealed[0].toInt()
+        val ivLength = if (sealed.isEmpty()) 0 else sealed[0].toInt() and 0xFF
+        if (sealed.size < 1 + ivLength + 16) throw java.io.IOException("Sealed data is truncated")
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, secret(), GCMParameterSpec(128, sealed, 1, ivLength))
         return cipher.doFinal(sealed, 1 + ivLength, sealed.size - 1 - ivLength)

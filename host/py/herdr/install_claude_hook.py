@@ -17,6 +17,7 @@
 import base64
 import json
 import os
+import secrets
 import stat
 import sys
 
@@ -54,7 +55,17 @@ def ours(entry):
     return isinstance(entry, dict) and isinstance(entry.get('command'), str) and SCRIPT in entry['command']
 
 
+def owned(path):
+    """Refuse a file another account owns; a missing one is fine."""
+    try:
+        if os.stat(path).st_uid != os.geteuid():
+            raise ValueError('%s is not owned by this account' % path)
+    except FileNotFoundError:
+        pass
+
+
 def load(settings):
+    owned(settings)
     try:
         with open(settings) as handle:
             raw = handle.read()
@@ -72,11 +83,18 @@ def dump(value, raw):
 
 
 def write_atomic(path, text, mode):
-    tmp = '%s.herdline-%d.tmp' % (path, os.getpid())
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
-    with os.fdopen(fd, 'w') as out:
-        out.write(text)
-    os.replace(tmp, path)
+    tmp = '%s.herdline-%s.tmp' % (path, secrets.token_hex(12))
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+    try:
+        with os.fdopen(fd, 'w') as out:
+            out.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def groups_of(settings_value, event):
@@ -167,6 +185,11 @@ def main(argv, stdin):
         value, raw = load(settings)
     except (ValueError, OSError) as error:
         reply('error', script, 'Claude settings could not be read: %s. Nothing was changed.' % error)
+        return
+    try:
+        owned(script)
+    except ValueError as error:
+        reply('error', script, '%s. Nothing was changed.' % error)
         return
     if action == 'status':
         state = installed(value or {}, script) if os.path.exists(script) or value else 'absent'

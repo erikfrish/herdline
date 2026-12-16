@@ -909,7 +909,7 @@ internal fun StateCard(
                         modifier = Modifier.fillMaxWidth().testTag("session:primary_action"),
                     )
                     if (waiting) {
-                        val ink = if (hostAction == null) Color.White else MaterialTheme.colorScheme.onSurface
+                        val ink = if (hostAction == null) io.github.erikfrish.herdline.ui.theme.onColor(accent) else MaterialTheme.colorScheme.onSurface
                         val arc = Modifier.padding(start = 14.dp).size(16.dp).testTag("session:reconnect_waiting")
                         // Still form under reduced motion: the same arc, not turning.
                         if (allowed) {

@@ -8,6 +8,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 
 /**
  * Material's window classes, one rule for the whole app: the session
@@ -66,12 +67,23 @@ fun sideComposerWidthDp(windowWidthDp: Float, typingShort: Boolean): Float? {
 /** The class [rememberWindowClass] computed at the root. */
 val LocalWindowClass = staticCompositionLocalOf { WindowClass.Compact }
 
+/**
+ * What turns the configuration's dp (measured at the system density) into dp of the app's own, scaled density:
+ * at uiScale 1.3 a 360 dp phone is about 277 of these.
+ */
+@Composable
+fun uiUnscale(): Float {
+    val system = LocalConfiguration.current.densityDpi / 160f
+    return system / LocalDensity.current.density
+}
+
 /** The window's class, held across the keyboard; call once, at the root. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun rememberWindowClass(): WindowClass {
     val configuration = LocalConfiguration.current
-    val measured = windowClass(configuration.screenWidthDp, configuration.screenHeightDp)
+    val unscale = uiUnscale()
+    val measured = windowClass((configuration.screenWidthDp * unscale).toInt(), (configuration.screenHeightDp * unscale).toInt())
     val last = remember { arrayOfNulls<WindowClass>(1) }
     val current = heldWindowClass(measured, last[0], WindowInsets.isImeVisible)
     SideEffect { last[0] = current }

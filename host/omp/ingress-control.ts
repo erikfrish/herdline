@@ -10,6 +10,8 @@ import { COMMANDS_MAX, CONTROL_OPS, type ControlOp, type Line, MODELS_MAX, type 
 
 const VOICE = /^[A-Za-z0-9_-]{1,64}$/;
 const SDP_MAX = 65536;
+const TOKEN = /^[A-Za-z0-9_-]{8,64}$/;
+const STOPPED_MAX = 32;
 
 type LiveSession = { sdpAnswer: string; voice?: string; stop(): Promise<void> | void };
 type LiveStartOptions = {
@@ -43,6 +45,8 @@ export class Control {
 	#token: object | undefined;
 	#live: LiveState = IDLE;
 	#sessionId: string | undefined;
+	/** Tokens stopped before or during their start, so a `live_start` arriving after its own `live_stop` starts nothing. */
+	#stopped: string[] = [];
 	#seq = 0;
 	#recent: (LiveTranscript & { seq: number })[] = [];
 
@@ -74,7 +78,12 @@ export class Control {
 					return await this.#liveStart(id, ctx, line);
 				case "live_stop": {
 					const given = (line as { token?: unknown }).token;
-					if (typeof given === "string" && given !== this.#sessionId) return { id, ok: true };
+					if (typeof given === "string") {
+						if (given !== this.#sessionId) {
+							this.#remember(given);
+							return { id, ok: true };
+						}
+					}
 					await this.stopLive();
 					return { id, ok: true };
 				}
@@ -156,14 +165,16 @@ export class Control {
 
 	async #liveStart(id: string, ctx: ExtensionContext, line: Line): Promise<object> {
 		const refuse = (reason: string, why?: string) => ({ id, ok: false, reason, ...(why ? { detail: why } : {}) });
-		const { sdpOffer, voice } = line as { sdpOffer?: unknown; voice?: unknown };
+		const { sdpOffer, voice, token: given } = line as { sdpOffer?: unknown; voice?: unknown; token?: unknown };
 		if (typeof sdpOffer !== "string" || sdpOffer === "" || sdpOffer.length > SDP_MAX) return refuse("bad_request");
 		if (voice !== undefined && (typeof voice !== "string" || !VOICE.test(voice))) return refuse("bad_request");
+		if (given !== undefined && (typeof given !== "string" || !TOKEN.test(given))) return refuse("bad_request");
+		if (typeof given === "string" && this.#stopped.includes(given)) return refuse("live_failed", "stopped before start");
 		if (this.#token) return refuse("already_active");
 		// Claimed before the slow signaling call, so a second start meanwhile is refused too.
 		const token = {};
 		this.#token = token;
-		this.#sessionId = crypto.randomUUID();
+		this.#sessionId = typeof given === "string" ? given : crypto.randomUUID();
 		this.#recent = [];
 		this.#live = { active: true, phase: "connecting", voice: voice ?? null, transcript: null, error: null };
 		const update = (patch: Partial<LiveState>) => {
@@ -205,8 +216,13 @@ export class Control {
 		return { id, ok: true, sdpAnswer: session.sdpAnswer, token: this.#sessionId, ...(resolvedVoice ? { voice: resolvedVoice } : {}) };
 	}
 
+	#remember(token: string): void {
+		if (!this.#stopped.includes(token)) this.#stopped = [...this.#stopped, token].slice(-STOPPED_MAX);
+	}
+
 	/** Ends the live session if there is one; idempotent, never throws. */
 	async stopLive(): Promise<void> {
+		if (this.#sessionId) this.#remember(this.#sessionId);
 		const session = this.#session;
 		this.#session = undefined;
 		this.#token = undefined;

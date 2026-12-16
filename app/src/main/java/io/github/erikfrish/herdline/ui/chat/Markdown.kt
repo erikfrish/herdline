@@ -45,7 +45,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -210,14 +209,19 @@ const val INLINE_CODE = "chat:code"
  * [link]; any other target stays its plain label. Code is styled by [code]
  * and annotated [INLINE_CODE].
  */
-fun inlineMarkdown(text: String, code: SpanStyle, link: TextLinkStyles? = null): AnnotatedString = buildAnnotatedString {
+fun inlineMarkdown(text: String, code: SpanStyle, link: TextLinkStyles? = null): AnnotatedString = inlineMarkdown(text, code, link, 0)
+
+/** Emphasis nests at most this deep; deeper marks read as written, so pathological input cannot overflow the stack. */
+private const val MAX_INLINE_DEPTH = 16
+
+private fun inlineMarkdown(text: String, code: SpanStyle, link: TextLinkStyles?, depth: Int): AnnotatedString = buildAnnotatedString {
     var i = 0
     val bold = SpanStyle(fontWeight = FontWeight.SemiBold)
     /** [token]-wrapped text from [i] in [style], its inside parsed again; false when [token] does not close. */
     fun span(token: String, style: SpanStyle): Boolean {
         val end = text.indexOf(token, i + token.length)
-        if (end <= i + token.length) return false
-        withStyle(style) { append(inlineMarkdown(text.substring(i + token.length, end), code, link)) }
+        if (depth >= MAX_INLINE_DEPTH || end <= i + token.length) return false
+        withStyle(style) { append(inlineMarkdown(text.substring(i + token.length, end), code, link, depth + 1)) }
         i = end + token.length
         return true
     }
@@ -256,8 +260,8 @@ fun inlineMarkdown(text: String, code: SpanStyle, link: TextLinkStyles? = null):
             (c == '*' || c == '_') && i + 1 < text.length && !text[i + 1].isWhitespace() && text[i + 1] != c &&
                 (c == '*' || text.getOrNull(i - 1)?.isLetterOrDigit() != true) -> {
                 val end = closeAt(c.toString())
-                if (end != null && end > i + 1 && (c == '*' || text.getOrNull(end + 1)?.isLetterOrDigit() != true)) {
-                    withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(inlineMarkdown(text.substring(i + 1, end), code, link)) }; i = end + 1
+                if (depth < MAX_INLINE_DEPTH && end != null && end > i + 1 && (c == '*' || text.getOrNull(end + 1)?.isLetterOrDigit() != true)) {
+                    withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(inlineMarkdown(text.substring(i + 1, end), code, link, depth + 1)) }; i = end + 1
                 } else { append(c); i++ }
             }
             // An image the chat cannot show reads as a link to it, its alt text the label: the ! goes.
@@ -446,8 +450,7 @@ fun Markdown(text: String, colors: ChatColors, modifier: Modifier = Modifier, co
                     previous is MdBlock.Quote && block is MdBlock.Quote -> 0.dp
                     else -> PARAGRAPH_GAP
                 }
-                // While a reply is written each block draws in a layer of its own: the growing tail repaints alone.
-                val gap = Modifier.padding(top = top).then(if (streaming) Modifier.graphicsLayer() else Modifier)
+                val gap = Modifier.padding(top = top)
                 // Prose keeps a readable line; code and tables keep the full width.
                 val prose = gap.widthIn(max = LocalProseMaxWidth.current)
                 when (block) {

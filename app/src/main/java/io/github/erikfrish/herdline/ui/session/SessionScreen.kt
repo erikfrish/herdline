@@ -447,7 +447,7 @@ fun SessionScreen(
         },
     )
     // A loss of a live screen: the strip, not the card, which keeps the states that need a decision.
-    val lostLive = state is Connection.State.Disconnected && outage.wasLive
+    val lostLive = state is Connection.State.Disconnected && outage.wasLive && hostAction(state, node.backend) == null
 
     // The composer writes to the viewed pane, each with its own draft; only a
     // delivery in flight keeps it on its pane (see composerPane).

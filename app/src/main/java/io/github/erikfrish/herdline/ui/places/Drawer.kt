@@ -9,6 +9,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -193,7 +198,7 @@ fun DrawerContent(
     // The place just tapped, highlighted at once while the drawer closes (C2); each open starts clean.
     val pick = remember(openSeq, here) { mutableStateOf<Pair<String, String>?>(null) }
     val motion = motionAllowed()
-    Column(modifier.fillMaxSize().statusBarsPadding().testTag("drawer")) {
+    Column(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).statusBarsPadding().testTag("drawer")) {
         val empty = rows.singleOrNull() == DrawerRow.NoHosts
         if (!empty || onPinDrawer != null) {
             Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {

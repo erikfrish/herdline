@@ -4,6 +4,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import io.github.erikfrish.herdline.ui.theme.ensureContrast
 
 private val Named = mapOf(
     "ansi1" to 0xE5484D, "red" to 0xE5484D,
@@ -29,5 +30,12 @@ fun resolvePlaceColor(token: String?, dark: Boolean = true): Color? {
     }
 }
 
+/** [resolvePlaceColor] moved further toward the readable end until it holds 4.5:1 on the surfaces it is drawn on. */
 @Composable
-fun rememberPlaceColor(token: String?): Color? = resolvePlaceColor(token, MaterialTheme.colorScheme.surface.luminance() < 0.5f)
+fun rememberPlaceColor(token: String?): Color? {
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.surface.luminance() < 0.5f
+    val base = resolvePlaceColor(token, dark) ?: return null
+    return ensureContrast(base, listOf(scheme.surface, scheme.secondaryContainer), 4.5f, if (dark) Color.White else Color.Black)
+}
+

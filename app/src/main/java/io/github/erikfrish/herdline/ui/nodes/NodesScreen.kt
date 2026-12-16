@@ -98,6 +98,7 @@ import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.core.Connection
 import io.github.erikfrish.herdline.data.Backend
+import io.github.erikfrish.herdline.data.DraftStore
 import io.github.erikfrish.herdline.data.AuthMethod
 import io.github.erikfrish.herdline.data.Node
 import io.github.erikfrish.herdline.data.Keychain
@@ -330,6 +331,7 @@ fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation, onBack: () -> Uni
                 app.targets.forget(node.id)
                 app.pages.forgetNode(node.id)
                 app.settings.forgetHost(node.id)
+                DraftStore.get(app).forgetNode(node.id)
                 deleting = null
             },
             onDismiss = { deleting = null },

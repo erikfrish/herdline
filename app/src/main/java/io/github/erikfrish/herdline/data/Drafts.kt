@@ -660,6 +660,15 @@ class DraftStore internal constructor(private val prefs: SharedPreferences) {
     fun held(nodeId: String, session: String): Set<String> =
         heldKeys.value.filter { it.nodeId == nodeId && it.session == session }.mapTo(HashSet()) { it.pane }
 
+    /** Drops every draft of a deleted host. */
+    fun forgetNode(nodeId: String) = synchronized(generations) {
+        keysOn(nodeId).forEach { key ->
+            generations[key] = (generations[key] ?: 0L) + 1
+            prefs.edit().remove(key.encode()).apply()
+            heldKeys.update { it - key }
+        }
+    }
+
     private fun keysOn(nodeId: String): List<DraftKey> = prefs.all.keys.mapNotNull { encoded ->
         val parts = encoded.split('\u0000')
         if (parts.size != 3 || parts[0] != nodeId) null else DraftKey(parts[0], parts[1], parts[2])

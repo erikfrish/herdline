@@ -82,11 +82,15 @@ else
 fi
 i=0
 while [ $i -lt 100 ]; do
-    ls "$HOME/.local/state/opencode"/service*.json >/dev/null 2>&1 && {{ echo "OpenCode started"; exit 0; }}
+    for f in "$HOME/.local/state/opencode"/service*.json; do
+        [ -f "$f" ] || continue
+        pid=$(sed -n 's/.*"pid"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$f" | head -n 1)
+        [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && {{ echo "OpenCode started"; exit 0; }}
+    done
     sleep 0.1
     i=$((i + 1))
 done
-echo "OpenCode server did not publish service.json" >&2
+echo "OpenCode server did not publish a live service.json" >&2
 exit 1"#,
             find = crate::opencode::client::FIND,
         ),

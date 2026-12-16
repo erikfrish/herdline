@@ -13,6 +13,8 @@ class ReconnectTest {
         assertTrue(reconnectsByItself(Connection.State.Disconnected(Connection.State.Disconnected.CORE_RESTARTED)))
         assertFalse(reconnectsByItself(Connection.State.Disconnected("timeout", byUser = true)))
         assertFalse(reconnectsByItself(Connection.State.Disconnected(ReasonCode.UNSUPPORTED_BACKEND)))
+        assertFalse(reconnectsByItself(Connection.State.Disconnected(Connection.State.Disconnected.TERN_NOT_RUNNING)))
+        assertFalse(reconnectsByItself(Connection.State.Disconnected(Connection.State.Disconnected.OPENCODE_NOT_RUNNING)))
         assertFalse(reconnectsByItself(Connection.State.AuthRejected(0, "h:22")))
         assertFalse(reconnectsByItself(Connection.State.Failed("no route")))
     }

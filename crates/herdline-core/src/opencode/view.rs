@@ -44,7 +44,7 @@ pub(crate) fn capabilities() -> Value {
         "chat.transcript": Value::Null,
         "chat.send": Value::Null,
         "chat.steer": Value::Null,
-        "chat.attachments": Value::Null,
+        "chat.attachments": UNSUPPORTED,
         "notifications": Value::Null,
         "herdr.setup": "core_managed",
     })

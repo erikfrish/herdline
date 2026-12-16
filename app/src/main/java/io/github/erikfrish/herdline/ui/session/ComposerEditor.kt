@@ -834,7 +834,15 @@ internal fun Editor(
     }
     // Phone Live voice: only on an OMP whose extension offers it; /live then starts it here, not on the host's mic.
     val liveSupported = reading && control != null && controlOn && control.liveSupported.collectAsState().value == true
-    val live = remember(control) { control?.let { LiveVoiceController(context.applicationContext, it) } }
+    // The control is resolved when each call is made: a reconnect replaces the connection's control, and a stop must still reach the host.
+    val live = remember(control) {
+        control?.let {
+            val app = context.applicationContext as? HerdlineApp
+            val nodeId = connection.node.id
+            val pane = key.pane
+            LiveVoiceController(context.applicationContext) { app?.connection(nodeId)?.control(pane) ?: it }
+        }
+    }
     val liveUi = live?.ui?.collectAsState()?.value ?: LiveUi()
     DisposableEffect(live) { onDispose { live?.stop() } }
     LaunchedEffect(liveUi.transcript, liveUi.transcripts, liveUi.sessionEpoch, chatKept) {

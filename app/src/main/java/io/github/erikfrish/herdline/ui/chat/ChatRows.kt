@@ -517,6 +517,20 @@ private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifie
         val bubbleWidth = minOf(maxWidth * 0.85f, BubbleMaxWidth)
         Column(horizontalAlignment = Alignment.End) {
             above?.let { Text(it, style = ChatType.meta.copy(color = colors.muted), modifier = Modifier.padding(bottom = 4.dp).testTag("chat:steer")) }
+            // One gesture, one menu, over the text and its attachments alike: the bubble's own actions answer a long
+            // press, and its text is selectable only after "Select text", so the system toolbar never opens over them.
+            Column(
+                horizontalAlignment = Alignment.End,
+                modifier = if (actions == null || selecting) Modifier
+                else Modifier
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onPress = { down = true; tryAwaitRelease(); down = false },
+                            onLongPress = { haptics.hold(); actionsOpen = !actionsOpen },
+                        )
+                    }
+                    .semantics { onLongClick(actionsLabel) { actionsOpen = !actionsOpen; true } },
+            ) {
             if (text.isNotBlank()) Box(
                 Modifier
                     .widthIn(max = bubbleWidth)
@@ -525,18 +539,6 @@ private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifie
                     // A send in flight fades its container toward the page; the text stays at full contrast.
                     .drawBehind { drawRect(androidx.compose.ui.graphics.lerp(colors.bg, colors.userBubble, alpha())) }
                     .border(1.dp, colors.bubbleEdge, shape)
-                    .let { m ->
-                        // One gesture, one menu: the bubble's own actions answer a long press, and its text is
-                        // selectable only after "Select text", so the system toolbar never opens over them.
-                        if (actions == null || selecting) m
-                        else m.pointerInput(Unit) {
-                            detectTapGestures(
-                                onPress = { down = true; tryAwaitRelease(); down = false },
-                                onLongPress = { haptics.hold(); actionsOpen = !actionsOpen },
-                            )
-                        }
-                            .semantics { onLongClick(actionsLabel) { actionsOpen = !actionsOpen; true } }
-                    }
                     .padding(horizontal = 16.dp, vertical = 10.dp)
                     .testTag(tag),
             ) {
@@ -546,6 +548,7 @@ private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifie
                 Row(Modifier.padding(top = 6.dp).widthIn(max = bubbleWidth).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     images.forEach { ChatImageThumb(it, colors) }
                 }
+            }
             }
             below?.invoke()
             // The actions open in place under the bubble, and close the same way back.
@@ -817,9 +820,6 @@ private fun MarkerRow(item: ChatItem.Marker, colors: ChatColors) {
         )
     }
 }
-
-/** A failed run's line is the error colour, muted: it says what happened, it alarms no one. */
-private const val FAILED_ALPHA = 0.75f
 
 /**
  * The compaction divider's look with the boundary's own words in its place.

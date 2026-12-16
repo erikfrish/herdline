@@ -306,7 +306,7 @@ internal fun Modifier.tabSwipe(enabled: Boolean, sink: TabSwipeSink): Modifier =
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     val insets = WindowInsets.systemGestures
-    val rightInset = insets.getRight(density, direction).toFloat()
+    val rightInset by rememberUpdatedState(insets.getRight(density, direction).toFloat())
     var left by remember { mutableFloatStateOf(0f) }
     this
         .onPlaced { left = it.positionInWindow().x }

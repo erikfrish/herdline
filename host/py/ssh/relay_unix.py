@@ -10,7 +10,10 @@ def up():
             s.sendall(d)
     except OSError:
         pass
-    os._exit(0)
+    try:
+        s.shutdown(socket.SHUT_WR)
+    except OSError:
+        pass
 threading.Thread(target=up,daemon=True).start()
 out=sys.stdout.buffer
 try:

@@ -25,7 +25,7 @@ class LiveVoiceService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            onStop?.invoke()
+            callbacks?.onStop?.invoke()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -48,7 +48,14 @@ class LiveVoiceService : Service() {
             .addAction(0, getString(R.string.live_notification_stop), stop)
             .build()
         // Always promoted, even when a stop already followed the start: Android requires it after startForegroundService.
-        ServiceCompat.startForeground(this, NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        try {
+            ServiceCompat.startForeground(this, NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        } catch (e: Exception) {
+            // ForegroundServiceStartNotAllowedException or SecurityException: tell the session instead of crashing the app.
+            callbacks?.onError?.invoke(e.message ?: e.javaClass.simpleName)
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (!wanted) stopSelf()
         return START_NOT_STICKY
     }
@@ -58,22 +65,42 @@ class LiveVoiceService : Service() {
         private const val NOTIF_ID = 4242
         private const val ACTION_STOP = "io.github.erikfrish.herdline.LIVE_STOP"
 
-        /** Called on the notification's Stop; set by the running session. */
+        private class Callbacks(val token: Int, val onStop: () -> Unit, val onError: (String) -> Unit)
+
+        private val lock = Any()
+        private var counter = 0
+
+        /** The session that owns the service now; only it may stop the service. */
         @Volatile
-        var onStop: (() -> Unit)? = null
+        private var callbacks: Callbacks? = null
 
         /** False once a stop followed the last start, even if the service has not yet processed that start. */
         @Volatile
         private var wanted = false
 
-        fun start(context: Context) {
+        /** Starts the service for a session; [onStop] is the notification's Stop, [onError] a refused promotion. Returns the token its [stop] needs. */
+        fun start(context: Context, onStop: () -> Unit, onError: (String) -> Unit): Int = synchronized(lock) {
+            val token = ++counter
+            callbacks = Callbacks(token, onStop, onError)
             wanted = true
-            ContextCompat.startForegroundService(context, Intent(context, LiveVoiceService::class.java))
+            try {
+                ContextCompat.startForegroundService(context, Intent(context, LiveVoiceService::class.java))
+            } catch (e: Exception) {
+                callbacks = null
+                wanted = false
+                throw e
+            }
+            token
         }
 
-        fun stop(context: Context) {
-            wanted = false
-            context.stopService(Intent(context, LiveVoiceService::class.java))
+        /** Stops the service only while [token]'s session still owns it; a superseded session's late stop does nothing. */
+        fun stop(context: Context, token: Int) {
+            synchronized(lock) {
+                if (callbacks?.token != token) return
+                callbacks = null
+                wanted = false
+                context.stopService(Intent(context, LiveVoiceService::class.java))
+            }
         }
     }
 }

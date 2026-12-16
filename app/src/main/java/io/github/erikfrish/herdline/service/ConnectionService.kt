@@ -136,6 +136,13 @@ class ConnectionService : Service() {
         }
         val count = app.connections.value.size
         if (count == 0) {
+            // Started with startForegroundService: Android requires the promotion even when stopping at once.
+            ServiceCompat.startForeground(
+                this,
+                NOTIFICATION_ID,
+                build(Shown(0, null, app.settings.settings.value.lockDetail)),
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0,
+            )
             stopSelf()
             return START_NOT_STICKY
         }
@@ -168,7 +175,7 @@ class ConnectionService : Service() {
         return START_STICKY
     }
 
-    private suspend fun forward(app: HerdlineApp, connection: Connection) {
+    private suspend fun forward(app: HerdlineApp, connection: Connection): Unit = coroutineScope {
         connection.events.collect { event ->
             if (event is Connection.Event.Notification) {
                 val settings = app.settings.settings.value
@@ -178,10 +185,10 @@ class ConnectionService : Service() {
                 // instead: also on Hosts, Settings or another host, where nothing showed it (BN-1 §2).
                 val route = routeNote(
                     viewing = app.viewingSession == connection.node.id,
-                    locked = LockGate.isDeviceLocked(this),
+                    locked = LockGate.isDeviceLocked(this@ConnectionService),
                     enabled = if (event.attention) settings.notifyAttention else settings.notifyDone,
                 )
-                if (route == NoteSurface.System) {
+                if (route == NoteSurface.System) launch {
                     val view = connection.view.value
                     // A finished agent says what it did: its reply's first line, when the transcript can be read in time.
                     val reply = if (!event.attention && event.pane != null && isChatAgent(view?.agentIn(event.pane)?.agent)) {

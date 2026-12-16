@@ -93,7 +93,8 @@ internal fun BoxScope.OutageStripSlot(
     onHeight: (Int) -> Unit,
 ) {
     val stripSince = outage.since
-    val stripLost = state as? Connection.State.Disconnected
+    // A host action (Start server) is a decision: the card shows it, not the strip.
+    val stripLost = (state as? Connection.State.Disconnected)?.takeIf { hostAction(state, null) == null }
     val restoring = !ready && (state is Connection.State.Connecting || state is Connection.State.Connected)
     // B4: a restore shows the strip only once it has itself outlasted a blip, or when the strip
     // already showed in this outage: a link back within it never flashes the strip on its way in.

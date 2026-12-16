@@ -188,8 +188,8 @@ class OmpControl(
     }
 
     /** Starts Live voice with the phone's SDP offer. Not under [lock]: signaling is slow and must not block the other calls. */
-    suspend fun liveStart(sdpOffer: String, voice: String? = null): OmpReply<OmpLiveStart> =
-        OmpControlJson.liveStart(send("live_start", buildMap { put("sdpOffer", sdpOffer); if (voice != null) put("voice", voice) }))
+    suspend fun liveStart(sdpOffer: String, voice: String? = null, token: String? = null): OmpReply<OmpLiveStart> =
+        OmpControlJson.liveStart(send("live_start", buildMap { put("sdpOffer", sdpOffer); if (voice != null) put("voice", voice); if (token != null) put("token", token) }))
 
     /** Ends Live; with [token] only the session that token names, so a late stop never kills a newer one. */
     suspend fun liveStop(token: String? = null): OmpReply<Unit> =

@@ -15,6 +15,8 @@ use std::{
 const DISCOVER_TIMEOUT: Duration = Duration::from_secs(10);
 /// REST call timeout over the tunnel.
 const HTTP_TIMEOUT: Duration = Duration::from_secs(20);
+/// Longest header, chunk-size or SSE line accepted.
+const MAX_LINE: u64 = 64 * 1024;
 /// Max REST response body size (8 MiB).
 const MAX_BODY: usize = 8 * 1024 * 1024;
 
@@ -60,8 +62,8 @@ files = sorted(glob.glob(os.path.join(state, "service*.json")))
 live = []
 for path in files:
     try:
-        st = os.stat(path)
-        if not stat.S_ISREG(st.st_mode) or (st.st_mode & 0o077) != 0:
+        st = os.lstat(path)
+        if st.st_uid != os.getuid() or not stat.S_ISREG(st.st_mode) or (st.st_mode & 0o077) != 0:
             continue
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
@@ -206,9 +208,18 @@ fn write_request<W: Write>(
     Ok(())
 }
 
+/// `read_line` that fails on a line longer than [`MAX_LINE`].
+fn read_line_bounded<R: BufRead>(reader: &mut R, line: &mut String) -> Result<usize> {
+    let n = reader.by_ref().take(MAX_LINE).read_line(line)?;
+    if n as u64 == MAX_LINE && !line.ends_with('\n') {
+        return Err(Error::BadReply);
+    }
+    Ok(n)
+}
+
 fn read_headers<R: BufRead>(reader: &mut R) -> Result<(u16, Vec<(String, String)>)> {
     let mut status_line = String::new();
-    if reader.read_line(&mut status_line)? == 0 {
+    if read_line_bounded(reader, &mut status_line)? == 0 {
         return Err(Error::SshClosed);
     }
     let status = status_line
@@ -219,7 +230,7 @@ fn read_headers<R: BufRead>(reader: &mut R) -> Result<(u16, Vec<(String, String)
     let mut headers = Vec::new();
     loop {
         let mut line = String::new();
-        if reader.read_line(&mut line)? == 0 {
+        if read_line_bounded(reader, &mut line)? == 0 {
             break;
         }
         let trimmed = line.trim_end_matches(['\r', '\n']);
@@ -247,7 +258,7 @@ pub(crate) fn read_response<R: BufRead>(reader: &mut R) -> Result<HttpResponse> 
     if chunked {
         loop {
             let mut size_line = String::new();
-            if reader.read_line(&mut size_line)? == 0 {
+            if read_line_bounded(reader, &mut size_line)? == 0 {
                 break;
             }
             let hex = size_line.trim().split(';').next().unwrap_or("").trim();
@@ -255,7 +266,7 @@ pub(crate) fn read_response<R: BufRead>(reader: &mut R) -> Result<HttpResponse> 
             if size == 0 {
                 // consume trailing CRLF
                 let mut trail = String::new();
-                let _ = reader.read_line(&mut trail);
+                let _ = read_line_bounded(reader, &mut trail);
                 break;
             }
             if body.len().saturating_add(size) > MAX_BODY {
@@ -285,7 +296,7 @@ pub(crate) fn next_sse_data<R: BufRead>(reader: &mut R) -> Result<Option<String>
     let mut data = String::new();
     loop {
         let mut line = String::new();
-        let n = reader.read_line(&mut line)?;
+        let n = read_line_bounded(reader, &mut line)?;
         if n == 0 {
             return Ok(if data.is_empty() { None } else { Some(data) });
         }

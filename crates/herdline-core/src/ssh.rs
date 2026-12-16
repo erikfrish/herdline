@@ -476,6 +476,9 @@ pub fn open_command(
         .map_or_else(|| Arc::new(prompt::Deadline::new()), |p| p.deadline.clone());
     deadline.reset();
     let bridge_deadline = deadline.clone();
+    // `stop` is borrowed; the bridge thread watches this copy of it.
+    let cancel = Arc::new(AtomicBool::new(false));
+    let bridge_cancel = cancel.clone();
     thread::Builder::new()
         .name("herdline-ssh".into())
         .spawn(move || {
@@ -497,16 +500,21 @@ pub fn open_command(
                 queue,
                 prompter,
                 &bridge_deadline,
+                &bridge_cancel,
             ));
         })?;
     loop {
         if stop.load(Ordering::Acquire) {
+            cancel.store(true, Ordering::Release);
             return Err(Error::Cancelled);
         }
         match outcome.recv_timeout(POLL) {
             Ok(result) => break result?,
             Err(mpsc::RecvTimeoutError::Timeout) if !deadline.passed() => {}
-            Err(mpsc::RecvTimeoutError::Timeout) => return Err(Error::Timeout),
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                cancel.store(true, Ordering::Release);
+                return Err(Error::Timeout);
+            }
             Err(mpsc::RecvTimeoutError::Disconnected) => return Err(Error::SshClosed),
         }
     }
@@ -605,6 +613,7 @@ async fn drain(channel: &mut russh::ChannelReadHalf, limit: usize) -> Output {
     Output { exit_status, tail }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_bridge(
     route: Route,
     command: String,
@@ -613,11 +622,21 @@ async fn run_bridge(
     mut queue: tokio::sync::mpsc::Receiver<Job>,
     prompter: Option<Prompter>,
     deadline: &prompt::Deadline,
+    cancel: &AtomicBool,
 ) {
-    let (handles, channel) = match deadline
-        .bound(start(route, command, prompter.as_ref()))
-        .await
-    {
+    let cancelled = async {
+        while !cancel.load(Ordering::Acquire) {
+            tokio::time::sleep(POLL).await;
+        }
+    };
+    let started = tokio::select! {
+        started = deadline.bound(start(route, command, prompter.as_ref())) => started,
+        () = cancelled => {
+            let _ = ready.send(Err(Error::Cancelled));
+            return;
+        }
+    };
+    let (handles, channel) = match started {
         Some(Ok(started)) => started,
         Some(Err(error)) => {
             let _ = ready.send(Err(error));

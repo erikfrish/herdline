@@ -101,13 +101,24 @@ def live_socket(pid, session):
             continue
         sid = name[: -len(tail)]
         try:
-            with open(os.path.join(folder, name), "rb") as f:
+            fd = os.open(os.path.join(folder, name), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as f:
+                info = os.fstat(f.fileno())
+                if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+                    continue
                 raw = f.read(4097)
             side = json.loads(raw) if len(raw) <= 4096 else None
         except (OSError, ValueError):
             continue
         if isinstance(side, dict) and side.get("v") == 1 and side.get("pid") == int(pid) and side.get("sessionId") == sid and side.get("sessionFile") == session:
-            return os.path.join(folder, "%s-%s.sock" % (sid, pid))
+            path = os.path.join(folder, "%s-%s.sock" % (sid, pid))
+            try:
+                info = os.lstat(path)
+            except OSError:
+                return None
+            if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+                return None
+            return path
     return None
 
 
@@ -284,7 +295,14 @@ def stop(id_):
     except OSError:
         pass
     running.stdout.close()
-    running.wait()
+    try:
+        running.wait(timeout=1.0)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(running.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        running.wait()
 
 
 def printed(id_, changed):

@@ -1,7 +1,15 @@
 package io.github.erikfrish.herdline.ui.session
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import kotlinx.coroutines.launch
+import io.github.erikfrish.herdline.ui.chat.chatColors
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.background
@@ -111,6 +119,7 @@ private const val ATTACK_MS = 60f
 private const val DECAY_MS = 240f
 private const val WAVE_MS = 62L
 private const val WAVE_BARS = 64
+private const val TALK_ACTION_MS = 5000L
 
 /**
  * The inline voice console that takes the composer band's place while a phone Live session runs: the phase,
@@ -153,7 +162,7 @@ internal fun LiveVoiceBar(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (failed) {
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = onRetry, Modifier.heightIn(min = 48.dp).testTag("live:retry")) { Text(stringResource(R.string.live_retry), color = accent) }
+                    TextButton(onClick = onRetry, Modifier.heightIn(min = 48.dp).testTag("live:retry")) { Text(stringResource(R.string.live_retry), color = chatColors(accent).accentText) }
                     TextButton(onClick = onEnd, Modifier.heightIn(min = 48.dp).testTag("live:stop")) { Text(stringResource(R.string.close), color = scheme.onSurface) }
                 } else {
                     val active = ui.routes.firstOrNull { it.id == ui.activeRouteId }
@@ -178,6 +187,7 @@ internal fun LiveVoiceBar(
                     val muteSource = remember { MutableInteractionSource() }
                     val latestHostMuted by rememberUpdatedState(hostMuted)
                     var pttActive by remember { mutableStateOf(false) }
+                    val scope = rememberCoroutineScope()
                     val latestMuted by rememberUpdatedState(muted)
                     val latestOnMute by rememberUpdatedState(onMute)
                     val latestOnSetMuted by rememberUpdatedState(onSetMuted)
@@ -204,40 +214,59 @@ internal fun LiveVoiceBar(
                             .semantics(mergeDescendants = true) {
                                 role = Role.Switch
                                 stateDescription = stateText
-                                if (hostMuted) disabled()
-                                onClick(label = description) { if (!latestHostMuted) latestOnMute(); true }
+                                if (hostMuted) {
+                                    stateDescription = hostLabel
+                                    disabled()
+                                } else {
+                                    onClick(label = description) { latestOnMute(); true }
+                                    // TalkBack has no press-and-hold: offer the push-to-talk as a timed unmute.
+                                    if (latestMuted) customActions = listOf(CustomAccessibilityAction(talking) {
+                                        latestOnSetMuted(false)
+                                        scope.launch { delay(TALK_ACTION_MS); latestOnSetMuted(true) }
+                                        true
+                                    })
+                                }
                             }
                             .pointerInput(Unit) {
-                                detectTapGestures(
-                                    onPress = { offset ->
-                                        if (latestHostMuted) return@detectTapGestures
-                                        val press = PressInteraction.Press(offset)
-                                        muteSource.emit(press)
-                                        try {
-                                            if (!latestMuted) {
-                                                if (tryAwaitRelease()) latestOnMute()
+                                awaitEachGesture {
+                                    val down = awaitFirstDown()
+                                    if (latestHostMuted) return@awaitEachGesture
+                                    val press = PressInteraction.Press(down.position)
+                                    scope.launch { muteSource.emit(press) }
+                                    val slop = viewConfiguration.touchSlop
+                                    // True on release; false when the gesture is taken (a tab swipe, a scroll) or drifts past the slop.
+                                    suspend fun AwaitPointerEventScope.released(): Boolean {
+                                        while (true) {
+                                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return false
+                                            if (change.changedToUp()) return !change.isConsumed
+                                            if (change.isConsumed || kotlin.math.abs(change.position.x - down.position.x) > slop) return false
+                                        }
+                                    }
+                                    var ended = true
+                                    try {
+                                        if (!latestMuted) {
+                                            if (released()) latestOnMute() else ended = false
+                                        } else {
+                                            val early = withTimeoutOrNull(250L) { released() }
+                                            if (early != null) {
+                                                if (early) latestOnMute() else ended = false
                                             } else {
-                                                val releasedEarly = withTimeoutOrNull(250L) { tryAwaitRelease() }
-                                                if (releasedEarly != null) {
-                                                    if (releasedEarly) latestOnMute()
-                                                } else {
-                                                    pttActive = true
+                                                pttActive = true
+                                                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                                latestOnSetMuted(false)
+                                                try {
+                                                    ended = released()
+                                                } finally {
+                                                    pttActive = false
+                                                    latestOnSetMuted(true)
                                                     haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                                                    latestOnSetMuted(false)
-                                                    try {
-                                                        tryAwaitRelease()
-                                                    } finally {
-                                                        pttActive = false
-                                                        latestOnSetMuted(true)
-                                                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                                                    }
                                                 }
                                             }
-                                        } finally {
-                                            muteSource.emit(PressInteraction.Release(press))
                                         }
-                                    },
-                                )
+                                    } finally {
+                                        scope.launch { muteSource.emit(if (ended) PressInteraction.Release(press) else PressInteraction.Cancel(press)) }
+                                    }
+                                }
                             }
                             .padding(horizontal = 16.dp)
                             .testTag("live:mute"),

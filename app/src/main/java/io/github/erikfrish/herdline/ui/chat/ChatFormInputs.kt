@@ -194,6 +194,7 @@ internal fun SvgPicture(markup: String, description: String, modifier: Modifier 
                 loadDataWithBaseURL(null, page, "text/html", "utf-8", null)
             }
         },
+        onRelease = { it.destroy() },
         modifier = modifier.fillMaxWidth().aspectRatio(1f / aspect).testTag("chat:form:svg-picture"),
     )
 }

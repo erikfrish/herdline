@@ -162,7 +162,7 @@ private fun latest(ui: LiveUi, host: OmpLiveState) = host.transcripts.lastOrNull
  * OMP's `live_start` takes to Codex and answers. OMP keeps the tool calls and the sideband; this owns only
  * the audio, its routing and the lifecycle, and always tells OMP `live_stop` when it ends.
  */
-internal class LiveVoiceController(context: Context, private val control: OmpControl) {
+internal class LiveVoiceController(context: Context, private val control: () -> OmpControl?) {
     private val app = context.applicationContext
     // One serial lane for every controller: lifecycle steps and a superseded session's teardown never interleave.
     private val scope = CoroutineScope(SupervisorJob() + serial)
@@ -181,15 +181,17 @@ internal class LiveVoiceController(context: Context, private val control: OmpCon
     private var channel: DataChannel? = null
     private var source: org.webrtc.AudioSource? = null
     private var track: AudioTrack? = null
-    private var jobs = mutableListOf<Job>()
+    private val jobs = java.util.concurrent.CopyOnWriteArrayList<Job>()
     @Volatile private var session: Job? = null
     private var routeTimeout: Job? = null
     private var routed: Routing? = null
 
-    /** OMP's session for this phone, once `live_start` may have started it; [token] names it once OMP answered. */
-    private class Host(var token: String? = null)
+    /** The token naming OMP's session for this phone, set before `live_start` is sent so a stop can always name it. */
+    private var host: String? = null
 
-    private var host: Host? = null
+    /** The foreground service start this session owns; a teardown that was superseded never stops a newer one. */
+    private var serviceToken = 0
+
 
     /** Bumped by every start and stop; a callback from an older session finds it changed and does nothing. */
     @Volatile private var generation = 0
@@ -207,10 +209,20 @@ internal class LiveVoiceController(context: Context, private val control: OmpCon
         if (!accepted) return
         ActiveLiveVoice.claim(this)
         val gen = ++generation
-        LiveVoiceService.onStop = { stop() }
-        LiveVoiceService.start(app)
+        serviceToken = try {
+            LiveVoiceService.start(app, onStop = { stop() }, onError = { message -> scope.launch { if (gen == generation) failNow(message) } })
+        } catch (e: Exception) {
+            // ForegroundServiceStartNotAllowedException, SecurityException: no service, no session.
+            generation++
+            ActiveLiveVoice.release(this)
+            _ui.update { LiveUi(status = LiveStatus.Error, error = e.message ?: e.javaClass.simpleName, sessionEpoch = it.sessionEpoch) }
+            return
+        }
+        val earlier = teardown
         session = scope.launch {
             try {
+                earlier?.join()
+                coroutineContext.ensureActive()
                 connect(gen, voice)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -221,6 +233,7 @@ internal class LiveVoiceController(context: Context, private val control: OmpCon
     }
 
     private suspend fun connect(gen: Int, voice: String?) {
+        val ctl = control() ?: error("omp_unreachable")
         route()
         coroutineContext.ensureActive()
         val factory = factory(app)
@@ -270,24 +283,25 @@ internal class LiveVoiceController(context: Context, private val control: OmpCon
         coroutineContext.ensureActive()
         val sdpOffer = connection.localDescription?.description ?: offer.description
 
-        val started = Host().also { host = it }
-        when (val r = control.liveStart(sdpOffer, voice)) {
+        // Named before the request leaves, so even a cancelled start is stopped by token, never tokenlessly.
+        val token = java.util.UUID.randomUUID().toString()
+        host = token
+        when (val r = ctl.liveStart(sdpOffer, voice, token)) {
             is OmpReply.Ok -> {
-                started.token = r.value.token
                 coroutineContext.ensureActive()
                 sdp { connection.setRemoteDescription(it, SessionDescription(SessionDescription.Type.ANSWER, r.value.sdpAnswer)) }
             }
             is OmpReply.Refused -> {
                 // Only skip liveStop when OMP definitely did not start a session for us.
-                if (r.reason in setOf("already_active", "unsupported", "bad_request", "live_failed", "instance_changed", "unavailable")) host = null
+                if (r.reason in setOf("already_active", "unsupported", "bad_request", "live_failed", "instance_changed")) host = null
                 throw IllegalStateException(r.detail?.takeIf { it.isNotBlank() } ?: r.reason)
             }
         }
         coroutineContext.ensureActive()
         _ui.update { it.copy(status = LiveStatus.Active) }
         applyMic()
-        jobs += scope.launch { pollHost() }
-        jobs += scope.launch { pollLevels() }
+        jobs += scope.launch { pollHost(gen) }
+        jobs += scope.launch { pollLevels(gen) }
     }
 
     private fun connectionChanged(gen: Int, state: PeerConnection.PeerConnectionState) {
@@ -310,12 +324,14 @@ internal class LiveVoiceController(context: Context, private val control: OmpCon
         }
     }
 
-    private suspend fun pollHost() {
+    private suspend fun pollHost(gen: Int) {
         var since = 0L
         var failures = 0
         while (true) {
             delay(HOST_POLL_MS)
-            val r = control.liveState(since)
+            if (gen != generation) return
+            val r = control()?.liveState(since)
+            if (gen != generation) return
             if (r !is OmpReply.Ok) {
                 if (++failures >= HOST_FAILURES_MAX) failNow("omp_unreachable")
                 if (failures >= HOST_FAILURES_MAX) return
@@ -327,7 +343,7 @@ internal class LiveVoiceController(context: Context, private val control: OmpCon
             applyMic()
             if (next.status != LiveStatus.Active) {
                 val ended = takeHost()
-                release()
+                release(serviceToken)
                 // Still live on OMP's side (phase "error"): end it there too.
                 if (r.value.active) endHost(ended)
                 return
@@ -335,15 +351,17 @@ internal class LiveVoiceController(context: Context, private val control: OmpCon
         }
     }
 
-    private suspend fun pollLevels() {
+    private suspend fun pollLevels(gen: Int) {
         var speaking = SpeakingState()
         while (true) {
             delay(LEVEL_MS)
+            if (gen != generation) return
             val connection = pc ?: return
             val levels = suspendCancellableCoroutine { k ->
                 val asked = runCatching { connection.getStats { report -> if (k.isActive) k.resume(readLevels(report)) } }
                 if (asked.isFailure && k.isActive) k.resume(LiveLevels())
             }
+            if (gen != generation) return
             _levels.value = levels
             speaking = speakingStep(speaking, levels.output, android.os.SystemClock.elapsedRealtime())
             _ui.update { if (it.speaking == speaking.on) it else it.copy(speaking = speaking.on) }
@@ -381,12 +399,14 @@ internal class LiveVoiceController(context: Context, private val control: OmpCon
         generation++
         val running = session
         running?.cancel()
+        jobs.forEach { it.cancel() }
         _ui.update { LiveUi(sessionEpoch = it.sessionEpoch) }
+        val tokenAtStop = serviceToken
         // Behind a cancelled connect, so what it had built is released exactly once.
-        scope.launch {
+        teardown = scope.launch {
             running?.join()
             val ended = takeHost()
-            release()
+            release(tokenAtStop)
             endHost(ended)
         }
     }
@@ -408,20 +428,22 @@ internal class LiveVoiceController(context: Context, private val control: OmpCon
 
     private fun failNow(message: String) {
         val ended = takeHost()
-        release()
+        release(serviceToken)
         _ui.update { it.copy(status = LiveStatus.Error, error = message, phase = null, speaking = false) }
         endHost(ended)
     }
 
-    private fun takeHost(): Host? = host.also { host = null }
+    private fun takeHost(): String? = host.also { host = null }
 
     /** OMP always leaves live mode, even when this scope is gone; with the token, never another session's. */
-    private fun endHost(ended: Host?) {
+    private fun endHost(ended: String?) {
         ended ?: return
-        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch(NonCancellable) { control.liveStop(ended.token) }
+        // Resolved now, not at construction: a reconnect replaces the connection's control.
+        val ctl = control() ?: return
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch(NonCancellable) { ctl.liveStop(ended) }
     }
 
-    private fun release() {
+    private fun release(service: Int) {
         val connection = pc
         pc = null
         val dc = channel
@@ -446,11 +468,8 @@ internal class LiveVoiceController(context: Context, private val control: OmpCon
         runCatching { audioSource?.dispose() }
         _levels.value = LiveLevels()
         unroute()
-        // A session that took over from this one owns the service now.
-        if (ActiveLiveVoice.release(this)) {
-            LiveVoiceService.onStop = null
-            LiveVoiceService.stop(app)
-        }
+        // A session that took over from this one owns the service now: its token differs, so this stop is a no-op.
+        if (ActiveLiveVoice.release(this)) LiveVoiceService.stop(app, service)
     }
 
     private suspend fun sdp(call: (SdpObserver) -> Unit): SessionDescription = suspendCancellableCoroutine { k ->
@@ -557,18 +576,19 @@ internal class LiveVoiceController(context: Context, private val control: OmpCon
     private fun unroute() {
         val saved = routed ?: return
         routed = null
+        // Each step alone: one failure must never leave the phone in MODE_IN_COMMUNICATION.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            onDeviceChanged?.let { audio.removeOnCommunicationDeviceChangedListener(it) }
-            deviceCallback?.let { audio.unregisterAudioDeviceCallback(it) }
+            onDeviceChanged?.let { runCatching { audio.removeOnCommunicationDeviceChangedListener(it) } }
+            deviceCallback?.let { runCatching { audio.unregisterAudioDeviceCallback(it) } }
             onDeviceChanged = null
             deviceCallback = null
-            audio.clearCommunicationDevice()
+            runCatching { audio.clearCommunicationDevice() }
         } else {
             @Suppress("DEPRECATION")
-            audio.isSpeakerphoneOn = saved.speaker
+            runCatching { audio.isSpeakerphoneOn = saved.speaker }
         }
-        audio.mode = saved.mode
-        saved.focus?.let { audio.abandonAudioFocusRequest(it) }
+        runCatching { audio.mode = saved.mode }
+        saved.focus?.let { runCatching { audio.abandonAudioFocusRequest(it) } }
     }
 
     private companion object {
@@ -582,6 +602,9 @@ internal class LiveVoiceController(context: Context, private val control: OmpCon
         const val HOST_FAILURES_MAX = 5
 
         val serial = Dispatchers.Default.limitedParallelism(1)
+
+        /** The latest stop's teardown, of any controller: a new start's connect waits for it, so it never races what it releases. */
+        @Volatile var teardown: Job? = null
 
         @Volatile private var factory: PeerConnectionFactory? = null
 

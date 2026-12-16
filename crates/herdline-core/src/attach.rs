@@ -207,6 +207,11 @@ pub fn admit(attachments: &[Attachment], bound: Bound<'_>) -> std::result::Resul
                 .rsplit_once('/')
                 .is_some_and(|(dir, name)| staged_in(&a.path, dir, name) && name == a.name)
             && a.size <= a.kind.limit()
+            && (a
+                .instance
+                .as_ref()
+                .is_none_or(|i| i.agent != Agent::OpenCode)
+                || a.size <= OPENCODE_LIMIT)
     };
     if attachments.iter().all(fits) {
         Ok(())
@@ -463,11 +468,13 @@ pub fn start(exec: Exec, begin: Begin) -> Result<String> {
 pub fn write(id: i64, chunk: Vec<u8>) -> Result<()> {
     let staging = uploads().get(&id).cloned().ok_or(crate::Error::SshClosed)?;
     let length = u64::try_from(chunk.len()).unwrap_or(u64::MAX);
-    let sent = staging
+    let limit = staging.begin.limit();
+    let fits = staging
         .sent
-        .fetch_add(length, Ordering::AcqRel)
-        .saturating_add(length);
-    if sent > staging.begin.limit() {
+        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |sent| {
+            sent.checked_add(length).filter(|total| *total <= limit)
+        });
+    if fits.is_err() {
         cancel(id);
         return Err(crate::Error::SshClosed);
     }

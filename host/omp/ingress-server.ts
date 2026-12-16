@@ -39,17 +39,14 @@ export class Endpoint {
 		this.#handle = handle;
 	}
 
-	/** Listens on [socket], created 0600 from the start, never briefly open. */
+	/** Listens on [socket], inside the caller's 0700 directory, then chmod 0600. */
 	listen(socket: string): Promise<void> {
 		const server = net.createServer(client => this.#serve(client));
 		const { promise, resolve, reject } = Promise.withResolvers<void>();
-		const umask = process.umask(0o077);
 		server.once("error", error => {
-			process.umask(umask);
 			reject(error);
 		});
 		server.listen(socket, () => {
-			process.umask(umask);
 			fs.chmodSync(socket, 0o600);
 			this.#server = server;
 			resolve();
