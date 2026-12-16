@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10281,
-    "versionName": "0.6.227",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.227/herdline-0.6.227.apk",
-    "sha256": "ca38bfa90a31e039a4b38043ee352b7f7a0b13a93caee4b13b9d6f9a2e422f4e",
-    "size": 57070608,
+    "versionCode": 10282,
+    "versionName": "0.6.228",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.228/herdline-0.6.228.apk",
+    "sha256": "3baeeb63678d448e97adc66caace7babd8922d0499775a0339e6b432cf974da1",
+    "size": 57087096,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against a sandboxed herdr-core and a mock agent; no live-host QA"
+      "reason": "Emulator-checked against a sandboxed herdr-core and a mock agent; OpenCode history verified on live phone"
     },
     "accepted": false,
     "notes": {
-      "en": "- OpenCode: fixed ShellView JSON schema (active_tab, workspace, tab, pane, label) so connecting to an OpenCode server loads sessions cleanly.\n- Edit host: Server selector now uses wrapping chips so Herdr, herdr-core, Tern, and OpenCode never break mid-word.\n- Code highlight: Accent mode now applies to both code syntax and tool call names (no rainbow) and is the new default.",
-      "zh": "- OpenCode：修复 ShellView JSON 字段（active_tab、workspace、tab、pane、label），连接 OpenCode 服务器时可正常加载会话。\n- 编辑主机：服务器选择器改为可换行芯片，Herdr、herdr-core、Tern 和 OpenCode 不再断字。\n- 代码高亮：Accent 模式现同时应用于代码语法和工具调用名称（无彩虹色），并设为默认模式。"
+      "en": "- OpenCode: fixed session history loading (fetch limit <=200, chronological ordering, OpenCode v2 message/content/tool parsing, and proper error reporting instead of empty chat).\n- Motion: new crook morphing loader, connection outline draw, and woven transfer progress (with reduced-motion support).\n- Quick Settings Tile: live agent status tile for Android 10+ (tapping opens the session drawer).",
+      "zh": "- OpenCode：修复会话历史加载（拉取上限 <=200、按时间正序排列、支持 OpenCode v2 消息/内容/工具解析，并在接口报错时不再伪装为空会话）。\n- 动效：新增牧杖变形加载动效、连接描边动画与编织传输进度（支持减弱动态效果）。\n- 快捷设置磁贴：Android 10+ 支持实时代理状态磁贴（点击打开会话侧边栏）。"
     }
   }
 }
