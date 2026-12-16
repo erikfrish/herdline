@@ -415,6 +415,44 @@ internal fun SessionMenu(
     }
 }
 
+/** Primary and secondary lines of the session header, adapted to actual tab-strip visibility. */
+internal data class AdaptiveHeader(
+    val title: String,
+    val subtitle: String,
+    val dotColor: Color? = null,
+)
+
+/**
+ * Computes the header's primary/secondary lines:
+ * - Strip hidden: tab name / "workspace · host" (omitting workspace when blank or equal to tab/host).
+ * - Strip visible: workspace (with its drawer dot) / host; falls back to tab name / host without a workspace.
+ */
+internal fun adaptiveHeader(
+    tabStripVisible: Boolean,
+    tabName: String,
+    workspaceName: String?,
+    hostName: String,
+    workspaceColor: Color? = null,
+): AdaptiveHeader {
+    val tab = tabName.trim().ifEmpty { hostName.trim() }
+    val host = hostName.trim()
+    val ws = workspaceName?.trimEnd('/')?.substringAfterLast('/')?.trim()?.takeIf { it.isNotEmpty() }
+    if (tabStripVisible) {
+        return if (ws != null) {
+            AdaptiveHeader(title = ws, subtitle = host, dotColor = workspaceColor)
+        } else {
+            AdaptiveHeader(title = tab, subtitle = host, dotColor = null)
+        }
+    }
+    val showWs = ws != null && !ws.equals(tab, ignoreCase = true) && !ws.equals(host, ignoreCase = true)
+    val subtitle = when {
+        showWs && host.isNotEmpty() -> "$ws · $host"
+        showWs -> ws!!
+        else -> host
+    }
+    return AdaptiveHeader(title = tab, subtitle = subtitle, dotColor = null)
+}
+
 /**
  * The session header's place (HEADER-COMPACT): the [tabName] on screen with a
  * ▾, then the link glyph and [PlaceLine] (host, marks, the desktop marker);
@@ -440,6 +478,8 @@ internal fun PlaceButton(
     modifier: Modifier = Modifier,
     /** The ▾ that says a tap opens the tabs; off beside an open sidebar, which is already the switcher. */
     chevron: Boolean = true,
+    /** Workspace colour dot shown beside the title when the tab strip is visible and a workspace is named. */
+    dotColor: Color? = null,
 ) {
     val haptics = rememberHaptics()
     var menu by remember { mutableStateOf(false) }
@@ -471,6 +511,16 @@ internal fun PlaceButton(
         // spoken, not drawn: an unlabeled "4/68" reads as a count of unread.
         Column(Modifier.clearAndSetSemantics { }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (dotColor != null) {
+                    Box(
+                        Modifier
+                            .padding(end = 6.dp)
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(dotColor)
+                            .testTag("session:workspace_dot"),
+                    )
+                }
                 Text(
                     tabName,
                     style = MaterialTheme.typography.titleSmall,

@@ -1275,10 +1275,16 @@ fun SessionScreen(
                                 // marker in one button; a tap is the way to Tabs (and New tab), a long press
                                 // the tab's Rename / Close. On a phone it opens the Tabs sheet; wide, it
                                 // shows or folds the sidebar, which is the switcher there.
+                                val tabStripVisible = settings.showTabStrip && stripTabs.isNotEmpty()
                                 val tabName = tab?.let(tabTitle) ?: look?.title ?: title
-                                val contextName = workspaceName?.trimEnd('/')?.substringAfterLast('/')?.takeIf {
-                                    (displayView?.workspaces?.size ?: 0) > 1 && it.isNotBlank() && it != node.title && it != tabName
-                                }
+                                val wsColor = io.github.erikfrish.herdline.ui.places.rememberPlaceColor(workspace?.color)
+                                val header = adaptiveHeader(
+                                    tabStripVisible = tabStripVisible,
+                                    tabName = tabName,
+                                    workspaceName = workspaceName,
+                                    hostName = shownHost,
+                                    workspaceColor = wsColor,
+                                )
                                 val at = tabs.indexOfFirst { it.id == tab?.id }
                                 val heldElsewhere = held.isNotEmpty() && view?.let { v -> tabs.any { it.id != tab?.id && v.heldPaneOf(it.id, held) != null } } == true
                                 val changedElsewhere = unseenTabs.any { it != tab?.id }
@@ -1349,8 +1355,8 @@ fun SessionScreen(
                                         }
                                     } else {
                                         PlaceButton(
-                                            tabName = tabName,
-                                            workspace = if (contextName == null) shownHost else "$contextName · $shownHost",
+                                            tabName = header.title,
+                                            workspace = header.subtitle,
                                             marked = changedElsewhere || heldElsewhere,
                                             desktopElsewhere = desktopOther != null,
                                             desktop = desktopText,
@@ -1359,6 +1365,7 @@ fun SessionScreen(
                                             spoken = placeSpoken,
                                             marks = placeMarks,
                                             chevron = true,
+                                            dotColor = header.dotColor,
                                             onClick = { openDrawer(true) },
                                             onRename = tab?.let { t -> { dialogs.prompt = Prompt.RenameTab(t.id, t.label) } },
                                             onClose = tab?.let { t -> { dialogs.prompt = Prompt.CloseTab(t.id, t.label) } },
