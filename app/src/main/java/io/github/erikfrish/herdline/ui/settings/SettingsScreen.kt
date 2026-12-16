@@ -48,7 +48,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Badge
-import androidx.compose.material3.CircularProgressIndicator
+import io.github.erikfrish.herdline.ui.components.BraidProgress
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -803,7 +803,7 @@ private fun FontRow(
             }
         }
         when {
-            progress != null -> CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(28.dp).padding(2.dp))
+            progress != null -> BraidProgress(Modifier.size(64.dp, 8.dp), fraction = progress)
             choice.catalog != null && !app.fonts.fullyDownloaded(choice.catalog) ->
                 TextButton(onClick = onDownload) {
                     Text(stringResource(if (choice.available) R.string.font_get_styles else R.string.download))

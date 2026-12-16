@@ -68,7 +68,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Badge
-import androidx.compose.material3.CircularProgressIndicator
+import io.github.erikfrish.herdline.ui.components.CrookSpinner
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import io.github.erikfrish.herdline.data.CodeHighlight
@@ -389,7 +389,7 @@ private fun UserActions(text: String, colors: ChatColors, onPrefill: ((String) -
 internal fun LoadOlder(loading: Boolean, colors: ChatColors, onLoad: () -> Unit) {
     Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
         if (loading) {
-            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.accent)
+            CrookSpinner(Modifier.size(18.dp), color = colors.accent)
         } else {
             Text(
                 stringResource(R.string.chat_load_older),
@@ -1600,7 +1600,7 @@ internal fun DetachedStrip(detachment: TranscriptDetachment, checking: Boolean, 
                 detachedCauseRes(detachment)?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
             }
             if (checking) {
-                CircularProgressIndicator(Modifier.padding(horizontal = 16.dp).size(18.dp), strokeWidth = 2.dp)
+                CrookSpinner(Modifier.padding(horizontal = 16.dp).size(18.dp))
             } else {
                 TextButton(onClick = onCheck, modifier = Modifier.heightIn(min = 48.dp).testTag("chat:detached:check")) {
                     Text(stringResource(R.string.chat_detached_check))

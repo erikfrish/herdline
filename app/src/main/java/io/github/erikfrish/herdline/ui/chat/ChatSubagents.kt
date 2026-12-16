@@ -19,7 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.CircularProgressIndicator
+import io.github.erikfrish.herdline.ui.components.CrookSpinner
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -379,11 +379,8 @@ private fun SubagentGlyph(child: Subagent, statusWord: String, colors: ChatColor
             // which the row's disclosure already is), and its chip says pending.
             SubagentGraphic.Spinner -> if (child.status == SubagentStatus.Pending) {
                 Box(Modifier.size(10.dp).border(1.5.dp, colors.dim, CircleShape))
-            } else if (io.github.erikfrish.herdline.ui.components.motionAllowed()) {
-                CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = colors.working)
             } else {
-                // A still three-quarter arc: running, without the spin.
-                CircularProgressIndicator(progress = { 0.75f }, modifier = Modifier.size(12.dp), strokeWidth = 1.5.dp, color = colors.working)
+                CrookSpinner(Modifier.size(12.dp), colors.working)
             }
             SubagentGraphic.Failed -> Icon(Icons.Default.Close, statusWord, Modifier.size(14.dp), tint = colors.err)
             SubagentGraphic.Stopped -> Icon(Icons.Default.Close, statusWord, Modifier.size(14.dp), tint = colors.blocked)

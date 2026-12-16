@@ -14,8 +14,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
+import io.github.erikfrish.herdline.ui.components.CrookSpinner
+import io.github.erikfrish.herdline.ui.components.BraidProgress
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -268,7 +268,7 @@ internal fun AppUpdatesScreen(app: HerdlineApp, onBack: () -> Unit, modifier: Mo
                         detailMaxLines = Int.MAX_VALUE,
                         trailing = {
                             if (check == ReleaseCheck.Checking) {
-                                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                CrookSpinner(Modifier.size(20.dp))
                             } else {
                                 GlassButton(
                                     stringResource(R.string.updates_check_now),
@@ -384,11 +384,11 @@ private fun StatusCard(
         Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(status.title), style = MaterialTheme.typography.titleMedium)
             when (install) {
-                is ReleaseInstall.Downloading -> LinearProgressIndicator(
-                    progress = { if (install.total > 0) install.read.toFloat() / install.total else 0f },
-                    modifier = Modifier.fillMaxWidth(),
+                is ReleaseInstall.Downloading -> BraidProgress(
+                    Modifier.fillMaxWidth(),
+                    fraction = if (install.total > 0) install.read.toFloat() / install.total else null,
                 )
-                is ReleaseInstall.Verifying -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                is ReleaseInstall.Verifying -> BraidProgress(Modifier.fillMaxWidth())
                 else -> Unit
             }
             if (status.body.isNotEmpty()) Text(status.body, style = MaterialTheme.typography.bodyMedium)

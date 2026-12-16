@@ -54,7 +54,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LinearProgressIndicator
+import io.github.erikfrish.herdline.ui.components.BraidProgress
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
@@ -1671,10 +1671,9 @@ fun SessionScreen(
                             }
                         }
                         if (state is Connection.State.Connecting && !outage.strip) {
-                            LinearProgressIndicator(
-                                Modifier.fillMaxWidth().height(2.dp).align(Alignment.TopCenter),
+                            BraidProgress(
+                                Modifier.fillMaxWidth().align(Alignment.TopCenter),
                                 color = accent,
-                                trackColor = Color.Transparent,
                             )
                         }
                         // herdr-core: a pane with no running terminal (a desktop mod panel, a lost or ended

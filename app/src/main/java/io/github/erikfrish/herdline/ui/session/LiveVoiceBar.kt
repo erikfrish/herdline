@@ -30,7 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.CircularProgressIndicator
+import io.github.erikfrish.herdline.ui.components.CrookSpinner
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -332,7 +332,7 @@ private fun liveErrorText(code: String?): String {
 private fun PhaseDot(phase: LivePhase, accent: Color) {
     val scheme = MaterialTheme.colorScheme
     if (phase == LivePhase.Connecting && motionAllowed()) {
-        CircularProgressIndicator(Modifier.size(14.dp), color = accent, strokeWidth = 2.dp)
+        CrookSpinner(Modifier.size(14.dp), color = accent)
         return
     }
     val color = when (phase) {
@@ -420,7 +420,7 @@ private fun AudioRouteSheet(ui: LiveUi, onSelect: (Int) -> Unit, onDismiss: () -
                     Icon(routeGlyph(route.kind), null, tint = ink)
                     Text(route.name, style = MaterialTheme.typography.bodyLarge, color = ink, modifier = Modifier.weight(1f))
                     when {
-                        route.id == ui.switchingRouteId -> CircularProgressIndicator(Modifier.size(20.dp), color = ink, strokeWidth = 2.dp)
+                        route.id == ui.switchingRouteId -> CrookSpinner(Modifier.size(20.dp), color = ink)
                         active -> Icon(Icons.Default.Check, null, tint = ink)
                     }
                 }

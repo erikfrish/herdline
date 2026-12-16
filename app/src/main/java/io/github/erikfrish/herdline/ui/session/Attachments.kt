@@ -25,7 +25,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.CircularProgressIndicator
+import io.github.erikfrish.herdline.ui.components.BraidProgress
+import io.github.erikfrish.herdline.ui.components.CrookSpinner
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -404,9 +405,9 @@ private fun AttachmentChip(
             if (uploading) {
                 val ring = Modifier.align(Alignment.Center).size(RING_DP.dp)
                 if (fraction != null) {
-                    CircularProgressIndicator(progress = { fraction }, modifier = ring, strokeWidth = 2.dp)
+                    BraidProgress(Modifier.align(Alignment.Center).size(THUMB_DP.dp, 8.dp), fraction = fraction)
                 } else {
-                    CircularProgressIndicator(modifier = ring, strokeWidth = 2.dp)
+                    CrookSpinner(modifier = ring)
                 }
             }
             if (problem != ChipProblem.None) ProblemBadge(problem, Modifier.align(Alignment.TopEnd))

@@ -59,7 +59,7 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import io.github.erikfrish.herdline.ui.components.BraidProgress
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -98,6 +98,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.painterResource
+import io.github.erikfrish.herdline.ui.components.CrookSpinner
+import io.github.erikfrish.herdline.ui.components.ConnectingCrook
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -862,7 +864,7 @@ internal fun StateCard(
             }
             Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (state is Connection.State.SettingUp) {
-                LinearProgressIndicator(Modifier.fillMaxWidth().testTag("session:setup_progress"), color = accent)
+                BraidProgress(Modifier.fillMaxWidth().testTag("session:setup_progress"), color = accent)
                 GlassButton(stringResource(R.string.nodes), onClick = onLeave, modifier = Modifier.fillMaxWidth())
                 return@Column
             }
@@ -910,12 +912,7 @@ internal fun StateCard(
                     if (waiting) {
                         val ink = if (hostAction == null) io.github.erikfrish.herdline.ui.theme.onColor(accent) else MaterialTheme.colorScheme.onSurface
                         val arc = Modifier.padding(start = 14.dp).size(16.dp).testTag("session:reconnect_waiting")
-                        // Still form under reduced motion: the same arc, not turning.
-                        if (allowed) {
-                            androidx.compose.material3.CircularProgressIndicator(arc, color = ink, strokeWidth = 2.dp)
-                        } else {
-                            androidx.compose.material3.CircularProgressIndicator(progress = { 0.75f }, modifier = arc, color = ink, strokeWidth = 2.dp)
-                        }
+                        CrookSpinner(arc, ink)
                     }
                 }
             }
@@ -1173,7 +1170,11 @@ fun MenuButton(needsYou: Int, onClick: () -> Unit, state: Connection.State?) {
             if (needsYou > 0) Badge(containerColor = AgentStatus.Blocked.color()) { Text(if (needsYou > 99) "99+" else needsYou.toString()) }
         }) {
             Box(Modifier.size(28.dp), contentAlignment = Alignment.TopCenter) {
-                Icon(painterResource(R.drawable.ic_session_crook), contentDescription = null, modifier = Modifier.fillMaxSize())
+                if (state is Connection.State.Connecting) {
+                    ConnectingCrook(Modifier.fillMaxSize(), androidx.compose.material3.LocalContentColor.current)
+                } else {
+                    Icon(painterResource(R.drawable.ic_session_crook), contentDescription = null, modifier = Modifier.fillMaxSize())
+                }
                 if (state != null) {
                     ConnectionGlyph(state, Modifier.padding(top = 5.dp).size(8.dp), lostIsError = true)
                 }

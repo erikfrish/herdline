@@ -23,7 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import io.github.erikfrish.herdline.ui.components.CrookSpinner
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -194,7 +194,7 @@ internal fun OutageStrip(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            CircularProgressIndicator(Modifier.size(14.dp).semantics { contentDescription = label }, strokeWidth = 2.dp, color = ink)
+                            CrookSpinner(Modifier.size(14.dp).semantics { contentDescription = label }, color = ink)
                             Text(label, style = MaterialTheme.typography.labelLarge)
                         }
                     } else {

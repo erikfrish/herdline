@@ -27,7 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.CircularProgressIndicator
+import io.github.erikfrish.herdline.ui.components.CrookSpinner
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -266,7 +266,7 @@ internal fun ChatImageThumb(image: TranscriptImage, colors: ChatColors, modifier
         contentAlignment = Alignment.Center,
     ) {
         when (val now = load) {
-            ImageLoad.Loading -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.accent)
+            ImageLoad.Loading -> CrookSpinner(Modifier.size(18.dp), color = colors.accent)
             is ImageLoad.Shown -> Image(now.bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             is ImageLoad.Failed -> Text(described, style = ChatType.meta.copy(color = colors.muted), textAlign = TextAlign.Center, modifier = Modifier.padding(8.dp))
         }
@@ -337,7 +337,7 @@ private fun ImageViewer(image: TranscriptImage, images: ChatImages, colors: Chat
             contentAlignment = Alignment.Center,
         ) {
             when (val now = load) {
-                ImageLoad.Loading -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp, color = colors.accent)
+                ImageLoad.Loading -> CrookSpinner(Modifier.size(24.dp), color = colors.accent)
                 is ImageLoad.Shown -> Image(
                     now.bitmap.asImageBitmap(),
                     stringResource(R.string.chat_image),

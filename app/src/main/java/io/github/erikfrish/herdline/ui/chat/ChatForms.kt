@@ -42,7 +42,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import io.github.erikfrish.herdline.ui.components.CrookSpinner
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
@@ -471,7 +471,7 @@ private fun ApprovalCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.accent)
+            CrookSpinner(Modifier.size(18.dp), color = colors.accent)
             Text(
                 listOf(stringResource(if (face.choice.approves) R.string.approval_approving else R.string.approval_denying), prompt.title)
                     .filter(String::isNotBlank).joinToString(" · "),
@@ -601,7 +601,7 @@ private fun submitErrorText(code: String): String = when (code) {
 @Composable
 private fun Progress(text: Int, colors: ChatColors) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.accent)
+        CrookSpinner(Modifier.size(18.dp), color = colors.accent)
         Text(stringResource(text), style = ChatType.meta.copy(color = colors.muted))
     }
 }
@@ -706,7 +706,7 @@ private fun FormEditor(
                 ) { ChatButtonText(stringResource(if (submitError != null) R.string.form_submit_again else R.string.form_submit)) }
             }
             if (submitting && onCancel == null) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.accent)
+                CrookSpinner(Modifier.size(18.dp), color = colors.accent)
                 Text(stringResource(R.string.form_sending), style = ChatType.meta.copy(color = colors.muted))
             }
         }
@@ -936,7 +936,7 @@ private fun FormPicture(block: FormBlock.Picture, colors: ChatColors) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("chat:form:image")) {
         when (val now = media) {
             FormMedia.Loading -> Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.accent)
+                CrookSpinner(Modifier.size(18.dp), color = colors.accent)
             }
             is FormMedia.Shown -> Image(
                 now.bitmap.asImageBitmap(),

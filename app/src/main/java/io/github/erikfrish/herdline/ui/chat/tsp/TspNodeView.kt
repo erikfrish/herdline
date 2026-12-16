@@ -44,7 +44,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import io.github.erikfrish.herdline.ui.components.CrookSpinner
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -187,7 +187,7 @@ fun TspNodeView(n: TspNode, c: TspColors, live: TspLive, modifier: Modifier = Mo
         "rate" -> n.double("value")?.let { Text(rateText(it, n.str("unit")), tap, color = c.muted, style = monoStyle(11.5.sp)) }
         "effort" -> Text(effortGlyph(n.str("level")), tap, color = c.accent, fontSize = 13.sp)
         "spinner" -> Row(tap, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = c.accent)
+            CrookSpinner(Modifier.size(14.dp), color = c.accent)
             if (n.has("label")) TspText(n.text("label"), c, style = TextStyle(fontSize = 13.sp), color = c.muted)
         }
         "list" -> Column(tap, verticalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -348,7 +348,7 @@ fun TspButton(n: TspNode, c: TspColors, live: TspLive, modifier: Modifier = Modi
     val act = n.click ?: "click"
     val onClick = { live.click(n, act) }
     val content: @Composable () -> Unit = {
-        if (n.bool("busy")) CircularProgressIndicator(Modifier.size(14.dp).padding(end = 2.dp), strokeWidth = 2.dp)
+        if (n.bool("busy")) CrookSpinner(Modifier.size(14.dp).padding(end = 2.dp))
         if (n.has("icon") && !n.bool("busy")) Text(tspGlyph(n.str("icon")) + if (label.isNotEmpty()) " " else "", fontSize = 13.sp)
         ChatButtonText(label)
     }

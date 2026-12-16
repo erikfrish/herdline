@@ -43,7 +43,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.LinearProgressIndicator
+import io.github.erikfrish.herdline.ui.components.BraidProgress
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.DropdownMenuItem
@@ -660,10 +660,9 @@ private fun NodeCard(
         if (opening) {
             // Over the card's bottom edge, not under it: nothing below moves.
             Box(Modifier.matchParentSize().clip(GroupShape)) {
-                LinearProgressIndicator(
-                    Modifier.fillMaxWidth().height(2.dp).align(Alignment.BottomCenter),
+                BraidProgress(
+                    Modifier.fillMaxWidth().align(Alignment.BottomCenter),
                     color = MaterialTheme.colorScheme.primary,
-                    trackColor = Color.Transparent,
                 )
             }
         }
