@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10286,
-    "versionName": "0.6.232",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.232/herdline-0.6.232.apk",
-    "sha256": "7cf3a57ec54f85641704e1b8255ccf147f7f82e8864f87c975372194f8d37d69",
-    "size": 58182980,
+    "versionCode": 10287,
+    "versionName": "0.6.233",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.233/herdline-0.6.233.apk",
+    "sha256": "7f8575dfc36597330251010f973747fed1d72a20672945dcaac93790174f98b2",
+    "size": 58199364,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Rust (881+3+6) + clippy + Kotlin unit tests green; JNI rebuilt for arm64-v8a and x86_64; design/polish231 verified on API 37 (58 instrumented tests)"
+      "reason": "Verified on live macOS 26.5.1 (OpenCode v2.5.1 direct + SSH jump hop, Classic Herdr 0.9.5 round-trip); unit + clippy green."
     },
     "accepted": false,
     "notes": {
-      "en": "- OpenCode v2: full chat support (attachments, model/state reporting, dialogs).\n- OMP prompts: pasted images stay at their position in the prompt.\n- Share context into drafts, launcher shortcuts for hosts and workspaces, interactive gesture guide, cleaner session gestures, folding/paste and error feedback.",
-      "zh": "- OpenCode v2：完整聊天支持（附件、模型/状态上报与交互对话框）。\n- OMP 提示词：粘贴的图片保持在提示词中的原始位置。\n- 支持将分享内容写入草稿、主机与工作区桌面快捷方式、交互式手势指南，以及更清晰的会话手势与错误反馈。"
+      "en": "- macOS host support: find `opencode`, `herdr-core`, `tern`, `orca-ide`, and `t3` in `/opt/homebrew/bin` and `/usr/local/bin` over non-interactive SSH.\n- Fall back to `nohup` when `setsid` is unavailable on macOS when starting background servers.",
+      "zh": "- macOS 主机支持：在非交互式 SSH 下自动从 `/opt/homebrew/bin` 和 `/usr/local/bin` 查找 `opencode`、`herdr-core`、`tern`、`orca-ide` 和 `t3`。\n- 在没有 `setsid` 的 macOS 上启动后台服务时自动回退到 `nohup`。"
     }
   }
 }
