@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10282,
-    "versionName": "0.6.228",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.228/herdline-0.6.228.apk",
-    "sha256": "3baeeb63678d448e97adc66caace7babd8922d0499775a0339e6b432cf974da1",
-    "size": 57087096,
+    "versionCode": 10283,
+    "versionName": "0.6.229",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.229/herdline-0.6.229.apk",
+    "sha256": "694ce415e7fa14c00c8e26c16e9d01344d234fe49f60072b771484fc8239361c",
+    "size": 57103480,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against a sandboxed herdr-core and a mock agent; OpenCode history verified on live phone"
+      "reason": "Emulator-checked against a sandboxed herdr-core and a mock agent; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- OpenCode: fixed session history loading (fetch limit <=200, chronological ordering, OpenCode v2 message/content/tool parsing, and proper error reporting instead of empty chat).\n- Motion: new crook morphing loader, connection outline draw, and woven transfer progress (with reduced-motion support).\n- Quick Settings Tile: live agent status tile for Android 10+ (tapping opens the session drawer).",
-      "zh": "- OpenCode：修复会话历史加载（拉取上限 <=200、按时间正序排列、支持 OpenCode v2 消息/内容/工具解析，并在接口报错时不再伪装为空会话）。\n- 动效：新增牧杖变形加载动效、连接描边动画与编织传输进度（支持减弱动态效果）。\n- 快捷设置磁贴：Android 10+ 支持实时代理状态磁贴（点击打开会话侧边栏）。"
+      "en": "- Compact tool runs: category icons on folded groups, live tail trimmed to 4 steps, failed tool rows collapsed by default (still badged), and tighter 34 dp tool rows.\n- Chat polish: thin right-edge turn minimap on long chats and a soft bottom fade above the composer.",
+      "zh": "- 更紧凑的工具调用分组：折叠行显示类别图标，实时尾部缩减为 4 步，失败调用默认折叠（保留错误徽章），行高收紧至 34 dp。\n- 聊天界面优化：长对话右侧新增轮次缩略条，输入框上方增加柔和底部渐隐。"
     }
   }
 }
