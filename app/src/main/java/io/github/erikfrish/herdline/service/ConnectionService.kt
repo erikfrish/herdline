@@ -399,41 +399,7 @@ class ConnectionService : Service() {
 
     /** Counts, never names, on both faces: the lock screen and the Now Bar show the same. */
     private fun buildSummary(summary: AgentSummary, local: Context): Notification {
-        val working = local.getString(R.string.live_summary_working)
-        val waiting = local.getString(R.string.live_summary_waiting)
-        val idle = local.getString(R.string.live_summary_idle)
-        // A state nobody is in is left out; with none left the line is the scope alone.
-        val counts = AgentSummaryNotification.countsLine(summary, working, waiting, idle) { label, n -> local.getString(R.string.live_summary_count, label, n) }
-        val scope = buildList {
-            if (summary.unavailable > 0) add(local.resources.getQuantityString(R.plurals.live_summary_unavailable, summary.unavailable, summary.unavailable))
-            add(local.getString(when {
-                !summary.available -> R.string.live_summary_scope_offline
-                summary.partial -> R.string.live_summary_scope_partial
-                else -> R.string.live_summary_scope
-            }))
-            if (summary.done > 0) add(local.getString(R.string.live_summary_done, summary.done))
-            if (summary.unknown > 0) add(local.getString(R.string.live_summary_unknown, summary.unknown))
-        }.joinToString(" · ")
-        val title = local.getString(when {
-            !summary.available -> R.string.live_summary_offline
-            summary.partial -> R.string.live_summary_partial
-            else -> R.string.live_summary_title
-        })
-        val detail = if (summary.available && counts.isNotEmpty()) "$counts\n$scope" else scope
-        val chip = when {
-            !summary.available -> ""
-            summary.partial -> local.getString(R.string.live_summary_chip_partial)
-            summary.waiting > 0 -> local.getString(R.string.live_summary_chip_waiting, summary.waiting)
-            summary.working > 0 -> local.getString(R.string.live_summary_chip_working, summary.working)
-            else -> local.getString(R.string.live_summary_chip_idle, summary.atRest)
-        }
-        val spoken = "$title, $detail"
-        val glyph = when {
-            !summary.available -> LiveGlyph.Disconnected
-            summary.waiting > 0 -> LiveGlyph.NeedsInput
-            summary.working > 0 -> LiveGlyph.Working
-            else -> LiveGlyph.Done
-        }
+        val card = AgentSummaryNotification(local, summary)
         val open = notes.openAgents()
         // Promoted the whole time it is current, idle included, so the Now Bar always holds it.
         val promote = summary.available
@@ -445,17 +411,13 @@ class ConnectionService : Service() {
         fun face() = NotificationCompat.Builder(this, if (promote) AgentNotifications.CHANNEL_LIVE else AgentNotifications.CHANNEL_QUIET)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setSmallIcon(glyphIcon(glyph))
             .setContentIntent(open)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .apply { if (since != null) setWhen(since).setUsesChronometer(true).setShowWhen(true) else setShowWhen(false) }
             .setRequestPromotedOngoing(promote)
-        fun render(builder: NotificationCompat.Builder) = AgentSummaryNotification.build(
-            this, builder, summary, title, scope, working, waiting, idle, detail, chip, spoken,
-        )
-        val public = render(face())
-        return render(face().setPublicVersion(public))
+        val public = card.build(face())
+        return card.build(face().setPublicVersion(public))
     }
 
     override fun onDestroy() {

@@ -114,13 +114,12 @@ switch or Hide action: a swipe takes it down until the next change raises
 it again. With the setting off the notification is the quiet Attached
 content.
 
-Working, Need input (Blocked), and Idle are counted from live views of all
-connected sessions, once per daemon boot and pane. Done and Unknown are
-reported separately, never counted as Idle. Disconnected or not-yet-read
-sessions contribute no agents; a mandatory Partial agent status title and
-Partial chip identify an incomplete total, with the unavailable session count
-first in the subtext. With no available session the card states that status
-is unavailable and is not promoted.
+The headline prioritizes requests for input over running work. When neither
+needs attention it reads “All quiet”. Finished agents count once, at rest.
+The compact chip asks Android for the priority count (99+ above 99), a check
+when quiet, or a question mark for incomplete data. Unavailable sessions
+are called out before counts. With no available session the card is not
+promoted. Only live views contribute, once per daemon boot and pane.
 
 Dashboard status bursts are coalesced into at most one update per second,
 with the latest snapshot posted after one second of package-wide notification
@@ -132,19 +131,8 @@ immediately and also schedule one trailing CURRENT-state post after quiet.
 This includes leaving the dashboard: the trailing post uses the current
 Attached privacy projection, never a queued copy of the old counts.
 
-Android 17 uses three native MetricStyle values with Info, Caution and Safe
-semantics. Earlier versions show the same counts as standard notification
-text. Labels accompany every value; color is supplementary. Samsung owns
-the capsule layout, colors and transition animations. Herdline does not
-pump animation frames, invent progress percentages or use custom RemoteViews.
-
-On SM-S928U1 / One UI 9 / Android 17, signed build 10135 showed all three
-live counters in the real expanded Now Bar on both lock screen and AOD.
-Android and Samsung both reported promotion. Samsung still drew the values
-in its normal text color rather than the supplied per-metric semantic colors;
-the working-state blue card accent was visible while awake. Values changed
-with live agent state. Arbitrary per-number colors and custom animations are
-not exposed by this template, and AOD may render monochrome.
+The summary uses standard expanded text. Samsung controls the capsule layout,
+icon, colors and transitions and may substitute its own app icon or omit text.
 
 
 ## Promotion reporting
@@ -223,8 +211,8 @@ the small icon (AOSP SystemUI app-icon rows, Samsung "Show app icon in
 notifications"), and no launcher alias changes it. Herdline adds no large icon
 or custom artwork to attached, lost, agent, summary or live
 notifications or their public versions. The required small state icons stay
-monochrome masks: `ic_notification`, `ic_needs_input` and the live glyphs
-(`ic_working`, `ic_done`, `ic_disconnected`).
+monochrome masks. The live summary uses a crook with a dot, diamond, check,
+cross or empty centre to indicate working, waiting, quiet, offline or partial.
 A variant change therefore re-posts no notification. The selected variant
 reaches the launcher, Recents and the in-app logo only, and the icon picker
 says so.
