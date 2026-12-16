@@ -1589,6 +1589,18 @@ private fun ChatContent(
             }
             }
             }
+            if (phase == ChatPhase.List && !dense && lines.size >= 8) {
+                ChatMinimap(lines, list, colors, Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(10.dp).padding(vertical = 10.dp))
+            }
+            if (phase == ChatPhase.List && !dense) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(18.dp)
+                        .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, colors.bg.copy(alpha = 0.85f)))),
+                )
+            }
             if (tspView.available) TspNotices(tspView, Modifier.align(Alignment.BottomCenter))
             // The saved page, still standing once the live read is late: a quiet mark over the list, never a
             // row in it, so the page does not move when it goes.
@@ -1660,6 +1672,48 @@ private const val CONTROL_REFRESH_MS = 20_000L
 
 /** Where a new list starts: past any end, which the list clamps to its last item. */
 private const val OPEN_AT_END = Int.MAX_VALUE / 2
+
+/** Thin right-edge minimap showing user turns and the current viewport position. */
+@Composable
+private fun ChatMinimap(
+    lines: List<ChatLine>,
+    list: androidx.compose.foundation.lazy.LazyListState,
+    colors: ChatColors,
+    modifier: Modifier = Modifier,
+) {
+    val total = lines.size.coerceAtLeast(1)
+    val first = list.firstVisibleItemIndex.coerceIn(0, total - 1)
+    val visible = list.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1)
+    val userTick = colors.dim.copy(alpha = 0.55f)
+    val toolTick = colors.rule.copy(alpha = 0.65f)
+    val viewMark = colors.accent
+    androidx.compose.foundation.Canvas(modifier) {
+        val h = size.height
+        if (h <= 0f) return@Canvas
+        val w = size.width
+        lines.forEachIndexed { idx, line ->
+            val y = (idx.toFloat() / total) * h
+            val isUser = (line as? ChatLine.Single)?.item is ChatItem.User
+            val tickW = if (isUser) 6.dp.toPx() else 3.dp.toPx()
+            val stroke = if (isUser) 1.5.dp.toPx() else 1.dp.toPx()
+            drawLine(
+                color = if (isUser) userTick else toolTick,
+                start = androidx.compose.ui.geometry.Offset(w - tickW, y),
+                end = androidx.compose.ui.geometry.Offset(w - 1.dp.toPx(), y),
+                strokeWidth = stroke,
+            )
+        }
+        val top = (first.toFloat() / total) * h
+        val span = ((visible.toFloat() / total) * h).coerceAtLeast(12.dp.toPx())
+        drawLine(
+            color = viewMark,
+            start = androidx.compose.ui.geometry.Offset(w - 2.dp.toPx(), top),
+            end = androidx.compose.ui.geometry.Offset(w - 2.dp.toPx(), (top + span).coerceAtMost(h)),
+            strokeWidth = 2.dp.toPx(),
+            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+        )
+    }
+}
 
 /**
  * Where a jump to [last] first snaps to, from [first] with [visible] items on screen: two items short of the

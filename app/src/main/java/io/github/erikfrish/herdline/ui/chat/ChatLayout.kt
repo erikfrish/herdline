@@ -41,7 +41,7 @@ sealed interface ChatLine {
 const val TOOL_GROUP_MIN = 3
 
 /** A live run shows its newest this many steps; the earlier ones wait behind one row. */
-const val LIVE_TAIL = 6
+const val LIVE_TAIL = 4
 
 // A `task` call whose exact children still run stays live: the run keeps
 // drawing its steps and never folds, though its own result has arrived.

@@ -64,6 +64,9 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
@@ -936,7 +939,7 @@ private fun ToolRow(item: ChatItem.Tool, colors: ChatColors, expanded: MutableMa
     val exit = remember(result) { result?.let(::exitCode)?.takeIf { it != 0 } }
     // A call whose output streams opens to show it, and folds again when it ends well.
     val noArgs = item.call?.args?.let(::isEmptyArgs) != false
-    val open = expanded[item.key] ?: (state == ToolState.Failed || (live != null && !noArgs))
+    val open = expanded[item.key] ?: (live != null && !noArgs)
     val toggle = { expanded[item.key] = !open }
     val summary = if (item.name == ASK_TOOL && state == ToolState.Running) stringResource(R.string.chat_waiting_answer) else item.summary()
     val spoken = listOfNotNull(
@@ -958,7 +961,7 @@ private fun ToolRow(item: ChatItem.Tool, colors: ChatColors, expanded: MutableMa
         Row(
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp)
+                .heightIn(min = 34.dp)
                 .clickable(role = Role.Button, onClick = toggle)
                 .clearAndSetSemantics {
                     contentDescription = spoken
@@ -1251,6 +1254,7 @@ internal fun ToolGroupRow(group: ChatLine.ToolGroup, colors: ChatColors, expande
             RunRow(open = false, colors, onClick = { expanded[group.key] = true }) {
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        RunKindIcons(tools, colors)
                         Text(counts, style = ChatType.toolArg.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         RunBadges(group, colors)
                     }
@@ -1278,6 +1282,27 @@ internal fun ToolGroupRow(group: ChatLine.ToolGroup, colors: ChatColors, expande
                 }
             }
         }
+    }
+}
+
+/** Compact category glyphs for the distinct tool kinds in a folded run. */
+@Composable
+private fun RunKindIcons(tools: List<ChatItem.Tool>, colors: ChatColors) {
+    val icons = remember(tools) {
+        tools.mapNotNull { t ->
+            val n = t.name.lowercase()
+            when {
+                n in setOf("bash", "shell", "terminal", "exec") -> Icons.Default.PlayArrow
+                n in setOf("edit", "write", "patch", "ast_edit") -> Icons.Default.Edit
+                n in setOf("grep", "glob", "find", "search", "web_search") -> Icons.Default.Search
+                n in setOf("read", "view", "cat") -> Icons.Default.Info
+                else -> null
+            }
+        }.distinct().take(4)
+    }
+    if (icons.isEmpty()) return
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        icons.forEach { icon -> Icon(icon, null, Modifier.size(13.dp), tint = colors.dim) }
     }
 }
 
@@ -1337,6 +1362,7 @@ private fun WorkedRun(group: ChatLine.ToolGroup, answer: ChatItem.Assistant, ope
             Column(Modifier.weight(1f).padding(vertical = 2.dp)) {
                 Text(title.joinToString(" · "), style = ChatType.fold.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    RunKindIcons(group.tools, colors)
                     RunBadges(group, colors)
                     Text(
                         fold.names.joinToString(", "),

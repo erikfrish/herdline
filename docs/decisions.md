@@ -4,6 +4,58 @@ The design record: what was decided, why, and what stays open. Code paths
 are relative to the app's Kotlin package under `app/src/main/java/` unless
 they start with `native/`.
 
+## Native-first session navigation (2026-12-16)
+
+Design target, not a list of shipped features. People switch between two or
+three tasks and keep dozens open as a backlog. Make the next task easy to
+reach without making the rest harder to find. Improve the existing drawer;
+no second switcher, extra host bar or forced migration of saved views.
+
+Herdline owns typography, gestures, status glyphs, motion and rendering.
+Each connection supplies the hierarchy, ordering, status meaning and actions
+its server supports. Apply this per host, not globally. Reuse existing rows
+and sections; don't create empty levels to mimic a terminal multiplexer.
+
+### First delivery: Herdr
+
+- Keep Needs you first. Above workspaces show working tabs and finished
+  results not yet viewed. Keep each tab in its original workspace as well.
+  Show workspace context in shortcuts. Omit empty sections and deduplicate
+  shortcuts by host and stable tab identity, not display title.
+- Keep up to three recently used tabs within easy reach after review. Rank by
+  deliberate user interaction, never background output. Do not move targets
+  under a finger while the drawer is open. Respect search and explicit filters.
+- Done alone is not unread. Check desktop semantics and protocol support
+  first. Prefer shared read state. If unavailable, track newly observed
+  completions locally; never flag the entire backlog on first attachment.
+  Opening the drawer or reading older history does not acknowledge a result.
+  Viewing the latest result does, including when already following live.
+- Acceptance: with 50 old tabs and three live tasks, read one result, switch
+  to another task and return without searching. A fresh completion is visible
+  again. No task is closed, archived or reordered on the server.
+
+### Other connection models
+
+- Tern: recent sessions with search, time and available context. Keep current
+  read-only limits; don't offer Resume without server support.
+- OpenCode: projects and conversations, not synthetic terminal panes.
+- Future Orca: repository → worktree → agents and terminals. Restore the last
+  pane, skip a redundant single-child picker, show branch and diff data only
+  when available. [Worktrees](https://www.onorca.dev/docs/model/worktrees).
+- Future T3 Code: retain native thread order, pins, groups, scratch threads
+  and Active/Working/Settled/Snoozed semantics. Don't impose project grouping
+  or invent Working when disabled. Validate against the actual client before
+  implementation. [Thread sidebar](https://github.com/pingdotgg/t3code/blob/main/docs/user/thread-sidebar.md).
+
+### Conversation presentation
+
+Keep responses prominent and tool activity quiet. Show the latest two or
+three steps while running, collapse completed runs to a summary, preserve
+explicit expansion and keep errors and approval prompts visible. Keep scroll
+position stable. Conversation minimap is opt-in, off by default: no reserved
+width, gesture handling or indexing when off. Leave the composer unchanged.
+Local pins, reminders and new switching gestures are proposals, not defaults.
+
 ## Identity
 
 - Application ID `io.github.erikfrish.herdline`, name "Herdline". Releases are
