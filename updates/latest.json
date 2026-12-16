@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10289,
-    "versionName": "0.6.235",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.235/herdline-0.6.235.apk",
-    "sha256": "84210a0f2efe301b35fc4e5602320e874243be824e4c671ab06a8e892855930d",
-    "size": 58252176,
+    "versionCode": 10290,
+    "versionName": "0.6.236",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.236/herdline-0.6.236.apk",
+    "sha256": "fd5b4b7f36bf7e1c351e3871babf110b99fab9cee63164058eac6cede894cb14",
+    "size": 58268560,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Verified Tern and herdr-core live on macOS arm64; ChatGallery/Chat unit tests passed; design/input232 verified 16/16 on Android API 37."
+      "reason": "Hotfix e0e4e992 (OpenCode tab close safety) + 59f68df1 (adaptive header): 22 Rust opencode tests and Drawer/AdaptiveHeader Kotlin unit tests passed; rebuilt both JNI ABIs (arm64-v8a + x86_64)."
     },
     "accepted": false,
     "notes": {
-      "en": "- Tern on macOS: detect `/Applications/Tern.app/Contents/MacOS/tern` and `~/Library/Application Support/Tern/daemon.sock` automatically.\n- Chat attachments & context: swipe gallery across the chat, `⋮ Attachments` sheet (images/files/links), automatic loading of the user prompt behind long tool runs, calmer sidebar, grouped input actions.",
-      "zh": "- macOS 上的 Tern：自动识别 `/Applications/Tern.app/Contents/MacOS/tern` 与 `~/Library/Application Support/Tern/daemon.sock`。\n- 聊天附件与上下文：全聊天滑动相册、`⋮ Attachments` 面板（图片/文件/链接）、长工具调用后自动补全用户提问、更简洁的侧边栏与输入操作分组。"
+      "en": "- OpenCode hotfix: closing a tab never sends `DELETE` for the server session, and close actions are hidden on OpenCode hosts.\n- Session header: adapts to actual tab-strip visibility (shows workspace colour dot + workspace / host when the strip is visible, and tab / workspace · host without duplicate names when hidden).",
+      "zh": "- OpenCode 紧急修复：关闭标签页时不再向服务器发送 `DELETE` 删除会话，并在 OpenCode 主机上隐藏关闭操作。\n- 会话顶栏：根据标签栏实际可见性自适应（显示标签栏时展示工作区色点 + 工作区 / 主机；隐藏时展示标签页 / 工作区 · 主机且不重复同名）。"
     }
   }
 }
