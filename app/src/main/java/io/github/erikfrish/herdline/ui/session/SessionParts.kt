@@ -343,6 +343,8 @@ internal fun SessionMenu(
     onWorksHere: (() -> Unit)? = null,
     /** Opens the in-chat search; null outside Chat. */
     onSearch: (() -> Unit)? = null,
+    /** Opens the chat's attachments (images, files, links); null outside Chat. */
+    onAttachments: (() -> Unit)? = null,
 ) {
     @Composable
     fun item(
@@ -381,6 +383,7 @@ internal fun SessionMenu(
         }
         onSearch?.let {
             item(R.string.chat_search, Icons.Default.Search, tag = "session:menu:search") { it() }
+            onAttachments?.let { item(R.string.chat_attachments, io.github.erikfrish.herdline.ui.components.AttachIcon, tag = "session:menu:attachments") { it() } }
             divider()
         }
         item(R.string.new_tab, Icons.Default.Add, workspaceId != null, tag = "session:menu:new_tab") { workspaceId?.let { onPrompt(Prompt.NewTab(it)) } }

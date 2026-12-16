@@ -180,6 +180,9 @@ fun ChatView(
     /** The search row is open above the list; [onSearchClose] is its Close. */
     searching: Boolean = false,
     onSearchClose: () -> Unit = {},
+    /** The attachments menu (images, files, links of the loaded history) is open; [onAttachmentsClose] is its dismissal. */
+    attachments: Boolean = false,
+    onAttachmentsClose: () -> Unit = {},
 ) {
     // A reconnect is a new Connection and starts over, as a restarted daemon is a new
     // memory (the caller's is keyed on both). A new OMP instance in the pane resets what it
@@ -187,7 +190,7 @@ fun ChatView(
     key(connection, pane, memory) {
         // Wide, prose, bubbles and cards fill the column's gutters, not the phone's 560 dp.
         CompositionLocalProvider(LocalProseMaxWidth provides (columnMax?.minus(32.dp) ?: ProseMaxWidth)) {
-            ChatContent(connection, pane, memory.of(pane), accent, onTerminal, modifier, tabTitle, dense, footerByEditor, historyModifier, sessionReady, columnMax, onShown, searching, onSearchClose)
+            ChatContent(connection, pane, memory.of(pane), accent, onTerminal, modifier, tabTitle, dense, footerByEditor, historyModifier, sessionReady, columnMax, onShown, searching, onSearchClose, attachments, onAttachmentsClose)
         }
     }
 }
@@ -540,6 +543,8 @@ private fun ChatContent(
     onShown: () -> Unit,
     searching: Boolean,
     onSearchClose: () -> Unit,
+    attachments: Boolean,
+    onAttachmentsClose: () -> Unit,
 ) {
     var history by kept::history
     // Instant open (B1): a pane with nothing read yet starts from its saved page on the first frame.
@@ -569,6 +574,7 @@ private fun ChatContent(
     // older and the oldest rows) for a frame before it jumped to the end on a cold start's saved page.
     val list = rememberLazyListState(initialFirstVisibleItemIndex = OPEN_AT_END)
     val scope = rememberCoroutineScope()
+    val gallery = remember(pane, history?.identity) { ChatGallery() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     // Retry cuts the wait before the next read short.
     val wake = remember { Channel<Unit>(Channel.CONFLATED) }
@@ -1162,11 +1168,12 @@ private fun ChatContent(
 
     fun readingPosition() = list.layoutInfo.readingPosition(lines, header)
 
-    fun loadOlder() {
+    // [keepPlace]: older rows going in above hold the reader's place; a load made for a reader at the end does not.
+    fun loadOlder(keepPlace: Boolean = true) {
         val known = history ?: return
         if (!linkLive || loadingOlder || !known.hasOlder) return
         loadingOlder = true
-        anchor = readingPosition()
+        if (keepPlace) anchor = readingPosition()
         scope.launch {
             connection.transcript(transcriptRequest(pane, known.identity, TranscriptRead.Before(known.start)))
                 .onSuccess { page -> history = history?.merge(page, appended = false) ?: ChatHistory.of(page) }
@@ -1230,6 +1237,19 @@ private fun ChatContent(
             list.scrollToEnd()
         }
         outboxSeen = outbox.size
+    }
+
+    // A reopened chat shows the latest question and its answer, not a window of tool calls ending in "Load
+    // older": pages are read until they are in. Each start is tried once, so a failed or empty read never loops.
+    val autoTried = remember(pane, shown?.identity) { HashSet<Long>() }
+    val wantsOlder = remember(persistedItems, working, shown?.hasOlder) {
+        needsOlderForLatestTurn(persistedItems, working, shown?.hasOlder == true)
+    }
+    LaunchedEffect(pane, shown?.identity, wantsOlder, shown?.start, loadingOlder, linkLive, fromCache) {
+        if (fromCache) return@LaunchedEffect
+        val known = history ?: return@LaunchedEffect
+        if (!wantsOlder || loadingOlder || !linkLive || !autoTried.add(known.start)) return@LaunchedEffect
+        loadOlder(keepPlace = !follow)
     }
 
     // To the very end, also when the last item is taller than the list. A scroll of the reader's
@@ -1341,6 +1361,17 @@ private fun ChatContent(
                 onMore = { moreCause = cause },
             )
         }
+        if (images != null && gallery.opened != null) {
+            ChatGalleryViewer(gallery, persistedItems, images, colors, shown?.hasOlder == true, loadingOlder, shown?.start, ::loadOlder)
+        }
+        if (attachments) {
+            val found = remember(persistedItems) { chatAttachments(persistedItems) }
+            ChatAttachmentsSheet(
+                found, images, colors, shown?.hasOlder == true, loadingOlder, ::loadOlder,
+                onOpenImage = { onAttachmentsClose(); gallery.open(it) },
+                onDismiss = onAttachmentsClose,
+            )
+        }
         moreCause?.let { words -> StaleCauseSheet(words, onDismiss = { moreCause = null }) }
         // The read-only binding ended: the page below is the last confirmed one, and a tap identifies anew.
         kept.read.detached?.takeIf { linkLive }?.let { detachment ->
@@ -1445,14 +1476,14 @@ private fun ChatContent(
                 ) {
                     // Older history loads only from the top of the list, never from a control over the newest messages.
                     if (shown?.hasOlder == true) {
-                        item(key = "older") { Box(if (motion) Modifier.animateItem(placementSpec = glide(), fadeInSpec = null, fadeOutSpec = null) else Modifier) { LoadOlder(loadingOlder, colors, ::loadOlder) } }
+                        item(key = "older") { Box(if (motion) Modifier.animateItem(placementSpec = glide(), fadeInSpec = null, fadeOutSpec = null) else Modifier) { LoadOlder(loadingOlder, colors) { loadOlder() } } }
                     }
                     // The pane's agent moved to another session: only that session is below (R1, C-2).
                     if (shown?.newSession == true) {
                         item(key = "new_session") { Box(if (motion) Modifier.animateItem(placementSpec = glide(), fadeInSpec = null, fadeOutSpec = null) else Modifier) { NewSessionDivider(colors) } }
                     }
                     items(lines, key = { it.key }) { line ->
-                        CompositionLocalProvider(LocalChatImages provides images, LocalLiveText provides kept.liveText, LocalRevealSnap provides revealSnap) {
+                        CompositionLocalProvider(LocalChatImages provides images, LocalChatGallery provides gallery, LocalLiveText provides kept.liveText, LocalRevealSnap provides revealSnap) {
                             // A new line fades in and the rest glide up to make room; nothing moves with motion off. The
                             // user's own message that replaced its pale bubble is already there: it does not fade in again.
                             Column((if (motion) Modifier.animateItem(fadeInSpec = if (returning || line.key in kept.handedOff) null else tween(220, easing = EmphasizedDecelerate), placementSpec = if (returning) null else glide(), fadeOutSpec = null) else Modifier).padding(top = line.gap.dp()).freshInk(land.landedAt.takeIf { line.key == land.landed }, colors.accent)) {

@@ -214,6 +214,19 @@ sealed interface ChatItem {
     data class Marker(override val key: String, val kind: MarkerKind, val text: String, override val timestamp: Long? = null, val attempts: Int = 1) : ChatItem
 }
 
+/**
+ * Whether the loaded [items] still lack what a reopened chat must show: the latest user question and
+ * the agent's answer to it. A window with no question asks for older rows; while the agent [working]
+ * and not yet answering, the previous answer counts instead. Settles by itself once the question and answer are loaded, or nothing older remains.
+ */
+internal fun needsOlderForLatestTurn(items: List<ChatItem>, working: Boolean, hasOlder: Boolean): Boolean {
+    if (!hasOlder) return false
+    val user = items.indexOfLast { it is ChatItem.User }
+    if (user < 0) return true
+    // During a run the last written answer may still belong to the preceding turn.
+    return working && items.none { it is ChatItem.Assistant && it.text.isNotBlank() }
+}
+
 /** A row of the user's turn: their message, with the images it carried. */
 val ChatItem.inUserTurn: Boolean get() = this is ChatItem.User
 

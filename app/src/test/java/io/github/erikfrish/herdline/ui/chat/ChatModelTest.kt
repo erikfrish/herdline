@@ -359,4 +359,24 @@ class ChatModelTest {
         assertFalse(ptyTurnLanded(inline, agent, 100, "до [Image #1] другое", images = 1))
         assertEquals(middle, (chatItems(inline.entries).single() as ChatItem.User).text)
     }
+
+    private fun tool(n: Int) = ChatItem.Tool("t$n", null, null)
+
+    @Test
+    fun older_pages_are_wanted_until_the_latest_question_and_its_answer_are_loaded() {
+        val user = ChatItem.User("u", "q")
+        val answer = ChatItem.Assistant("a", "done", false)
+        val oldAnswer = ChatItem.Assistant("o", "before", false)
+        // Only tool calls: neither question nor answer is in the window.
+        assertTrue(needsOlderForLatestTurn(List(17, ::tool), working = false, hasOlder = true))
+        // Question loaded, its answer after it: done.
+        assertFalse(needsOlderForLatestTurn(listOf(user, tool(1), answer), working = false, hasOlder = true))
+        // Idle with a question and no answer below it: older pages cannot add one.
+        assertFalse(needsOlderForLatestTurn(listOf(user, tool(1)), working = false, hasOlder = true))
+        // Working with no answer: the previous answer completes the view.
+        assertTrue(needsOlderForLatestTurn(listOf(tool(0), user, tool(1)), working = true, hasOlder = true))
+        assertFalse(needsOlderForLatestTurn(listOf(oldAnswer, user, tool(1)), working = true, hasOlder = true))
+        // Nothing older to read: never asks, however little is shown.
+        assertFalse(needsOlderForLatestTurn(List(3, ::tool), working = false, hasOlder = false))
+    }
 }

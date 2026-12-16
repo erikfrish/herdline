@@ -122,6 +122,13 @@
     <string name="chat_tool_waiting">等待中</string>
     <string name="chat_stop_run">停止当前运行</string>
     <string name="chat_waiting_answer">等待你的回答</string>
+    <string name="chat_attachments">附件</string>
+    <string name="chat_attachments_images">图片</string>
+    <string name="chat_attachments_files">文件</string>
+    <string name="chat_attachments_links">链接</string>
+    <string name="chat_attachments_empty">已加载的历史中没有。加载更早的记录以查看更多。</string>
+    <string name="chat_gallery_position">第 %1$d 张，共 %2$d 张</string>
+    <string name="chat_gallery_position_more">第 %1$d 张，共 %2$d+ 张</string>
     <string name="chat_search">在聊天中搜索</string>
     <string name="chat_search_hint">在聊天中搜索</string>
     <string name="chat_search_previous">上一个匹配</string>
@@ -131,4 +138,5 @@
     <string name="chat_online_again">✓ 已恢复 · %1$s</string>
     <string name="chat_svg_code">代码</string>
     <string name="chat_svg_preview">预览</string>
+    <string name="chat_file_path">仅路径</string>
 </resources>

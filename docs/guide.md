@@ -21,7 +21,7 @@ Your session is the home screen. On first launch tap **Connect** to open the sid
 | Workspaces | The drawer lists each host's workspaces as collapsible groups in Herdr's order; **Jump** at its top finds agents and shells by host, workspace, branch, tab, program or directory. |
 | Tabs | The drawer lists a workspace's tabs with a status glyph rolled up from their panes and the current one highlighted; each tab's ⋮ renames, closes or pins it, and **New tab** sits under each workspace. Split tabs show their panes when they hold the pane on screen or one that needs you. |
 | Panes | Drawn as Herdr lays them out, with a chip per pane when a tab has several. Split, zoom and close act on Herdr's shared layout, so the desktop sees them too, and the controls say so. |
-| Agents | **Needs you** leads the drawer, listing agents on every host that are asking, with the question when the host can say it; every other agent is its tab's row, with its status as a glyph and a word. |
+| Agents | **Needs you** leads the drawer, listing agents on every host that are asking, with the question when the host can say it. In **Compact**, the tab name comes first and the second line shows its context and status. The small colored dot identifies the workspace or tab. |
 
 ### Terminal
 
@@ -113,14 +113,22 @@ harness support.
 - OMP sends through its compatible ingress endpoint; Pi/Claude use a validated
   host editor, and Codex/OpenCode use their existing local control APIs. Only
   OMP exposes the live question/queue/withdrawal interface.
-- Newest messages load first; **Load older messages** brings back earlier
-  ones, keeping your place.
+- Newest messages load first. When tool calls fill the first page, Chat reads
+  back to the latest question. During a run it also looks for the last written
+  reply. **Load older messages** brings back earlier ones, keeping your place.
+- In portrait Chat, the empty field shares a row with its actions unless there
+  are model controls or a notice. Typing puts actions below the text. Attached
+  files appear above it inside the same field.
 - While scrolling a longer chat, drag the right-hand map to preview a question.
   Release to jump. **Return** goes back to where you started searching or
   dragging the map. The down arrow goes to the latest message instead; its
   count is completed replies, not individual tool calls.
 - Select part of a reply and choose **Quote** to append it to your draft without
-  sending. In the image viewer, pinch or double-tap to zoom and drag to pan.
+  sending. Swipe between images across messages, pinch or double-tap to zoom
+  and drag to pan. Near the oldest image the viewer looks further back.
+- Open **⋮ → Attachments** in Chat to browse images, files and links from
+  loaded messages. File previews show recorded tool output or the uploaded
+  path, not a new download from the host. Use **Load older messages** for more.
 - Hold a table cell to copy a value, row or table, or open the table full screen.
   Long code and diff blocks also have a full-screen view.
 - Share text or a URL to Herdline from Android, or select text in Chat or

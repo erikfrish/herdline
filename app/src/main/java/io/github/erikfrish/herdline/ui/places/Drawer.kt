@@ -224,8 +224,8 @@ fun DrawerContent(
                 Box(glides.padding(horizontal = 8.dp)) {
                     when (row) {
                         is DrawerRow.NeedsHeader -> SectionLabel(stringResource(R.string.drawer_needs_you) + " · " + row.count, AgentStatus.Blocked)
-                        is DrawerRow.Needs -> LeafRow(row.leaf, here, showHost, places.hosts.firstOrNull { it.nodeId == row.leaf.nodeId }?.node?.color, questions[row.leaf.eventKey], null, actions, pins, "needs", ringOn = openSeq)
-                        is DrawerRow.Found -> LeafRow(row.leaf, here, showHost, places.hosts.firstOrNull { it.nodeId == row.leaf.nodeId }?.node?.color, null, query, actions, pins, "jump")
+                        is DrawerRow.Needs -> LeafRow(row.leaf, here, showHost, questions[row.leaf.eventKey], null, actions, pins, "needs", ringOn = openSeq)
+                        is DrawerRow.Found -> LeafRow(row.leaf, here, showHost, null, query, actions, pins, "jump")
                         is DrawerRow.Host -> HostHeader(row, actions, { hostSheet = row.host.nodeId }) { host ->
                             folds = folds.copy(hosts = if (host in folds.hosts) folds.hosts - host else folds.hosts + host)
                         }
@@ -394,15 +394,13 @@ private fun Line(
     indent: Dp,
     tag: String,
     onClick: () -> Unit,
-    leading: @Composable () -> Unit,
+    leading: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
     state: String? = null,
     pinned: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
     menu: (@Composable (close: () -> Unit) -> Unit)? = null,
     menuLabel: String = stringResource(R.string.more),
-    /** A flat row's workspace, muted before the title. */
-    titlePrefix: String? = null,
     /** Compact's tighter row. */
     dense: Boolean = false,
     minHeight: Dp = if (detail != null) (if (dense) 52.dp else 56.dp) else 48.dp,
@@ -410,9 +408,7 @@ private fun Line(
     /** A tap opens what the row names (not a fold): it ticks when that is not what is open already. */
     picks: Boolean = true,
     place: Pair<String, String>? = null,
-    /** Host colour stripe at the leading edge when several hosts are present. */
-    hostTint: androidx.compose.ui.graphics.Color? = null,
-    /** Workspace/tab colour, shown as a dot and tinted prefix (distinct from the host stripe). */
+    /** Workspace/tab colour, shown only as a small dot before the title. */
     placeTint: androidx.compose.ui.graphics.Color? = null,
 ) {
     val haptics = rememberHaptics()
@@ -420,25 +416,13 @@ private fun Line(
     val pick = LocalPick.current
     val shown = pick.value?.let { it == place } ?: selected
     val fill by animateColorAsState(
-        if (shown) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0f),
+        if (shown) quietSelectedFill() else quietSelectedFill().copy(alpha = 0f),
         motionSpec(motionAllowed(), glide()),
         label = "lineSelected",
     )
     Row(
         modifier.fillMaxWidth().padding(start = indent).heightIn(min = minHeight).clip(MaterialTheme.shapes.large)
             .background(fill)
-            .then(
-                if (hostTint != null) Modifier.drawBehind {
-                    val w = 3.dp.toPx()
-                    val v = 7.dp.toPx()
-                    drawRoundRect(
-                        color = hostTint.copy(alpha = if (shown) 0.95f else 0.72f),
-                        topLeft = Offset(0f, v),
-                        size = Size(w, (size.height - v * 2).coerceAtLeast(4f)),
-                        cornerRadius = CornerRadius(w / 2f, w / 2f),
-                    )
-                } else Modifier,
-            )
             .combinedClickable(
                 onClick = {
                     if (picks && !selected) haptics.tick()
@@ -454,28 +438,25 @@ private fun Line(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        leading()
+        leading?.invoke()
         Column(Modifier.weight(1f).padding(vertical = if (dense) 3.dp else 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (placeTint != null) PlaceDot(placeTint)
-                if (titlePrefix != null) {
-                    Text(
-                        titlePrefix + " › ", style = MaterialTheme.typography.bodySmall, color = placeTint ?: MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Clip, modifier = Modifier.widthIn(max = 96.dp),
-                    )
-                }
+                if (!dense && placeTint != null) PlaceDot(placeTint)
                 Text(
                     title,
                     style = titleStyle,
                     fontWeight = if (shown) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (shown) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
             }
             if (detail != null) {
-                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (dense && placeTint != null) PlaceDot(placeTint)
+                    Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
         if (pinned) Icon(Icons.Default.Star, stringResource(R.string.pinned), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
@@ -512,7 +493,7 @@ internal fun askedDetail(host: String?, question: String?): String? =
 
 @Composable
 private fun LeafRow(
-    leaf: PlaceLeaf, here: Here?, showHost: Boolean, hostColor: Int?, question: String?, query: String?,
+    leaf: PlaceLeaf, here: Here?, showHost: Boolean, question: String?, query: String?,
     actions: DrawerActions, pins: Map<String, List<String>>, tagPrefix: String, ringOn: Any? = null,
 ) {
     val status = leaf.pane.status.toAgent()
@@ -536,7 +517,6 @@ private fun LeafRow(
         leading = { Glyph(status, leaf.offline, ringOn = ringOn) },
         pinned = pinned,
         menu = { close -> PinItem(pinned, close) { actions.pin(leaf.nodeId, key) } },
-        hostTint = if (showHost && hostColor != null) NodeColors.of(hostColor) else null,
     )
 }
 
@@ -678,11 +658,12 @@ private fun TabItem(row: DrawerRow.Tab, showHost: Boolean, pins: List<String>, a
     // An agent tab says who and in what state ("omp · Working"), idle ones too; a shell tab is one line.
     val agentTab = tab.programs.isNotEmpty()
     val baseDetail = tabDetail(tab)
-    val detail = if (row.showHost) listOfNotNull(host.label, baseDetail).joinToString(" · ") else baseDetail
+    val prefix = rememberPrefix(row)
+    // Quiet row: the workspace, agent and status read as one neutral second line; colour is only the small dot.
+    val detail = listOfNotNull(host.label.takeIf { row.showHost }, prefix, baseDetail).joinToString(" · ").takeIf { it.isNotEmpty() }
     Line(
         title = tab.title,
         detail = detail,
-        titlePrefix = rememberPrefix(row),
         dense = row.dense,
         selected = row.current,
         indent = if (row.showHost) 0.dp else 8.dp,
@@ -690,7 +671,7 @@ private fun TabItem(row: DrawerRow.Tab, showHost: Boolean, pins: List<String>, a
         onClick = { if (split) toggle() else entry?.let { actions.openPane(host.nodeId, it.id, tab.key) } },
         picks = !split,
         place = if (split) null else entry?.let { host.nodeId to it.id },
-        leading = { TabGlyph(status, agentTab, host.offline) },
+        leading = if (row.dense) null else ({ TabGlyph(status, agentTab, host.offline) }),
         pinned = pinned,
         menuLabel = stringResource(R.string.tab_actions, tab.title),
         trailing = if (split) {
@@ -701,8 +682,8 @@ private fun TabItem(row: DrawerRow.Tab, showHost: Boolean, pins: List<String>, a
         menu = { close ->
             TabMenuItems(host, tab, pinned, actions, split && entry != null, close)
         },
-        hostTint = if (showHost) NodeColors.of(host.node.color) else null,
         placeTint = rememberPlaceColor(tab.color ?: row.space.color),
+        state = statusLabel(status)?.takeIf { tab.status != PlaceStatus.Idle },
     )
 }
 
@@ -723,7 +704,6 @@ private fun PaneItem(row: DrawerRow.Pane, showHost: Boolean, pins: List<String>,
         pinned = pinned,
         titleStyle = MaterialTheme.typography.bodyMedium,
         menu = { close -> PinItem(pinned, close) { actions.pin(host.nodeId, pane.key) } },
-        hostTint = if (showHost) NodeColors.of(host.node.color) else null,
     )
 }
 
@@ -738,3 +718,7 @@ private fun CollapsedCounts(space: PlaceSpace) {
         if (working > 0) Text(stringResource(R.string.drawer_count_working, working), style = MaterialTheme.typography.labelSmall, color = AgentStatus.Working.color(), maxLines = 1)
     }
 }
+
+/** The neutral, low-contrast surface of the selected row, card or chip (no accent tint). */
+@Composable
+internal fun quietSelectedFill(): androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)

@@ -209,6 +209,7 @@ internal fun ComposerBand(
     fieldCanFocus: Boolean = true,
     /** The To-line names the pane; off in Chat, whose header already does. */
     namesPane: Boolean = true,
+    attachments: (@Composable (Modifier) -> Unit)? = null,
     /** Stop the running turn: shown in the slot while the field is empty; null where no turn runs or none can stop. */
     onStop: (() -> Unit)? = null,
     /** Chat's Stop call is out: the slot keeps Stop, its ring turning, until the answer. */
@@ -363,9 +364,11 @@ internal fun ComposerBand(
             }
         }
     }
+    val idleRow = fit.twoRow && !namesPane && tspBar == null && value.text.isEmpty() && attachments == null &&
+        noticeLine == null && !locked && !destinationMismatch && !inFlight
     val bandModifier = Modifier
         .fillMaxWidth()
-        .heightIn(min = fit.bandMin.dp, max = if (tspBar == null && !fit.twoRow) fit.bandMax.dp else androidx.compose.ui.unit.Dp.Infinity)
+        .heightIn(min = if (idleRow) 48.dp else fit.bandMin.dp, max = if (tspBar == null && !fit.twoRow) fit.bandMax.dp else androidx.compose.ui.unit.Dp.Infinity)
         .clip(shape)
         // A held draft's field is read-only and looks it (R1).
         // Light: the surface itself (white), so the composer stands off the page; dark keeps its faint lift.
@@ -486,7 +489,7 @@ internal fun ComposerBand(
     }
     val fieldRow: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
         // The compact and side fits keep the + before the field; the two-row band has it in its second row.
-        if (!fit.twoRow) plus()
+        if (!fit.twoRow || idleRow) plus()
         // The field's inner width, which the To-line is fitted to by display columns (U1-1).
         var fieldPx by remember { mutableIntStateOf(0) }
         // No keyboard to type with, no caret: an unspecified brush also stops its blink and every
@@ -599,7 +602,7 @@ internal fun ComposerBand(
                                 )
                             }
                         }
-                        Box(Modifier.heightIn(min = textRowDp).testTag("composer:text_row")) {
+                        Box(Modifier.padding(end = if (expand && !namesPane) EXPAND_TARGET.dp else 0.dp).heightIn(min = textRowDp).testTag("composer:text_row")) {
                             if (!hasText && transformation === VisualTransformation.None) {
                                 // While the To-line names the pane, the placeholder doesn't
                                 // repeat it; the field's spoken hint always does.
@@ -655,22 +658,22 @@ internal fun ComposerBand(
                     .then(a.tag?.let { Modifier.testTag(it) } ?: Modifier),
             ) { Text(a.label, maxLines = 1) }
         }
-        if (tspBar == null && !fit.twoRow) sendSlot()
+        if (idleRow || (tspBar == null && !fit.twoRow)) sendSlot()
     }
     if (fit.twoRow) {
-        // The same slots in every state: the notice line (when there is one), the field, then the + and the
-        // chips on the left with the one primary action on the right.
         Column(bandModifier) {
             noticeLine?.let { ComposerNoticeLine(it, accent) }
-            // The field gives way first: weighted children are measured after the fixed bar row.
-            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp).weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically, content = fieldRow)
-            // A fixed height: the keyboard never shrinks this row.
-            Row(Modifier.fillMaxWidth().height(ComposerFit.ROW_TARGET.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    plus()
-                    tspBar?.invoke(this)
+            attachments?.invoke(Modifier.padding(horizontal = 10.dp))
+            // Keep the field at the same composition site while its actions move below the text.
+            Row(Modifier.fillMaxWidth().padding(horizontal = if (idleRow) 0.dp else 10.dp).weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically, content = fieldRow)
+            if (!idleRow) {
+                Row(Modifier.fillMaxWidth().height(ComposerFit.ROW_TARGET.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                        plus()
+                        tspBar?.invoke(this)
+                    }
+                    sendSlot()
                 }
-                sendSlot()
             }
         }
     } else if (tspBar == null) {

@@ -966,7 +966,8 @@ internal fun Editor(
     }
     // Compact and Side have no room for the chip row (J2): the To-line
     // counts the files and the larger editor shows their chips (§2.6).
-    if (fit.chips) chips(Modifier)
+    val embeddedFiles = reading && fit.chips && fit.twoRow && !(liveUi.showsBar && live != null)
+    if (fit.chips && !embeddedFiles) chips(Modifier)
     // Suggestions above the field get a bounded height so the editor and bar rows stay visible with IME up.
     if (beforeInput != null) {
         val maxH = with(LocalDensity.current) { (260.dp / fontScale.coerceAtLeast(1f)).roundToPx() }
@@ -1100,6 +1101,7 @@ internal fun Editor(
         onUnlock = { unlockAsk = true },
         inFlight = waiting && !detached,
         namesPane = !reading,
+        attachments = if (embeddedFiles && draft.attachments.isNotEmpty()) chips else null,
         // While Chat's agent works, the empty slot is its Stop; typing turns it back into Send or Steer.
         // A Stop on its way keeps the slot, which turns its ring until the answer and then plays it.
         onStop = outbox?.takeIf { reading }?.of(key.pane)?.workingFooter?.onStop,

@@ -17,6 +17,8 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.text.TextRange
@@ -111,6 +113,42 @@ class ComposerBaselineTest {
         compose.runOnIdle { sessionReady = true }
         field.assertIsNotFocused().assertTextContains("draft kept")
         field.performTouchInput { click() }.assertIsFocused()
+    }
+
+    @Test fun chatKeepsFocusWhenActionsMoveAndFilesAreRemoved() {
+        var draft by mutableStateOf(TextFieldValue())
+        var attached by mutableStateOf(false)
+        compose.setContent {
+            HerdlineTheme(dark = true) {
+                Box(Modifier.width(360.dp)) {
+                    ComposerBand(
+                        draft, { draft = it }, Color.Cyan, "Agent", null, agentStatus = null,
+                        readOnly = false, menu = false, menuItems = emptyList(), fit = ComposerFit.Regular,
+                        noticeActions = emptyList(), inlineNotice = null, onMenu = {}, insertEnabled = true,
+                        sendEnabled = draft.text.isNotEmpty() || attached, onInsert = {}, onSend = {}, destinationMismatch = false,
+                        onTerminalKeyboard = {}, onLargerEditor = {}, onFieldFocus = {}, locked = false, inFlight = false,
+                        namesPane = false, attachments = if (!attached) null else { modifier ->
+                            AttachmentChips(listOf(io.github.erikfrish.herdline.data.DraftAttachment("id", "content://example/log", io.github.erikfrish.herdline.core.AttachmentKind.FILE, "build.log", 1024)),
+                                progress = emptyMap(), target = null, host = "dev", enabled = true, onRemove = {}, onRetry = {}, modifier = modifier)
+                        },
+                    )
+                }
+            }
+        }
+        fun node(tag: String) = compose.onNodeWithTag("composer:$tag", useUnmergedTree = true)
+        fun boundsOf(tag: String) = node(tag).getUnclippedBoundsInRoot()
+        val field = node("field")
+        assertTrue(boundsOf("field").left > boundsOf("plus").left)
+        field.performTouchInput { click() }.performTextInput("Сравни результаты сборки")
+        field.assertIsFocused()
+        assertTrue(boundsOf("field").bottom <= boundsOf("plus").top)
+        attached = true
+        field.assertIsFocused().assertTextContains("Сравни результаты сборки")
+        assertTrue(boundsOf("attachments").bottom <= boundsOf("field").top)
+        field.performTextClearance()
+        attached = false
+        field.assertIsFocused()
+        assertTrue(boundsOf("field").left > boundsOf("plus").left)
     }
 
     @Composable

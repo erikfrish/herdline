@@ -18,6 +18,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
@@ -235,7 +236,7 @@ private val ThumbShape = RoundedCornerShape(12.dp)
 internal fun ChatImageThumb(image: TranscriptImage, colors: ChatColors, modifier: Modifier = Modifier) {
     val images = LocalChatImages.current
     var attempt by remember(image.key) { mutableIntStateOf(0) }
-    var viewing by remember(image.key) { mutableStateOf(false) }
+    val gallery = LocalChatGallery.current
     var returning by remember(image.key) { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val context = LocalContext.current
@@ -249,6 +250,13 @@ internal fun ChatImageThumb(image: TranscriptImage, colors: ChatColors, modifier
         ImageLoad.Loading -> stringResource(R.string.chat_image_loading)
         is ImageLoad.Shown -> stringResource(R.string.chat_image_open)
         is ImageLoad.Failed -> failureText(now.refusal)
+    }
+    // The gallery window lives above the list; its close names the thumb it was opened from.
+    LaunchedEffect(gallery?.returned) {
+        if (gallery != null && gallery.returned == image.key) {
+            gallery.returned = null
+            returning = true
+        }
     }
     LaunchedEffect(returning) {
         if (!returning) return@LaunchedEffect
@@ -269,7 +277,7 @@ internal fun ChatImageThumb(image: TranscriptImage, colors: ChatColors, modifier
             .focusRequester(focus)
             .clickable(role = Role.Button, enabled = load != ImageLoad.Loading) {
                 when (val now = load) {
-                    is ImageLoad.Shown -> viewing = true
+                    is ImageLoad.Shown -> gallery?.open(image)
                     is ImageLoad.Failed -> if (now.refusal == null) attempt++
                     ImageLoad.Loading -> Unit
                 }
@@ -284,32 +292,20 @@ internal fun ChatImageThumb(image: TranscriptImage, colors: ChatColors, modifier
             is ImageLoad.Failed -> Text(described, style = ChatType.meta.copy(color = colors.muted), textAlign = TextAlign.Center, modifier = Modifier.padding(8.dp))
         }
     }
-    if (viewing && images != null) {
-        ImageViewer(image, images, colors) {
-            viewing = false
-            returning = true
-        }
-    }
 }
 
 /** The viewer's own entrance and exit: a fade with a scale up from this, and back. */
 private const val VIEWER_FROM_SCALE = 0.92f
 
 /**
- * [image] read again at viewer size, over the whole screen, with its loading
- * and error states. It fades in while growing from [VIEWER_FROM_SCALE] (200 ms)
- * and leaves the same way in reverse (150 ms), drawn only, so nothing under it
- * moves; with motion off both are instant. Back and the close button start
- * the exit (the viewer fills the screen, so there is no outside to tap), and
- * [onClose] comes once it is over.
+ * The full-screen window of the image viewer, with its close button and states. It fades
+ * in while growing from [VIEWER_FROM_SCALE] (200 ms) and leaves the same way in reverse
+ * (150 ms), drawn only, so nothing under it moves; with motion off both are instant. Back
+ * and the close button start the exit (the viewer fills the screen, so there is no outside
+ * to tap), and [onClose] comes once it is over.
  */
 @Composable
-private fun ImageViewer(image: TranscriptImage, images: ChatImages, colors: ChatColors, onClose: () -> Unit) {
-    var attempt by remember { mutableIntStateOf(0) }
-    val load by produceState<ImageLoad>(ImageLoad.Loading, attempt) {
-        value = ImageLoad.Loading
-        value = images.load(image, thumb = false)
-    }
+internal fun ViewerWindow(onClose: () -> Unit, content: @Composable BoxScope.() -> Unit) {
     val motion = motionAllowed()
     // With motion off it starts shown: the first frame is the final one.
     val shown = remember { MutableTransitionState(!motion).apply { targetState = true } }
@@ -349,22 +345,35 @@ private fun ImageViewer(image: TranscriptImage, images: ChatImages, colors: Chat
                 .testTag("chat:image-viewer"),
             contentAlignment = Alignment.Center,
         ) {
-            when (val now = load) {
-                ImageLoad.Loading -> CrookSpinner(Modifier.size(24.dp), color = colors.accent)
-                is ImageLoad.Shown -> ZoomableImage(now.bitmap)
-                is ImageLoad.Failed -> Text(
-                    failureText(now.refusal),
-                    style = ChatType.body.copy(color = Color.White),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .clickable(role = Role.Button, enabled = now.refusal == null) { attempt++ }
-                        .padding(24.dp),
-                )
-            }
-            IconButton(onClick = close, modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().displayCutoutPadding().padding(8.dp)) {
+            content()
+            IconButton(onClick = close, modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().displayCutoutPadding().padding(8.dp).testTag("chat:image-viewer:close")) {
                 Icon(Icons.Default.Close, stringResource(R.string.chat_image_close), tint = Color.White)
             }
+        }
+    }
+}
+
+/** [image] read again at viewer size, with its loading and error states; a failed read tries again on a tap. */
+@Composable
+internal fun ViewerPage(image: TranscriptImage, images: ChatImages, colors: ChatColors) {
+    var attempt by remember(image.key) { mutableIntStateOf(0) }
+    val load by produceState<ImageLoad>(ImageLoad.Loading, image.key, attempt) {
+        value = ImageLoad.Loading
+        value = images.load(image, thumb = false)
+    }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        when (val now = load) {
+            ImageLoad.Loading -> CrookSpinner(Modifier.size(24.dp), color = colors.accent)
+            is ImageLoad.Shown -> ZoomableImage(now.bitmap)
+            is ImageLoad.Failed -> Text(
+                failureText(now.refusal),
+                style = ChatType.body.copy(color = Color.White),
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clickable(role = Role.Button, enabled = now.refusal == null) { attempt++ }
+                    .padding(24.dp),
+            )
         }
     }
 }
@@ -415,17 +424,25 @@ internal fun ZoomableImage(bitmap: Bitmap) {
             .pointerInput(bitmap) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
+                    // A one-finger drag that met the image's side edge belongs to the gallery's pager from then on.
+                    var handedOff = false
                     do {
                         val event = awaitPointerEvent()
                         val multi = event.changes.count { it.pressed } > 1
-                        // One finger at rest zoom is not ours: it keeps its taps and the dialog's back and close.
-                        if (multi || zoom > 1f) {
+                        if (multi) handedOff = false
+                        // One finger at rest zoom is not ours: it keeps its taps, the pager's swipe and the dialog's back and close.
+                        if ((multi || zoom > 1f) && !handedOff) {
                             val factor = event.calculateZoom()
                             val pan = event.calculatePan()
                             if (factor != 1f || pan != Offset.Zero) {
                                 val c = event.calculateCentroid(useCurrent = false)
+                                val before = offset
                                 if (c.isSpecified) transform(c - Offset(size.width / 2f, size.height / 2f), pan, factor)
-                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                if (!multi && pan.x != 0f && offset.x == before.x && kotlin.math.abs(pan.x) > kotlin.math.abs(pan.y)) {
+                                    handedOff = true
+                                } else {
+                                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                }
                             }
                         }
                     } while (event.changes.any { it.pressed })

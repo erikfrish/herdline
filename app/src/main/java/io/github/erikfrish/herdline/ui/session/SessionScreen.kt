@@ -1232,6 +1232,7 @@ fun SessionScreen(
                                                 // The strip can be hidden; the menu keeps a way to retry.
                                                 onReconnect = if (lostLive) ::retry else null,
                                                 onSearch = if (chatMode) ({ dialogs.search = true }) else null,
+                                                onAttachments = if (chatMode) ({ dialogs.attachments = true }) else null,
                                                 onWorksHere = focusedPane?.let { p -> view?.agentIn(p) }?.let { agent -> { banners.showHarnessCard(agent.pane, agent.agent) } },
                                             )
                                         }
@@ -1672,6 +1673,8 @@ fun SessionScreen(
                                     onShown = { chatDrawn = true },
                                     searching = dialogs.search && chatMode,
                                     onSearchClose = { dialogs.search = false },
+                                    attachments = dialogs.attachments && chatMode,
+                                    onAttachmentsClose = { dialogs.attachments = false },
                                 )
                               }
                             }

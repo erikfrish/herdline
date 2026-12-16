@@ -81,6 +81,11 @@ val ZoomIcon: ImageVector by lazy {
     symbol("Zoom", "M7,14H5v5h5v-2H7v-3zM5,10h2V7h3V5H5v5zM17,17h-3v2h5v-5h-2v3zM14,5v2h3v3h2V5h-5z")
 }
 
+/** A paperclip: Attachments (Icons.Filled.AttachFile, Apache-2.0). */
+val AttachIcon: ImageVector by lazy {
+    symbol("AttachFile", "M16.5,6v11.5c0,2.21 -1.79,4 -4,4s-4,-1.79 -4,-4V5c0,-1.38 1.12,-2.5 2.5,-2.5s2.5,1.12 2.5,2.5v10.5c0,0.55 -0.45,1 -1,1s-1,-0.45 -1,-1V6H10v9.5c0,1.38 1.12,2.5 2.5,2.5s2.5,-1.12 2.5,-2.5V5c0,-2.21 -1.79,-4 -4,-4S7,2.79 7,5v12.5c0,3.04 2.46,5.5 5.5,5.5s5.5,-2.46 5.5,-5.5V6h-1.5z")
+}
+
 private fun symbol(name: String, path: String, fill: PathFillType = PathFillType.NonZero): ImageVector =
     ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
         .addPath(pathData = addPathNodes(path), pathFillType = fill, fill = SolidColor(Color.Black))

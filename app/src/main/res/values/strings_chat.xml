@@ -95,6 +95,13 @@
     <string name="chat_copied">Copied</string>
     <string name="chat_quote">Quote in reply</string>
     <string name="chat_edit_message">Edit and send again</string>
+    <string name="chat_attachments">Attachments</string>
+    <string name="chat_attachments_images">Images</string>
+    <string name="chat_attachments_files">Files</string>
+    <string name="chat_attachments_links">Links</string>
+    <string name="chat_attachments_empty">None in the history loaded so far. Load older to look further back.</string>
+    <string name="chat_gallery_position">%1$d of %2$d</string>
+    <string name="chat_gallery_position_more">%1$d of %2$d+</string>
     <string name="chat_image">Image</string>
     <string name="chat_image_open">Image. Tap to open.</string>
     <string name="chat_image_loading">Loading image…</string>
@@ -205,4 +212,5 @@
     <string name="chat_online_again">✓ Online · %1$s</string>
     <string name="chat_svg_code">Code</string>
     <string name="chat_svg_preview">Preview</string>
+    <string name="chat_file_path">Path only</string>
 </resources>

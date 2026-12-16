@@ -55,11 +55,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import io.github.erikfrish.herdline.ui.theme.NodeColors
 import androidx.compose.ui.graphics.Color
 import io.github.erikfrish.herdline.ui.components.rememberHaptics
 import androidx.compose.ui.platform.LocalDensity
@@ -339,12 +334,11 @@ private fun TabCard(entry: TabEntry, here: Here?, workspace: Boolean, showHost: 
     val split = tab.panes.size > 1
     val shape = MaterialTheme.shapes.large
     val detail = tabDetail(tab) ?: stringResource(R.string.switcher_shell)
-    val hostTint = if (showHost) NodeColors.of(host.node.color) else null
     val placeTint = rememberPlaceColor(tab.color ?: space.color)
     Column(
         modifier.clip(shape)
-            .background(if (current) scheme.secondaryContainer else scheme.surfaceContainerHigh)
-            .border(1.dp, if (tab.status == PlaceStatus.NeedsYou) scheme.error.copy(alpha = 0.7f) else hostTint?.copy(alpha = 0.45f) ?: scheme.outlineVariant, shape)
+            .background(if (current) quietSelectedFill() else scheme.surfaceContainerHigh)
+            .border(1.dp, if (tab.status == PlaceStatus.NeedsYou) scheme.error.copy(alpha = 0.7f) else scheme.outlineVariant, shape)
             .combinedClickable(
                 onClick = { tab.entry?.let { actions.openPane(host.nodeId, it.id, tab.key) } },
                 onLongClick = { haptics.hold(); open = true },
@@ -357,14 +351,14 @@ private fun TabCard(entry: TabEntry, here: Here?, workspace: Boolean, showHost: 
         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
                 if (workspace) {
-                    Text(workspacePrefix(space), style = MaterialTheme.typography.labelSmall, color = placeTint ?: scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(workspacePrefix(space), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (placeTint != null) PlaceDot(placeTint)
                     if (tab.status != PlaceStatus.Idle || host.offline) StatusGlyph(status, 8.dp, slot = 14.dp, offline = host.offline)
                     Text(
                         tab.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
-                        color = if (current) scheme.onSecondaryContainer else scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (pinned) Icon(Icons.Default.Star, stringResource(R.string.pinned), Modifier.size(12.dp), tint = scheme.primary)
@@ -427,18 +421,10 @@ private fun TabChip(entry: TabEntry, current: Boolean, showHost: Boolean, pinned
     var open by remember { mutableStateOf(false) }
     val shape = MaterialTheme.shapes.large
     val detail = tabDetail(tab) ?: stringResource(R.string.switcher_shell)
-    val hostTint = if (showHost) NodeColors.of(host.node.color) else null
     Row(
         Modifier.widthIn(min = 132.dp, max = 220.dp).heightIn(min = 56.dp).clip(shape)
-            .background(if (current) scheme.secondaryContainer else Color.Transparent)
-            .border(1.dp, if (tab.status == PlaceStatus.NeedsYou) scheme.error.copy(alpha = 0.7f) else hostTint?.copy(alpha = 0.45f) ?: scheme.outlineVariant, shape)
-            .then(
-                if (hostTint != null) Modifier.drawBehind {
-                    val w = 3.dp.toPx()
-                    val v = 8.dp.toPx()
-                    drawRoundRect(hostTint.copy(alpha = if (current) 0.95f else 0.72f), Offset(0f, v), Size(w, (size.height - v * 2).coerceAtLeast(4f)), CornerRadius(w / 2f, w / 2f))
-                } else Modifier,
-            )
+            .background(if (current) quietSelectedFill() else Color.Transparent)
+            .border(1.dp, if (tab.status == PlaceStatus.NeedsYou) scheme.error.copy(alpha = 0.7f) else scheme.outlineVariant, shape)
             .combinedClickable(
                 onClick = { tab.entry?.let { actions.openPane(host.nodeId, it.id, tab.key) } },
                 onLongClick = { haptics.hold(); open = true },
@@ -454,7 +440,7 @@ private fun TabChip(entry: TabEntry, current: Boolean, showHost: Boolean, pinned
         Column(Modifier.weight(1f, fill = false).padding(vertical = 6.dp)) {
             Text(
                 tab.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
-                color = if (current) scheme.onSecondaryContainer else scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Text(detail, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -486,7 +472,7 @@ internal fun TabMenuItems(host: PlaceHost, tab: PlaceTab, pinned: Boolean, actio
     GlassMenuItem(stringResource(R.string.close_tab), Icons.Default.Close, onClick = { close(); actions.prompt(host.nodeId, Prompt.CloseTab(tab.id, tab.title)) }, destructive = true)
 }
 
-/** A small dot in the workspace/tab colour, next to (not instead of) the host stripe. */
+/** A small dot in the workspace/tab colour, the only workspace colour in a quiet row. */
 @Composable
 internal fun PlaceDot(color: Color) {
     Box(Modifier.padding(end = 4.dp).size(8.dp).background(color, CircleShape))

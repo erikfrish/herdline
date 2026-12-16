@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 internal class SessionDialogs {
     var menu by mutableStateOf(false)
     var search by mutableStateOf(false)
+    var attachments by mutableStateOf(false)
     var prompt by mutableStateOf<Prompt?>(null)
     var askPasswords by mutableStateOf<List<Node>?>(null)
         private set
