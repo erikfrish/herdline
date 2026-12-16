@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10290,
-    "versionName": "0.6.236",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.236/herdline-0.6.236.apk",
-    "sha256": "fd5b4b7f36bf7e1c351e3871babf110b99fab9cee63164058eac6cede894cb14",
-    "size": 58268560,
+    "versionCode": 10291,
+    "versionName": "0.6.237",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.237/herdline-0.6.237.apk",
+    "sha256": "08398fd1e819b450ac7856334c57084132cfc20286f259808ecbfb7e5aac2b82",
+    "size": 58355496,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Hotfix e0e4e992 (OpenCode tab close safety) + 59f68df1 (adaptive header): 22 Rust opencode tests and Drawer/AdaptiveHeader Kotlin unit tests passed; rebuilt both JNI ABIs (arm64-v8a + x86_64)."
+      "reason": "Integrated design/audit236 (6e7356ee -> 72d71c3a): NodeStoreIdentity/HostOps/PasteGuard/ScreenText JVM tests passed; designer verified 382 JVM + 62 instrumented + 5 GlassUiTest on Android API 37."
     },
     "accepted": false,
     "notes": {
-      "en": "- OpenCode hotfix: closing a tab never sends `DELETE` for the server session, and close actions are hidden on OpenCode hosts.\n- Session header: adapts to actual tab-strip visibility (shows workspace colour dot + workspace / host when the strip is visible, and tab / workspace · host without duplicate names when hidden).",
-      "zh": "- OpenCode 紧急修复：关闭标签页时不再向服务器发送 `DELETE` 删除会话，并在 OpenCode 主机上隐藏关闭操作。\n- 会话顶栏：根据标签栏实际可见性自适应（显示标签栏时展示工作区色点 + 工作区 / 主机；隐藏时展示标签页 / 工作区 · 主机且不重复同名）。"
+      "en": "- First run & host import: clear Add host / Import flow; newly imported hosts no longer auto-connect unexpectedly.\n- Settings & session actions: searchable Settings, Toast/Undo feedback, host capability-aware session actions, improved terminal clipboard/paste guard, block menus, and accessibility polish.",
+      "zh": "- 首次启动与主机导入：清晰的添加/导入流程，新导入主机不再意外自动连接。\n- 设置与会话操作：支持搜索设置、Toast/撤销提示、按主机能力自适应的会话菜单、终端剪贴板与粘贴保护、内容块菜单及无障碍优化。"
     }
   }
 }
