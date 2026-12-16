@@ -104,10 +104,26 @@ internal fun codeStyle(colors: ChatColors, dark: Boolean, highlight: CodeHighlig
     }
     return CodeStyle(
         inline = SpanStyle(color = lift(inline)),
-        roles = CodeRole.values().associateWith { SpanStyle(color = lift(if (prism) prismRoleBase(it, dark, colors) else roleBase(it, dark, colors))) },
+        roles = CodeRole.values().associateWith { role ->
+            val base = when (highlight) {
+                CodeHighlight.Accent -> accentRoleBase(role, colors)
+                CodeHighlight.Classic -> roleBase(role, dark, colors)
+                CodeHighlight.Prism -> prismRoleBase(role, dark, colors)
+            }
+            SpanStyle(color = lift(base))
+        },
         heading = if (prism) lift(if (dark) Color(0xFFFFB86C) else Color(0xFFB45309)) else null,
         bullet = if (prism) lift(if (dark) Color(0xFFFF79C6) else Color(0xFFBE185D)) else null,
     )
+}
+
+/** Accent-only syntax palette: no rainbow — keywords/types/numbers use the accent, comments stay dim, diffs keep semantic green/red. */
+private fun accentRoleBase(role: CodeRole, colors: ChatColors): Color = when (role) {
+    CodeRole.Keyword, CodeRole.Type, CodeRole.Number -> colors.accentText
+    CodeRole.String, CodeRole.Operator -> colors.text
+    CodeRole.Comment -> colors.dim
+    CodeRole.DiffAdd -> colors.done
+    CodeRole.DiffDel -> colors.err
 }
 
 /** Teal-cyan inline-code ink, one per mode, lifted to the code grounds as the roles are. */

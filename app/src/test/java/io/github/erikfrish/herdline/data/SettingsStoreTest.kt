@@ -77,10 +77,10 @@ class SettingsStoreTest {
     fun codeHighlightPersistsAndResets() {
         val prefs = MemoryPrefs()
         val store = SettingsStore(prefs)
-        assertEquals(CodeHighlight.Prism, store.settings.value.codeHighlight)
+        assertEquals(CodeHighlight.Accent, store.settings.value.codeHighlight)
         store.update { it.copy(codeHighlight = CodeHighlight.Classic) }
         assertEquals(CodeHighlight.Classic, SettingsStore(prefs).settings.value.codeHighlight)
-        assertEquals(CodeHighlight.Prism, store.settings.value.restored(ResetScope.Appearance).codeHighlight)
+        assertEquals(CodeHighlight.Accent, store.settings.value.restored(ResetScope.Appearance).codeHighlight)
     }
 
     @Test

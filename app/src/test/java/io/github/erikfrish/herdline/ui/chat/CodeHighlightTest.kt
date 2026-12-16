@@ -28,7 +28,17 @@ class CodeHighlightTest {
                 codeStyle(c, dark, CodeHighlight.Accent).also { assertReadable(c, it); assertNull(it.heading); assertNull(it.bullet) }
             }
             assertTrue(styles.map { it.inline.color }.toSet().size > 1)
+            assertTrue(styles.map { it.roles.getValue(CodeRole.Keyword).color }.toSet().size > 1)
         }
+    }
+
+    @Test
+    fun toolInkRespectsCodeHighlightMode() {
+        val c = colors(true, NodeColors.all.first())
+        assertEquals(c.accentText, toolInkFor("bash", c, true, CodeHighlight.Accent))
+        assertEquals(c.accentText, toolInkFor("read", c, true, CodeHighlight.Accent))
+        assertEquals(c.text, toolInkFor("bash", c, true, CodeHighlight.Classic))
+        assertNotEquals(toolInkFor("bash", c, true, CodeHighlight.Prism), toolInkFor("read", c, true, CodeHighlight.Prism))
     }
 
     @Test

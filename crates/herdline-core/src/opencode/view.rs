@@ -153,64 +153,82 @@ pub(crate) fn render(boot: &str, sessions: &[SessionItem], focus: &mut Focus) ->
             .find(|part| !part.is_empty())
             .unwrap_or("OpenCode")
             .to_owned();
-        let mut ws_tabs = Vec::new();
+        let mut ws_focused = false;
+        let mut ws_active_tab: Option<String> = None;
+        let mut ws_status = "idle";
         for (t_idx, s) in items.iter().enumerate() {
             let is_focused = focused_pane.as_deref() == Some(s.id.as_str());
             if is_focused {
+                ws_focused = true;
+                ws_active_tab = Some(s.id.clone());
                 focused_workspace = Some(ws_id.clone());
                 focused_tab = Some(s.id.clone());
             }
-            ws_tabs.push(s.id.clone());
+            if s.status == "working" {
+                ws_status = "working";
+            }
             tabs.push(json!({
                 "id": s.id,
-                "workspace_id": ws_id,
+                "workspace": ws_id,
                 "number": t_idx + 1,
-                "title": s.title,
-                "focused_pane_id": s.id,
-                "pane_ids": [s.id],
+                "label": s.title,
+                "custom": true,
                 "zoomed": false,
+                "focused": is_focused,
+                "status": s.status,
             }));
             panes.push(json!({
                 "id": s.id,
-                "tab_id": s.id,
-                "workspace_id": ws_id,
-                "title": s.title,
-                "cwd": s.directory,
+                "workspace": ws_id,
+                "tab": s.id,
+                "label": s.title,
+                "cwd": if s.directory.is_empty() { Value::Null } else { json!(s.directory) },
+                "focused": is_focused,
                 "kind": "chat",
-                "agent": "opencode",
-                "status": s.status,
                 "chat": Value::Null,
                 "unsupported": Value::Null,
             }));
             agents.push(json!({
-                "pane_id": s.id,
-                "tab_id": s.id,
-                "workspace_id": ws_id,
+                "pane": s.id,
+                "workspace": ws_id,
+                "tab": s.id,
+                "name": s.title,
                 "agent": "opencode",
                 "title": s.title,
                 "status": s.status,
-                "cwd": s.directory,
+                "state_seq": s.updated_ms,
+                "focused": is_focused,
             }));
         }
+        let active_tab = ws_active_tab
+            .or_else(|| items.first().map(|s| s.id.clone()))
+            .unwrap_or_default();
         workspaces.push(json!({
             "id": ws_id,
             "number": w_idx + 1,
             "label": label,
+            "branch": Value::Null,
+            "ahead": Value::Null,
+            "behind": Value::Null,
             "worktree": if dir == "default" { Value::Null } else { Value::String(dir) },
-            "tab_ids": ws_tabs,
-            "focused_tab_id": items.first().map(|s| s.id.as_str()),
+            "linked_worktree": false,
+            "active_tab": active_tab,
+            "focused": ws_focused,
+            "status": ws_status,
         }));
     }
 
     let mut view = Map::new();
+    view.insert("revision".into(), json!(0));
     view.insert("boot".into(), json!(boot));
+    view.insert("focused_workspace".into(), json!(focused_workspace));
+    view.insert("focused_tab".into(), json!(focused_tab));
+    view.insert("focused_pane".into(), json!(focused_pane));
+    view.insert("update_available".into(), Value::Null);
     view.insert("workspaces".into(), Value::Array(workspaces));
     view.insert("tabs".into(), Value::Array(tabs));
     view.insert("panes".into(), Value::Array(panes));
     view.insert("agents".into(), Value::Array(agents));
-    view.insert("focused_workspace_id".into(), json!(focused_workspace));
-    view.insert("focused_tab_id".into(), json!(focused_tab));
-    view.insert("focused_pane_id".into(), json!(focused_pane));
     Value::Object(view).to_string()
 }
 
@@ -239,7 +257,14 @@ mod tests {
         let mut focus = Focus::default();
         let raw = render("oc-42", &items, &mut focus);
         let v: Value = serde_json::from_str(&raw).unwrap();
-        assert_eq!(v["focused_pane_id"], "ses_2");
+        assert_eq!(v["focused_pane"], "ses_2");
+        assert_eq!(v["focused_tab"], "ses_2");
+        assert_eq!(v["focused_workspace"], "ws:/work/b");
+        assert_eq!(v["workspaces"][0]["active_tab"], "ses_1");
+        assert_eq!(v["tabs"][0]["workspace"], "ws:/work/a");
+        assert_eq!(v["tabs"][0]["label"], "Main");
+        assert_eq!(v["panes"][0]["tab"], "ses_1");
+        assert_eq!(v["agents"][0]["pane"], "ses_1");
         assert_eq!(v["workspaces"].as_array().unwrap().len(), 2);
         assert_eq!(v["panes"].as_array().unwrap().len(), 2);
     }

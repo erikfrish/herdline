@@ -78,7 +78,7 @@ data class Settings(
     val density: Density = Density.Comfortable,
     /** 0 follows each node's colour; otherwise 1 + an index into NodeColors. */
     val accent: Int = 0,
-    val codeHighlight: CodeHighlight = CodeHighlight.Prism,
+    val codeHighlight: CodeHighlight = CodeHighlight.Accent,
     val extraKeys: List<String> = DEFAULT_EXTRA_KEY_IDS,
     val showExtraKeys: Boolean = true,
     /** Never edit a host's Herdr config.toml; a missing setting is shown to add by hand instead. */

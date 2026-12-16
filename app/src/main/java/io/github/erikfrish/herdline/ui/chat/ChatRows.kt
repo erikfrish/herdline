@@ -71,6 +71,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import io.github.erikfrish.herdline.data.CodeHighlight
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -887,10 +888,17 @@ private fun ToolGlyph(state: ToolState, colors: ChatColors, waiting: Boolean = f
     }
 }
 
-/** A tool's name ink by category (shell, read, edit, todo, agent, web), each lifted to AA on the page; plain text for the rest. */
+/** A tool's name ink: follows [LocalCodeHighlight] — accent in Accent mode, plain text in Classic, category hues in Prism. */
 @Composable
-private fun toolInk(name: String, colors: ChatColors): Color {
-    val dark = LocalThemeTokens.current.dark
+private fun toolInk(name: String, colors: ChatColors): Color =
+    toolInkFor(name, colors, LocalThemeTokens.current.dark, LocalCodeHighlight.current)
+
+internal fun toolInkFor(name: String, colors: ChatColors, dark: Boolean, highlight: CodeHighlight): Color {
+    when (highlight) {
+        CodeHighlight.Accent -> return colors.accentText
+        CodeHighlight.Classic -> return colors.text
+        CodeHighlight.Prism -> Unit
+    }
     val base = when (name) {
         "bash", "eval", "ssh", "debug" -> if (dark) 0xFFFFB86C else 0xFFB45309
         "read", "grep", "find", "glob", "lsp", "ast_grep", "search" -> if (dark) 0xFF8BE9FD else 0xFF0E7490

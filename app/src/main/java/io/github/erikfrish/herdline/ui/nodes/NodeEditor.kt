@@ -4,6 +4,8 @@ package io.github.erikfrish.herdline.ui.nodes
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +26,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -299,21 +303,32 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
                     )
                 }
                 Text(stringResource(R.string.backend_label), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                GlassSegmented(
-                    options = Backend.entries.map {
-                        stringResource(
-                            when (it) {
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("field:backend"),
+                ) {
+                    Backend.entries.forEach { item ->
+                        val label = stringResource(
+                            when (item) {
                                 Backend.Herdr -> R.string.backend_herdr
                                 Backend.HerdrCore -> R.string.backend_herdr_core
                                 Backend.Tern -> R.string.backend_tern
                                 Backend.OpenCode -> R.string.backend_opencode
                             },
                         )
-                    },
-                    selected = Backend.entries.indexOf(backend),
-                    onSelect = { backend = Backend.entries[it] },
-                    modifier = Modifier.testTag("field:backend"),
-                )
+                        val isSelected = backend == item
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { backend = item },
+                            label = { Text(label, maxLines = 1) },
+                            leadingIcon = if (isSelected) {
+                                { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                            } else null,
+                        )
+                    }
+                }
                 Hint(
                     when (backend) {
                         Backend.Herdr -> stringResource(R.string.backend_herdr_help)
