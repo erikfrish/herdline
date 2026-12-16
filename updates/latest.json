@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10284,
-    "versionName": "0.6.230",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.230/herdline-0.6.230.apk",
-    "sha256": "eb364217e6a3fccf3103c54750a55b6c2dfdabbef507cdedac08a7250779875f",
-    "size": 57979656,
+    "versionCode": 10285,
+    "versionName": "0.6.231",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.231/herdline-0.6.231.apk",
+    "sha256": "10d8a151ab857296faf9003ec3f34c2974d2e7e0c88e9c1376497f720ce5f6a8",
+    "size": 58037100,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against a sandboxed herdr-core and a mock agent; T3 Code and Orca probed against live local servers; no live-phone QA"
+      "reason": "JVM unit tests + design/reading230 API 37 suite (28 tests) + E2E check on T3 Code and Orca; no live-phone QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- New orchestrator backends: T3 Code (HTTP v2 + Effect RPC over SSH) and Orca (Unix-socket JSON-RPC over SSH), selectable in Edit host with one-tap server start.\n- Markdown audit stages A & B: WCAG >= 4.5:1 diff contrast across all palettes, re-collapsible long code blocks, long-press hint for Select text, and adaptive Markdown tables with horizontal scroll fades and optional pinned ID column.",
-      "zh": "- 新增编排器后端：T3 Code（通过 SSH 的 HTTP v2 + Effect RPC）与 Orca（通过 SSH 的 Unix 套接字 JSON-RPC），可在主机编辑器中选择并一键启动服务。\n- Markdown 审计 A/B 阶段：全主题 Diff 对比度 >= 4.5:1、长代码块支持再次折叠、选择文本长按提示、自适应表格与水平滚动渐隐。"
+      "en": "- **Reading & inspection (design/reading230):** quote selected text into the composer, pinch-zoom images, fullscreen viewer for code/diff/tables, tap-to-copy table cells, return to previous reading position, scroll scrubber on long chats, and unread replies counter.\n- **Chat-only backends:** hide the terminal extra-keys bar on empty T3 Code, Orca, and OpenCode hosts where `terminal.view` is unsupported.",
+      "zh": "- **阅读与查看（design/reading230）：** 支持引用选中文本到输入框、图片双指缩放、代码/diff/表格全屏查看器、表格单元格复制、返回原阅读位置、长对话滚动条以及未读回复计数。\n- **纯聊天后端：** 在不支持 `terminal.view` 的空 T3 Code、Orca 和 OpenCode 主机上隐藏终端扩展按键栏。"
     }
   }
 }
