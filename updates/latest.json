@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10287,
-    "versionName": "0.6.233",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.233/herdline-0.6.233.apk",
-    "sha256": "7f8575dfc36597330251010f973747fed1d72a20672945dcaac93790174f98b2",
-    "size": 58199364,
+    "versionCode": 10288,
+    "versionName": "0.6.234",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.234/herdline-0.6.234.apk",
+    "sha256": "5c2d4684d8180325454cba1e207aeb4f0b50bb8de911e3973b3cc9c66385b9e8",
+    "size": 58232132,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Verified on live macOS 26.5.1 (OpenCode v2.5.1 direct + SSH jump hop, Classic Herdr 0.9.5 round-trip); unit + clippy green."
+      "reason": "Unit-tested remote machine support in herdr-core and live-checked classic Herdr 0.9.5, herdr-core 0.1.23, and OpenCode 2.5.1 on macOS arm64."
     },
     "accepted": false,
     "notes": {
-      "en": "- macOS host support: find `opencode`, `herdr-core`, `tern`, `orca-ide`, and `t3` in `/opt/homebrew/bin` and `/usr/local/bin` over non-interactive SSH.\n- Fall back to `nohup` when `setsid` is unavailable on macOS when starting background servers.",
-      "zh": "- macOS 主机支持：在非交互式 SSH 下自动从 `/opt/homebrew/bin` 和 `/usr/local/bin` 查找 `opencode`、`herdr-core`、`tern`、`orca-ide` 和 `t3`。\n- 在没有 `setsid` 的 macOS 上启动后台服务时自动回退到 `nohup`。"
+      "en": "- herdr-core: support remote machines added via `hc machine add` (terminals and events with machine addresses are no longer dropped).\n- Verified classic Herdr 0.9.5 and herdr-core 0.1.23 live on macOS arm64.",
+      "zh": "- herdr-core：支持通过 `hc machine add` 添加的远程机器（不再丢弃带机器地址的终端与事件）。\n- 已在 macOS arm64 上实测 classic Herdr 0.9.5 与 herdr-core 0.1.23。"
     }
   }
 }
