@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10277,
-    "versionName": "0.6.223",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.223/herdline-0.6.223.apk",
-    "sha256": "4833c4a2ed25172d4b9cbcfd107f5be9f55559c3df84ac751a264df01bcb8a1d",
-    "size": 56819156,
+    "versionCode": 10278,
+    "versionName": "0.6.224",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.224/herdline-0.6.224.apk",
+    "sha256": "45ba9978085dad7f021e7056b65a8afabb36b5c86c9430907dcd213e3f529fa3",
+    "size": 56843228,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against a sandboxed herdr-core and a mock agent; live WebRTC signaling not tested against Codex on real device"
+      "reason": "Unit-tested across bun (121), Rust (60 ingress), and Kotlin; signed release APK built; phone live voice checked on earlier 0.6.224 build."
     },
     "accepted": false,
     "notes": {
-      "en": "- Native Live voice mode for OMP (`Ctrl+L` / `/live`): uses your phone's microphone and speaker over native WebRTC (`stream-webrtc-android`) while OMP runs signaling and tool calls on the host.\n- Long-press the empty Send button to switch it into a Mic button, then tap to open the inline voice bar (levels, live transcript, Mute, Speaker/Earpiece, End). Typing text or long-pressing again returns Send; `/live [voice]` also starts phone voice mode directly.\n- Background microphone foreground service keeps the call alive when the screen turns off.",
-      "zh": "- 为 OMP 新增原生 Live 语音模式（`Ctrl+L` / `/live`）：通过原生 WebRTC 使用手机麦克风与扬声器通话，由宿主机 OMP 处理信令与工具调用。\n- 长按空输入框的发送按钮即可切换为麦克风按钮，点击打开内联语音控制栏（音量条、实时字幕、静音、扬声器/听筒切换、结束通话）；输入文字或再次长按恢复发送；输入 `/live [voice]` 同样直接启动手机语音。\n- 后台麦克风前台服务在息屏时保持通话连接。"
+      "en": "- Native OMP Live voice mode (`Ctrl+L` / `/live`) over WebRTC with phone microphone, audio output picker (Speaker, Earpiece, Bluetooth, USB), push-to-talk (hold Mute to talk), and spoken transcript turns in Chat.\n- Hold Send on an empty field to switch to the Live voice microphone button; end returns to Chat.\n- Hardened Live voice lifecycle: serialized WebRTC setup/teardown, session-token stop fencing, 16-turn transcript ring buffer, audio route timeout, AudioFocus mute, speaking hysteresis, and TalkBack/accessibility support.",
+      "zh": "- 原生 OMP 实时语音模式（`Ctrl+L` / `/live`）：通过 WebRTC 使用手机麦克风，支持音频输出切换（扬声器、听筒、蓝牙、USB）、按住静音键对讲（PTT），并在聊天中显示语音转写。\n- 空输入框长按发送键切换为语音按钮；挂断后返回聊天。\n- 强化实时语音生命周期：串行 WebRTC 启停与安全释放、会话令牌防误停、16 条转写环形缓冲、音频切换超时、AudioFocus 静音、说话状态防抖与无障碍支持。"
     }
   }
 }
