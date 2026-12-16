@@ -84,6 +84,8 @@
     <!-- A send no answer confirmed: the user lets it go; nothing is sent. -->
     <string name="chat_outgoing_discard">Discard</string>
     <string name="chat_select_text">Select text</string>
+    <string name="chat_select_hint">Long-press the text to select it</string>
+    <string name="chat_show_less">Show less</string>
     <string name="chat_select_done">Done selecting</string>
     <string name="chat_context_meter">%1$s · %2$s</string>
     <string name="model_details">Model details</string>

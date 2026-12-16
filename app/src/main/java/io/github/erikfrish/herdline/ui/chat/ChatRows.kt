@@ -366,7 +366,10 @@ private fun UserActions(text: String, colors: ChatColors, onPrefill: ((String) -
     val tick = rememberTick()
     var copied by remember { mutableStateOf(0) }
     LaunchedEffect(copied) { if (copied > 0) { kotlinx.coroutines.delay(1500); copied = 0 } }
-    Row(Modifier.testTag("chat:user_actions"), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.testTag("chat:user_actions")) {
+    // Compose starts a selection only from a long press on the text itself, so say so.
+    if (selecting) Text(stringResource(R.string.chat_select_hint), style = ChatType.meta.copy(color = colors.muted), modifier = Modifier.padding(top = 4.dp).testTag("chat:select_hint"))
+    Row(verticalAlignment = Alignment.CenterVertically) {
         QuietAction(if (copied > 0) Icons.Default.Check else CopyIcon, stringResource(if (copied > 0) R.string.chat_copied else R.string.chat_copy), colors, "chat:copy_user") {
             context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("message", text))
             tick()
@@ -385,6 +388,7 @@ private fun UserActions(text: String, colors: ChatColors, onPrefill: ((String) -
         ) {
             Text(select, style = ChatType.action.copy(color = colors.muted))
         }
+    }
     }
 }
 

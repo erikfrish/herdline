@@ -9,6 +9,15 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -532,12 +541,15 @@ fun CodeBlock(code: String, colors: ChatColors, language: String = "", modifier:
     var all by rememberSaveable(code) { mutableStateOf(!codeStartsCollapsed(code)) }
     val shown = remember(code, all) { if (all) code.trimEnd('\n') else capLines(code, CODE_COLLAPSED_LINES).first }
     val shape = MaterialTheme.shapes.medium
+    val scope = rememberCoroutineScope()
+    val top = remember { BringIntoViewRequester() }
     val syntax = rememberCodeStyle(colors)
     val styled = remember(shown, language, syntax) { highlight(shown, language, syntax.roles) }
     Box(modifier.fillMaxWidth()) {
         Column(
             Modifier
                 .fillMaxWidth()
+                .bringIntoViewRequester(top)
                 .clip(shape)
                 .background(colors.codeBg)
                 .border(1.dp, colors.border, shape)
@@ -574,14 +586,18 @@ fun CodeBlock(code: String, colors: ChatColors, language: String = "", modifier:
                     .horizontalScroll(rememberScrollState())
                     .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
             )
-            if (!all) {
+            if (total > CODE_COLLAPSE_OVER) {
                 Text(
-                    pluralStringResource(R.plurals.chat_show_all_lines, total, total),
+                    if (all) stringResource(R.string.chat_show_less) else pluralStringResource(R.plurals.chat_show_all_lines, total, total),
                     style = ChatType.action.copy(color = colors.accentText),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
-                        .clickable(role = Role.Button) { all = true }
+                        .clickable(role = Role.Button) {
+                            all = !all
+                            // Collapsing shrinks the block under the finger: keep its top on screen rather than the list jumping on.
+                            if (!all) scope.launch { androidx.compose.runtime.withFrameNanos { }; top.bringIntoView() }
+                        }
                         .padding(horizontal = 12.dp, vertical = 14.dp),
                 )
             }
@@ -638,45 +654,104 @@ internal fun identifierColumn(table: MdBlock.Table): Boolean =
     table.rows.isNotEmpty() && table.rows.all { IDENTIFIER.matches(it.first()) } &&
         table.rows.any { row -> row.first().any { it in "./:@#_-" } }
 
-/** A pipe table in a hairline outline; wider than the column, it scrolls sideways and never wraps a cell. */
+/** A text column wraps at no more than this share of the table's viewport, so one long description never takes the whole width. */
+private const val TABLE_TEXT_CAP = 0.62f
+
+/** The first column of a wide table is pinned only while it takes at most this share of the viewport. */
+private const val TABLE_PIN_MAX = 0.35f
+
+/**
+ * A pipe table in a hairline outline. A compact table is as wide as its cells; a long text cell wraps at
+ * [TABLE_TEXT_CAP] of the viewport and its row takes the tallest cell's height, text at the top. Columns of one-token
+ * cells (ids, paths, numbers) never wrap. Wider than the viewport, the table scrolls sideways (a fade marks the
+ * hidden side) and an identifier first column stays pinned when it is narrow.
+ */
 @Composable
 private fun Table(table: MdBlock.Table, colors: ChatColors, code: SpanStyle, link: TextLinkStyles, modifier: Modifier) {
     val shape = MaterialTheme.shapes.small
     val idColumn = remember(table) { identifierColumn(table) }
+    val columns = table.header.size
     val count = table.rows.size + 1
-    // Every cell parsed once per table: one line a cell, so the columns' rows stay in step, a <br> reading " · ".
+    // Every cell parsed once per table, a <br> reading " · ".
     val cells = remember(table, code, link) {
         (listOf(table.header) + table.rows).map { row -> row.map { inlineMarkdown(it.replace(BREAK_TAG, " · "), code, link) } }
     }
-    Box(modifier.clip(shape).border(1.dp, colors.border, shape).testTag("chat:table")) {
-        Row(Modifier.horizontalScroll(rememberScrollState())) {
-            table.header.indices.forEach { column ->
-                Column(Modifier.width(IntrinsicSize.Max)) {
-                    for (row in 0 until count) {
-                        val cell = cells[row][column]
+    // A column of single tokens keeps its natural width; any other column may wrap.
+    val compact = remember(table) { BooleanArray(columns) { c -> table.rows.all { IDENTIFIER.matches(it[c]) } } }
+    val scroll = rememberScrollState()
+    var pinned by remember { mutableStateOf(false) }
+    val fade = colors.border
+    BoxWithConstraints(
+        modifier.clip(shape).border(1.dp, colors.border, shape).testTag("chat:table")
+            .drawWithContent {
+                drawContent()
+                val edge = 20.dp.toPx()
+                if (scroll.canScrollForward) drawRect(Brush.horizontalGradient(listOf(Color.Transparent, fade.copy(alpha = 0.45f)), size.width - edge, size.width), Offset(size.width - edge, 0f), Size(edge, size.height))
+                if (scroll.canScrollBackward && !pinned) drawRect(Brush.horizontalGradient(listOf(fade.copy(alpha = 0.45f), Color.Transparent), 0f, edge), Offset.Zero, Size(edge, size.height))
+            },
+    ) {
+        val viewport = constraints.maxWidth
+        val cap = (viewport * TABLE_TEXT_CAP).toInt().coerceAtLeast(with(LocalDensity.current) { 140.dp.roundToPx() })
+        Layout(
+            content = {
+                for (row in 0 until count) for (column in 0 until columns) {
+                    val pin = pinned && column == 0
+                    val rule = colors.border
+                    val bg = colors.bg
+                    Box(
+                        Modifier
+                            .heightIn(min = 30.dp)
+                            .then(if (pin) Modifier.background(bg) else Modifier)
+                            .drawBehind {
+                                if (row < count - 1) drawLine(rule, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
+                                if (pin) drawLine(rule, Offset(size.width, 0f), Offset(size.width, size.height), 1.dp.toPx())
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        contentAlignment = when (table.align.getOrNull(column)) {
+                            ColumnAlign.Center -> Alignment.TopCenter
+                            ColumnAlign.End -> Alignment.TopEnd
+                            else -> Alignment.TopStart
+                        },
+                    ) {
                         val style = ChatType.table.copy(
                             color = colors.text,
                             fontWeight = if (row == 0) FontWeight.SemiBold else FontWeight.Normal,
                             fontFamily = if (row > 0 && column == 0 && idColumn) FontFamily.Monospace else null,
                         )
-                        val rule = colors.border
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 30.dp)
-                                .drawBehind {
-                                    if (row < count - 1) drawLine(rule, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
-                                }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            contentAlignment = when (table.align.getOrNull(column)) {
-                                ColumnAlign.Center -> Alignment.Center
-                                ColumnAlign.End -> Alignment.CenterEnd
-                                else -> Alignment.CenterStart
-                            },
-                        ) {
-                            InlineText(cell, style, colors, softWrap = false, maxLines = 1)
-                        }
+                        InlineText(cells[row][column], style, colors)
                     }
+                }
+            },
+            modifier = Modifier.horizontalScroll(scroll),
+        ) { measurables, _ ->
+            val widths = IntArray(columns) { c ->
+                var w = 0
+                for (r in 0 until count) w = maxOf(w, measurables[r * columns + c].maxIntrinsicWidth(Constraints.Infinity))
+                if (compact[c]) w else minOf(w, cap)
+            }
+            val heights = IntArray(count) { r ->
+                var h = 0
+                for (c in 0 until columns) h = maxOf(h, measurables[r * columns + c].maxIntrinsicHeight(widths[c]))
+                h
+            }
+            val total = widths.sum()
+            val pin = idColumn && total > viewport && widths[0] <= viewport * TABLE_PIN_MAX
+            if (pin != pinned) pinned = pin
+            val placeables = measurables.mapIndexed { i, m -> m.measure(Constraints.fixed(widths[i % columns], heights[i / columns])) }
+            layout(total, heights.sum()) {
+                var y = 0
+                for (r in 0 until count) {
+                    var x = 0
+                    for (c in 0 until columns) {
+                        if (!(pin && c == 0)) placeables[r * columns + c].placeRelative(x, y)
+                        x += widths[c]
+                    }
+                    y += heights[r]
+                }
+                // The pinned column is placed last, over the cells that scroll under it.
+                if (pin) {
+                    y = 0
+                    for (r in 0 until count) { placeables[r * columns].placeRelative(scroll.value, y, 1f); y += heights[r] }
                 }
             }
         }

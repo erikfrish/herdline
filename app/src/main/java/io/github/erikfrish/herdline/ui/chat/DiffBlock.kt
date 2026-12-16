@@ -16,6 +16,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
+import io.github.erikfrish.herdline.ui.theme.ensureContrast
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
@@ -35,6 +38,15 @@ internal fun isUnifiedDiff(text: String): Boolean {
     return false
 }
 
+/** How strongly an added or removed line's colour tints its row. */
+internal const val DIFF_TINT = 0.12f
+
+/** [base] as text on [ground] under its own [DIFF_TINT] wash, moved toward black or white until it reads at 4.5:1. */
+internal fun diffTextColor(base: Color, ground: Color): Color {
+    val row = base.copy(alpha = DIFF_TINT).compositeOver(ground)
+    return ensureContrast(base, listOf(row), 4.5f, if (ground.luminance() > 0.5f) Color.Black else Color.White)
+}
+
 /**
  * A unified diff: added lines green, removed red, both tinted across the block's whole width (or the
  * longest line's, which scrolls sideways), hunk headers in the accent.
@@ -48,13 +60,13 @@ internal fun DiffBlock(text: String, colors: ChatColors, modifier: Modifier = Mo
             for (l in lines) {
                 val add = l.startsWith("+") && !l.startsWith("+++")
                 val del = l.startsWith("-") && !l.startsWith("---")
+                val tint = if (add) colors.done else if (del) colors.err else null
                 val color = when {
-                    add -> colors.done
-                    del -> colors.err
+                    tint != null -> diffTextColor(tint, colors.codeBg)
                     l.startsWith("@@") -> colors.accentText
                     else -> colors.text
                 }
-                Text(l.ifEmpty { " " }, Modifier.fillMaxWidth().background(if (add || del) color.copy(alpha = 0.12f) else Color.Transparent).padding(horizontal = 12.dp), color = color, style = style, softWrap = false)
+                Text(l.ifEmpty { " " }, Modifier.fillMaxWidth().background(tint?.copy(alpha = DIFF_TINT) ?: Color.Transparent).padding(horizontal = 12.dp), color = color, style = style, softWrap = false)
             }
         }
     }
