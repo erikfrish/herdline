@@ -100,6 +100,13 @@ class SettingsResetTest {
     }
 
     @Test
+    fun undoTerminalRestoresExtraKeysButKeepsSubsequentAppearanceChanges() {
+        val scope = ResetScope.Terminal
+        val restored = changed.restored(scope).copy(themeMode = ThemeMode.System)
+        assertEquals(changed.copy(themeMode = ThemeMode.System), restored.withScopeOf(changed, scope))
+    }
+
+    @Test
     fun aSectionResetRestoresItsOwnFieldsAndKeepsEveryOther() {
         val defaults = Settings()
         for ((scope, names) in scopes) {

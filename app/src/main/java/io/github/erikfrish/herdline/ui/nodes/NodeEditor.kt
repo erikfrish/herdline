@@ -2,6 +2,14 @@
 package io.github.erikfrish.herdline.ui.nodes
 
 import androidx.activity.compose.BackHandler
+import kotlinx.coroutines.withContext
+import io.github.erikfrish.herdline.ui.keys.ImportKeyDialog
+import io.github.erikfrish.herdline.ui.components.TextDialog
+import androidx.compose.ui.platform.LocalContext
+import io.github.erikfrish.herdline.ui.components.importText
+import androidx.compose.runtime.remember
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -69,6 +77,8 @@ import io.github.erikfrish.herdline.ui.glass.menuColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
+private enum class EditorKeyDialog { None, Generate, Import }
+
 /** Adds or edits a node: where it is, how to sign in, how to reach it, how it looks. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,7 +93,12 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
     // Null only for a saved key this app does not know: kept as saved until the user picks one.
     var backend by rememberSaveable { mutableStateOf(if (initial == null) Backend.Herdr else initial.backend) }
     var auth by rememberSaveable { mutableStateOf(initial?.auth ?: AuthMethod.Key) }
-    var identityId by rememberSaveable { mutableStateOf(initial?.identityId) }
+    // A saved key that was deleted since is the device key now, and said so; saving writes that.
+    val keyMissing = initial?.identityId?.let { id -> identities.none { it.id == id } } == true
+    val startIdentity = initial?.identityId?.takeUnless { keyMissing }
+    var identityId by rememberSaveable { mutableStateOf(startIdentity) }
+    var keyDialog by rememberSaveable { mutableStateOf(EditorKeyDialog.None) }
+    var keyError by remember { mutableStateOf<String?>(null) }
     var jumpId by rememberSaveable { mutableStateOf(initial?.jumpId) }
     var group by rememberSaveable { mutableStateOf(initial?.group ?: "") }
     // The colour a new node starts with, fixed so a node added elsewhere does not make this one dirty.
@@ -108,7 +123,7 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
         port != (initial?.port ?: 22).toString() || user != (initial?.user ?: "") ||
         session != (initial?.session ?: "default") || backend != (if (initial == null) Backend.Herdr else initial.backend) ||
         auth != (initial?.auth ?: AuthMethod.Key) ||
-        identityId != initial?.identityId || jumpId != initial?.jumpId || group != (initial?.group ?: "") ||
+        identityId != startIdentity || jumpId != initial?.jumpId || group != (initial?.group ?: "") ||
         color != startColor || keepAlive != (initial?.keepAlive ?: 15).toString() ||
         password.isNotEmpty() || forgetPassword
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
@@ -173,6 +188,45 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
             },
         )
     }
+    val context = LocalContext.current
+    val keyScope = androidx.compose.runtime.rememberCoroutineScope()
+    var fileText by remember { mutableStateOf("") }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        keyScope.launch {
+            val loaded = context.contentResolver.importText(uri)
+            if (loaded == null) keyError = context.getString(R.string.import_unreadable)
+            else {
+                keyError = null
+                fileText = loaded
+                keyDialog = EditorKeyDialog.Import
+            }
+        }
+    }
+    when (keyDialog) {
+        EditorKeyDialog.None -> {}
+        EditorKeyDialog.Generate -> TextDialog(
+            title = stringResource(R.string.generate_key),
+            initial = stringResource(R.string.new_key_name),
+            confirm = stringResource(R.string.generate),
+            label = stringResource(R.string.key_name),
+            onDone = { keyDialog = EditorKeyDialog.None },
+        ) { keyName ->
+            keyError = null
+            app.scope.launch {
+                runCatching { withContext(Dispatchers.IO) { app.keychain.generate(keyName) } }
+                    .onSuccess { identityId = it.id }
+                    .onFailure { keyError = context.getString(R.string.key_import_failed, it.message.orEmpty()) }
+            }
+        }
+        EditorKeyDialog.Import -> ImportKeyDialog(fileText, error = keyError, onDismiss = { keyDialog = EditorKeyDialog.None; keyError = null; fileText = "" }) { keyName, text, passphrase ->
+            app.scope.launch {
+                runCatching { withContext(Dispatchers.IO) { app.keychain.import(keyName, text, passphrase) } }
+                    .onSuccess { identityId = it.id; keyError = null; keyDialog = EditorKeyDialog.None; fileText = "" }
+                    .onFailure { keyError = context.getString(R.string.key_import_failed, it.message.orEmpty()) }
+            }
+        }
+    }
     BackHandler(onBack = leave)
     GlassScreen(
         title = stringResource(if (initial == null) R.string.add_node else R.string.edit_node),
@@ -217,20 +271,6 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
                 // field ends fully above it at scroll end, not flush under its edge.
                 .padding(top = padding.calculateTopPadding(), bottom = maxOf(padding.calculateBottomPadding(), WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()) + 16.dp),
         ) {
-            Group {
-                Row(
-                    Modifier.padding(18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    NodeAvatar(name.ifBlank { address.ifBlank { "?" } }, color, size = 64.dp)
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(stringResource(R.string.color_label), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        ColorPicker(color) { color = it }
-                    }
-                }
-            }
-
             SectionHeader(stringResource(R.string.section_connection))
             Fields {
                 GlassField(
@@ -375,7 +415,18 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
                         },
                         onSelect = { identityId = it.takeUnless { id -> id == Keychain.DEVICE } },
                     )
+                    if (keyMissing && identityId == null) Hint(stringResource(R.string.editor_key_missing))
                     Hint(stringResource(R.string.auth_key_help))
+                    var addKey by remember { mutableStateOf(false) }
+                    androidx.compose.foundation.layout.Box(Modifier.padding(horizontal = 16.dp)) {
+                        TextButton(onClick = { addKey = true }, modifier = Modifier.testTag("key:add")) { Text(stringResource(R.string.add_key)) }
+                        io.github.erikfrish.herdline.ui.glass.GlassMenu(addKey, { addKey = false }) {
+                            DropdownMenuItem(text = { Text(stringResource(R.string.generate_key)) }, onClick = { addKey = false; keyDialog = EditorKeyDialog.Generate })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.paste_key)) }, onClick = { addKey = false; keyError = null; keyDialog = EditorKeyDialog.Import })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.key_from_file)) }, onClick = { addKey = false; picker.launch(arrayOf("*/*")) })
+                        }
+                    }
+                    keyError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
                 } else {
                     GlassField(
                         password, { password = it },
@@ -421,6 +472,21 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+
+            SectionHeader(stringResource(R.string.section_appearance))
+            Group {
+                Row(
+                    Modifier.padding(18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    NodeAvatar(name.ifBlank { address.ifBlank { "?" } }, color, size = 64.dp)
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(stringResource(R.string.color_label), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        ColorPicker(color) { color = it }
+                    }
+                }
             }
         }
     }

@@ -1005,9 +1005,9 @@ private fun ToolRow(item: ChatItem.Tool, colors: ChatColors, expanded: MutableMa
             exit = if (motion) fadeOut(exit()) + shrinkVertically(exit()) else androidx.compose.animation.ExitTransition.None,
         ) {
             Column(Modifier.padding(start = ToolBodyIndent, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                // Finished children keep their detail here, in the call that spawned them; running and failed ones
-                // live in the activity section ending the history, never twice.
-                SubagentSection(item.subagents.filter { it.status == SubagentStatus.Completed }, colors, expanded, item.key)
+                // Every child keeps its detail here, in the call that spawned them, failed ones included, so an
+                // earlier turn's failure stays in the history; only what the activity section ending it draws is not repeated.
+                SubagentSection(rowSubagents(item.subagents, LocalActivityChildren.current), colors, expanded, item.key)
                 if (result != null && result.answers.isNotEmpty()) {
                     ChatFormAnswers(result.answers, result.timedOut, colors)
                 } else if (live != null) {
@@ -1017,9 +1017,12 @@ private fun ToolRow(item: ChatItem.Tool, colors: ChatColors, expanded: MutableMa
                     val (tail, earlier) = remember(result.text) { outputTail(result.text, TOOL_TAIL_LINES) }
                     val shown = if (all) result.text.trimEnd('\n') else tail
                     val todos = remember(shown) { if (item.name == "todo") parseTodoText(shown) else emptyList() }
+                    val language = toolOutputLanguage(item.name, item.call?.args, shown)
                     if (todos.isNotEmpty()) TodoCard(todos, colors)
-                    else if (remember(shown) { isUnifiedDiff(shown) }) DiffBlock(shown, colors)
-                    else ToolOutput(shown, colors, language = toolOutputLanguage(item.name, item.call?.args, shown))
+                    else FullOutput(result.text.trimEnd('\n'), language, colors) {
+                        if (remember(shown) { isUnifiedDiff(shown) }) DiffBlock(shown, colors, openable = false)
+                        else ToolOutput(shown, colors, language = language)
+                    }
                     if (!all && earlier > 0) {
                         val total = earlier + TOOL_TAIL_LINES
                         Disclosure(pluralStringResource(R.plurals.chat_show_all_lines, total, total), colors) { expanded["more:" + item.key] = true }

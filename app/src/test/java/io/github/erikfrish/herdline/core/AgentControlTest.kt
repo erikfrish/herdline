@@ -3,6 +3,10 @@ package io.github.erikfrish.herdline.core
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.async
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -64,7 +68,9 @@ class AgentControlTest {
         val c = control(mutableListOf()) { if (it == "models") modelsReply else if (it == "context") contextReply else """{"ok":false,"reason":"uncertain"}""" }
         c.refresh()
         val tiny = c.models.value!!.items.first { it.id == "tiny" }
+        val refusal = async(start = CoroutineStart.UNDISPATCHED) { c.rejectedPicks.first() }
         c.pick(tiny)
+        assertEquals(tiny, withTimeout(1000) { refusal.await() })
         assertEquals("opus", c.models.value?.current?.id)
         c.close()
     }

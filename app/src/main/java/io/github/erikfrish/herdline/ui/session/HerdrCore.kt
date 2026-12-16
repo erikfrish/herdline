@@ -232,13 +232,14 @@ internal fun BoxScope.TerminalWaitingPill() {
 
 /** A connected host with no session at all: what to do first, in one tap. */
 @Composable
-internal fun BoxScope.EmptyHost(accent: Color, onNew: () -> Unit) {
+internal fun BoxScope.EmptyHost(accent: Color, onNew: (() -> Unit)?) {
     Column(
         Modifier.align(Alignment.Center).widthIn(max = 360.dp).padding(24.dp).testTag("session:empty_host"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(stringResource(R.string.empty_host_title), style = MaterialTheme.typography.titleMedium)
+        if (onNew == null) return@Column
         Text(
             stringResource(R.string.empty_host_text),
             style = MaterialTheme.typography.bodyMedium,

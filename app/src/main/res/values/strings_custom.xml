@@ -2,7 +2,7 @@
 <!-- Part of Bellterm, Copyright (c) 2026 Terry Wang, Apache-2.0. Modified for Herdline, 2026: Herdline name and launcher icons. -->
 <resources>
     <string name="settings_back_returns">Back returns to %1$s</string>
-    <string name="section_layout">Layout</string>
+    <string name="section_layout">Session &amp; gestures</string>
     <string name="section_security">Security &amp; hosts</string>
     <string name="summary_security">SSH keys, known hosts</string>
     <string name="security_keys_help">Keys and certificates for signing in</string>
@@ -54,7 +54,6 @@
 
     <string name="section_extra_keys">Extra keys</string>
     <string name="show_extra_keys">Show the extra keys row</string>
-    <string name="extra_key_up">Move %1$s one place earlier</string>
     <string name="extra_keys_help">Enabled keys appear in this order, eight to a line, two lines to a page; swipe the keys, or tap the dots, for the next page. The arrow moves a key one place earlier. Keep every key in its default order to keep the default layout: Esc, Tab, Ctrl, Alt, ⇧, arrows, Return and the keyboard key on the first page.</string>
     <!-- Under the key list: which layout rule the saved list gets. -->
     <string name="extra_keys_layout_default">Layout: default, two pages</string>
@@ -148,16 +147,15 @@
 
     <string name="restore_section">Restore %1$s defaults</string>
     <string name="restore">Restore</string>
-    <string name="restore_layout_confirm">Reset the session layout, sidebar position and view, header swipes and all controls. Pinned tabs, hosts, keys and drafts stay.</string>
-    <string name="restore_controls_confirm">Every + menu entry and Tabs list section comes back, in the original order. Hosts, keys and drafts stay.</string>
+    <string name="restore_layout_confirm">Reset tab strip, sidebar views, header gestures, haptics and the composer menu. Pinned tabs and drafts stay.</string>
+    <string name="restore_controls_confirm">Only the order and visibility of the + menu entries will be reset.</string>
     <string name="restore_notifications_confirm">Every notification and the live card go back on, notification content fields return to their default selection and order, and agent and connection notifications go back to Hidden on the lock screen. Android\'s own notification settings stay. Hosts, keys and drafts stay.</string>
 
     <string name="reset_settings">Reset to defaults</string>
     <string name="reset_settings_detail">Appearance, terminal and extra keys, composer, layout with the Tabs list, header gestures and controls, notifications and lock screen. Language, the live update lock level, hosts, keys and drafts stay.</string>
-    <string name="reset_settings_confirm">Reset every setting on this screen to its default?</string>
     <string name="reset">Reset</string>
 
-    <string name="controls_title">Controls</string>
+    <string name="controls_title">Composer menu</string>
     <string name="controls_all_shown">All shown</string>
     <plurals name="controls_hidden">
         <item quantity="one">%d hidden</item>
@@ -179,4 +177,9 @@
     <string name="agent_idle">The agent is idle: use Send</string>
     <string name="steer_expired">The steer was not finished: check the pane</string>
     <string name="steer_not_shown">Waiting for the pane to show the text…</string>
+    <string name="search_settings">Search settings</string>
+    <string name="settings_ui_size">Interface size</string>
+    <string name="settings_font_size">Font size</string>
+    <string name="controls_move_down">Move %1$s down</string>
+    <string name="settings_restored">%1$s defaults restored</string>
 </resources>

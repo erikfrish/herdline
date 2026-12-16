@@ -99,7 +99,11 @@ class TerminalView(context: Context) : View(context) {
                 resetLine()
             }
             val fresh = value !== field
+            // A selection is cells of one grid: another size (a resize, another pane's screen) moves them under it.
+            val old = field
             field = value
+            if (selection != null && (old == null || value == null || old.cols != value.cols || old.rows != value.rows ||
+                    old.popup != value.popup || old.panes != value.panes)) clearSelection()
             // The first frame at the grid may still be the program's replay at the old size: it is drawn
             // once frames at the grid have been quiet for a moment (an omp repaint after the resize).
             if (fresh) {
@@ -442,6 +446,9 @@ class TerminalView(context: Context) : View(context) {
     private var lastGrid = IntArray(4)
 
     private var selection: Pair<IntArray, IntArray>? = null
+    private var outputRegion: RenderFrame.CellRect? = null
+    internal var selectedOutput: String? = null
+        private set
     private var actionMode: ActionMode? = null
 
     private val scroller = OverScroller(context)
@@ -664,8 +671,9 @@ class TerminalView(context: Context) : View(context) {
         val (start, end) = ordered() ?: return
         fill.color = scheme.selection.toInt()
         for (row in start[1]..end[1]) {
-            val from = if (row == start[1]) start[0] else 0
-            val to = if (row == end[1]) end[0] else (frame?.cols ?: 0) - 1
+            val region = outputRegion
+            val from = if (row == start[1]) start[0] else region?.x ?: 0
+            val to = if (row == end[1]) end[0] else if (region != null) region.x + region.width - 1 else (frame?.cols ?: 0) - 1
             canvas.drawRect(x(from), y(row), x(to + 1), y(row + 1), fill)
         }
     }
@@ -757,7 +765,8 @@ class TerminalView(context: Context) : View(context) {
         override fun onLongPress(e: MotionEvent) {
             val cell = cellAt(e.x, e.y) ?: return
             haptic(Haptic.Hold)
-            selection = wordAt(cell) ?: (cell to cell.copyOf())
+            clearSelection()
+            selection = wordAt(cell)
             selecting = true
             invalidate()
         }
@@ -885,13 +894,21 @@ class TerminalView(context: Context) : View(context) {
         scaler.onTouchEvent(event)
         if (selecting) {
             when (event.actionMasked) {
-                MotionEvent.ACTION_MOVE -> cellAt(event.x, event.y)?.let { cell ->
-                    selection = selection?.first?.let { it to cell }
-                    invalidate()
+                // Past the grid's edge a drag extends to the edge, not nowhere.
+                MotionEvent.ACTION_MOVE -> cellAt(event.x, event.y, clamp = true)?.let { cell ->
+                    val word = pressed
+                    if (word != null) {
+                        selection = dragSelection(word.first, word.second, cell, ::cellsOf)
+                        invalidate()
+                    }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     selecting = false
-                    startSelectionMode()
+                    pressed = null
+                    if (selectionHasInk()) startSelectionMode() else {
+                        selection = null
+                        invalidate()
+                    }
                 }
             }
             return true
@@ -900,29 +917,84 @@ class TerminalView(context: Context) : View(context) {
         return gestures.onTouchEvent(event) || super.onTouchEvent(event)
     }
 
-    /** The run of non-blank characters around a cell, as a double-tap would pick. */
-    private fun wordAt(cell: IntArray): Pair<IntArray, IntArray>? {
-        val frame = frame ?: return null
-        val chars = CharArray(frame.cols) { ' ' }
-        frame.runs.filter { it.row == cell[1] && it.has(RenderFrame.ASCII) }.forEach { run ->
-            run.text.forEachIndexed { i, c -> if (run.col + i < chars.size) chars[run.col + i] = c }
+    /** The cells of a frame row as the user reads them (see [rowCells]); empty with no frame. */
+    private fun cellsOf(row: Int): Array<String?> = frame?.let { rowCells(it, row, readable = true) } ?: emptyArray()
+
+    /**
+     * The word a long press picks at a cell ([wordAt]: Unicode-aware, whole wide characters), or the cell's own
+     * character where there is none. Remembered as the anchor the drag extends from.
+     */
+    private fun wordAt(cell: IntArray): Pair<IntArray, IntArray> {
+        val cells = cellsOf(cell[1])
+        val range = wordAt(cells, cell[0])
+        val start = range?.first ?: headOf(cells, cell[0])
+        val end = range?.last ?: tailOf(cells, cell[0])
+        val word = intArrayOf(start, cell[1]) to intArrayOf(end, cell[1])
+        pressed = word
+        return word
+    }
+
+    /** The word the long press picked, which a drag keeps selected. */
+    private var pressed: Pair<IntArray, IntArray>? = null
+
+    /** Whether the selection covers anything the copy would carry. */
+    private fun selectionHasInk(): Boolean {
+        val (a, b) = ordered() ?: return false
+        val cols = frame?.cols ?: return false
+        for (row in a[1]..b[1]) {
+            val from = if (row == a[1]) a[0] else 0
+            val to = if (row == b[1]) b[0] else cols - 1
+            if (hasInk(cellsOf(row), from, to)) return true
         }
-        if (chars[cell[0]].isWhitespace()) return null
-        var start = cell[0]
-        var end = cell[0]
-        while (start > 0 && !chars[start - 1].isWhitespace()) start--
-        while (end < chars.size - 1 && !chars[end + 1].isWhitespace()) end++
-        return intArrayOf(start, cell[1]) to intArrayOf(end, cell[1])
+        return false
+    }
+
+    /** The text of the screen as TalkBack and Copy screen text carry it: the popup, else the focused pane. */
+    fun screenText(): String = frame?.let { joinedText(regionLines(it, screenRegion(it))) } ?: ""
+
+    /** The last output on screen (the rows above the prompt), "" where there is none. */
+    fun lastOutputText(): String {
+        val frame = frame ?: return ""
+        val region = screenRegion(frame)
+        val lines = regionLines(frame, region)
+        val cursor = frame.cursor.takeIf { it.visible && it.y in region.y until region.y + region.height }?.let { it.y - region.y }
+        return lastOutput(lines, cursor)?.let { joinedText(lines.subList(it.first, it.last + 1)) } ?: ""
+    }
+
+    /** Selects the last output and offers the selection menu; false where the screen has none. */
+    fun selectLastOutput(): Boolean {
+        val frame = frame ?: return false
+        val region = screenRegion(frame)
+        val (cells, text) = lastOutputSelection(frame, region) ?: return false
+        selection = cells
+        outputRegion = region
+        selectedOutput = text
+        invalidate()
+        startSelectionMode()
+        return true
+    }
+
+    @Suppress("DEPRECATION")
+    private fun say(message: Int) = announceForAccessibility(context.getString(message))
+
+    /** Copies [text] and tells TalkBack what happened; a blank one says so instead. */
+    private fun copyScreen(text: String) {
+        if (TerminalClipboard.copy(context, text)) {
+            haptic(Haptic.Tick)
+            say(R.string.terminal_copied)
+        }
     }
 
     private fun startSelectionMode() {
-        actionMode?.finish()
+        // Detached first: the old menu's teardown must not clear the selection this one shows.
+        actionMode?.let { actionMode = null; it.finish() }
         actionMode = startActionMode(object : ActionMode.Callback2() {
             override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
                 menu.add(0, android.R.id.copy, 0, android.R.string.copy)
-                menu.add(0, android.R.id.paste, 1, android.R.string.paste)
+                if (TerminalClipboard.hasText(context)) menu.add(0, android.R.id.paste, 1, android.R.string.paste)
                 menu.add(0, MENU_SHARE, 2, R.string.share)
                 if (listener?.transfers == true) menu.add(0, MENU_TRANSFER, 3, R.string.transfer_to_agent)
+                menu.add(0, MENU_LAST_OUTPUT, 4, R.string.terminal_select_last_output)
                 return true
             }
 
@@ -930,8 +1002,15 @@ class TerminalView(context: Context) : View(context) {
 
             override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
                 when (item.itemId) {
+                    // Replaces the selection and keeps the menu: the user may still trim it.
+                    MENU_LAST_OUTPUT -> {
+                        if (!selectLastOutput()) say(R.string.terminal_no_output)
+                        return true
+                    }
                     android.R.id.copy -> ordered()?.let { (a, b) -> listener?.onCopy(a[0], a[1], b[0], b[1]) }
-                    android.R.id.paste -> listener?.onPaste()
+                    android.R.id.paste -> {
+                        listener?.onPaste()
+                    }
                     MENU_SHARE -> ordered()?.let { (a, b) -> listener?.onShare(a[0], a[1], b[0], b[1]) }
                     MENU_TRANSFER -> ordered()?.let { (a, b) -> listener?.onTransfer(a[0], a[1], b[0], b[1]) }
                 }
@@ -940,9 +1019,9 @@ class TerminalView(context: Context) : View(context) {
             }
 
             override fun onDestroyActionMode(mode: ActionMode) {
+                if (actionMode !== mode) return
                 actionMode = null
-                selection = null
-                invalidate()
+                clearSelection()
             }
 
             override fun onGetContentRect(mode: ActionMode, view: View, outRect: android.graphics.Rect) {
@@ -953,7 +1032,11 @@ class TerminalView(context: Context) : View(context) {
     }
 
     fun clearSelection() {
-        actionMode?.finish()
+        actionMode?.let { actionMode = null; it.finish() }
+        selecting = false
+        pressed = null
+        outputRegion = null
+        selectedOutput = null
         selection = null
         invalidate()
     }
@@ -997,6 +1080,21 @@ class TerminalView(context: Context) : View(context) {
         super.onInitializeAccessibilityNodeInfo(info)
         info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, context.getString(R.string.terminal_show_keyboard)))
         info.isClickable = true
+        // The screen as text, built only when a service asks; with a description set (the tap hint) that wins.
+        if (contentDescription == null) screenText().take(MAX_SPOKEN).takeIf { it.isNotEmpty() }?.let { info.text = it }
+    }
+
+    init {
+        // TalkBack cannot long-press and drag across cells: the screen's text and last output are actions of their own.
+        ViewCompat.addAccessibilityAction(this, context.getString(R.string.terminal_copy_screen)) { _, _ -> copyScreen(screenText()); true }
+        ViewCompat.addAccessibilityAction(this, context.getString(R.string.terminal_copy_last_output)) { _, _ ->
+            lastOutputText().let { if (it.isEmpty()) say(R.string.terminal_no_output) else copyScreen(it) }
+            true
+        }
+        ViewCompat.addAccessibilityAction(this, context.getString(R.string.terminal_select_last_output)) { _, _ ->
+            if (!selectLastOutput()) say(R.string.terminal_no_output)
+            true
+        }
     }
 
     override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
@@ -1127,6 +1225,7 @@ class TerminalView(context: Context) : View(context) {
     companion object {
         private const val MENU_SHARE = 0x48530001
         private const val MENU_TRANSFER = 0x48530002
+        private const val MENU_LAST_OUTPUT = 0x48530003
         /** The pinch's end stops, the same as the Settings slider's range. */
         const val MIN_FONT_SP = 8f
         const val MAX_FONT_SP = 24f
@@ -1135,6 +1234,9 @@ class TerminalView(context: Context) : View(context) {
 
         /** Past this the line is left to the pane, so a long dictation is not retyped on every correction. */
         private const val MAX_LINE = 2000
+
+        /** The most screen text offered to TalkBack as the view's text. */
+        private const val MAX_SPOKEN = 20_000
         private const val KeyCharacterMapCombining = android.view.KeyCharacterMap.COMBINING_ACCENT
     }
 }

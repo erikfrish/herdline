@@ -370,9 +370,13 @@ fun ExtraKeysRow(
         val chatLabel = stringResource(R.string.chat)
         val chatKey = remember(chatLabel) { ExtraKey.Action(chatLabel) { chatNow?.invoke() } }
         val chatShown = onChat != null
-        val pages = remember(keys, columns, rowsOf, chatShown, chatKey) {
-            extraKeyPages(keys, columns, rowsOf).let { if (chatShown) withChatKey(it, chatKey, columns, rowsOf) else it }
-        }
+        // One line (a landscape phone typing) has no room for a 48 dp strip under it: the page switch is the
+        // line's last cap instead, and the keys take one column fewer.
+        fun pagesAt(perLine: Int): KeyPages =
+            extraKeyPages(keys, perLine, rowsOf).let { if (chatShown) withChatKey(it, chatKey, perLine, rowsOf) else it }
+        val capSlot = rowsOf == 1 && columns > MIN_COLUMNS && pagesAt(columns).size > 1
+        val keysPerLine = if (capSlot) columns - 1 else columns
+        val pages = remember(keys, keysPerLine, rowsOf, chatShown, chatKey) { pagesAt(keysPerLine) }
         if (pages.isEmpty()) return@BoxWithConstraints
         val layout = capLayout(panelWidth, columns)
         val lineWidth = (layout.width * columns + layout.gap * (columns - 1)).dp
@@ -390,6 +394,7 @@ fun ExtraKeysRow(
         }
         val shown: (ExtraKey) -> String = { key -> labelFor(key.label, short) { glyphs.hasGlyph(it) } }
         val paged = pages.size > 1
+        val pageCap = paged && capSlot
         val moreLabel = stringResource(if (pager.currentPage == pages.size - 1) R.string.extra_keys_main else R.string.extra_keys_more)
         val pageState = stringResource(R.string.extra_keys_page, pager.currentPage + 1, pages.size)
         Column(Modifier.fillMaxWidth().semantics { isTraversalGroup = true }) {
@@ -423,13 +428,20 @@ fun ExtraKeysRow(
                                     )
                                 }
                                 // A short line keeps its columns: the spare slots are empty, not stretched caps.
-                                repeat(columns - line.size) { Spacer(Modifier.weight(1f)) }
+                                repeat(keysPerLine - line.size) { Spacer(Modifier.weight(1f)) }
+                                if (pageCap) PageCap(
+                                    label = "${pager.currentPage + 1}/${pages.size}",
+                                    description = pageState,
+                                    action = moreLabel,
+                                    rowHeight = rowHeight,
+                                    onClick = { scope.launch { pager.animateScrollToPage((pager.currentPage + 1) % pages.size) } },
+                                )
                             }
                         }
                     }
                 }
             }
-            if (paged) {
+            if (paged && !pageCap) {
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -451,6 +463,28 @@ fun ExtraKeysRow(
             } else {
                 Spacer(Modifier.height(if (compact) 2.dp else 4.dp))
             }
+        }
+    }
+}
+
+/** The page switch of a one-line panel: a cap that says which page is up and shows the next on a tap. */
+@Composable
+private fun RowScope.PageCap(label: String, description: String, action: String, rowHeight: Dp, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .weight(1f)
+            .height(rowHeight)
+            .testTag("extra_keys:page_cap")
+            .clickable(onClickLabel = action, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description; stateDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.fillMaxWidth().height(CapHeight).clip(KeyShape).background(colors.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(label, style = KeyLabelStyle, color = colors.onSurfaceVariant, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
         }
     }
 }

@@ -58,6 +58,7 @@ abstract class ModelControl(
     protected val _models = MutableStateFlow<OmpModels?>(null)
     protected val _context = MutableStateFlow<OmpContext?>(null)
     protected val lock = Mutex()
+    internal val rejectedPicks = kotlinx.coroutines.flow.MutableSharedFlow<OmpModel>(extraBufferCapacity = 1)
 
     override val supported: StateFlow<Boolean?> = _supported
     override val models: StateFlow<OmpModels?> = _models
@@ -93,7 +94,10 @@ abstract class ModelControl(
         scope.launch {
             val done = lock.withLock { OmpControlJson.ok(send("set_model", mapOf("provider" to model.provider, "model" to model.id))) is OmpReply.Ok }
             if (!done) {
-                if (_models.value?.current == model) _models.value = _models.value?.copy(current = before?.current)
+                if (_models.value?.current == model) {
+                    _models.value = _models.value?.copy(current = before?.current)
+                    rejectedPicks.tryEmit(model)
+                }
                 return@launch
             }
             refresh()

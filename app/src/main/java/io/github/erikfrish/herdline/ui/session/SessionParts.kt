@@ -2,8 +2,8 @@
 package io.github.erikfrish.herdline.ui.session
 
 import android.app.Activity
-import android.content.ClipData
-import android.content.ClipboardManager
+import io.github.erikfrish.herdline.ui.terminal.TerminalClipboard
+import io.github.erikfrish.herdline.ui.terminal.pasteNeedsConfirm
 import android.content.ContextWrapper
 import android.view.Window
 import android.view.WindowManager
@@ -130,6 +130,8 @@ import io.github.erikfrish.herdline.core.Tab
 import io.github.erikfrish.herdline.core.Viewport
 import io.github.erikfrish.herdline.core.paneTitle
 import io.github.erikfrish.herdline.data.Backend
+import io.github.erikfrish.herdline.ui.places.Ending
+import io.github.erikfrish.herdline.ui.places.HostOps
 import io.github.erikfrish.herdline.ui.chat.ChatType
 import io.github.erikfrish.herdline.ui.chat.chatColors
 import io.github.erikfrish.herdline.ui.components.ChatIcon
@@ -178,18 +180,12 @@ internal class RefusalNotes {
     }
 }
 
-/** The clipboard's text pasted into [pane]; false when there was text and it was not sent. */
-private fun pasteClipboard(context: android.content.Context, connection: Connection, pane: String?): Boolean {
-    val clip = context.getSystemService(ClipboardManager::class.java).primaryClip ?: return true
-    val text = (0 until clip.itemCount).joinToString("") { clip.getItemAt(it).coerceToText(context) }
-    return text.isEmpty() || connection.paste(pane, text)
-}
-
 internal fun terminalListener(
     app: HerdlineApp,
     connection: Connection,
     view: TerminalView,
     ready: () -> Boolean,
+    confirmPaste: (String, () -> Unit) -> Unit,
     onCell: (Int) -> Unit,
     drew: (Viewport?) -> Unit,
     onLatchCleared: (Int) -> Unit,
@@ -206,6 +202,10 @@ internal fun terminalListener(
     private fun pane() = view.frame?.panes?.firstOrNull { it.focused }?.id
 
     private val notes = RefusalNotes()
+
+    // Native character ranges span entire middle rows. Never include a neighbouring pane in a block action.
+    private fun selected(x: Int, y: Int, endX: Int, endY: Int) =
+        view.selectedOutput ?: connection.selectionText(x, y, endX, endY)
 
     /** The latest "not sent" note, replaced by the next so they never queue up. */
     private var refusedNote: Toast? = null
@@ -267,18 +267,14 @@ internal fun terminalListener(
     }
 
     override fun onCopy(startColumn: Int, startRow: Int, endColumn: Int, endRow: Int) {
-        val text = connection.selectionText(startColumn, startRow, endColumn, endRow)
-        if (text.isNotEmpty()) {
-            view.context.getSystemService(ClipboardManager::class.java)
-                .setPrimaryClip(ClipData.newPlainText("Herdline", text))
-            view.haptic(Haptic.Tick)
-        }
+        val text = selected(startColumn, startRow, endColumn, endRow)
+        if (TerminalClipboard.copy(view.context, text)) view.haptic(Haptic.Tick)
     }
 
     override val transfers: Boolean get() = transfer?.invoke() != null
 
     override fun onShare(startColumn: Int, startRow: Int, endColumn: Int, endRow: Int) {
-        val text = connection.selectionText(startColumn, startRow, endColumn, endRow)
+        val text = selected(startColumn, startRow, endColumn, endRow)
         if (text.isBlank()) return
         // The system's own chooser: the text leaves only to the app the user picks there.
         val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text)
@@ -286,16 +282,24 @@ internal fun terminalListener(
     }
 
     override fun onTransfer(startColumn: Int, startRow: Int, endColumn: Int, endRow: Int) {
-        val text = connection.selectionText(startColumn, startRow, endColumn, endRow)
+        val text = selected(startColumn, startRow, endColumn, endRow)
         if (text.isNotBlank()) transfer?.invoke()?.invoke(text)
     }
 
     override fun onPaste() {
         if (!ready()) return
-        onUsed()
-        val sent = pasteClipboard(view.context, connection, pane())
-        val note = notes.pasted(sent)
-        if (!sent) refused(note)
+        val text = TerminalClipboard.text(view.context)
+        if (text.isEmpty()) return
+        val destination = pane()
+        val boot = connection.view.value?.boot
+        // Paste only the approved snapshot, never a later clipboard or another pane.
+        val send = {
+            val sent = ready() && pane() == destination && connection.view.value?.boot == boot &&
+                view.listener === this && connection.paste(destination, text)
+            val note = notes.pasted(sent)
+            if (sent) onUsed() else refused(note)
+        }
+        if (pasteNeedsConfirm(text)) confirmPaste(text, send) else send()
     }
 
     override fun onFontSize(sp: Float) {
@@ -335,7 +339,8 @@ internal fun SessionMenu(
     /** Toggles the focused pane's zoom. */
     onZoom: () -> Unit = { pane?.let(connection::toggleZoom) },
     settingsFirst: Boolean,
-    canCloseTab: Boolean,
+    /** What the connected backend offers; an action it lacks is not listed. */
+    ops: HostOps,
     onPrompt: (Prompt) -> Unit,
     onDisconnect: () -> Unit,
     /** Set while the link is lost: Retry stays here when the outage strip is hidden. */
@@ -387,15 +392,15 @@ internal fun SessionMenu(
             onAttachments?.let { item(R.string.chat_attachments, io.github.erikfrish.herdline.ui.components.AttachIcon, tag = "session:menu:attachments") { it() } }
             divider()
         }
-        item(R.string.new_tab, Icons.Default.Add, workspaceId != null, tag = "session:menu:new_tab") { workspaceId?.let { onPrompt(Prompt.NewTab(it)) } }
-        item(R.string.new_workspace, Icons.Default.AddCircle, tag = "session:menu:new_workspace") { onPrompt(Prompt.NewWorkspace(workspaceId)) }
-        item(R.string.rename_tab, Icons.Default.Edit, tabId != null) { tabId?.let { onPrompt(Prompt.RenameTab(it, tabLabel.orEmpty())) } }
-        if (canCloseTab) item(R.string.session_close_tab, Icons.Default.Close, tabId != null, destructive = true) { tabId?.let { onPrompt(Prompt.CloseTab(it, tabLabel.orEmpty())) } }
+        if (ops.can("tab.create")) item(R.string.new_tab, Icons.Default.Add, workspaceId != null, tag = "session:menu:new_tab") { workspaceId?.let { onPrompt(Prompt.NewTab(it)) } }
+        if (ops.can("workspace.create")) item(R.string.new_workspace, Icons.Default.AddCircle, tag = "session:menu:new_workspace") { onPrompt(Prompt.NewWorkspace(workspaceId)) }
+        if (ops.can("tab.rename")) item(R.string.rename_tab, Icons.Default.Edit, tabId != null) { tabId?.let { onPrompt(Prompt.RenameTab(it, tabLabel.orEmpty())) } }
+        ops.tabEnding?.let { ending -> item(sessionEndingLabel(ending), Icons.Default.Close, tabId != null, destructive = true) { tabId?.let { onPrompt(Prompt.CloseTab(it, tabLabel.orEmpty())) } } }
         onWorksHere?.let {
             divider()
             item(R.string.harness_works_here, Icons.Default.Info, tag = "session:menu:works_here") { it() }
         }
-        run {
+        if (ops.can("pane.split")) {
             divider()
             if (wide) Column(Modifier.padding(horizontal = 18.dp).semantics(mergeDescendants = true) { heading() }) {
                 Text(stringResource(R.string.pane_layout), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -403,9 +408,9 @@ internal fun SessionMenu(
             }
             item(if (wide) R.string.session_split_right else R.string.session_split_right_shared, SplitRightIcon, pane != null, tag = "session:menu:split_right") { pane?.let { connection.split(it, "right") } }
             item(if (wide) R.string.session_split_down else R.string.session_split_down_shared, SplitDownIcon, pane != null, tag = "session:menu:split_down") { pane?.let { connection.split(it, "down") } }
-            if (wide) item(if (zoomed) R.string.session_unzoom else R.string.session_zoom, ZoomIcon, pane != null, tag = "session:menu:zoom") { onZoom() }
+            if (wide && ops.can("pane.zoom")) item(if (zoomed) R.string.session_unzoom else R.string.session_zoom, ZoomIcon, pane != null, tag = "session:menu:zoom") { onZoom() }
             // As in the pane toolbar: the only pane is closed with its tab, by Close tab.
-            if (split) {
+            if (split && ops.can("pane.close")) {
                 item(R.string.session_close_pane, Icons.Default.Close, pane != null, destructive = true) { pane?.let { onPrompt(Prompt.ClosePane(it)) } }
             }
         }
@@ -414,6 +419,13 @@ internal fun SessionMenu(
             account()
         }
     }
+}
+
+/** The ⋮ menu's name for ending a tab on its backend. */
+internal fun sessionEndingLabel(ending: Ending): Int = when (ending) {
+    Ending.Close -> R.string.session_close_tab
+    Ending.Archive -> R.string.session_archive_tab
+    Ending.EndSession -> R.string.session_close_session
 }
 
 /** Primary and secondary lines of the session header, adapted to actual tab-strip visibility. */
@@ -425,8 +437,9 @@ internal data class AdaptiveHeader(
 
 /**
  * Computes the header's primary/secondary lines:
- * - Strip hidden: tab name / "workspace · host" (omitting workspace when blank or equal to tab/host).
+ * - Strip hidden: tab name / "workspace · host"; a workspace equal to the tab or host, or a host equal to the tab, is not repeated.
  * - Strip visible: workspace (with its drawer dot) / host; falls back to tab name / host without a workspace.
+ * A subtitle equal to the title is left empty.
  */
 internal fun adaptiveHeader(
     tabStripVisible: Boolean,
@@ -440,17 +453,16 @@ internal fun adaptiveHeader(
     val ws = workspaceName?.trimEnd('/')?.substringAfterLast('/')?.trim()?.takeIf { it.isNotEmpty() }
     if (tabStripVisible) {
         return if (ws != null) {
-            AdaptiveHeader(title = ws, subtitle = host, dotColor = workspaceColor)
+            AdaptiveHeader(title = ws, subtitle = host.takeUnless { it.equals(ws, ignoreCase = true) }.orEmpty(), dotColor = workspaceColor)
         } else {
-            AdaptiveHeader(title = tab, subtitle = host, dotColor = null)
+            AdaptiveHeader(title = tab, subtitle = host.takeUnless { it.equals(tab, ignoreCase = true) }.orEmpty(), dotColor = null)
         }
     }
-    val showWs = ws != null && !ws.equals(tab, ignoreCase = true) && !ws.equals(host, ignoreCase = true)
-    val subtitle = when {
-        showWs && host.isNotEmpty() -> "$ws · $host"
-        showWs -> ws!!
-        else -> host
-    }
+    // Each line says only what the title does not: a name equal to the title or to the host is said once.
+    val subtitle = listOfNotNull(
+        ws?.takeUnless { it.equals(tab, ignoreCase = true) || it.equals(host, ignoreCase = true) },
+        host.takeUnless { it.isEmpty() || it.equals(tab, ignoreCase = true) },
+    ).joinToString(" · ")
     return AdaptiveHeader(title = tab, subtitle = subtitle, dotColor = null)
 }
 
@@ -477,6 +489,8 @@ internal fun PlaceButton(
     onRename: (() -> Unit)?,
     onClose: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    /** What [onClose] does on this backend. */
+    ending: Ending = Ending.Close,
     /** The ▾ that says a tap opens the tabs; off beside an open sidebar, which is already the switcher. */
     chevron: Boolean = true,
     /** Workspace colour dot shown beside the title when the tab strip is visible and a workspace is named. */
@@ -484,13 +498,14 @@ internal fun PlaceButton(
 ) {
     val haptics = rememberHaptics()
     var menu by remember { mutableStateOf(false) }
-    val canMenu = onRename != null
+    val canMenu = onRename != null || onClose != null
     Box(
         modifier
             .heightIn(min = 48.dp)
             .clip(MaterialTheme.shapes.medium)
             .combinedClickable(
                 role = Role.Button,
+                hapticFeedbackEnabled = false,
                 onClick = onClick,
                 onLongClick = if (canMenu) {
                     {
@@ -546,7 +561,7 @@ internal fun PlaceButton(
                 }
             }
         }
-        if (onRename != null) TabMenu(menu, onDismiss = { menu = false }, onRename = onRename, onClose = onClose)
+        if (canMenu) TabMenu(menu, onDismiss = { menu = false }, onRename = onRename, onClose = onClose, ending = ending)
     }
 }
 
@@ -690,6 +705,7 @@ internal fun PaneBar(
     onZoom: () -> Unit,
     onSplit: (String) -> Unit,
     onClosePane: () -> Unit,
+    ops: HostOps,
 ) {
     val split = panes.size > 1
     // The focused pane's ring is a non-text cue: 3:1 on the bar's surfaceContainer, as on the page.
@@ -751,11 +767,13 @@ internal fun PaneBar(
             }
         }
         if (toolbar) {
-            PaneAction(SplitRightIcon, stringResource(R.string.session_split_right), false, accent, "session:split_right") { onSplit("right") }
-            PaneAction(SplitDownIcon, stringResource(R.string.session_split_down), false, accent, "session:split_down") { onSplit("down") }
-            PaneAction(ZoomIcon, stringResource(if (zoomed) R.string.session_unzoom else R.string.session_zoom), zoomed, accent, "session:zoom", onZoom)
+            if (ops.can("pane.split")) {
+                PaneAction(SplitRightIcon, stringResource(R.string.session_split_right), false, accent, "session:split_right") { onSplit("right") }
+                PaneAction(SplitDownIcon, stringResource(R.string.session_split_down), false, accent, "session:split_down") { onSplit("down") }
+            }
+            if (ops.can("pane.zoom")) PaneAction(ZoomIcon, stringResource(if (zoomed) R.string.session_unzoom else R.string.session_zoom), zoomed, accent, "session:zoom", onZoom)
         }
-        if (toolbar && split) {
+        if (toolbar && split && ops.can("pane.close")) {
             PaneAction(Icons.Default.Close, stringResource(R.string.session_close_pane), false, accent, "session:close_pane", onClosePane)
         }
     }

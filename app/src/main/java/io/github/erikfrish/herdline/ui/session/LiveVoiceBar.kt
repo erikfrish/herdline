@@ -196,8 +196,20 @@ internal fun LiveVoiceBar(
                     var pttActive by remember { mutableStateOf(false) }
                     val scope = rememberCoroutineScope()
                     val latestMuted by rememberUpdatedState(muted)
-                    val latestOnMute by rememberUpdatedState(onMute)
+                    val latestOnMuteRaw by rememberUpdatedState(onMute)
                     val latestOnSetMuted by rememberUpdatedState(onSetMuted)
+                    // A temporary unmute (TalkBack's timed talk) is undone only while nothing else changed the mic since.
+                    var talkJob by remember { mutableStateOf<Job?>(null) }
+                    val latestOnMute: () -> Unit = { talkJob?.cancel(); talkJob = null; latestOnMuteRaw() }
+                    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+                        onPauseOrDispose {
+                            talkJob?.let {
+                                it.cancel()
+                                talkJob = null
+                                latestOnSetMuted(true)
+                            }
+                        }
+                    }
                     val haptics = rememberHaptics()
                     val motion = motionAllowed()
                     val latestMotion by rememberUpdatedState(motion)
@@ -236,8 +248,13 @@ internal fun LiveVoiceBar(
                                     onClick(label = description) { latestOnMute(); true }
                                     // TalkBack has no press-and-hold: offer the push-to-talk as a timed unmute.
                                     if (latestMuted) customActions = listOf(CustomAccessibilityAction(talking) {
+                                        talkJob?.cancel()
                                         latestOnSetMuted(false)
-                                        scope.launch { delay(TALK_ACTION_MS); latestOnSetMuted(true) }
+                                        talkJob = scope.launch {
+                                            delay(TALK_ACTION_MS)
+                                            latestOnSetMuted(true)
+                                            talkJob = null
+                                        }
                                         true
                                     })
                                 }
@@ -268,6 +285,7 @@ internal fun LiveVoiceBar(
                                             if (early != null) {
                                                 if (early) { latestOnMute(); haptics.tick() } else ended = false
                                             } else {
+                                                talkJob?.cancel(); talkJob = null
                                                 pttActive = true
                                                 haptics.armed()
                                                 latestOnSetMuted(false)

@@ -68,7 +68,6 @@
     <string name="delete_node_title">删除 %1$s？</string>
     <string name="delete_node_text">只删除保存的主机。主机上的 Herdr 及其运行的程序不受影响；以它为跳板的主机将改为直连。</string>
     <string name="no_nodes_title">还没有主机</string>
-    <string name="no_nodes_text">添加一台运行 Herdr 的主机，或从 ~/.ssh/config 导入主机。</string>
     <string name="no_matches">没有匹配的主机</string>
     <string name="clear">清除</string>
     <string name="via_jump">经 %1$s</string>
@@ -189,9 +188,9 @@
     <string name="rename_workspace">重命名工作区</string>
     <string name="close_workspace">关闭工作区</string>
     <string name="close_tab_title">关闭“%1$s”？</string>
-    <string name="close_tab_text">Herdr 会结束此标签页所有窗格中运行的程序。</string>
+    <string name="close_tab_text">此标签页所有窗格中运行的程序都将停止。</string>
     <string name="close_pane_title">关闭此窗格？</string>
-    <string name="close_pane_text">Herdr 会结束其中运行的程序。</string>
+    <string name="close_pane_text">此窗格中运行的程序将停止。</string>
     <string name="close_workspace_title">关闭工作区“%1$s”？</string>
     <string name="close_workspace_text">Herdr 会结束其所有标签页中的程序。磁盘上的文件不受影响。</string>
     <string name="import_help">粘贴 OpenSSH 客户端配置，或选择配置文件。每个 Host 别名成为一个主机，ProxyJump 成为跳板机。IdentityFile 指向的密钥仍在电脑上，请在“密钥与证书”中导入。</string>

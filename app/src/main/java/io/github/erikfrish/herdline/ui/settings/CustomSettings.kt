@@ -8,7 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,6 +65,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -129,7 +131,6 @@ import io.github.erikfrish.herdline.ui.theme.LocalThemeTokens
 import io.github.erikfrish.herdline.ui.theme.NodeColors
 import io.github.erikfrish.herdline.data.TerminalScheme
 import io.github.erikfrish.herdline.ui.theme.dynamicColor
-import io.github.erikfrish.herdline.ui.theme.isDark
 import io.github.erikfrish.herdline.ui.theme.palette
 import io.github.erikfrish.herdline.ui.theme.terminalScheme
 
@@ -152,13 +153,19 @@ internal fun LazyListScope.interfaceSettings(store: SettingsStore, settings: Set
                 )
                 Help(stringResource(R.string.ui_scale_help), stringResource(R.string.ui_scale, Math.round(scale * 100)))
             }
-            GlassDivider()
+        }
+    }
+    item {
+        Group(Modifier.padding(top = 8.dp)) {
             Choice(
                 stringResource(R.string.density),
                 listOf(stringResource(R.string.density_comfortable), stringResource(R.string.density_compact)),
                 Density.entries.indexOf(settings.density),
             ) { index -> store.update { it.copy(density = Density.entries[index]) } }
-            GlassDivider()
+        }
+    }
+    item {
+        Group(Modifier.padding(top = 8.dp)) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.accent), style = MaterialTheme.typography.titleMedium)
                 ColorPicker(selected = settings.accent - 1) { index -> store.update { it.copy(accent = index + 1) } }
@@ -166,18 +173,22 @@ internal fun LazyListScope.interfaceSettings(store: SettingsStore, settings: Set
                 if (settings.dynamicColor && settings.accent != 0) Help(stringResource(R.string.accent_dynamic_help), stringResource(R.string.accent))
             }
             GlassDivider()
+            ItemRow(
+                title = stringResource(R.string.accent_node),
+                trailing = { RadioButton(selected = settings.accent == 0, onClick = null) },
+                modifier = Modifier.selectable(settings.accent == 0, role = Role.RadioButton) { store.update { it.copy(accent = 0) } },
+            )
+        }
+    }
+    item {
+        Group(Modifier.padding(top = 8.dp)) {
             Choice(
                 stringResource(R.string.code_highlight),
                 listOf(stringResource(R.string.code_highlight_accent), stringResource(R.string.code_highlight_classic), stringResource(R.string.code_highlight_prism)),
                 CodeHighlight.entries.indexOf(settings.codeHighlight),
                 stringResource(R.string.code_highlight_help),
             ) { index -> store.update { it.copy(codeHighlight = CodeHighlight.entries[index]) } }
-            GlassDivider()
-            ItemRow(
-                title = stringResource(R.string.accent_node),
-                trailing = { RadioButton(selected = settings.accent == 0, onClick = null) },
-                modifier = Modifier.selectable(settings.accent == 0, role = Role.RadioButton) { store.update { it.copy(accent = 0) } },
-            )
+
         }
     }
 }
@@ -206,7 +217,10 @@ internal fun LazyListScope.layoutSettings(store: SettingsStore, settings: Settin
                 chevron = true,
                 modifier = Modifier.testTag("settings:gestures_guide_row"),
             )
-            GlassDivider()
+        }
+    }
+    item {
+        Group(Modifier.padding(top = 8.dp)) {
             Toggle(stringResource(R.string.haptics_toggle), stringResource(R.string.haptics_help), settings.haptics) { on ->
                 store.update { it.copy(haptics = on) }
             }
@@ -252,17 +266,17 @@ internal fun ControlsScreen(app: HerdlineApp, onBack: () -> Unit, modifier: Modi
                         val position = shown.indexOf(action.id)
                         val locked = position >= 0 && !ComposerMenu.mayHide(shown, action.id)
                         val toggle = { store.update { it.copy(composerMenu = ComposerMenu.toggled(it.composerMenu, action.id)) } }
+                        val move: (Int) -> Unit = { delta ->
+                            store.update { it.copy(composerMenu = moveItem(it.composerMenu, action.id, delta)) }
+                        }
+                        val stacked = LocalDensity.current.fontScale > 1.15f || LocalConfiguration.current.screenWidthDp < 360
                         ItemRow(
                             title = label,
                             detail = if (locked) stringResource(R.string.controls_keeps_insert) else null,
                             detailMaxLines = Int.MAX_VALUE,
                             onClick = if (locked) null else toggle,
                             trailing = {
-                                if (position > 0) {
-                                    IconButton(onClick = { store.update { it.copy(composerMenu = movedUp(it.composerMenu, action.id)) } }) {
-                                        Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.controls_move_up, label))
-                                    }
-                                }
+                                if (!stacked) Reorder(position, shown.size, label, move)
                                 Switch(
                                     checked = position >= 0,
                                     onCheckedChange = { toggle() },
@@ -271,6 +285,12 @@ internal fun ControlsScreen(app: HerdlineApp, onBack: () -> Unit, modifier: Modi
                                 )
                             },
                         )
+                        if (stacked && position >= 0 && shown.size > 1) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
+                                Reorder(position, shown.size, label, move)
+                            }
+                            GlassDivider()
+                        }
                     }
                 }
             }
@@ -330,10 +350,8 @@ internal fun LazyListScope.extraKeySettings(store: SettingsStore, settings: Sett
                         modifier = Modifier.semantics { contentDescription = spoken },
                         onClick = { store.update { it.copy(extraKeys = toggled(it.extraKeys, id)) } },
                         trailing = {
-                            if (position > 0) {
-                                IconButton(onClick = { store.update { it.copy(extraKeys = movedUp(it.extraKeys, id)) } }) {
-                                    Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.extra_key_up, spoken))
-                                }
+                            Reorder(position, settings.extraKeys.size, spoken) { delta ->
+                                store.update { it.copy(extraKeys = moveItem(it.extraKeys, id, delta)) }
                             }
                             Switch(position >= 0, { store.update { it.copy(extraKeys = toggled(it.extraKeys, id)) } }, Modifier.testTag("settings:key:$id"))
                         },
@@ -362,15 +380,24 @@ internal fun LazyListScope.notificationSettings(store: SettingsStore, settings: 
             Toggle(stringResource(R.string.notify_attention), null, settings.notifyAttention, Icons.Default.Warning, Color(0xFFF2A93B)) { on ->
                 store.update { it.copy(notifyAttention = on) }
             }
-            GlassDivider()
+        }
+    }
+    item {
+        Group(Modifier.padding(top = 8.dp)) {
             Toggle(stringResource(R.string.notify_done), null, settings.notifyDone, Icons.Default.Notifications, Color(0xFF3FB868)) { on ->
                 store.update { it.copy(notifyDone = on) }
             }
-            GlassDivider()
+        }
+    }
+    item {
+        Group(Modifier.padding(top = 8.dp)) {
             Toggle(stringResource(R.string.notify_connection), stringResource(R.string.notify_connection_help), settings.notifyConnection) { on ->
                 store.update { it.copy(notifyConnection = on) }
             }
-            GlassDivider()
+        }
+    }
+    item {
+        Group(Modifier.padding(top = 8.dp)) {
             Toggle(stringResource(R.string.live_activity), liveActivityHelp(), settings.liveActivity, Icons.Default.Star, Color(0xFF4C8DF6)) { on ->
                 store.update { it.copy(liveActivity = on) }
             }
@@ -378,7 +405,10 @@ internal fun LazyListScope.notificationSettings(store: SettingsStore, settings: 
                 GlassDivider()
                 PromotionRows()
             }
-            GlassDivider()
+        }
+    }
+    item {
+        Group(Modifier.padding(top = 8.dp)) {
             Choice(
                 stringResource(R.string.lock_detail),
                 listOf(stringResource(R.string.lock_hidden), stringResource(R.string.lock_names), stringResource(R.string.lock_full)),
@@ -534,8 +564,8 @@ private const val PREVIEW_BLOCK = "return token.Refresh(ctx)"
  * the sample. The variant shown follows the Theme setting, nothing else.
  */
 @Composable
-internal fun SettingsPreview(app: HerdlineApp, settings: Settings, tall: Boolean, terminal: Boolean, modifier: Modifier = Modifier) {
-    val dark = settings.themeMode.isDark(isSystemInDarkTheme())
+internal fun SettingsPreview(app: HerdlineApp, settings: Settings, tall: Boolean, terminal: Boolean, modifier: Modifier = Modifier, previewDark: Boolean? = null) {
+    val dark = previewDark ?: LocalThemeTokens.current.dark
     val fontChanges by app.fonts.changes.collectAsState()
     // Spelled out rather than produceState, as in FontRow.
     var family by remember { mutableStateOf<FontFamily?>(null) }
@@ -548,7 +578,7 @@ internal fun SettingsPreview(app: HerdlineApp, settings: Settings, tall: Boolean
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                stringResource(R.string.preview_title),
+                if (terminal) stringResource(if (dark) R.string.dark_scheme else R.string.light_scheme) else stringResource(R.string.preview_title),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontWeight = FontWeight.Medium,
@@ -567,10 +597,10 @@ internal fun SettingsPreview(app: HerdlineApp, settings: Settings, tall: Boolean
             }
         } else {
             HerdlineTheme(dark = dark, palette = settings.palette, accent = accent, dynamic = settings.dynamicColor, compact = LocalCompact.current) {
-                Group(Modifier.padding(top = 4.dp).height(if (tall) 400.dp else 168.dp)) {
+                Group(Modifier.padding(top = 4.dp)) {
                     Column(
                         Modifier
-                            .fillMaxSize()
+                            .fillMaxWidth()
                             .background(MaterialTheme.colorScheme.background)
                             .clipToBounds()
                             .clearAndSetSemantics { contentDescription = description }
@@ -603,9 +633,10 @@ private fun PreviewSample(tall: Boolean, dark: Boolean, highlight: CodeHighlight
             withStyle(SpanStyle(color = chat.accentText, textDecoration = TextDecoration.Underline)) { append(link) }
         }
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             stringResource(R.string.preview_header),
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -631,7 +662,7 @@ private fun PreviewSample(tall: Boolean, dark: Boolean, highlight: CodeHighlight
         modifier = Modifier.clip(MaterialTheme.shapes.medium).background(chat.userBubble).padding(horizontal = 10.dp, vertical = 4.dp),
     )
     if (tall) Text(stringResource(R.string.preview_thinking), style = small, color = chat.muted, fontStyle = FontStyle.Italic, maxLines = 1)
-    Text(reply, style = small, color = chat.text, maxLines = 1)
+    Text(reply, style = small, color = chat.text, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     if (tall) {
         Text(
             stringResource(R.string.preview_tool),
@@ -696,10 +727,10 @@ private fun PreviewSample(tall: Boolean, dark: Boolean, highlight: CodeHighlight
 /** Program output for [TerminalSample], each line with the ANSI colour it is drawn in (null: the foreground). */
 private val TerminalLines = listOf(
     "\$ cargo test" to null,
-    "   Compiling herdline v0.4.1" to 2,
-    "warning: unused variable: `tmp`" to 3,
-    "error[E0308]: mismatched types" to 1,
-    "test result: ok. 364 passed" to 2,
+    "   Compiling herdline" to 2,
+    "warning: unused `tmp`" to 3,
+    "test input: error" to 1,
+    "test result: ok" to 2,
 )
 
 /** A terminal in the chosen scheme, font and size: output in the ANSI colours, a selection, a prompt with the cursor, and the 16-colour palette. */
@@ -716,7 +747,9 @@ private fun TerminalSample(scheme: TerminalScheme, font: FontFamily, size: TextU
                 color = c(ansi?.let { scheme.ansi[it] } ?: scheme.foreground),
                 fontFamily = font,
                 fontSize = size,
+                lineHeight = size * 1.25f,
                 maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 softWrap = false,
                 modifier = if (index == TerminalLines.lastIndex) Modifier.background(Color(scheme.selection)) else Modifier,
             )
@@ -734,11 +767,22 @@ private fun TerminalSample(scheme: TerminalScheme, font: FontFamily, size: TextU
 /** [ids] with [id] removed, or appended when it was off. */
 internal fun toggled(ids: List<String>, id: String): List<String> = if (id in ids) ids - id else ids + id
 
-/** [ids] with [id] one place earlier. */
-internal fun movedUp(ids: List<String>, id: String): List<String> {
+@Composable
+private fun Reorder(position: Int, count: Int, label: String, move: (Int) -> Unit) {
+    if (position < 0) return
+    if (position > 0) IconButton(onClick = { move(-1) }) {
+        Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.controls_move_up, label))
+    }
+    if (position < count - 1) IconButton(onClick = { move(1) }) {
+        Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.controls_move_down, label))
+    }
+}
+
+internal fun moveItem(ids: List<String>, id: String, delta: Int): List<String> {
     val index = ids.indexOf(id)
-    if (index <= 0) return ids
-    return ids.toMutableList().also { it[index] = it[index - 1]; it[index - 1] = id }
+    val other = index + delta
+    if (index < 0 || other !in ids.indices) return ids
+    return ids.toMutableList().also { it[index] = it[other]; it[other] = id }
 }
 
 /**

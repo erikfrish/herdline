@@ -7,6 +7,6 @@
     <string name="notify_short_done">Done</string>
     <string name="notify_short_connection">Connection</string>
     <string name="summary_terminal_value">%1$s · %2$d sp · %3$s</string>
-    <string name="restore_appearance_scope">Mode, colour theme, interface size, density, accent and launcher icon variant go back to their defaults. Language stays. Hosts, keys and drafts stay.</string>
-    <string name="restore_terminal_scope">Font, font size, terminal colour schemes, keyboard suggestions, vibrate on bell, keep screen on and the extra keys go back to their defaults. Imported and downloaded fonts stay. Hosts, keys and drafts stay.</string>
+    <string name="restore_appearance_scope">Theme, interface size, density, accent, code highlighting and launcher icon return to defaults. Language stays.</string>
+    <string name="restore_terminal_scope">Font, size, colours, keyboard, extra keys, bell, screen wake and Herdr config preference return to defaults. Downloaded fonts stay.</string>
 </resources>

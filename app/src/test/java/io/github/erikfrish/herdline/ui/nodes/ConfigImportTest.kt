@@ -58,4 +58,15 @@ class ConfigImportTest {
         assertEquals(Triple("me", "::1", 22), ConfigImport.splitSpec("me@[::1]:22"))
         assertEquals(Triple(null, "fe80::1", null), ConfigImport.splitSpec("fe80::1"))
     }
+
+    @Test
+    fun dependenciesNameUntickedJumpsAndBareHopsButNotSavedHosts() {
+        val bastion = entry("bastion", "b.example.com", "ops")
+        val dev = entry("dev", "10.0.0.5", "me", jumps = listOf("bastion", "ops@outer:2200"))
+        val viaSaved = entry("web", "10.0.0.6", "me", jumps = listOf("saved"))
+        val saved = Node(name = "saved", address = "s", user = "u")
+        assertEquals(listOf("bastion", "outer"), ConfigImport.dependencies(listOf(dev), ConfigImport.nodes(listOf(dev), listOf(bastion, dev), emptyList(), "me", "")))
+        assertEquals(emptyList<String>(), ConfigImport.dependencies(listOf(viaSaved), ConfigImport.nodes(listOf(viaSaved), listOf(viaSaved), listOf(saved), "me", "")))
+        assertEquals(listOf("saved"), ConfigImport.reused(listOf(viaSaved), listOf(viaSaved), listOf(saved)))
+    }
 }

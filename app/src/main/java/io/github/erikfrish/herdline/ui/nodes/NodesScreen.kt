@@ -52,7 +52,9 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -158,6 +160,7 @@ fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation, onBack: () -> Uni
     var menu by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Node?>(null) }
     var help by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
     val list = rememberLazyListState()
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -184,6 +187,7 @@ fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation, onBack: () -> Uni
     GlassScreen(
         title = stringResource(R.string.nodes),
         onBack = onBack,
+        snackbar = snackbar,
         actions = {
             if (nodes.isNotEmpty()) {
                 CapsuleAction(Icons.Default.Search, stringResource(R.string.search), onClick = {
@@ -284,7 +288,9 @@ fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation, onBack: () -> Uni
                         opening = opening == node.id,
                         onOpen = { navigation.open(node) },
                         onEdit = { navigation.edit(node) },
-                        onShortcut = { requestShortcut(app, node, null) },
+                        onShortcut = {
+                            if (!requestShortcut(app, node, null)) scope.launch { snackbar.showSnackbar(app.getString(R.string.shortcut_failed)) }
+                        },
                         onDuplicate = { app.nodes.upsert(node.copy(id = java.util.UUID.randomUUID().toString(), name = node.title + " (2)", lastUsed = 0)) },
                         onDisconnect = { navigation.disconnect(node) },
                         onDelete = { deleting = node },
@@ -358,7 +364,7 @@ private fun MenuItem(label: Int, icon: Painter, destructive: Boolean = false, on
 }
 
 @Composable
-private fun EmptyNodes(modifier: Modifier, navigation: NodesNavigation) {
+internal fun EmptyNodes(modifier: Modifier, navigation: NodesNavigation) {
     Box(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), contentAlignment = Alignment.Center) {
         Column(
             Modifier.fillMaxWidth(),
@@ -366,12 +372,15 @@ private fun EmptyNodes(modifier: Modifier, navigation: NodesNavigation) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(stringResource(R.string.no_nodes_title), style = MaterialTheme.typography.titleLarge)
-            Text(
-                stringResource(R.string.no_nodes_text),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
+            Column(Modifier.fillMaxWidth().testTag("first_steps"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(R.string.first_step_host, R.string.first_step_key, R.string.first_step_connect).forEachIndexed { index, step ->
+                    Text(
+                        "${index + 1}. " + stringResource(step),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             Spacer(Modifier.size(4.dp))
             GlassButton(
                 stringResource(R.string.add_node),

@@ -71,6 +71,19 @@ class NodeStore internal constructor(private val prefs: SharedPreferences) {
         save(_nodes.value.filterNot { it.id == node.id }.map { if (it.jumpId == node.id) it.copy(jumpId = null) else it })
     }
 
+    /** Removes the nodes of [ids] (an undone import); nodes that jumped through one now connect directly. */
+    fun deleteAll(ids: Set<String>) {
+        if (ids.isEmpty() || _nodes.value.none { it.id in ids }) return
+        save(_nodes.value.filterNot { it.id in ids }.map { if (it.jumpId in ids) it.copy(jumpId = null) else it })
+    }
+
+    /** Puts every node that signed in with key [id] back on the device key, as deleting that key does. */
+    fun forgetIdentity(id: String): Int {
+        val used = _nodes.value.count { it.identityId == id }
+        if (used > 0) save(_nodes.value.map { if (it.identityId == id) it.copy(identityId = null) else it })
+        return used
+    }
+
     /**
      * Puts the nodes of [ids] in that order, in the places they hold now; every other node stays where it is.
      * [ids] is what one list showed (a group, a search), so moving within it never moves a node it did not show.

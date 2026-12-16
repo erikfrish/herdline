@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_key_missing">此主机使用的密钥已被删除，将改用本设备密钥登录；保存即确认。</string>
+    <string name="first_step_host">添加主机，或导入 SSH 配置。</string>
+    <string name="first_step_key">将本设备的公钥复制到主机，或在编辑主机时添加你自己的密钥。</string>
+    <string name="first_step_connect">点按主机即可连接。</string>
+    <string name="import_adds_jumps">同时添加跳板主机：%1$s</string>
+    <string name="import_reuses_jumps">经由已保存的主机跳转：%1$s</string>
+    <string name="import_needs_user">请为没有用户名的主机填写用户。</string>
+    <string name="import_parse_failed">无法将此文本解析为 SSH 配置。</string>
+    <plurals name="import_done">
+        <item quantity="other">已导入 %1$d 台主机</item>
+    </plurals>
+    <string name="import_done_help">IdentityFile 指定的密钥不会导入；请在主机的密钥字段中添加。撤销只会移除本次导入添加的内容。</string>
+    <string name="import_done_action">完成</string>
+    <string name="import_undo">撤销导入</string>
+    <plurals name="delete_key_used">
+        <item quantity="other">%1$d 台主机使用它，将改用本设备密钥。</item>
+    </plurals>
+</resources>

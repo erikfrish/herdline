@@ -179,6 +179,8 @@ fun DrawerContent(
     // A lone host has no header to pick its own view from: the pill's view is its view (as in drawerRows).
     val own = if (showHost) settings.hostViews else emptyMap()
     var sheet by rememberSaveable { mutableStateOf(false) }
+    // The matches the view leaves out, shown for this search only; a cleared search is a new one.
+    var reveal by remember(query.isBlank()) { mutableStateOf(false) }
     var hostSheet by rememberSaveable { mutableStateOf<String?>(null) }
     // Last activity: the order on screen is held from the moment the drawer opens (and from a change of order), each
     // tab with the rank it had then; live changes only count towards "N changed · Update order".
@@ -192,7 +194,7 @@ fun DrawerContent(
     val changed = changedSince(onScreen, fresh)
     val ranks = remember(onScreen) { onScreen.ranks() }
     val hiddenTabs = remember(places, view, own) { places.hiddenTabs(view, own) }
-    val rows = remember(places, idle, here, folds, query, view, ranks, own, nodes) { drawerRows(places, idle, here, folds, query, view, ranks, own, nodes) }
+    val rows = remember(places, idle, here, folds, query, view, ranks, own, nodes, reveal) { drawerRows(places, idle, here, folds, query, view, ranks, own, nodes, reveal) }
     val questions = rememberQuestions(app, places.leaves)
     val state = rememberLazyListState()
     LaunchedEffect(openSeq, query, view.layout) {
@@ -241,11 +243,12 @@ fun DrawerContent(
                         is DrawerRow.Pane -> PaneItem(row, showHost, pins[row.host.nodeId].orEmpty(), actions)
                         is DrawerRow.NewTab -> {
                             // I5: a long press makes the tab at once with the program last used on this host (hold, then sent).
-                            val quick = stringResource(R.string.new_tab_quick, io.github.erikfrish.herdline.ui.session.quickTabProgram(row.host.nodeId))
+                            val programs = row.host.ops.can("agent.start")
+                            val quick = if (programs) stringResource(R.string.new_tab_quick, io.github.erikfrish.herdline.ui.session.quickTabProgram(row.host.nodeId)) else null
                             ActionRow(
                                 stringResource(R.string.new_tab), Icons.Default.Add, 28.dp, "drawer:new-tab:${row.space.id}",
                                 longLabel = quick,
-                                onLong = { actions.prompt(row.host.nodeId, Prompt.NewTab(row.space.id, quick = true)) },
+                                onLong = if (programs) { { actions.prompt(row.host.nodeId, Prompt.NewTab(row.space.id, quick = true)) } } else null,
                             ) {
                                 actions.prompt(row.host.nodeId, Prompt.NewTab(row.space.id))
                             }
@@ -256,10 +259,10 @@ fun DrawerContent(
                         is DrawerRow.Cards -> CardsLine(row, here, showHost, pins, actions)
                         is DrawerRow.Rail -> RailLine(row, here, showHost, pins, actions, openSeq)
                         is DrawerRow.Scope -> Text(
-                            pluralStringResource(R.plurals.drawer_search_hidden, row.hidden, row.hidden),
+                            pluralStringResource(if (row.revealed) R.plurals.drawer_search_revealed else R.plurals.drawer_search_hidden_reveal, row.hidden, row.hidden),
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.large)
-                                .clickable(role = Role.Button) { sheet = true }.padding(12.dp).testTag("drawer:scope"),
+                                .clickable(role = Role.Button) { reveal = !row.revealed }.padding(12.dp).testTag("drawer:scope"),
                         )
                         is DrawerRow.NoMatch -> Muted(stringResource(R.string.view_none))
                         DrawerRow.NothingFound -> Muted(stringResource(R.string.drawer_nothing))
@@ -365,6 +368,7 @@ private fun ActionRow(
         Modifier.fillMaxWidth().padding(start = indent).heightIn(min = 48.dp).clip(MaterialTheme.shapes.large)
             .combinedClickable(
                 role = Role.Button,
+                hapticFeedbackEnabled = false,
                 onLongClickLabel = longLabel,
                 onLongClick = onLong?.let { long -> { haptics.hold(); long() } },
                 onClick = onClick,
@@ -424,6 +428,7 @@ private fun Line(
         modifier.fillMaxWidth().padding(start = indent).heightIn(min = minHeight).clip(MaterialTheme.shapes.large)
             .background(fill)
             .combinedClickable(
+                hapticFeedbackEnabled = false,
                 onClick = {
                     if (picks && !selected) haptics.tick()
                     if (picks && place != null) pick.value = place
@@ -574,7 +579,7 @@ private fun HostHeader(row: DrawerRow.Host, actions: DrawerActions, onView: () -
                     GlassMenuItem(stringResource(R.string.disconnect), Icons.AutoMirrored.Filled.ExitToApp, onClick = { open = false; actions.disconnect(node) })
                 }
                 GlassMenuItem(stringResource(R.string.edit), Icons.Default.Edit, onClick = { open = false; actions.edit(node) })
-                if (row.attached && !host.offline) {
+                if (row.attached && !host.offline && host.ops.can("workspace.create")) {
                     GlassMenuItem(stringResource(R.string.new_workspace), Icons.Default.Add, onClick = { open = false; actions.prompt(node.id, Prompt.NewWorkspace(null)) })
                 }
                 GlassMenuItem(
@@ -639,10 +644,11 @@ private fun SpaceHeader(row: DrawerRow.Space, showHost: Boolean, actions: Drawer
                 Icon(Icons.Default.MoreVert, stringResource(R.string.workspace_actions, space.label), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
             }
             GlassMenu(expanded = open, onDismissRequest = { open = false }, offset = DpOffset(0.dp, 0.dp)) {
-                GlassMenuItem(stringResource(R.string.new_tab), Icons.Default.Add, onClick = { open = false; actions.prompt(host.nodeId, Prompt.NewTab(space.id)) })
-                GlassMenuItem(stringResource(R.string.rename_workspace), Icons.Default.Edit, onClick = { open = false; actions.prompt(host.nodeId, Prompt.RenameWorkspace(space.id, space.label)) })
+                val ops = host.ops
+                if (ops.can("tab.create")) GlassMenuItem(stringResource(R.string.new_tab), Icons.Default.Add, onClick = { open = false; actions.prompt(host.nodeId, Prompt.NewTab(space.id)) })
+                if (ops.can("workspace.rename")) GlassMenuItem(stringResource(R.string.rename_workspace), Icons.Default.Edit, onClick = { open = false; actions.prompt(host.nodeId, Prompt.RenameWorkspace(space.id, space.label)) })
                 if (canShortcut) GlassMenuItem(stringResource(R.string.shortcut_add), Icons.Default.Add, onClick = { open = false; actions.shortcut(host.node, space) })
-                GlassMenuItem(stringResource(R.string.close_workspace), Icons.Default.Close, onClick = { open = false; actions.prompt(host.nodeId, Prompt.CloseWorkspace(space.id, space.label)) }, destructive = true)
+                if (ops.can("workspace.close")) GlassMenuItem(stringResource(R.string.close_workspace), Icons.Default.Close, onClick = { open = false; actions.prompt(host.nodeId, Prompt.CloseWorkspace(space.id, space.label)) }, destructive = true)
             }
         }
     }

@@ -4,7 +4,10 @@ The detailed reference behind the [README](../README.md): what each part of the 
 
 ## Herdr concepts in Herdline
 
-- Practise tab and title swipes in **Settings → Layout → Gestures guide**.
+- Search Settings by control name to open the matching row or page. The preview
+  scrolls with the controls in a short window. Selecting a terminal scheme
+  previews that scheme without changing the app's light or dark mode.
+- Practise tab and title swipes in **Settings → Session & gestures → Gestures guide**.
   The practice session is local. The bottom input strip no longer switches tabs.
 - On supported launchers, choose **Add shortcut** from a host or workspace
   menu. Confirm the pin in Android. A workspace that can no longer be matched
@@ -13,7 +16,13 @@ The detailed reference behind the [README](../README.md): what each part of the 
   details**. Review remote output before copying it elsewhere. Verify changed
   SSH fingerprints independently before trusting them.
 
-Your session is the home screen. On first launch tap **Connect** to open the sidebar, then **Add host**. Later launches return to the last session. If you explicitly disconnect, **Reconnect** brings it back; temporary link failures still retry automatically. Open the sidebar with the crook or swipe from just inside the left edge. On a wide screen you can pin it beside the session.
+Your session is the home screen. On first launch choose **Add host** or **Import SSH config**. In the host editor, **Add key** generates or imports a key and selects it for this host. The import preview lists extra jump hosts and reused hosts. Import does not connect them. **Undo import** removes only the hosts just added.
+
+Later launches return to the last session. If you explicitly disconnect, **Reconnect** brings it back; temporary link failures still retry automatically. Open the sidebar with the crook or swipe from just inside the left edge. On a wide screen you can pin it beside the session.
+
+The actions in each menu depend on the host. Disconnect leaves programs running. Closing a Tern workspace stops the entire Tern session. T3 Code offers **Archive thread**, Orca offers **End session**, and OpenCode has no close action: deleting a conversation is not a way to dismiss it.
+
+Search in Chat opens collapsed content containing a match. Long tool results open in the full-screen viewer. Hold a code block's header for actions on the entire block, or select a smaller fragment in the code itself. If a terminal upload completes after the destination has changed, choose **Copy path** to use the file without typing into another pane.
 
 | Herdr concept | In Herdline |
 | --- | --- |
@@ -269,6 +278,11 @@ it had.
   `HostName`/`User`/`Port`/`ServerAliveInterval` and `ProxyJump`. `Match` and
   `Include` are reported, not applied.
 - **Known hosts** lists trusted fingerprints. A changed host key is refused.
+
+- **Session & gestures › Composer menu** controls visibility and order in **+**.
+  The arrow buttons move an entry up or down. Terminal extra keys have the same controls.
+- Restoring **Terminal** includes the extra keys and Herdr config preference,
+  but never deletes downloaded fonts. Use **Undo** to reverse a section reset.
 
 ### Appearance
 

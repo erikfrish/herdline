@@ -53,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import io.github.erikfrish.herdline.ui.components.importText
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -110,13 +111,15 @@ fun KeysScreen(app: HerdlineApp, onBack: () -> Unit) {
     val tick = rememberTick()
     val snackbar = remember { SnackbarHostState() }
     var dialog by remember { mutableStateOf<KeyDialog?>(null) }
+    var importError by remember(dialog) { mutableStateOf<String?>(null) }
     var add by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
-        val text = runCatching {
-            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }?.takeIf { it.size < 64 * 1024 }?.let { String(it) }
-        }.getOrNull()
-        dialog = KeyDialog.Import(text.orEmpty())
+        scope.launch {
+            val text = context.contentResolver.importText(uri)
+            if (text == null) snackbar.showSnackbar(context.getString(R.string.import_unreadable))
+            else dialog = KeyDialog.Import(text)
+        }
     }
     BackHandler(onBack = onBack)
 
@@ -186,11 +189,11 @@ fun KeysScreen(app: HerdlineApp, onBack: () -> Unit) {
             label = stringResource(R.string.key_name),
             onDone = { dialog = null },
         ) { name -> scope.launch { withContext(Dispatchers.IO) { app.keychain.generate(name) } } }
-        is KeyDialog.Import -> ImportKeyDialog(current.text, onDismiss = { dialog = null }) { name, text, passphrase ->
+        is KeyDialog.Import -> ImportKeyDialog(current.text, onDismiss = { dialog = null }, error = importError) { name, text, passphrase ->
             scope.launch {
                 val result = withContext(Dispatchers.IO) { runCatching { app.keychain.import(name, text, passphrase) } }
                 result.onSuccess { dialog = null }.onFailure {
-                    snackbar.showSnackbar(context.getString(R.string.key_import_failed, it.message.orEmpty()))
+                    importError = context.getString(R.string.key_import_failed, it.message.orEmpty())
                 }
             }
         }
@@ -202,11 +205,17 @@ fun KeysScreen(app: HerdlineApp, onBack: () -> Unit) {
         ) { app.keychain.rename(current.identity.id, it) }
         is KeyDialog.Delete -> ConfirmDialog(
             title = stringResource(R.string.delete_key_title, current.identity.name),
-            text = stringResource(R.string.delete_key_text),
+            text = stringResource(R.string.delete_key_text) +
+                nodes.count { it.auth == AuthMethod.Key && it.identityId == current.identity.id }.takeIf { it > 0 }
+                    ?.let { "\n\n" + pluralStringResource(R.plurals.delete_key_used, it, it) }.orEmpty(),
             confirm = stringResource(R.string.delete),
             onConfirm = {
-                app.keychain.delete(current.identity.id)
-                if (current.identity.isDevice) scope.launch(Dispatchers.IO) { app.keychain.device(context.getString(R.string.device_key_name)) }
+                app.scope.launch(Dispatchers.IO) {
+                    app.keychain.delete(current.identity.id)
+                    if (current.identity.isDevice) app.keychain.device(context.getString(R.string.device_key_name))
+                }
+                // Hosts pointing at the deleted key would fail to sign in on a missing file.
+                app.nodes.forgetIdentity(current.identity.id)
                 dialog = null
             },
             onDismiss = { dialog = null },
@@ -295,7 +304,7 @@ private fun KeyCard(
 }
 
 @Composable
-private fun ImportKeyDialog(initial: String, onDismiss: () -> Unit, onImport: (String, String, String?) -> Unit) {
+internal fun ImportKeyDialog(initial: String, onDismiss: () -> Unit, error: String? = null, onImport: (String, String, String?) -> Unit) {
     var name by remember { mutableStateOf("") }
     var text by remember { mutableStateOf(initial) }
     var passphrase by remember { mutableStateOf("") }
@@ -304,6 +313,7 @@ private fun ImportKeyDialog(initial: String, onDismiss: () -> Unit, onImport: (S
         title = { Text(stringResource(R.string.import_key)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 GlassField(name, { name = it }, label = { Text(stringResource(R.string.key_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 GlassField(
                     text, { text = it },

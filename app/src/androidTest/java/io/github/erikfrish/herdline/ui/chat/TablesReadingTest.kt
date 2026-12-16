@@ -8,6 +8,8 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performTouchInput
 
 import android.content.ClipboardManager
@@ -41,6 +43,13 @@ class TablesReadingTest {
 
     private fun show() = compose.setContent {
         HerdlineTheme(dark = false) { Column { Markdown(md, chatColors(Color(0xFF3366FF))) } }
+    }
+
+    @Test fun theAccessibilityActionCopiesTheSelectedCellWithoutAPointer() {
+        show()
+        compose.onNodeWithText("a.kt", substring = true).performSemanticsAction(SemanticsActions.OnLongClick)
+        compose.onNodeWithTag("chat:table:copy_value").performClick()
+        assertEquals("a.kt", clip())
     }
 
     @Test fun copiesValueRowTableAndMarkdown() {

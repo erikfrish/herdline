@@ -111,5 +111,6 @@ class ChatSubagentsTest {
         // The output block shows the child's output, its failing reason when there is one instead.
         assertEquals("boots and all", child(status = "completed", output = "boots and all")!!.outputText)
         assertEquals("exploded", child(status = "failed", error = "exploded")!!.outputText)
+        assertEquals("started\nexploded", child(status = "failed", output = "started", error = "exploded")!!.outputText)
     }
 }

@@ -137,24 +137,25 @@ internal val NodeColorNames = listOf(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ColorPicker(selected: Int, onSelect: (Int) -> Unit) {
-    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    FlowRow(Modifier.selectableGroup()) {
         NodeColors.all.forEachIndexed { index, color ->
             val chosen = index == selected
             val ring by animateDpAsState(if (chosen) 3.dp else 0.dp, label = "ring")
             val name = stringResource(NodeColorNames[index])
             Box(
                 Modifier
-                    .size(36.dp)
+                    .size(48.dp)
+                    .selectable(chosen, remember { MutableInteractionSource() }, indication = null, role = Role.RadioButton) { onSelect(index) }
+                    .padding(6.dp)
                     .clip(CircleShape)
                     .border(ring, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f), CircleShape)
                     .padding(ring + if (chosen) 2.dp else 0.dp)
                     .clip(CircleShape)
                     .background(color)
-                    .selectable(chosen, remember { MutableInteractionSource() }, indication = null, role = Role.RadioButton) { onSelect(index) }
                     .semantics { contentDescription = name },
                 contentAlignment = Alignment.Center,
             ) {
-                if (chosen) Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                if (chosen) Icon(Icons.Default.Check, null, tint = if (color.luminance() > 0.18f) Color.Black else Color.White, modifier = Modifier.size(16.dp))
             }
         }
     }

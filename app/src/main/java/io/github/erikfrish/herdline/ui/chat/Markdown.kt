@@ -548,16 +548,17 @@ fun CodeBlock(code: String, colors: ChatColors, language: String = "", modifier:
     // Opened full screen over the chat: closing it returns to the block, the list untouched.
     var wide by rememberSaveable(code) { mutableStateOf(false) }
     if (wide) CodeViewer(code, language, colors) { wide = false }
-    Box(modifier.fillMaxWidth()) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .bringIntoViewRequester(top)
-                .clip(shape)
-                .background(colors.codeBg)
-                .border(1.dp, colors.border, shape)
-                .testTag("chat:code"),
-        ) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(top)
+            .clip(shape)
+            .background(colors.codeBg)
+            .border(1.dp, colors.border, shape)
+            .testTag("chat:code"),
+    ) {
+        // Only the header owns the block menu: native selection still works inside the code.
+        BlockMenu(code, if (total > CODE_COLLAPSE_OVER) ({ wide = true }) else null) {
             // The Copy target is the bar itself (48 dp), so it never covers the first line of code.
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(language, style = ChatType.codeBar.copy(color = colors.muted), maxLines = 1, modifier = Modifier.weight(1f))
@@ -584,30 +585,30 @@ fun CodeBlock(code: String, colors: ChatColors, language: String = "", modifier:
                     } else Text(stringResource(R.string.chat_copy), style = ChatType.action.copy(color = colors.accentText))
                 }
             }
+        }
+        Text(
+            styled,
+            style = ChatType.code.copy(color = colors.text),
+            softWrap = false,
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+        )
+        if (total > CODE_COLLAPSE_OVER) {
             Text(
-                styled,
-                style = ChatType.code.copy(color = colors.text),
-                softWrap = false,
+                if (all) stringResource(R.string.chat_show_less) else pluralStringResource(R.plurals.chat_show_all_lines, total, total),
+                style = ChatType.action.copy(color = colors.accentText),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+                    .heightIn(min = 48.dp)
+                    .clickable(role = Role.Button) {
+                        all = !all
+                        // Collapsing shrinks the block under the finger: keep its top on screen rather than the list jumping on.
+                        if (!all) scope.launch { androidx.compose.runtime.withFrameNanos { }; top.bringIntoView() }
+                    }
+                    .padding(horizontal = 12.dp, vertical = 14.dp),
             )
-            if (total > CODE_COLLAPSE_OVER) {
-                Text(
-                    if (all) stringResource(R.string.chat_show_less) else pluralStringResource(R.plurals.chat_show_all_lines, total, total),
-                    style = ChatType.action.copy(color = colors.accentText),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clickable(role = Role.Button) {
-                            all = !all
-                            // Collapsing shrinks the block under the finger: keep its top on screen rather than the list jumping on.
-                            if (!all) scope.launch { androidx.compose.runtime.withFrameNanos { }; top.bringIntoView() }
-                        }
-                        .padding(horizontal = 12.dp, vertical = 14.dp),
-                )
-            }
         }
     }
 }

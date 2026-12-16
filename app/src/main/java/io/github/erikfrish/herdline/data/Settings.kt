@@ -118,52 +118,56 @@ data class Settings(
      * every other field kept. The scopes together cover every field, so the
      * global reset is all of them at once.
      */
-    fun restored(scope: ResetScope): Settings {
-        val d = Settings()
-        return when (scope) {
-            ResetScope.Appearance -> copy(
-                themeMode = d.themeMode,
-                appTheme = d.appTheme,
-                uiScale = d.uiScale,
-                density = d.density,
-                accent = d.accent,
-                codeHighlight = d.codeHighlight,
-                iconVariant = d.iconVariant,
-            )
-            ResetScope.Terminal -> copy(
-                font = d.font,
-                fontSize = d.fontSize,
-                darkScheme = d.darkScheme,
-                lightScheme = d.lightScheme,
-                terminalSuggestions = d.terminalSuggestions,
-                vibrateOnBell = d.vibrateOnBell,
-                keepScreenOn = d.keepScreenOn,
-                extraKeys = d.extraKeys,
-                showExtraKeys = d.showExtraKeys,
-                leaveHerdrConfig = d.leaveHerdrConfig,
-            )
-            ResetScope.Layout -> copy(
-                drawerLayout = d.drawerLayout,
-                drawerOrder = d.drawerOrder,
-                drawerShow = d.drawerShow,
-                hideShells = d.hideShells,
-                hideIdleDone = d.hideIdleDone,
-                hostViews = d.hostViews,
-                composerMenu = d.composerMenu,
-                headerGestures = d.headerGestures,
-                drawerPinned = d.drawerPinned,
-                haptics = d.haptics,
-                showTabStrip = d.showTabStrip,
-            )
-            ResetScope.Notifications -> copy(
-                notifyAttention = d.notifyAttention,
-                notifyDone = d.notifyDone,
-                notifyConnection = d.notifyConnection,
-                liveActivity = d.liveActivity,
-                notificationFields = d.notificationFields,
-                lockDetail = d.lockDetail,
-            )
-        }
+    fun restored(scope: ResetScope): Settings = withScopeOf(Settings(), scope)
+
+    /**
+     * These settings with the fields of [scope] taken from [source] and every
+     * other field kept. [restored] takes them from the defaults; an undo takes
+     * them from what the page held before, leaving later changes elsewhere alone.
+     */
+    fun withScopeOf(source: Settings, scope: ResetScope): Settings = when (scope) {
+        ResetScope.Appearance -> copy(
+            themeMode = source.themeMode,
+            appTheme = source.appTheme,
+            uiScale = source.uiScale,
+            density = source.density,
+            accent = source.accent,
+            codeHighlight = source.codeHighlight,
+            iconVariant = source.iconVariant,
+        )
+        ResetScope.Terminal -> copy(
+            font = source.font,
+            fontSize = source.fontSize,
+            darkScheme = source.darkScheme,
+            lightScheme = source.lightScheme,
+            terminalSuggestions = source.terminalSuggestions,
+            vibrateOnBell = source.vibrateOnBell,
+            keepScreenOn = source.keepScreenOn,
+            extraKeys = source.extraKeys,
+            showExtraKeys = source.showExtraKeys,
+            leaveHerdrConfig = source.leaveHerdrConfig,
+        )
+        ResetScope.Layout -> copy(
+            drawerLayout = source.drawerLayout,
+            drawerOrder = source.drawerOrder,
+            drawerShow = source.drawerShow,
+            hideShells = source.hideShells,
+            hideIdleDone = source.hideIdleDone,
+            hostViews = source.hostViews,
+            composerMenu = source.composerMenu,
+            headerGestures = source.headerGestures,
+            drawerPinned = source.drawerPinned,
+            haptics = source.haptics,
+            showTabStrip = source.showTabStrip,
+        )
+        ResetScope.Notifications -> copy(
+            notifyAttention = source.notifyAttention,
+            notifyDone = source.notifyDone,
+            notifyConnection = source.notifyConnection,
+            liveActivity = source.liveActivity,
+            notificationFields = source.notificationFields,
+            lockDetail = source.lockDetail,
+        )
     }
 
     companion object {
@@ -288,6 +292,9 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences) {
 
     /** Back to the defaults for one settings page only; see [Settings.restored]. */
     fun restore(scope: ResetScope) = update { it.restored(scope) }
+
+    /** Puts one page back as it was in [before], the settings read before [restore]; other pages keep their later changes. */
+    fun undoRestore(scope: ResetScope, before: Settings) = update { it.withScopeOf(before, scope) }
 
     /** A removed host's choices go with it. */
     fun forgetHost(nodeId: String) {

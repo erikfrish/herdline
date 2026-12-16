@@ -462,12 +462,22 @@ private fun ActivitySubagentRow(child: Subagent, accent: Color, colors: ChatColo
                 child.stage?.takeIf { it != child.task }?.let { Text(it, style = ChatType.meta.copy(color = colors.muted)) }
                 val output = child.outputText
                 if (!output.isNullOrBlank()) {
-                    val (tail, _) = remember(output) { outputTail(output, TOOL_TAIL_LINES) }
-                    Text(
-                        tail,
-                        style = ChatType.toolOutput.copy(color = colors.text),
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(colors.codeBg).border(1.dp, colors.border, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
+                    val all = expanded["more:$key"] == true
+                    val (tail, earlier) = remember(output) { outputTail(output, TOOL_TAIL_LINES) }
+                    FullOutput(output.trimEnd('\n'), "", colors) {
+                        Text(
+                            if (all) output.trimEnd('\n') else tail,
+                            style = ChatType.toolOutput.copy(color = colors.text),
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(colors.codeBg).border(1.dp, colors.border, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+                    if (!all && earlier > 0) {
+                        val total = earlier + TOOL_TAIL_LINES
+                        Row(
+                            Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { expanded["more:$key"] = true },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) { Text(pluralStringResource(R.plurals.chat_show_all_lines, total, total), style = ChatType.action.copy(color = colors.accentText)) }
+                    }
                 }
             }
         }

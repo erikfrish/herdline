@@ -2,8 +2,4 @@
 <resources>
     <string name="drawer_pin">Pin menu open</string>
     <string name="drawer_unpin">Unpin menu</string>
-    <plurals name="drawer_search_hidden">
-        <item quantity="one">%d more match is hidden by this view. Change view</item>
-        <item quantity="other">%d more matches are hidden by this view. Change view</item>
-    </plurals>
 </resources>

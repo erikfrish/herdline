@@ -15,7 +15,7 @@
     <string name="session_close_tab_now">关闭标签页</string>
     <string name="session_disconnect">断开连接…</string>
     <string name="session_disconnect_title">要断开与 %1$s 的连接吗？</string>
-    <string name="session_disconnect_text">Herdr 会在主机上继续运行，所有代理和终端都保留。随时可以重新连接。</string>
+    <string name="session_disconnect_text">断开此手机的连接不会停止主机上的程序。可稍后重新连接。</string>
     <string name="session_place_spoken">%1$s，%4$s 中第 %2$d 个标签页，共 %3$d 个。打开标签页</string>
     <string name="session_spoken_sentence_joiner">。</string>
     <string name="other_tabs_changed">其他标签页有变化</string>

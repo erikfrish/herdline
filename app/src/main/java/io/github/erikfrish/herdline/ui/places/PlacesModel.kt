@@ -96,6 +96,8 @@ data class PlaceHost(
     /** [PlaceStatus.Error] while offline, else the worst status of its spaces. */
     val status: PlaceStatus,
     val spaces: List<PlaceSpace>,
+    /** What the backend reported it does; null before it connected. */
+    val capabilities: io.github.erikfrish.herdline.core.Capabilities? = null,
 ) {
     val nodeId: String get() = node.id
 }
@@ -124,7 +126,7 @@ data class PlaceLeaf(
 }
 
 /** One attached host as the model reads it. */
-data class HostInput(val node: Node, val view: ShellView?, val offline: Boolean = false)
+data class HostInput(val node: Node, val view: ShellView?, val offline: Boolean = false, val capabilities: io.github.erikfrish.herdline.core.Capabilities? = null)
 
 data class PlacesModel(val hosts: List<PlaceHost>, val leaves: List<PlaceLeaf>) {
     /** A host's name is shown only when there is another to tell it from. */
@@ -186,6 +188,7 @@ fun placesModel(inputs: List<HostInput>): PlacesModel {
             boot = view?.boot.orEmpty(),
             status = if (input.offline) PlaceStatus.Error else spaces.map { it.status }.worst(),
             spaces = spaces,
+            capabilities = input.capabilities,
         )
     }
     return PlacesModel(hosts, leaves)

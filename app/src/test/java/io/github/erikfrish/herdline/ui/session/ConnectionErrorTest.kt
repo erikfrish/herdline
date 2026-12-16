@@ -8,6 +8,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConnectionErrorTest {
+    @Test fun aRejectedJumpDoesNotEditTheDestinationOrAReplacementHop() {
+        val jump = io.github.erikfrish.herdline.data.Node(name = "jump", address = "gate", user = "a", port = 2222)
+        val end = jump.copy(id = "end", address = "desktop", jumpId = jump.id)
+        val denied = State.AuthRejected(0, "gate:2222")
+        assertEquals(jump, denied.failedHop(listOf(jump, end)))
+        assertNull(denied.failedHop(listOf(end)))
+        assertNull(denied.failedHop(listOf(jump.copy(port = 22), end)))
+        assertNull(State.AuthRejected(2, "gate:2222").failedHop(listOf(jump, end)))
+    }
+
     @Test
     fun nativeTextIsClassifiedByWhatItSays() {
         assertEquals(ConnectionErrorKind.Network, connectionErrorKind(State.Failed("Connection timed out")))

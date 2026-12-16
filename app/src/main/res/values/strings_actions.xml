@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="archive">Archive</string>
+    <string name="archive_tab">Archive thread</string>
+    <string name="session_archive_tab">Archive thread…</string>
+    <string name="archive_tab_title">Archive “%1$s”?</string>
+    <string name="archive_tab_text">T3 Code moves this thread to its archive. Its history is kept there, and nothing is deleted.</string>
+    <string name="close_session">End session</string>
+    <string name="session_close_session">End session…</string>
+    <string name="close_session_title">End “%1$s”?</string>
+    <string name="close_session_text">Orca ends this agent session. The worktree and its files are not touched.</string>
+    <string name="close_session_confirm">End session</string>
+    <plurals name="drawer_search_hidden_reveal">
+        <item quantity="one">%d more match is hidden by this view. Show it</item>
+        <item quantity="other">%d more matches are hidden by this view. Show them</item>
+    </plurals>
+    <plurals name="drawer_search_revealed">
+        <item quantity="one">Showing %d match the view hides. Hide it again</item>
+        <item quantity="other">Showing %d matches the view hides. Hide them again</item>
+    </plurals>
+    <string name="close_tern_workspace_text">This ends the Tern session, including all its tabs and running programs.</string>
+</resources>

@@ -40,6 +40,10 @@ internal enum class ConnectionErrorKind { Network, Auth, HostKey, Setup, Update,
 /** The most technical text the card keeps and copies: a host's output is unbounded. */
 internal const val DETAILS_LIMIT = 4_000
 
+/** The saved jump chain may have changed since this attempt started. */
+internal fun Connection.State.AuthRejected.failedHop(route: List<io.github.erikfrish.herdline.data.Node>) =
+    route.getOrNull(hop)?.takeIf { it.hostKeyName == host }
+
 private val NETWORK_MARKERS = listOf(
     "timed out", "timeout", "refused", "unreachable", "no route", "resolve", "dns", "name or service",
     "network", "broken pipe", "connection reset", "host is down", "failed to lookup",

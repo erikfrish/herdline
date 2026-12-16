@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_mic_help">Talk with the agent by voice</string>
+    <string name="attachment_retry_short">Retry</string>
+    <string name="attachment_copy_path">Copy path</string>
+    <string name="attachment_path_copied">Host path copied</string>
+    <string name="model_effort_failed">Couldn\'t change the thinking level</string>
+</resources>

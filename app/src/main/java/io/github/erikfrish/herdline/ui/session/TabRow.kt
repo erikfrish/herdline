@@ -3,6 +3,7 @@ package io.github.erikfrish.herdline.ui.session
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import io.github.erikfrish.herdline.ui.places.Ending
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -184,10 +185,10 @@ internal fun changedFirst(changed: String?, others: List<String?>): String? =
 
 /** A tab's Rename and Close tab, from a long press on it in the strip or on the session's place button. */
 @Composable
-internal fun TabMenu(expanded: Boolean, onDismiss: () -> Unit, onRename: () -> Unit, onClose: (() -> Unit)?) {
+internal fun TabMenu(expanded: Boolean, onDismiss: () -> Unit, onRename: (() -> Unit)?, onClose: (() -> Unit)?, ending: Ending = Ending.Close) {
     GlassMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        GlassMenuItem(stringResource(R.string.rename_tab), Icons.Default.Edit, onClick = { onDismiss(); onRename() })
-        if (onClose != null) GlassMenuItem(stringResource(R.string.session_close_tab), Icons.Default.Close, onClick = { onDismiss(); onClose() }, destructive = true)
+        if (onRename != null) GlassMenuItem(stringResource(R.string.rename_tab), Icons.Default.Edit, onClick = { onDismiss(); onRename() })
+        if (onClose != null) GlassMenuItem(stringResource(sessionEndingLabel(ending)), Icons.Default.Close, onClick = { onDismiss(); onClose() }, destructive = true)
     }
 }
 
@@ -212,8 +213,10 @@ internal fun TabRow(
     selectedId: String?,
     accent: Color,
     onTab: (String) -> Unit,
-    onRename: (Tab) -> Unit,
+    onRename: ((Tab) -> Unit)?,
     onClose: ((Tab) -> Unit)?,
+    /** What [onClose] does on this backend, for the menu's label. */
+    ending: Ending = Ending.Close,
     // Required: the row draws on the header's colour, not surface, and a default would hide a missed caller.
     backdrop: Color,
     heldPane: (Tab) -> String? = { null },
@@ -341,15 +344,16 @@ internal fun TabRow(
                                 }
                                 .combinedClickable(
                                     role = Role.Tab,
+                                    hapticFeedbackEnabled = false,
                                     // A tick only when the pick changes the tab: a re-tap of the shown one is silent.
                                     onClick = {
                                         if (selectionChanged(selectedId, t.id)) haptics.tick()
                                         onTab(t.id)
                                     },
-                                    onLongClick = {
+                                    onLongClick = if (onRename != null || onClose != null) ({
                                         haptics.hold()
                                         menu = true
-                                    },
+                                    }) else null,
                                     onLongClickLabel = stringResource(R.string.more),
                                 )
                                 .padding(horizontal = 12.dp)
@@ -379,7 +383,7 @@ internal fun TabRow(
                                 Icon(Icons.Filled.Lock, null, tint = muted, modifier = Modifier.size(12.dp).testTag("held:$held"))
                             }
                         }
-                        TabMenu(menu, onDismiss = { menu = false }, onRename = { onRename(t) }, onClose = onClose?.let { close -> { close(t) } })
+                        TabMenu(menu, onDismiss = { menu = false }, onRename = onRename?.let { rename -> { rename(t) } }, onClose = onClose?.let { close -> { close(t) } }, ending = ending)
                     }
                 }
             }

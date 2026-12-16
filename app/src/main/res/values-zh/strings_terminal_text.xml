@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="terminal_copy_screen">复制屏幕文字</string>
+    <string name="terminal_copy_last_output">复制最近的输出</string>
+    <string name="terminal_select_last_output">选择最近的输出</string>
+    <string name="terminal_no_output">没有可选择的输出</string>
+    <string name="terminal_nothing_to_copy">没有可复制的内容</string>
+    <string name="terminal_copied">已复制</string>
+    <string name="terminal_paste_title">要粘贴到终端吗？</string>
+    <string name="terminal_paste_message">此文本包含换行符或控制字符。Shell 可能会立即执行命令。\n\n%1$s</string>
+    <string name="terminal_paste_confirm">粘贴</string>
+</resources>

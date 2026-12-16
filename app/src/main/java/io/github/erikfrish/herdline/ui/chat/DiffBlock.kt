@@ -82,13 +82,19 @@ internal fun diffLineColors(line: String, colors: ChatColors): Pair<Color, Color
  * a header offers it full screen ([DiffViewer]).
  */
 @Composable
-internal fun DiffBlock(text: String, colors: ChatColors, modifier: Modifier = Modifier) {
+internal fun DiffBlock(text: String, colors: ChatColors, modifier: Modifier = Modifier, openable: Boolean = true) {
     val lines = text.trimEnd('\n').lines()
     var open by rememberSaveable(text) { mutableStateOf(false) }
     if (open) DiffViewer(text, colors) { open = false }
-    BoxWithConstraints(modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(colors.codeBg)) {
+    // Inside a tool row's FullOutput the block is not [openable]: that one owns the menu and the full view.
+    val menu: @Composable (@Composable () -> Unit) -> Unit = { body ->
+        if (openable) BlockMenu(text.trimEnd('\n'), if (lines.size > CODE_COLLAPSE_OVER) ({ open = true }) else null, modifier.fillMaxWidth(), body)
+        else Box(modifier.fillMaxWidth()) { body() }
+    }
+    menu {
+    BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(colors.codeBg)) {
         Column {
-            if (lines.size > CODE_COLLAPSE_OVER) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (openable && lines.size > CODE_COLLAPSE_OVER) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("diff", style = ChatType.codeBar.copy(color = colors.muted), maxLines = 1, modifier = Modifier.weight(1f))
                 Box(
                     Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clickable(role = Role.Button) { open = true }.padding(horizontal = 10.dp).testTag("chat:diff:open"),
@@ -102,5 +108,6 @@ internal fun DiffBlock(text: String, colors: ChatColors, modifier: Modifier = Mo
                 }
             }
         }
+    }
     }
 }

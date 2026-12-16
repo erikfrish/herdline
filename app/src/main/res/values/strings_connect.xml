@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_key_missing">The key this host used was deleted. It signs in with this device\'s key; saving keeps that.</string>
+    <string name="first_step_host">Add a host, or import your SSH config.</string>
+    <string name="first_step_key">Copy this device\'s public key to the host, or add your own key when you edit it.</string>
+    <string name="first_step_connect">Tap the host to connect.</string>
+    <string name="import_adds_jumps">Also adds jump hosts: %1$s</string>
+    <string name="import_reuses_jumps">Jumps through saved hosts: %1$s</string>
+    <string name="import_needs_user">Enter a user for the hosts that have none.</string>
+    <string name="import_parse_failed">This text could not be read as an SSH config.</string>
+    <plurals name="import_done">
+        <item quantity="one">Imported %1$d host</item>
+        <item quantity="other">Imported %1$d hosts</item>
+    </plurals>
+    <string name="import_done_help">Keys named by IdentityFile are not imported; add them from a host\'s Key field. Undo removes only what this import added.</string>
+    <string name="import_done_action">Done</string>
+    <string name="import_undo">Undo import</string>
+    <plurals name="delete_key_used">
+        <item quantity="one">%1$d host uses it and will switch to this device\'s key.</item>
+        <item quantity="other">%1$d hosts use it and will switch to this device\'s key.</item>
+    </plurals>
+</resources>

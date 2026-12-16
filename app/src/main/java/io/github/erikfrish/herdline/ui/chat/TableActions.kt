@@ -1,7 +1,5 @@
 package io.github.erikfrish.herdline.ui.chat
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
@@ -12,6 +10,10 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.ui.LocalAgentTransfer
 
@@ -48,7 +50,7 @@ internal fun MdBlock.Table.toMarkdown(): String {
 internal fun TableCellMenu(table: MdBlock.Table, row: Int, column: Int, expanded: Boolean, onDismiss: () -> Unit, onOpen: () -> Unit) {
     val context = LocalContext.current
     fun copy(text: String) {
-        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("table", text))
+        copyToClipboard(context, "table", text)
         onDismiss()
     }
     DropdownMenu(expanded, onDismiss, Modifier.testTag("chat:table:menu")) {
@@ -68,6 +70,15 @@ internal fun TableCellMenu(table: MdBlock.Table, row: Int, column: Int, expanded
     }
 }
 
-/** Calls [onLongPress] on a long hold; taps and sideways drags pass through, so the table keeps scrolling. */
-internal fun Modifier.onCellLongPress(onLongPress: () -> Unit): Modifier =
-    pointerInput(Unit) { detectTapGestures(onLongPress = { onLongPress() }) }
+/**
+ * Calls [onLongPress] on a long hold, with a haptic hold; taps and sideways drags pass through, so the table keeps
+ * scrolling. TalkBack offers the same as the node's "Table actions" custom long-click action.
+ */
+@Composable
+internal fun Modifier.onCellLongPress(onLongPress: () -> Unit): Modifier {
+    val haptics = io.github.erikfrish.herdline.ui.components.rememberHaptics()
+    val label = stringResource(R.string.chat_table_actions)
+    val current by rememberUpdatedState(onLongPress)
+    return pointerInput(Unit) { detectTapGestures(onLongPress = { haptics.hold(); current() }) }
+        .semantics(mergeDescendants = true) { onLongClick(label) { current(); true } }
+}

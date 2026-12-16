@@ -56,21 +56,50 @@ fun findChatMatches(lines: List<ChatLine>, query: String): List<Int> {
     }
 }
 
-/** Opens what hides the [query] in [line]: the group, each matching tool, its arguments and its full output. */
-internal fun revealMatch(line: ChatLine, query: String, expanded: MutableMap<String, Boolean>) {
+/**
+ * The [expanded] keys that hide [query] inside [line]: a thought, notice or summary, a tool and only the
+ * parts of it that hold the text (its output, its arguments, each matching subagent and that child's output),
+ * and the group or run around them.
+ */
+internal fun revealKeys(line: ChatLine, query: String): List<String> {
+    if (query.isBlank()) return emptyList()
+    fun has(text: String?) = !text.isNullOrEmpty() && text.contains(query, ignoreCase = true)
+    val keys = LinkedHashSet<String>()
+    // The output opens in full only when the hit lies in the lines its tail leaves out.
+    fun hiddenHit(text: String?) = has(text) && !has(outputTail(text.orEmpty(), TOOL_TAIL_LINES).first)
     fun open(item: ChatItem) {
-        if (item !is ChatItem.Tool || !item.searchText().contains(query, ignoreCase = true)) return
-        expanded[item.key] = true
-        expanded["more:" + item.key] = true
-        expanded["args:" + item.key] = true
+        when (item) {
+            is ChatItem.Thinking, is ChatItem.Note, is ChatItem.Compaction -> if (has(item.searchText())) keys += item.key
+            is ChatItem.Tool -> {
+                val result = item.result?.text
+                val args = item.call?.args
+                val children = item.subagents.filter { has(it.task) || has(it.outputText) }
+                if (has(result)) keys += item.key
+                if (hiddenHit(result)) keys += "more:" + item.key
+                if (has(args)) { keys += item.key; keys += "args:" + item.key }
+                for (child in children) {
+                    val key = "${item.key}:sub:${child.id}"
+                    keys += item.key
+                    keys += key
+                    if (hiddenHit(child.outputText)) keys += "more:$key"
+                }
+            }
+            else -> Unit
+        }
     }
     when (line) {
         is ChatLine.Single -> open(line.item)
         is ChatLine.ToolGroup -> {
-            expanded[line.key] = true
+            keys += line.key
             line.steps.forEach(::open)
         }
     }
+    return keys.toList()
+}
+
+/** Opens what hides the [query] in [line] ([revealKeys]). */
+internal fun revealMatch(line: ChatLine, query: String, expanded: MutableMap<String, Boolean>) {
+    revealKeys(line, query).forEach { expanded[it] = true }
 }
 
 /** The search row over the list: a field, "n/total", Previous and Next (48 dp targets), and Close. */

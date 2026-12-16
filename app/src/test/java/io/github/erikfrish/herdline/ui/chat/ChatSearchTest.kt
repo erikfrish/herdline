@@ -38,3 +38,49 @@ class ChatSearchTest {
         assertEquals(emptyList<Int>(), findChatMatches(lines, "zebra"))
     }
 }
+
+class ChatSearchRevealTest {
+    private fun tool(key: String, output: String, args: String = "{}", subagents: List<Subagent> = emptyList()) = ChatItem.Tool(
+        key,
+        TranscriptBlock.ToolCall("c$key", "bash", args, null, false),
+        TranscriptBlock.ToolResult("c$key", "bash", output, false, emptyList(), false),
+        subagents = subagents,
+    )
+    private fun single(item: ChatItem) = ChatLine.Single(item, Gap.Turn, labelled = false)
+    private val long = (1..40).joinToString("\n") { "line $it" }
+
+    @Test fun hitInTheTailOpensTheRowButNotTheFullOutput() {
+        val keys = revealKeys(single(tool("t", long)), "line 40")
+        assertEquals(listOf("t"), keys)
+    }
+
+    @Test fun hitInHiddenLinesOpensTheFullOutput() {
+        assertEquals(listOf("t", "more:t"), revealKeys(single(tool("t", long)), "line 2"))
+    }
+
+    @Test fun hitInArgumentsOpensThem() {
+        assertEquals(listOf("t", "args:t"), revealKeys(single(tool("t", "ok", args = "{\"path\":\"needle.kt\"}")), "needle"))
+    }
+
+    @Test fun hitInSubagentOutputOpensItsRowAndFullOutput() {
+        val child = Subagent("a1", status = SubagentStatus.Failed, output = long)
+        assertEquals(listOf("t", "t:sub:a1", "more:t:sub:a1"), revealKeys(single(tool("t", "ok", subagents = listOf(child))), "line 2"))
+    }
+
+    @Test fun thinkingAndGroupsOpen() {
+        assertEquals(listOf("th"), revealKeys(single(ChatItem.Thinking("th", "find needle here")), "needle"))
+        val group = ChatLine.ToolGroup(listOf(tool("1", "x"), tool("2", "needle")), Gap.Tool, labelled = false)
+        assertEquals(listOf(group.key, "2"), revealKeys(group, "needle"))
+    }
+
+    @Test fun blankQueryOpensNothing() {
+        assertEquals(emptyList<String>(), revealKeys(single(tool("t", long)), " "))
+    }
+
+    @Test fun failedChildOfAnEarlierTurnStaysInItsRow() {
+        val failed = Subagent("f", status = SubagentStatus.Failed)
+        val done = Subagent("d", status = SubagentStatus.Completed)
+        assertEquals(listOf("f", "d"), rowSubagents(listOf(failed, done), emptySet()).map { it.id })
+        assertEquals(listOf("d"), rowSubagents(listOf(failed, done), setOf("f")).map { it.id })
+    }
+}

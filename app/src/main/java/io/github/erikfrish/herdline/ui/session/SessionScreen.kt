@@ -175,6 +175,8 @@ import io.github.erikfrish.herdline.service.LockGate
 import io.github.erikfrish.herdline.service.NoteSurface
 import io.github.erikfrish.herdline.service.routeNote
 import io.github.erikfrish.herdline.ui.LocalWindowClass
+import io.github.erikfrish.herdline.ui.places.Ending
+import io.github.erikfrish.herdline.ui.places.rememberHostOps
 import io.github.erikfrish.herdline.ui.WindowClass
 import io.github.erikfrish.herdline.ui.chat.ChatMemories
 import io.github.erikfrish.herdline.ui.chat.ChatSessionFooter
@@ -267,7 +269,7 @@ fun SessionScreen(
      */
     onContent: () -> Unit = {},
     /** Opens this host's settings (from a connection error card). */
-    onEditHost: (() -> Unit)? = null,
+    onEditHost: ((String) -> Unit)? = null,
     showGesturesHint: Boolean = true,
 ) {
     val context = LocalContext.current
@@ -332,6 +334,7 @@ fun SessionScreen(
     var typedOnce by remember { mutableStateOf(false) }
     LaunchedEffect(imeVisible) { if (imeVisible) typedOnce = true }
     val node = connection.node
+    val ops = rememberHostOps(connection)
     val sessionKey = SessionKey(node.id, node.session)
     // The node's colour label marks this session: the bar under the tabs, the
     // selected tab, and the terminal cursor. A chosen app accent overrides it.
@@ -367,7 +370,7 @@ fun SessionScreen(
     LaunchedEffect(state) {
         val rejection = state as? Connection.State.AuthRejected ?: return@LaunchedEffect
         val route = app.nodes.route(app.nodes.get(node.id) ?: node).getOrNull() ?: return@LaunchedEffect
-        val hop = route.getOrNull(rejection.hop) ?: return@LaunchedEffect
+        val hop = rejection.failedHop(route) ?: return@LaunchedEffect
         if (!Routes.fallbackEligible(hop)) return@LaunchedEffect
         // The credential actually carried settles what was rejected.
         if (app.usedPassword(node.id, hop.id)) return@LaunchedEffect
@@ -600,28 +603,77 @@ fun SessionScreen(
     val shownPane = terminalPane(reading?.pane, desktopPane, view)
     val focusedPane = if (chatMode) displayReading?.takeIf { !closed } else retained?.pane ?: shownPane.takeIf { ready }
     val viewedPane = focusedPane
+    if (chatMode && viewedPane != null) {
+        LaunchedEffect(connection, viewedPane) {
+            // One collector per visible pane, not one per model chip, picker and footer.
+            for (control in listOf(connection.control(viewedPane), connection.serverControl(viewedPane))) {
+                launch {
+                    control.rejectedPicks.collect { refused ->
+                        val message = control.models.value?.current?.let { current ->
+                            context.getString(R.string.model_refused_current, refused.name, current.name)
+                        } ?: context.getString(R.string.model_refused, refused.name)
+                        snackbar.showSnackbar(message)
+                    }
+                }
+            }
+        }
+    }
     // The key row's image key: the picked file is staged on the host as a Chat attachment is,
     // bound to this pane with no agent, and its path typed at the cursor (docs/attachments.md).
     val stager = remember(connection) { AttachmentStager(connection, context.contentResolver) }
     val attachConsent = remember { AttachConsent.get(context) }
     var uploadConsentAsk by remember { mutableStateOf<Pair<Node, () -> Unit>?>(null) }
+    var pickedPane by rememberSaveable(node.id) { mutableStateOf<String?>(null) }
+    var pickedBoot by rememberSaveable(node.id) { mutableStateOf<String?>(null) }
+    var pasteRequest by remember(connection, focusedPane, chatMode, view?.boot) {
+        mutableStateOf<Pair<String, () -> Unit>?>(null)
+    }
+    val askPaste by rememberUpdatedState<(String, () -> Unit) -> Unit> { text, send -> pasteRequest = text to send }
+    pasteRequest?.let { (text, send) ->
+        ConfirmDialog(
+            title = stringResource(R.string.terminal_paste_title),
+            text = stringResource(R.string.terminal_paste_message, remember(text) { io.github.erikfrish.herdline.ui.terminal.pastePreview(text) }),
+            confirm = stringResource(R.string.terminal_paste_confirm),
+            onConfirm = { pasteRequest = null; send() },
+            onDismiss = { pasteRequest = null },
+            destructive = false,
+        )
+    }
     val pickForTerminal = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        val pane = focusedPane ?: return@rememberLauncherForActivityResult
-        val boot = view?.boot?.takeIf { it.isNotBlank() } ?: return@rememberLauncherForActivityResult
+        val pane = pickedPane ?: return@rememberLauncherForActivityResult
+        val boot = pickedBoot ?: return@rememberLauncherForActivityResult
+        pickedPane = null
+        pickedBoot = null
         if (uri == null) return@rememberLauncherForActivityResult
         val target = Connection.ComposerTarget(node.id, node.session, boot, pane, agent = null)
         scope.launch {
-            val progress = launch { snackbar.showSnackbar(context.getString(R.string.terminal_upload_progress), duration = SnackbarDuration.Indefinite) }
-            val staged = stager.stage(uri, target) { _, _ -> }
-            progress.cancel()
-            when (staged) {
-                is Staging.Staged -> { typedOnce = true; connection.text(pane, staged.attachment.path + " ") }
-                is Staging.Refused -> snackbar.showSnackbar(context.getString(stagingReasonRes(staged.reason)))
-            }
+            do {
+                val progress = launch { snackbar.showSnackbar(context.getString(R.string.terminal_upload_progress), duration = SnackbarDuration.Indefinite) }
+                val staged = try { stager.stage(uri, target) { _, _ -> } } finally { progress.cancel() }
+                when (staged) {
+                    is Staging.Staged -> {
+                        val path = staged.attachment.path
+                        val current = connection.view.value
+                        if (inputReady && current?.boot == boot && current.focusedPane == pane && connection.text(pane, "$path ")) {
+                            typedOnce = true
+                        } else if (snackbar.showSnackbar(context.getString(R.string.upload_not_inserted),
+                                context.getString(R.string.upload_copy_path), duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
+                            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Herdline", path))
+                        }
+                        break
+                    }
+                    is Staging.Refused -> if (snackbar.showSnackbar(context.getString(stagingReasonRes(staged.reason)),
+                            context.getString(R.string.chat_outgoing_retry), duration = SnackbarDuration.Long) != SnackbarResult.ActionPerformed) break
+                }
+            } while (connection.view.value?.boot == boot && connection.view.value?.focusedPane == pane)
         }
     }
     val attachForTerminal = {
-        val pick = { pickForTerminal.launch("*/*") }
+        val pick = {
+            pickedPane = focusedPane
+            pickedBoot = view?.boot
+            pickForTerminal.launch("*/*")
+        }
         if (attachConsent.granted(node)) pick() else uploadConsentAsk = node to pick
     }
     uploadConsentAsk?.let { (asked, pick) ->
@@ -1227,7 +1279,7 @@ fun SessionScreen(
                                                 wide = wide,
                                                 zoomed = tab?.zoomed == true,
                                                 settingsFirst = short,
-                                                canCloseTab = node.backend != Backend.OpenCode,
+                                                ops = ops,
                                                 onPrompt = { dialogs.prompt = it },
                                                 onDisconnect = { dialogs.prompt = Prompt.Disconnect(node.title) },
                                                 // The strip can be hidden; the menu keeps a way to retry.
@@ -1267,8 +1319,9 @@ fun SessionScreen(
                                             hostOffline = state is Connection.State.Disconnected,
                                             lean = { swipe.lean },
                                             onTab = ::chooseTab,
-                                            onRename = { dialogs.prompt = Prompt.RenameTab(it.id, it.label) },
-                                            onClose = if (node.backend == Backend.OpenCode) null else { tab -> dialogs.prompt = Prompt.CloseTab(tab.id, tab.label) },
+                                            onRename = if (ops.can("tab.rename")) { t -> dialogs.prompt = Prompt.RenameTab(t.id, t.label) } else null,
+                                            onClose = if (ops.tabEnding != null) { t -> dialogs.prompt = Prompt.CloseTab(t.id, t.label) } else null,
+                                            ending = ops.tabEnding ?: Ending.Close,
                                         )
                                     }
                                 }
@@ -1368,8 +1421,9 @@ fun SessionScreen(
                                             chevron = true,
                                             dotColor = header.dotColor,
                                             onClick = { openDrawer(true) },
-                                            onRename = tab?.let { t -> { dialogs.prompt = Prompt.RenameTab(t.id, t.label) } },
-                                            onClose = tab?.takeUnless { node.backend == Backend.OpenCode }?.let { t -> { dialogs.prompt = Prompt.CloseTab(t.id, t.label) } },
+                                            onRename = tab?.takeIf { ops.can("tab.rename") }?.let { t -> { dialogs.prompt = Prompt.RenameTab(t.id, t.label) } },
+                                            ending = ops.tabEnding ?: Ending.Close,
+                                            onClose = tab?.takeIf { ops.tabEnding != null }?.let { t -> { dialogs.prompt = Prompt.CloseTab(t.id, t.label) } },
                                             modifier = modifier.then(headerGestures).semantics { customActions = tabActions },
                                         )
                                     }
@@ -1381,7 +1435,7 @@ fun SessionScreen(
                                     // One row: ☰, the place (tab ▾ over host), what needs you, Chat | Terminal, ⋮.
                                     // 56 dp; 48 in a short window, where the content keeps the height.
                                     Row(
-                                        Modifier.fillMaxWidth().height(if (short) 48.dp else 56.dp).padding(horizontal = 6.dp).testTag("session:header"),
+                                        Modifier.fillMaxWidth().heightIn(min = if (short) 48.dp else 56.dp).padding(horizontal = 6.dp).testTag("session:header"),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     ) {
@@ -1398,6 +1452,7 @@ fun SessionScreen(
                                     // Phone: a split tab's panes only. Wide: also the pane toolbar, so
                                     // splitting and zooming are reachable from any tab (paneBarShown).
                                     PaneBar(
+                                        ops = ops,
                                         panes = panes,
                                         view = shown,
                                         focused = focusedPane,
@@ -1492,6 +1547,7 @@ fun SessionScreen(
                                             connection,
                                             view,
                                             ready = { inputReady },
+                                            confirmPaste = { text, send -> askPaste(text, send) },
                                             onCell = { cellPx = it },
                                             drew = { drawnViewport = it },
                                             onLatchCleared = { latched = lockedKeys; view.latchedMeta = lockedKeys },
@@ -1713,7 +1769,7 @@ fun SessionScreen(
                                     atOnce -> R.string.session_close_tab_now
                                     else -> R.string.session_close_tab
                                 },
-                                close = record?.let { pane ->
+                                close = record?.takeIf { if (split) ops.can("pane.close") else ops.tabEnding != null }?.let { pane ->
                                     {
                                         when {
                                             atOnce && split -> {
@@ -1736,7 +1792,7 @@ fun SessionScreen(
                         }
                         // The node behind a rejected sign-in, so its password can be asked again.
                         val rejected = (state as? Connection.State.AuthRejected)?.let { rejection ->
-                            app.nodes.route(app.nodes.get(node.id) ?: node).getOrNull()?.getOrNull(rejection.hop)
+                            app.nodes.route(app.nodes.get(node.id) ?: node).getOrNull()?.let(rejection::failedHop)
                         }
                         var outagePx by remember { mutableIntStateOf(0) }
                         OutageStripSlot(
@@ -1754,7 +1810,7 @@ fun SessionScreen(
                         }
                         // Nothing runs on the host yet (a server just started): say so and offer the first session.
                         if (hostEmpty) {
-                            EmptyHost(accent) { dialogs.prompt = Prompt.NewWorkspace(null) }
+                            EmptyHost(accent, if (ops.can("workspace.create")) ({ dialogs.prompt = Prompt.NewWorkspace(null) }) else null)
                         }
                         if (!lostLive) {
                             // J1: a tap on the card waits on the attempt it started, then dissolves (`sent`) or shakes (`failed`).
@@ -1819,7 +1875,10 @@ fun SessionScreen(
                                     waiting = face is CardFace.Waiting,
                                     shakes = cardShakes,
                                     onAnswer = connection::answerAuthPrompt,
-                                    onEditHost = onEditHost,
+                                    onEditHost = onEditHost?.let { edit ->
+                                        val id = if (cardOn is Connection.State.AuthRejected) rejected?.id else node.id
+                                        id?.let { { edit(it) } }
+                                    },
                                 )
                             }
                         }
@@ -1856,7 +1915,7 @@ fun SessionScreen(
                                     probeHintContent(it.second, hooklessRestartOffer(process, phase), phase)
                                 }
                                     ?: chatHintContent(reason, currentProgram.equals("omp", ignoreCase = true), chatSetup, pi = setupPi, restart = hintRestart)
-                                val target = workspace?.id
+                                val target = workspace?.id?.takeIf { ops.can("tab.create") && ops.can("agent.start") }
                                 ChatHint(
                                     content = content.takeIf { it.action != ChatHintAction.NewTab || target != null } ?: content.copy(action = null),
                                     onAction = { action ->

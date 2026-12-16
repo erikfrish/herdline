@@ -226,4 +226,15 @@ class DrawerModelTest {
         val hidden = drawerRows(m, emptyList(), null, DrawerFolds(), "sh", v)
         assertEquals(listOf(DrawerRow.NothingFound, DrawerRow.Scope(1)), hidden)
     }
+
+    @Test
+    fun revealingHiddenMatchesListsThemWithoutChangingTheView() {
+        val m = model(lab to view("api" to listOf(T("build", listOf(AgentStatus.Working)), T("sh", listOf(null)))))
+        val v = io.github.erikfrish.herdline.data.DrawerView(hideShells = true)
+        val r = drawerRows(m, emptyList(), null, DrawerFolds(), "sh", v, revealHidden = true)
+        assertEquals(listOf("sh"), r.filterIsInstance<DrawerRow.Found>().map { it.leaf.tab })
+        assertEquals(listOf(DrawerRow.Scope(1, revealed = true)), r.filterIsInstance<DrawerRow.Scope>())
+        // Nothing hidden: revealing adds no row.
+        assertTrue(drawerRows(m, emptyList(), null, DrawerFolds(), "build", v, revealHidden = true).none { it is DrawerRow.Scope })
+    }
 }

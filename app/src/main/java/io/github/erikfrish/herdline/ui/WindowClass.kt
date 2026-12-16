@@ -83,8 +83,11 @@ fun uiUnscale(): Float {
 fun rememberWindowClass(): WindowClass {
     val configuration = LocalConfiguration.current
     val unscale = uiUnscale()
-    val measured = windowClass((configuration.screenWidthDp * unscale).toInt(), (configuration.screenHeightDp * unscale).toInt())
-    val last = remember { arrayOfNulls<WindowClass>(1) }
+    val width = (configuration.screenWidthDp * unscale).toInt()
+    val measured = windowClass(width, (configuration.screenHeightDp * unscale).toInt())
+    // The IME costs height. A width change is a resize or fold, not keyboard motion:
+    // don't keep a pinned drawer after the window no longer has room for it.
+    val last = remember(width) { arrayOfNulls<WindowClass>(1) }
     val current = heldWindowClass(measured, last[0], WindowInsets.isImeVisible)
     SideEffect { last[0] = current }
     return current

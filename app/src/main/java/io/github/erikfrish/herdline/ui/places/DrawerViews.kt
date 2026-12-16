@@ -340,6 +340,7 @@ private fun TabCard(entry: TabEntry, here: Here?, workspace: Boolean, showHost: 
             .background(if (current) quietSelectedFill() else scheme.surfaceContainerHigh)
             .border(1.dp, if (tab.status == PlaceStatus.NeedsYou) scheme.error.copy(alpha = 0.7f) else scheme.outlineVariant, shape)
             .combinedClickable(
+                hapticFeedbackEnabled = false,
                 onClick = { tab.entry?.let { actions.openPane(host.nodeId, it.id, tab.key) } },
                 onLongClick = { haptics.hold(); open = true },
                 onLongClickLabel = stringResource(R.string.more),
@@ -426,6 +427,7 @@ private fun TabChip(entry: TabEntry, current: Boolean, showHost: Boolean, pinned
             .background(if (current) quietSelectedFill() else Color.Transparent)
             .border(1.dp, if (tab.status == PlaceStatus.NeedsYou) scheme.error.copy(alpha = 0.7f) else scheme.outlineVariant, shape)
             .combinedClickable(
+                hapticFeedbackEnabled = false,
                 onClick = { tab.entry?.let { actions.openPane(host.nodeId, it.id, tab.key) } },
                 onLongClick = { haptics.hold(); open = true },
                 onLongClickLabel = stringResource(R.string.more),
@@ -468,8 +470,11 @@ internal fun TabMenuItems(host: PlaceHost, tab: PlaceTab, pinned: Boolean, actio
         GlassMenuItem(stringResource(R.string.overview_open), Icons.Default.PlayArrow, onClick = { close(); actions.openPane(host.nodeId, entry.id, tab.key) })
     }
     PinItem(pinned, close) { actions.pin(host.nodeId, tab.key) }
-    GlassMenuItem(stringResource(R.string.rename_tab), Icons.Default.Edit, onClick = { close(); actions.prompt(host.nodeId, Prompt.RenameTab(tab.id, tab.label)) })
-    if (host.node.backend != io.github.erikfrish.herdline.data.Backend.OpenCode) GlassMenuItem(stringResource(R.string.close_tab), Icons.Default.Close, onClick = { close(); actions.prompt(host.nodeId, Prompt.CloseTab(tab.id, tab.title)) }, destructive = true)
+    val ops = host.ops
+    if (ops.can("tab.rename")) GlassMenuItem(stringResource(R.string.rename_tab), Icons.Default.Edit, onClick = { close(); actions.prompt(host.nodeId, Prompt.RenameTab(tab.id, tab.label)) })
+    ops.tabEnding?.let { ending ->
+        GlassMenuItem(stringResource(endingMenuLabel(ending)), Icons.Default.Close, onClick = { close(); actions.prompt(host.nodeId, Prompt.CloseTab(tab.id, tab.title)) }, destructive = true)
+    }
 }
 
 /** A small dot in the workspace/tab colour, the only workspace colour in a quiet row. */

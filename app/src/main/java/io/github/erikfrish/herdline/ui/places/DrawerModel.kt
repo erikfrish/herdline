@@ -90,8 +90,11 @@ sealed interface DrawerRow {
         override val key get() = "none"
     }
 
-    /** Search follows the view: [hidden] matches the view leaves out are not listed; this row says so and opens the view. */
-    data class Scope(val hidden: Int) : DrawerRow {
+    /**
+     * Search follows the view: [hidden] matches the view leaves out are not listed until the user reveals them for
+     * this search ([revealed]); this row says so and toggles that. The view itself is not changed.
+     */
+    data class Scope(val hidden: Int, val revealed: Boolean = false) : DrawerRow {
         override val key get() = "scope"
     }
 
@@ -119,7 +122,7 @@ fun Here?.holds(host: PlaceHost, tab: PlaceTab): Boolean =
 /**
  * The drawer's rows. A [query] replaces them with what Jump finds across every host. Otherwise: Needs you (only when
  * something is asking), then each host as a group; the host header only with more than one host, attached or saved
- * ([idle] are the saved hosts with no connection). Folded hosts and workspaces list nothing under them. [view] picks the
+ * ([idle] are the saved hosts with no connection). With [revealHidden] a search also lists the matches the view leaves out. Folded hosts and workspaces list nothing under them. [view] picks the
  * layout and which tabs show, for every host but those with their [own] view; under Last activity [ranks] is the held
  * order of the tabs (see [heldOrder]). Hosts, attached or not, follow the user's saved [order] of the nodes; with no
  * order the attached ones come first.
@@ -134,6 +137,7 @@ fun drawerRows(
     ranks: Map<String, Int> = emptyMap(),
     own: Map<String, DrawerView> = emptyMap(),
     order: List<Node> = emptyList(),
+    revealHidden: Boolean = false,
 ): List<DrawerRow> {
     val many = model.hosts.size + idle.size > 1
     if (query.isNotBlank()) {
@@ -144,11 +148,12 @@ fun drawerRows(
             val v = (if (many && view.layout != DrawerLayout.All) own[host.nodeId] else null) ?: view
             for (space in host.spaces) for (tab in space.tabs) if (tab.shown(v)) listed += host.nodeId + "\u0000" + tab.id
         }
-        val found = matches.filter { (it.nodeId + "\u0000" + it.tabId) in listed }
-        val hidden = matches.size - found.size
+        val visible = matches.filter { (it.nodeId + "\u0000" + it.tabId) in listed }
+        val hidden = matches.size - visible.size
+        val found = if (revealHidden) matches else visible
         return buildList {
             if (found.isEmpty()) add(DrawerRow.NothingFound) else found.forEach { add(DrawerRow.Found(it)) }
-            if (hidden > 0) add(DrawerRow.Scope(hidden))
+            if (hidden > 0) add(DrawerRow.Scope(hidden, revealHidden))
         }
     }
     if (model.hosts.isEmpty() && idle.isEmpty()) return listOf(DrawerRow.NoHosts)
@@ -191,14 +196,14 @@ fun drawerRows(
                     if (spaceClosed) continue
                     val entries = tabs.map { TabEntry(host, space, it) }.ordered()
                     when (view.layout) {
-                        DrawerLayout.Rails -> add(DrawerRow.Rail(host, space, entries, newTab = !view.narrowing))
+                        DrawerLayout.Rails -> add(DrawerRow.Rail(host, space, entries, newTab = !view.narrowing && host.ops.can("tab.create")))
                         DrawerLayout.Cards -> {
                             cards(entries, false)
-                            if (!view.narrowing) add(DrawerRow.NewTab(host, space))
+                            if (!view.narrowing && host.ops.can("tab.create")) add(DrawerRow.NewTab(host, space))
                         }
                         else -> {
                             entries.forEach { tabRow(host, space, it.tab, false) }
-                            if (!view.narrowing) add(DrawerRow.NewTab(host, space))
+                            if (!view.narrowing && host.ops.can("tab.create")) add(DrawerRow.NewTab(host, space))
                         }
                     }
                 }
@@ -212,7 +217,7 @@ fun drawerRows(
                     else -> entries.forEach { tabRow(host, it.space, it.tab, flat = named, dense = view.layout == DrawerLayout.Compact) }
                 }
             }
-            if (!many && attached && !host.offline) add(DrawerRow.NewWorkspace(host))
+            if (!many && attached && !host.offline && host.ops.can("workspace.create")) add(DrawerRow.NewWorkspace(host))
         }
         val hosts = (model.hosts.map { it to true } + idle.map { it to false }).inNodeOrder(order) { it.first.nodeId }
         if (default.layout == DrawerLayout.All) {

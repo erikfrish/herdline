@@ -31,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -296,8 +297,11 @@ internal fun AttachmentChips(
     onRemove: (DraftAttachment) -> Unit,
     onRetry: (DraftAttachment) -> Unit,
     modifier: Modifier = Modifier,
+    /** The delivery was refused: an uploaded file is still on the host, and its path can be copied to use by hand. */
+    deliveryFailed: Boolean = false,
 ) {
     if (attachments.isEmpty()) return
+    val context = LocalContext.current
     val stateStyle = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
     BoxWithConstraints(modifier.fillMaxWidth().testTag("composer:attachments")) {
         // As wide as its content, up to 260 dp, and never the whole row.
@@ -343,6 +347,13 @@ internal fun AttachmentChips(
                         enabled = enabled,
                         onRemove = { onRemove(a) },
                         onRetry = { onRetry(a) },
+                        copyPath = if (deliveryFailed && problem == ChipProblem.None && a.staged != null) {
+                            {
+                                val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+                                clipboard?.setPrimaryClip(android.content.ClipData.newPlainText(a.name, a.staged.path))
+                                android.widget.Toast.makeText(context, R.string.attachment_path_copied, android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        } else null,
                     )
                 }
             }
@@ -375,6 +386,8 @@ private fun AttachmentChip(
     enabled: Boolean,
     onRemove: () -> Unit,
     onRetry: () -> Unit,
+    /** Copies the staged file's host path; null unless a refused delivery left it there. */
+    copyPath: (() -> Unit)? = null,
 ) {
     val shape = MaterialTheme.shapes.small
     val failed = problem == ChipProblem.Failed
@@ -438,6 +451,12 @@ private fun AttachmentChip(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+        if (retryable) TextButton(onClick = onRetry, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp).testTag("composer:attachment_retry")) {
+            Text(stringResource(R.string.attachment_retry_short), maxLines = 1)
+        }
+        if (copyPath != null) TextButton(onClick = copyPath, modifier = Modifier.heightIn(min = 48.dp).testTag("composer:attachment_copy_path")) {
+            Text(stringResource(R.string.attachment_copy_path), maxLines = 1)
         }
         // Remove stays reachable during an upload: it is also how one is cancelled.
         IconButton(onClick = onRemove, enabled = enabled || uploading, modifier = Modifier.testTag("composer:attachment_remove")) {

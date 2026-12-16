@@ -17,6 +17,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import org.junit.After
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -105,6 +106,29 @@ class TerminalViewImeTest {
             view.hideKeyboard()
         }
         compose.waitUntil(TIMEOUT) { !keyboardShown() }
+    }
+
+    @Test
+    fun accessibleCopyLastOutputSkipsThePromptAndMarksTheClipSensitive() {
+        compose.runOnIdle {
+            val info = view.createAccessibilityNodeInfo()
+            val label = view.context.getString(io.github.erikfrish.herdline.R.string.terminal_copy_last_output)
+            val action = info.actionList.single { it.label?.toString() == label }
+            assertTrue(view.performAccessibilityAction(action.id, null))
+            val clip = requireNotNull(view.context.getSystemService(android.content.ClipboardManager::class.java).primaryClip)
+            assertTrue(clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true)
+            val text = clip.getItemAt(0).text.toString()
+            assertTrue(text.endsWith("line-38-of-the-terminal"))
+            assertFalse(text.contains("line-39-of-the-terminal"))
+        }
+    }
+
+    @Test
+    fun pasteNeverReadsAProviderOrPassesItsLocalPath() {
+        val clip = android.content.ClipData.newRawUri("image", android.net.Uri.parse("content://example.org/1"))
+        clip.addItem(android.content.ClipData.Item("  source"))
+        clip.addItem(android.content.ClipData.Item(android.net.Uri.parse("https://example.org/")))
+        org.junit.Assert.assertEquals("  source\nhttps://example.org/", TerminalClipboard.clipText(clip))
     }
 
     @Test

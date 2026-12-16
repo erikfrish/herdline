@@ -23,11 +23,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import io.github.erikfrish.herdline.ui.components.importText
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -120,6 +125,19 @@ object ConfigImport {
         return made.values.filter { new -> existing.none { it.id == new.id } }
     }
 
+    /**
+     * The hosts importing [selected] adds beyond the selection itself: jump aliases left unticked and bare
+     * `user@host` hops. Names, in the order they are made, so the preview says what the button will do.
+     */
+    fun dependencies(selected: List<ConfigEntry>, made: List<Node>): List<String> {
+        val chosen = selected.map { it.alias }.toSet()
+        return made.map { it.name }.filter { it !in chosen }
+    }
+
+    /** Saved hosts a `ProxyJump` of [selected] reuses instead of making a new one. */
+    fun reused(selected: List<ConfigEntry>, all: List<ConfigEntry>, existing: List<Node>): List<String> =
+        selected.flatMap { it.proxyJump }.distinct().filter { spec -> all.none { it.alias == spec } && existing.any { it.name == spec } }
+
     /** `[user@]host[:port]`, with IPv6 in brackets. */
     fun splitSpec(spec: String): Triple<String?, String, Int?> {
         val at = spec.lastIndexOf('@')
@@ -145,23 +163,57 @@ fun ImportConfigScreen(app: HerdlineApp, onDone: () -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     var fallbackUser by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    val parsed = remember(text) {
-        if (text.isBlank()) null else runCatching { ConfigImport.parse(Native.parseSshConfig(text)) }.getOrNull()
+    val parseResult = remember(text) {
+        if (text.isBlank()) null else runCatching { ConfigImport.parse(Native.parseSshConfig(text)) }
     }
+    val parsed = parseResult?.getOrNull()
+    // What the last import added, so it can be taken back in one tap.
+    var imported by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
     val existing by app.nodes.nodes.collectAsState()
     val unchecked = remember(parsed) { mutableStateListOf<String>().apply {
         parsed?.first?.filter { e -> existing.any { it.name == e.alias } }?.forEach { add(it.alias) }
     } }
+    val group = stringResource(R.string.import_group)
+    val entries = parsed?.first.orEmpty()
+    val selected = entries.filter { it.alias !in unchecked }
+    val made = remember(selected, entries, existing, fallbackUser, group) {
+        ConfigImport.nodes(selected, entries, existing, fallbackUser, group)
+    }
+    val needsUser = made.any { it.user.isBlank() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
-        runCatching {
-            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                ?.takeIf { it.size < 512 * 1024 }?.let { String(it) }
-        }.getOrNull()?.let { text = it } ?: run { error = context.getString(R.string.import_unreadable) }
+        scope.launch {
+            val loaded = context.contentResolver.importText(uri, 512 * 1024)
+            if (loaded == null) error = context.getString(R.string.import_unreadable)
+            else { text = loaded; error = null }
+        }
     }
     BackHandler(onBack = onDone)
 
     GlassScreen(title = stringResource(R.string.import_ssh_config), onBack = onDone) { padding ->
+        imported?.let { added ->
+            Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    pluralStringResource(R.plurals.import_done, added.size, added.size),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.testTag("import:done"),
+                )
+                Text(stringResource(R.string.import_done_help), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                GlassButton(stringResource(R.string.import_done_action), onClick = onDone, primary = true, modifier = Modifier.fillMaxWidth())
+                GlassButton(
+                    stringResource(R.string.import_undo),
+                    onClick = {
+                        app.nodes.deleteAll(added.toSet())
+                        app.targets.imported(added, added = false)
+                        imported = null
+                    },
+                    destructive = true,
+                    modifier = Modifier.fillMaxWidth().testTag("import:undo"),
+                )
+            }
+            return@GlassScreen
+        }
         LazyColumn(Modifier.imePadding(), contentPadding = padding) {
             item {
                 Column(
@@ -170,17 +222,19 @@ fun ImportConfigScreen(app: HerdlineApp, onDone: () -> Unit) {
                 ) {
                     Text(stringResource(R.string.import_help), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     GlassField(
-                        text, { text = it },
+                        text, { text = it; error = null },
                         placeholder = { Text("Host devbox\n    HostName 10.0.0.5\n    User me\n    ProxyJump bastion") },
                         textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp, max = 260.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp, max = 260.dp).testTag("import:source"),
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         GlassButton(stringResource(R.string.choose_file), onClick = { picker.launch(arrayOf("*/*")) })
                     }
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    val entries = parsed?.first.orEmpty()
-                    if (entries.any { it.user == null }) {
+                    if (parseResult?.isFailure == true) {
+                        Text(stringResource(R.string.import_parse_failed), color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("import:parse_failed"))
+                    }
+                    if (entries.any { it.user == null || it.proxyJump.isNotEmpty() }) {
                         GlassField(
                             fallbackUser, { fallbackUser = it.trim() },
                             label = { Text(stringResource(R.string.import_default_user)) },
@@ -190,7 +244,6 @@ fun ImportConfigScreen(app: HerdlineApp, onDone: () -> Unit) {
                     }
                 }
             }
-            val entries = parsed?.first.orEmpty()
             if (entries.isNotEmpty()) {
                 item { SectionHeader(pluralStringResource(R.plurals.import_found, entries.size, entries.size)) }
                 item {
@@ -240,22 +293,46 @@ fun ImportConfigScreen(app: HerdlineApp, onDone: () -> Unit) {
                     }
                 }
                 item {
-                    val selected = entries.filter { it.alias !in unchecked }
-                    val needsUser = selected.any { it.user == null } && fallbackUser.isEmpty()
+                    val extra = remember(selected, made) { ConfigImport.dependencies(selected, made) }
+                    val reused = remember(selected, entries, existing) { ConfigImport.reused(selected, entries, existing) }
+                    if (extra.isNotEmpty()) {
+                        Text(
+                            stringResource(R.string.import_adds_jumps, extra.joinToString(", ")),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("import:adds"),
+                        )
+                    }
+                    if (reused.isNotEmpty()) {
+                        Text(
+                            stringResource(R.string.import_reuses_jumps, reused.joinToString(", ")),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
+                    if (needsUser) {
+                        Text(
+                            stringResource(R.string.import_needs_user),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
                     GlassButton(
                         pluralStringResource(R.plurals.import_nodes, selected.size, selected.size),
                         enabled = selected.isNotEmpty() && !needsUser,
                         primary = true,
                         onClick = {
-                            app.nodes.upsertAll(
-                                ConfigImport.nodes(selected, entries, app.nodes.nodes.value, fallbackUser, context.getString(R.string.import_group)),
-                            )
-                            onDone()
+                            val ids = made.mapTo(arrayListOf()) { it.id }
+                            app.targets.imported(ids, added = true)
+                            app.nodes.upsertAll(made)
+                            imported = ids
                         },
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        modifier = Modifier.fillMaxWidth().padding(16.dp).testTag("import:apply"),
                     )
                 }
-            } else if (text.isNotBlank()) {
+            } else if (text.isNotBlank() && parseResult?.isSuccess == true) {
                 item {
                     Text(stringResource(R.string.import_none), modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

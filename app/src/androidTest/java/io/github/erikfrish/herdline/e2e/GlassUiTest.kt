@@ -119,8 +119,11 @@ class GlassUiTest {
         device.pressBack()
         assertTrue(device.wait(Until.gone(By.res("drawer")), TIMEOUT))
         if (app.nodes.nodes.value.isEmpty()) {
-            need(By.res("session:connect")).click()
-            need(By.res("drawer:add-host"))
+            need(By.res("first_steps"))
+            need(By.res("add_node")).click()
+            need(By.res("field:address"))
+            device.pressBack()
+            need(By.res("session:menu"))
         }
         shot("01_home")
     }

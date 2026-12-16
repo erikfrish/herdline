@@ -3,14 +3,14 @@ package io.github.erikfrish.herdline.ui
 import io.github.erikfrish.herdline.data.LastViewed
 import io.github.erikfrish.herdline.data.Node
 
-/** The session root, with Connect when the user has not added a host. */
+/** The session root, with setup actions when the user has not added a host. */
 internal sealed interface Start {
     data object Empty : Start
     data class Session(val nodeId: String, val pane: String?) : Start
 }
 
 /**
- * No saved host: Connect. Else the host last viewed (and its pane) while it still exists; else the host used
+ * No saved host: show setup. Else the host last viewed (and its pane) while it still exists; else the host used
  * most recently. A host that is offline is still a session: its screen says so and keeps the draft.
  */
 internal fun startRoute(nodes: List<Node>, last: LastViewed?): Start {

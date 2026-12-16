@@ -18,7 +18,7 @@
     <string name="session_close_tab_now">Close tab</string>
     <string name="session_disconnect">Disconnect…</string>
     <string name="session_disconnect_title">Disconnect from %1$s?</string>
-    <string name="session_disconnect_text">Herdr keeps running on the host, with every agent and terminal. Connect again at any time.</string>
+    <string name="session_disconnect_text">Disconnecting this phone does not stop programs on the host. You can reconnect later.</string>
     <!-- The tab row: previous and next. -->
     <!-- The header's place button (HEADER-COMPACT): the tab's position, "3/8", and what TalkBack reads. %1$s tab, %2$d position, %3$d count, %4$s workspace. -->
     <string name="session_place_spoken">%1$s, tab %2$d of %3$d in %4$s. Opens Tabs</string>

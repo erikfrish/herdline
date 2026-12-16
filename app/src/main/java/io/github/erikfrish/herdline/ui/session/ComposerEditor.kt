@@ -962,6 +962,7 @@ internal fun Editor(
             onRemove = { controller.removeAttachment(it.id) },
             onRetry = { withConsent { controller.upload(it.id) } },
             modifier = modifier,
+            deliveryFailed = refusal != null,
         )
     }
     // Compact and Side have no room for the chip row (J2): the To-line

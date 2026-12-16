@@ -88,6 +88,29 @@ class AdaptiveHeaderTest {
             workspaceColor = null,
         )
         assertEquals("compik", h.title)
-        assertEquals("compik", h.subtitle)
+        assertEquals("", h.subtitle)
+    }
+
+    @Test
+    fun stripHiddenTabNamedLikeHostKeepsDistinctWorkspaceOnly() {
+        val h = adaptiveHeader(false, "compik", "herdline", "Compik")
+        assertEquals("compik", h.title)
+        assertEquals("herdline", h.subtitle)
+        assertEquals("", adaptiveHeader(false, "compik", "compik", "compik").subtitle)
+    }
+
+    @Test
+    fun stripVisibleWorkspaceNamedLikeHostHasNoSubtitle() {
+        val h = adaptiveHeader(true, "tab", "compik", "Compik", wsBlue)
+        assertEquals("compik", h.title)
+        assertEquals("", h.subtitle)
+        assertEquals(wsBlue, h.dotColor)
+    }
+
+    @Test
+    fun stripVisibleTabNamedLikeHostHasNoSubtitle() {
+        val h = adaptiveHeader(true, "compik", null, "compik")
+        assertEquals("compik", h.title)
+        assertEquals("", h.subtitle)
     }
 }

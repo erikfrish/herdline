@@ -229,8 +229,12 @@ val Subagent.graphic: SubagentGraphic
 /** What the head line previews: the stage when the child says one, else the task itself. */
 val Subagent.headline: String? get() = stage ?: task
 
-/** What the output block shows: the child's output, else its error. */
-val Subagent.outputText: String? get() = output ?: error
+/** A failed task can have partial output as well as a separate cause. Keep both searchable. */
+val Subagent.outputText: String? get() = when {
+    output == null -> error
+    error == null || error in output -> output
+    else -> "$output\n$error"
+}
 
 /** The label a row shows and TalkBack hears: agent name, else task's first line, else the type. */
 val Subagent.displayName: String
@@ -357,7 +361,7 @@ private fun SubagentRow(child: Subagent, colors: ChatColors, expanded: MutableMa
                 if (!output.isNullOrBlank()) {
                     val all = expanded["more:$key"] == true
                     val (tail, earlier) = remember(output) { outputTail(output, TOOL_TAIL_LINES) }
-                    SubagentOutput(if (all) output.trimEnd('\n') else tail, colors)
+                    FullOutput(output.trimEnd('\n'), "", colors) { SubagentOutput(if (all) output.trimEnd('\n') else tail, colors) }
                     if (!all && earlier > 0) {
                         val total = earlier + TOOL_TAIL_LINES
                         SubagentDisclosure(pluralStringResource(R.plurals.chat_show_all_lines, total, total), colors) { expanded["more:$key"] = true }
@@ -388,6 +392,16 @@ private fun SubagentGlyph(child: Subagent, statusWord: String, colors: ChatColor
         }
     }
 }
+
+/**
+ * The ids of the children the activity section ending the history draws, so their tool row does not draw them
+ * twice; empty where that section is not drawn (a dense pane), so no failed child is ever shown nowhere.
+ */
+internal val LocalActivityChildren = androidx.compose.runtime.staticCompositionLocalOf<Set<String>> { emptySet() }
+
+/** The children a tool row keeps: the finished ones, and every other that the activity section does not carry. */
+internal fun rowSubagents(children: List<Subagent>, inActivity: Set<String>): List<Subagent> =
+    children.filter { it.status == SubagentStatus.Completed || it.id !in inActivity }
 
 /** A child's output in its one frame, scrolling sideways. */
 @Composable

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="archive">归档</string>
+    <string name="archive_tab">归档会话</string>
+    <string name="session_archive_tab">归档会话…</string>
+    <string name="archive_tab_title">归档“%1$s”？</string>
+    <string name="archive_tab_text">T3 Code 会把此会话移入归档。历史记录会保留在归档中，不会删除任何内容。</string>
+    <string name="close_session">结束会话</string>
+    <string name="session_close_session">结束会话…</string>
+    <string name="close_session_title">结束“%1$s”？</string>
+    <string name="close_session_text">Orca 会结束此智能体会话。工作树及其文件不受影响。</string>
+    <string name="close_session_confirm">结束会话</string>
+    <plurals name="drawer_search_hidden_reveal">
+        <item quantity="other">此视图隐藏了另外 %d 个匹配项。点按显示</item>
+    </plurals>
+    <plurals name="drawer_search_revealed">
+        <item quantity="other">正在显示此视图隐藏的 %d 个匹配项。点按再次隐藏</item>
+    </plurals>
+    <string name="close_tern_workspace_text">这会结束整个 Tern 会话，包括其中所有的标签页和正在运行的程序。</string>
+</resources>

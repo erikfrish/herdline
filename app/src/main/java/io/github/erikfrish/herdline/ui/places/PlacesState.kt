@@ -45,14 +45,14 @@ fun rememberPlaces(app: HerdlineApp): State<PlacesModel> {
                 flowOf(emptyList())
             } else {
                 combine(connections.values.map { c ->
-                    combine(c.state, c.view) { state, view -> HostInput(c.node, view, state is Connection.State.Disconnected) }
+                    combine(c.state, c.view) { state, view -> HostInput(c.node, view, state is Connection.State.Disconnected, (state as? Connection.State.Connected)?.capabilities) }
                 }) { it.toList() }
             }
         }
         combine(inputs, app.nodes.nodes) { list, nodes -> placesModel(list.inNodeOrder(nodes) { it.node.id }) }
     }
     val initial = remember(app) {
-        val inputs = app.connections.value.values.map { HostInput(it.node, it.view.value, it.state.value is Connection.State.Disconnected) }
+        val inputs = app.connections.value.values.map { HostInput(it.node, it.view.value, it.state.value is Connection.State.Disconnected, (it.state.value as? Connection.State.Connected)?.capabilities) }
         placesModel(inputs.inNodeOrder(app.nodes.nodes.value) { it.node.id })
     }
     return flow.collectAsState(initial = initial)

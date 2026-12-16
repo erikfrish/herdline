@@ -322,6 +322,7 @@ internal fun ComposerBand(
                                     role = Role.Button,
                                     interactionSource = sendPress,
                                     indication = LocalIndication.current,
+                                    hapticFeedbackEnabled = false,
                                     onLongClick = { haptics.hold(); micArmed = false },
                                 ) {
                                     micArmed = false
@@ -353,6 +354,7 @@ internal fun ComposerBand(
                                 role = Role.Button,
                                 interactionSource = sendPress,
                                 indication = LocalIndication.current,
+                                hapticFeedbackEnabled = false,
                                 onLongClick = if (toggles) ({ haptics.hold(); micArmed = true }) else null,
                             ) { if (sendEnabled) onSend() }
                             .testTag("composer:send"),
@@ -420,6 +422,16 @@ internal fun ComposerBand(
                 }
                 attachItem(R.string.attachment_attach_image, R.string.attach_image_help, "composer:attach_image", onAttachImage)
                 attachItem(R.string.attachment_attach_file, R.string.attach_file_help, "composer:attach_file", onAttachFile)
+                if (onStartLive != null) DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(stringResource(R.string.live_mic))
+                            Text(stringResource(R.string.live_mic_help), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    },
+                    onClick = { onMenu(false); onStartLive() },
+                    modifier = Modifier.testTag("composer:menu_live"),
+                )
                 menuItems.forEach { action ->
                     when (action) {
                         ComposerAction.Insert -> DropdownMenuItem(

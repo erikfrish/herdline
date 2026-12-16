@@ -62,6 +62,7 @@ fun OmpModelSheet(control: AgentControl, c: TspColors, onDismiss: () -> Unit) {
     val models by control.models.collectAsState()
     val all = models ?: return
     val effortScope = rememberCoroutineScope()
+    val appContext = LocalContext.current.applicationContext
     var query by remember { mutableStateOf("") }
     var scope by remember { mutableStateOf<String?>(null) }
     val picker = remember(all, query, scope) { modelPicker(all, query, scope) }
@@ -78,7 +79,11 @@ fun OmpModelSheet(control: AgentControl, c: TspColors, onDismiss: () -> Unit) {
         onDismiss = onDismiss,
         levels = all.levels,
         effort = all.thinking ?: "off",
-        onEffort = { level -> effortScope.launch { control.setEffort(level) } },
+        onEffort = { level ->
+            effortScope.launch {
+                if (!control.setEffort(level)) android.widget.Toast.makeText(appContext, R.string.model_effort_failed, android.widget.Toast.LENGTH_SHORT).show()
+            }
+        },
     )
 }
 

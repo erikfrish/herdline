@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_table_actions">表格操作</string>
+    <string name="chat_block_actions">内容块操作</string>
+</resources>

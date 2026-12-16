@@ -976,6 +976,7 @@ private fun ChatContent(
         withLiveReplies(persisted, if (loaded) liveHeld else emptyList(), kept.liveShown)
     }
     val aliveKids = remember(items) { activitySubagents(items) }
+    val activityChildren = remember(aliveKids, dense, searching) { if (dense || searching) emptySet() else aliveKids.filter { it.status != SubagentStatus.Completed }.mapTo(HashSet()) { it.id } }
     var dialogs by remember(dialogTarget) { mutableStateOf<List<ChatDialog>>(emptyList()) }
     var dialogProblem by remember(dialogTarget) { mutableStateOf<HostError?>(null) }
     // The server holds more open dialogs than the snapshot shows: said, never passed off as all of them.
@@ -1483,7 +1484,7 @@ private fun ChatContent(
                         item(key = "new_session") { Box(if (motion) Modifier.animateItem(placementSpec = glide(), fadeInSpec = null, fadeOutSpec = null) else Modifier) { NewSessionDivider(colors) } }
                     }
                     items(lines, key = { it.key }) { line ->
-                        CompositionLocalProvider(LocalChatImages provides images, LocalChatGallery provides gallery, LocalLiveText provides kept.liveText, LocalRevealSnap provides revealSnap) {
+                        CompositionLocalProvider(LocalChatImages provides images, LocalChatGallery provides gallery, LocalLiveText provides kept.liveText, LocalRevealSnap provides revealSnap, LocalActivityChildren provides activityChildren) {
                             // A new line fades in and the rest glide up to make room; nothing moves with motion off. The
                             // user's own message that replaced its pale bubble is already there: it does not fade in again.
                             Column((if (motion) Modifier.animateItem(fadeInSpec = if (returning || line.key in kept.handedOff) null else tween(220, easing = EmphasizedDecelerate), placementSpec = if (returning) null else glide(), fadeOutSpec = null) else Modifier).padding(top = line.gap.dp()).freshInk(land.landedAt.takeIf { line.key == land.landed }, colors.accent)) {

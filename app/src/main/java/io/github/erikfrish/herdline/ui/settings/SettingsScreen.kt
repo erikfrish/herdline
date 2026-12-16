@@ -37,6 +37,14 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.key
+import io.github.erikfrish.herdline.ui.glass.GlassField
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
@@ -137,14 +145,14 @@ private const val PREVIEW = "0O1lI {}[] =>     "
 private const val PREVIEW_PLAIN = "0O1lI {}[] => -> != <="
 
 /** The pages of Settings, in index order; [reset] is what the page's own reset row restores. */
-internal enum class SettingsSection(val title: Int, val icon: ImageVector, val tint: Color, val reset: ResetScope?) {
-    Appearance(R.string.section_appearance, PaletteIcon, Color(0xFF4A8CF0), ResetScope.Appearance),
-    Terminal(R.string.section_terminal, TerminalIcon, Color(0xFF8A8F98), ResetScope.Terminal),
-    Layout(R.string.section_layout, Icons.Default.Menu, Color(0xFF9A6CF0), ResetScope.Layout),
-    Notifications(R.string.section_notifications, Icons.Default.Notifications, Color(0xFFF2A93B), ResetScope.Notifications),
+internal enum class SettingsSection(val title: Int, val icon: ImageVector, val reset: ResetScope?) {
+    Appearance(R.string.section_appearance, PaletteIcon, ResetScope.Appearance),
+    Terminal(R.string.section_terminal, TerminalIcon, ResetScope.Terminal),
+    Layout(R.string.section_layout, Icons.Default.Menu, ResetScope.Layout),
+    Notifications(R.string.section_notifications, Icons.Default.Notifications, ResetScope.Notifications),
     // Keys and known hosts are data, deleted one by one; About keeps the global reset.
-    Security(R.string.section_security, Icons.Default.Lock, Color(0xFF3FB868), null),
-    About(R.string.section_about, Icons.Default.Info, Color(0xFF8A8F98), null),
+    Security(R.string.section_security, Icons.Default.Lock, null),
+    About(R.string.section_about, Icons.Default.Info, null),
 }
 
 /** What the index shows under a section: its current values, not a list of what the page holds. */
@@ -183,6 +191,46 @@ private fun ResetScope.confirmText(): Int = when (this) {
 /** Screens below a section: Security & hosts › Keys or Known hosts, Layout › Controls. */
 private enum class ChildPage { Keys, KnownHosts, Controls, Updates, Gestures }
 
+private data class SettingLink(val section: SettingsSection, val title: Int, val row: Int, val page: ChildPage? = null, val keywords: String = "")
+
+// Row within the section (without the optional scrolling preview). Direct child screens bypass the list.
+private val links = listOf(
+    SettingLink(SettingsSection.Appearance, R.string.theme_mode, 0),
+    SettingLink(SettingsSection.Appearance, R.string.language, 0),
+    SettingLink(SettingsSection.Appearance, R.string.section_app_theme, 1, keywords = "palette colors colours"),
+    SettingLink(SettingsSection.Appearance, R.string.settings_ui_size, 4),
+    SettingLink(SettingsSection.Appearance, R.string.density, 5),
+    SettingLink(SettingsSection.Appearance, R.string.accent, 6),
+    SettingLink(SettingsSection.Appearance, R.string.code_highlight, 7),
+    SettingLink(SettingsSection.Appearance, R.string.section_icon, 8),
+    SettingLink(SettingsSection.Terminal, R.string.settings_font_size, 0),
+    SettingLink(SettingsSection.Terminal, R.string.section_font, 1),
+    SettingLink(SettingsSection.Terminal, R.string.import_font, 3),
+    SettingLink(SettingsSection.Terminal, R.string.dark_scheme, 4),
+    SettingLink(SettingsSection.Terminal, R.string.light_scheme, 6),
+    SettingLink(SettingsSection.Terminal, R.string.vibrate_on_bell, 8),
+    SettingLink(SettingsSection.Terminal, R.string.keep_screen_on, 9),
+    SettingLink(SettingsSection.Terminal, R.string.leave_herdr_config, 10),
+    SettingLink(SettingsSection.Terminal, R.string.terminal_suggestions, 11),
+    SettingLink(SettingsSection.Terminal, R.string.section_extra_keys, 12, keywords = "keyboard shortcuts"),
+    SettingLink(SettingsSection.Layout, R.string.tab_strip_toggle, 0, keywords = "tabs"),
+    SettingLink(SettingsSection.Layout, R.string.header_gestures, 1),
+    SettingLink(SettingsSection.Layout, R.string.gestures_guide_title, 2, ChildPage.Gestures),
+    SettingLink(SettingsSection.Layout, R.string.haptics_toggle, 3, keywords = "vibration feedback"),
+    SettingLink(SettingsSection.Layout, R.string.controls_title, 4, ChildPage.Controls, keywords = "composer menu toolbar"),
+    SettingLink(SettingsSection.Notifications, R.string.notify_attention, 0),
+    SettingLink(SettingsSection.Notifications, R.string.notify_done, 1),
+    SettingLink(SettingsSection.Notifications, R.string.notify_connection, 2),
+    SettingLink(SettingsSection.Notifications, R.string.live_activity, 3, keywords = "now bar status"),
+    SettingLink(SettingsSection.Notifications, R.string.lock_detail, 4),
+    SettingLink(SettingsSection.Notifications, R.string.notification_content, 5),
+    SettingLink(SettingsSection.Security, R.string.keys, 0, ChildPage.Keys, keywords = "ssh certificates"),
+    SettingLink(SettingsSection.Security, R.string.known_hosts, 0, ChildPage.KnownHosts, keywords = "ssh fingerprints"),
+    SettingLink(SettingsSection.About, R.string.app_updates, 0, ChildPage.Updates, keywords = "version"),
+    SettingLink(SettingsSection.About, R.string.licenses, 0),
+    SettingLink(SettingsSection.About, R.string.reset_settings, 1),
+)
+
 /** From this window width the section index stays beside the open section. */
 private val ListDetailWidth: Dp = 840.dp
 private val IndexWidth: Dp = 360.dp
@@ -206,6 +254,10 @@ fun SettingsScreen(app: HerdlineApp, onBack: (() -> Unit)?, backLabel: String? =
     var licenses by remember { mutableStateOf(false) }
     var reset by remember { mutableStateOf(false) }
     var restoring by remember { mutableStateOf<SettingsSection?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var destination by rememberSaveable { mutableStateOf(0) }
+    var previewDark by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val focus = LocalFocusManager.current
     var section by rememberSaveable { mutableStateOf<SettingsSection?>(null) }
     var child by rememberSaveable { mutableStateOf<ChildPage?>(null) }
     val updates = app.updates
@@ -287,6 +339,21 @@ fun SettingsScreen(app: HerdlineApp, onBack: (() -> Unit)?, backLabel: String? =
     }
 
     fun LazyListScope.terminal() {
+            item {
+                Group {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        // Sliders (P15): the value is in the title; applied live, since a font change does not resize the slider.
+                        Text(stringResource(R.string.font_size, settings.fontSize.toInt()), style = MaterialTheme.typography.titleMedium)
+                        Slider(
+                            value = settings.fontSize,
+                            onValueChange = { size -> app.settings.update { it.copy(fontSize = size.toInt().toFloat()) } },
+                            valueRange = 8f..24f,
+                            steps = 15,
+                        )
+                        Help(stringResource(R.string.font_size_help), stringResource(R.string.font_size, settings.fontSize.toInt()))
+                    }
+                }
+            }
             item { SectionHeader(stringResource(R.string.section_font)) }
             item {
                 val choices = remember(fontChanges) { app.fonts.choices() }
@@ -318,7 +385,10 @@ fun SettingsScreen(app: HerdlineApp, onBack: (() -> Unit)?, backLabel: String? =
                             },
                         )
                     }
-                    GlassDivider()
+                }
+            }
+            item {
+                Group(Modifier.padding(top = 8.dp)) {
                     Box(Modifier.padding(14.dp)) {
                         GlassButton(
                             stringResource(R.string.import_font),
@@ -328,30 +398,17 @@ fun SettingsScreen(app: HerdlineApp, onBack: (() -> Unit)?, backLabel: String? =
                     }
                 }
             }
-            item {
-                Group(Modifier.padding(top = 12.dp)) {
-                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        // Sliders (P15): the value is in the title; applied live, since a font change does not resize the slider.
-                        Text(stringResource(R.string.font_size, settings.fontSize.toInt()), style = MaterialTheme.typography.titleMedium)
-                        Slider(
-                            value = settings.fontSize,
-                            onValueChange = { size -> app.settings.update { it.copy(fontSize = size.toInt().toFloat()) } },
-                            valueRange = 8f..24f,
-                            steps = 15,
-                        )
-                        Help(stringResource(R.string.font_size_help), stringResource(R.string.font_size, settings.fontSize.toInt()))
-                    }
-                }
-        }
             item { SectionHeader(stringResource(R.string.dark_scheme)) }
             item {
                 SchemeRow(TerminalSchemes.all.filter { it.dark }, settings.copy(darkScheme = Settings.MATCH_THEME).terminalScheme(true), settings.darkScheme) { id ->
+                    previewDark = true
                     app.settings.update { it.copy(darkScheme = id) }
                 }
             }
             item { SectionHeader(stringResource(R.string.light_scheme)) }
             item {
                 SchemeRow(TerminalSchemes.all.filter { !it.dark }, settings.copy(lightScheme = Settings.MATCH_THEME).terminalScheme(false), settings.lightScheme) { id ->
+                    previewDark = false
                     app.settings.update { it.copy(lightScheme = id) }
                 }
             }
@@ -369,7 +426,10 @@ fun SettingsScreen(app: HerdlineApp, onBack: (() -> Unit)?, backLabel: String? =
                             Switch(settings.vibrateOnBell, { on -> app.settings.update { it.copy(vibrateOnBell = on) } })
                         },
                     )
-                    GlassDivider()
+                }
+            }
+            item {
+                Group(Modifier.padding(top = 8.dp)) {
                     val screenHelp = stringResource(R.string.keep_screen_on_help)
                     ItemRow(
                         title = stringResource(R.string.keep_screen_on),
@@ -382,7 +442,10 @@ fun SettingsScreen(app: HerdlineApp, onBack: (() -> Unit)?, backLabel: String? =
                             Switch(settings.keepScreenOn, { on -> app.settings.update { it.copy(keepScreenOn = on) } })
                         },
                     )
-                    GlassDivider()
+                }
+            }
+            item {
+                Group(Modifier.padding(top = 8.dp)) {
                     val configHelp = stringResource(R.string.leave_herdr_config_help)
                     ItemRow(
                         title = stringResource(R.string.leave_herdr_config),
@@ -472,12 +535,33 @@ fun SettingsScreen(app: HerdlineApp, onBack: (() -> Unit)?, backLabel: String? =
             title = stringResource(R.string.settings),
             subtitle = backLabel?.let { stringResource(R.string.settings_back_returns, it) },
             onBack = onBack,
-            // Large below ListDetailWidth, collapsing as the list scrolls; list-detail keeps both bars small.
-            large = !wide,
+            large = false,
             modifier = modifier,
         ) { padding ->
-            LazyColumn(contentPadding = padding, modifier = Modifier.testTag("settings")) {
+            val matches = if (query.isBlank()) null else remember(query, context.resources.configuration.locales) {
+                links.filter { link ->
+                    val label = context.getString(link.title)
+                    val sectionName = context.getString(link.section.title)
+                    query.trim().split(Regex("\\s+")).all { word ->
+                        label.contains(word, true) || sectionName.contains(word, true) || link.keywords.contains(word, true)
+                    }
+                }
+            }
+            LazyColumn(contentPadding = padding, modifier = Modifier.imePadding().testTag("settings")) {
                 item {
+                    GlassField(
+                        query, { query = it }, singleLine = true,
+                        leadingIcon = { Icon(Icons.Default.Search, null) },
+                        placeholder = { Text(stringResource(R.string.search_settings)) },
+                        trailingIcon = {
+                            if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
+                                Icon(Icons.Default.Close, stringResource(R.string.clear))
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("settings:query"),
+                    )
+                }
+                if (matches == null) item {
                     Group {
                         SettingsSection.entries.forEachIndexed { index, entry ->
                             if (index > 0) GlassDivider()
@@ -487,8 +571,9 @@ fun SettingsScreen(app: HerdlineApp, onBack: (() -> Unit)?, backLabel: String? =
                                 title = stringResource(entry.title),
                                 // The dot is never the only cue: About says so in words.
                                 detail = if (dot) stringResource(R.string.about_update_available) else entry.summaryText(settings, fontName, version),
-                                leading = { IconBadge(entry.icon, entry.tint) },
-                                onClick = { section = entry; child = null },
+                                detailMaxLines = Int.MAX_VALUE,
+                                leading = { IconBadge(entry.icon, MaterialTheme.colorScheme.primary) },
+                                onClick = { focus.clearFocus(); destination = 0; previewDark = null; section = entry; child = null },
                                 chevron = !wide,
                                 trailing = if (dot || check) {
                                     {
@@ -501,6 +586,24 @@ fun SettingsScreen(app: HerdlineApp, onBack: (() -> Unit)?, backLabel: String? =
                             )
                         }
                     }
+                } else if (matches.isEmpty()) item {
+                    Text(stringResource(R.string.chat_viewer_no_match), Modifier.padding(24.dp))
+                } else items(matches.size) { i ->
+                    val link = matches[i]
+                    ItemRow(
+                        title = stringResource(link.title), detail = stringResource(link.section.title), chevron = true,
+                        onClick = {
+                            focus.clearFocus()
+                            destination = link.title
+                            previewDark = when (link.title) {
+                                R.string.dark_scheme -> true
+                                R.string.light_scheme -> false
+                                else -> null
+                            }
+                            section = link.section
+                            child = link.page
+                        },
+                    )
                 }
             }
         }
@@ -520,27 +623,44 @@ fun SettingsScreen(app: HerdlineApp, onBack: (() -> Unit)?, backLabel: String? =
                 snackbar = snackbar,
                 modifier = modifier,
             ) { padding ->
-                // Appearance and Terminal pin the preview above their controls.
                 val preview = shown == SettingsSection.Appearance || shown == SettingsSection.Terminal
-                Column(Modifier.fillMaxSize()) {
-                    if (preview) SettingsPreview(app, settings, tall = wide, terminal = shown == SettingsSection.Terminal, modifier = Modifier.padding(top = padding.calculateTopPadding()))
-                    if (preview) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    LazyColumn(
-                        contentPadding = if (preview) PaddingValues(top = 4.dp, bottom = padding.calculateBottomPadding()) else padding,
-                        modifier = Modifier.weight(1f).testTag("settings:${shown.name.lowercase()}"),
-                    ) {
-                        when (shown) {
-                            SettingsSection.Appearance -> appearance()
-                            SettingsSection.Terminal -> terminal()
-                            SettingsSection.Layout -> layoutSettings(app.settings, settings, onGestures = { child = ChildPage.Gestures }) { child = ChildPage.Controls }
-                            SettingsSection.Notifications -> {
-                                notificationSettings(app.settings, settings)
-                                notificationContentSettings(app.settings, settings)
-                            }
-                            SettingsSection.Security -> security()
-                            SettingsSection.About -> about()
+                val scale = LocalDensity.current.fontScale
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val pinned = preview && maxHeight >= 640.dp * scale && scale <= 1.3f
+                    val tall = wide && maxHeight >= 920.dp * scale
+                    @Composable fun Sample(modifier: Modifier = Modifier) {
+                        SettingsPreview(app, settings, tall = tall, terminal = shown == SettingsSection.Terminal,
+                            modifier = modifier, previewDark = previewDark.takeIf { shown == SettingsSection.Terminal })
+                    }
+                    Column(Modifier.fillMaxSize()) {
+                        if (pinned) {
+                            Sample(Modifier.padding(top = padding.calculateTopPadding()))
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         }
-                        if (shown.reset != null) restoreSection(shown.title) { restoring = shown }
+                        val list = key(shown, destination) { rememberLazyListState() }
+                        LaunchedEffect(list, destination) {
+                            val link = links.find { it.section == shown && it.title == destination }
+                            if (link != null) list.scrollToItem(link.row + if (preview && !pinned) 1 else 0)
+                        }
+                        LazyColumn(
+                            state = list,
+                            contentPadding = if (pinned) PaddingValues(top = 4.dp, bottom = padding.calculateBottomPadding()) else padding,
+                            modifier = Modifier.weight(1f).testTag("settings:${shown.name.lowercase()}"),
+                        ) {
+                            if (preview && !pinned) item { Sample() }
+                            when (shown) {
+                                SettingsSection.Appearance -> appearance()
+                                SettingsSection.Terminal -> terminal()
+                                SettingsSection.Layout -> layoutSettings(app.settings, settings, onGestures = { child = ChildPage.Gestures }) { child = ChildPage.Controls }
+                                SettingsSection.Notifications -> {
+                                    notificationSettings(app.settings, settings)
+                                    notificationContentSettings(app.settings, settings)
+                                }
+                                SettingsSection.Security -> security()
+                                SettingsSection.About -> about()
+                            }
+                            if (shown.reset != null) restoreSection(shown.title) { restoring = shown }
+                        }
                     }
                 }
             }
@@ -571,19 +691,29 @@ fun SettingsScreen(app: HerdlineApp, onBack: (() -> Unit)?, backLabel: String? =
     if (reset) {
         ConfirmDialog(
             title = stringResource(R.string.reset_settings),
-            text = stringResource(R.string.reset_settings_confirm),
+            text = stringResource(R.string.reset_settings_detail),
             confirm = stringResource(R.string.reset),
             onConfirm = { reset = false; app.settings.reset() },
             onDismiss = { reset = false },
         )
     }
     restoring?.let { page ->
-        val scope = page.reset ?: return@let
+        val group = page.reset ?: return@let
         ConfirmDialog(
             title = stringResource(R.string.restore_section, stringResource(page.title)),
-            text = stringResource(scope.confirmText()),
+            text = stringResource(group.confirmText()),
             confirm = stringResource(R.string.restore),
-            onConfirm = { restoring = null; app.settings.restore(scope) },
+            onConfirm = {
+                restoring = null
+                val before = settings
+                app.settings.restore(group)
+                scope.launch {
+                    snackbar.currentSnackbarData?.dismiss()
+                    val result = snackbar.showSnackbar(context.getString(R.string.settings_restored, context.getString(page.title)),
+                        context.getString(R.string.deck_undo), duration = androidx.compose.material3.SnackbarDuration.Long)
+                    if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) app.settings.undoRestore(group, before)
+                }
+            },
             onDismiss = { restoring = null },
         )
     }

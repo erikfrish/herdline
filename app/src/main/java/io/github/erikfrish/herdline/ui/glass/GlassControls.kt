@@ -5,6 +5,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.RadioButton
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -280,18 +287,39 @@ fun GlassSegmented(
     tag: String = "segment",
 ) {
     val tick = rememberTick()
-    SingleChoiceSegmentedButtonRow(modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-        options.forEachIndexed { index, label ->
-            val press = remember { MutableInteractionSource() }
-            SegmentedButton(
-                selected = index == selected,
-                // A tick only for a real change: re-tapping the chosen segment is silent (A3).
-                onClick = { if (index != selected) tick(); onSelect(index) },
-                shape = SegmentedButtonDefaults.itemShape(index, options.size),
-                modifier = Modifier.fillMaxHeight().pressScale(press, 0.92f).testTag("$tag:$label"),
-                interactionSource = press,
-                label = { Text(label, textAlign = TextAlign.Center) },
-            )
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        if (maxWidth < 86.dp * options.size * LocalDensity.current.fontScale) {
+            Column(Modifier.selectableGroup()) {
+                options.forEachIndexed { index, label ->
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .selectable(index == selected, role = Role.RadioButton) {
+                                if (index != selected) tick()
+                                onSelect(index)
+                            }.testTag("$tag:$label"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        RadioButton(selected = index == selected, onClick = null)
+                        Text(label)
+                    }
+                }
+            }
+        } else {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                options.forEachIndexed { index, label ->
+                    val press = remember { MutableInteractionSource() }
+                    SegmentedButton(
+                        selected = index == selected,
+                        // A tick only for a real change: re-tapping the chosen segment is silent (A3).
+                        onClick = { if (index != selected) tick(); onSelect(index) },
+                        shape = SegmentedButtonDefaults.itemShape(index, options.size),
+                        modifier = Modifier.fillMaxHeight().pressScale(press, 0.92f).testTag("$tag:$label"),
+                        interactionSource = press,
+                        label = { Text(label, textAlign = TextAlign.Center) },
+                    )
+                }
+            }
         }
     }
 }

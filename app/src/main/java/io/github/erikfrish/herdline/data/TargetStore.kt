@@ -35,7 +35,16 @@ class TargetStore internal constructor(private val prefs: android.content.Shared
     fun setDisconnected(nodeId: String, left: Boolean) {
         val old = _disconnected.value
         if ((nodeId in old) == left) return
-        val next = if (left) old + nodeId else old - nodeId
+        updateDisconnected(if (left) old + nodeId else old - nodeId)
+    }
+
+    /** Import previews and undo must never initiate an SSH connection, even for the first host. */
+    internal fun imported(ids: Collection<String>, added: Boolean) {
+        val old = _disconnected.value
+        updateDisconnected(if (added) old + ids else old - ids.toSet())
+    }
+
+    private fun updateDisconnected(next: Set<String>) {
         prefs.edit().putStringSet(LEFT, next).apply()
         _disconnected.value = next
     }

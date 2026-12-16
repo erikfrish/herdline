@@ -68,6 +68,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import io.github.erikfrish.herdline.core.ShellView
 import io.github.erikfrish.herdline.ui.components.rememberHaptics
+import io.github.erikfrish.herdline.ui.places.Ending
+import io.github.erikfrish.herdline.ui.places.HostOps
+import io.github.erikfrish.herdline.ui.places.rememberHostOps
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import io.github.erikfrish.herdline.R
@@ -100,41 +103,70 @@ internal fun PromptDialog(
     outlives: CoroutineScope,
 ) {
     val haptics = rememberHaptics()
+    val ops = rememberHostOps(connection)
+    val action = when (prompt) {
+        is Prompt.NewTab -> "tab.create"
+        is Prompt.NewWorkspace -> "workspace.create"
+        is Prompt.RenameTab -> "tab.rename"
+        is Prompt.RenameWorkspace -> "workspace.rename"
+        else -> null
+    }
+    if (action != null && !ops.can(action)) {
+        LaunchedEffect(prompt) { onDone() }
+        return
+    }
     fun closing(id: String, close: (String) -> Unit) {
         close(id)
         outlives.cueWhenGone(connection, id, haptics::sent)
         onDone()
     }
     when (prompt) {
-        is Prompt.NewTab -> key(connection, prompt.workspaceId) { NewTabSheet(connection, prompt.workspaceId, prompt.kind, prompt.quick, onDone, onCreated) }
-        is Prompt.NewWorkspace -> key(connection) { NewWorkspaceDialog(connection, prompt.current, onDone, onCreated) }
+        is Prompt.NewTab -> key(connection, prompt.workspaceId) { NewTabSheet(connection, prompt.workspaceId, prompt.kind, prompt.quick, ops, onDone, onCreated) }
+        is Prompt.NewWorkspace -> key(connection) { NewWorkspaceDialog(connection, prompt.current, ops, onDone, onCreated) }
         is Prompt.RenameTab -> RenameDialog(stringResource(R.string.rename_tab), prompt.label, onDone) {
             connection.renameTab(prompt.id, it)
         }
         is Prompt.RenameWorkspace -> RenameDialog(stringResource(R.string.rename_workspace), prompt.label, onDone) {
             connection.renameWorkspace(prompt.id, it)
         }
-        is Prompt.CloseTab -> ConfirmDialog(
-            title = stringResource(R.string.close_tab_title, prompt.label),
-            text = stringResource(R.string.close_tab_text),
-            confirm = stringResource(R.string.close),
-            onConfirm = { closing(prompt.id, connection::closeTab) },
-            onDismiss = onDone,
-        )
-        is Prompt.ClosePane -> ConfirmDialog(
-            title = stringResource(R.string.close_pane_title),
-            text = stringResource(R.string.close_pane_text),
-            confirm = stringResource(R.string.close),
-            onConfirm = { closing(prompt.id, connection::closePane) },
-            onDismiss = onDone,
-        )
-        is Prompt.CloseWorkspace -> ConfirmDialog(
-            title = stringResource(R.string.close_workspace_title, prompt.label),
-            text = stringResource(R.string.close_workspace_text),
-            confirm = stringResource(R.string.close),
-            onConfirm = { closing(prompt.id, connection::closeWorkspace) },
-            onDismiss = onDone,
-        )
+        is Prompt.CloseTab -> {
+            val ending = ops.tabEnding
+            // Never offered where the backend cannot end a tab; a stale prompt does nothing.
+            if (ending == null) {
+                LaunchedEffect(prompt) { onDone() }
+            } else {
+                ConfirmDialog(
+                    title = stringResource(closeTitle(ending), prompt.label),
+                    text = stringResource(closeText(ending)),
+                    confirm = stringResource(closeConfirm(ending)),
+                    onConfirm = { closing(prompt.id, connection::closeTab) },
+                    onDismiss = onDone,
+                )
+            }
+        }
+        is Prompt.ClosePane -> if (!ops.can("pane.close")) {
+            LaunchedEffect(prompt) { onDone() }
+        } else {
+            ConfirmDialog(
+                title = stringResource(R.string.close_pane_title),
+                text = stringResource(R.string.close_pane_text),
+                confirm = stringResource(R.string.close),
+                onConfirm = { closing(prompt.id, connection::closePane) },
+                onDismiss = onDone,
+            )
+        }
+        is Prompt.CloseWorkspace -> if (!ops.can("workspace.close")) {
+            LaunchedEffect(prompt) { onDone() }
+        } else {
+            ConfirmDialog(
+                title = stringResource(R.string.close_workspace_title, prompt.label),
+                text = stringResource(if (ops.backend == io.github.erikfrish.herdline.data.Backend.Tern)
+                    R.string.close_tern_workspace_text else R.string.close_workspace_text),
+                confirm = stringResource(R.string.close),
+                onConfirm = { closing(prompt.id, connection::closeWorkspace) },
+                onDismiss = onDone,
+            )
+        }
         is Prompt.Disconnect -> ConfirmDialog(
             title = stringResource(R.string.session_disconnect_title, prompt.host),
             text = stringResource(R.string.session_disconnect_text),
@@ -143,6 +175,24 @@ internal fun PromptDialog(
             onDismiss = onDone,
         )
     }
+}
+
+private fun closeTitle(ending: Ending) = when (ending) {
+    Ending.Close -> R.string.close_tab_title
+    Ending.Archive -> R.string.archive_tab_title
+    Ending.EndSession -> R.string.close_session_title
+}
+
+private fun closeText(ending: Ending) = when (ending) {
+    Ending.Close -> R.string.close_tab_text
+    Ending.Archive -> R.string.archive_tab_text
+    Ending.EndSession -> R.string.close_session_text
+}
+
+private fun closeConfirm(ending: Ending) = when (ending) {
+    Ending.Close -> R.string.close
+    Ending.Archive -> R.string.archive
+    Ending.EndSession -> R.string.close_session_confirm
 }
 
 /** How long a close may take to leave the view before it no longer says `sent`. */
@@ -175,7 +225,7 @@ internal const val OMP_NATIVE = "omp-native"
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NewTabSheet(
-    connection: Connection, workspace: String, kind: String?, quick: Boolean, onDone: () -> Unit,
+    connection: Connection, workspace: String, kind: String?, quick: Boolean, ops: HostOps, onDone: () -> Unit,
     onCreated: (Connection.CreatedTab, String?) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -192,7 +242,13 @@ private fun NewTabSheet(
     var creating by remember { mutableStateOf(false) }
     var attempted by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<HostError?>(null) }
-    LaunchedEffect(connection) {
+    // A backend that starts no agents from here has no program to choose: the tab is its own conversation.
+    val programs = ops.can("agent.start")
+    LaunchedEffect(connection, programs) {
+        if (!programs) {
+            discovering = false
+            return@LaunchedEffect
+        }
         connection.agentLaunchers()
             .onSuccess { found ->
                 launchers = found
@@ -211,9 +267,9 @@ private fun NewTabSheet(
             creating = true
             scope.launch {
                 connection.createTab(workspace, label).onSuccess { created ->
-                    memory.chose(host, selected)
+                    if (programs) memory.chose(host, selected)
                     haptics.sent()
-                    onCreated(created, selected)
+                    onCreated(created, selected.takeIf { programs })
                     onDone()
                 }.onFailure { failure -> haptics.failed(); error = failure.hostError }
                 creating = false
@@ -238,15 +294,15 @@ private fun NewTabSheet(
                     keyboardActions = KeyboardActions(onDone = { create() }),
                     modifier = Modifier.fillMaxWidth().testTag("new_tab:label"),
                 )
-                Text(stringResource(R.string.new_tab_program), style = MaterialTheme.typography.labelLarge)
+                if (programs) Text(stringResource(R.string.new_tab_program), style = MaterialTheme.typography.labelLarge)
                 // Before the first listing on this host, room for the usual few rows, so the help and Create stay put.
-                Column(Modifier.selectableGroup().heightIn(min = if (discovering && launchers.isEmpty()) 144.dp else 0.dp).testTag("new_tab:program")) {
+                if (programs) Column(Modifier.selectableGroup().heightIn(min = if (discovering && launchers.isEmpty()) 144.dp else 0.dp).testTag("new_tab:program")) {
                     StartOption(stringResource(R.string.new_tab_shell), selected == null, !attempted, "new_tab:shell") { picked = true; selected = null }
                     launchers.forEach { launcher ->
                         StartOption(launcherLabel(launcher, native), selected == launcher.kind, !attempted, "new_tab:kind:${launcher.kind}") { picked = true; selected = launcher.kind }
                     }
                 }
-                Text(
+                if (programs) Text(
                     stringResource(
                         when (selected) {
                             HERDLINE_OMP -> R.string.new_tab_omp_help
@@ -256,7 +312,7 @@ private fun NewTabSheet(
                     ),
                     style = MaterialTheme.typography.bodySmall,
                 )
-                if (discovering) Text(stringResource(R.string.new_tab_discovering), style = MaterialTheme.typography.bodySmall)
+                if (programs && discovering) Text(stringResource(R.string.new_tab_discovering), style = MaterialTheme.typography.bodySmall)
                 discoveryError?.let { Text(stringResource(R.string.new_tab_discovery_failed, stringResource(hostErrorRes(it))), color = MaterialTheme.colorScheme.error) }
                 if (creating) Text(stringResource(R.string.new_tab_creating), modifier = Modifier.testTag("new_tab:creating"))
                 error?.let { Text(stringResource(R.string.new_tab_create_failed, stringResource(hostErrorRes(it))), color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("new_tab:error")) }
@@ -370,9 +426,11 @@ internal fun opensAtOnce(phase: CreatePhase, focus: Boolean) = focus && phase is
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NewWorkspaceDialog(
-    connection: Connection, current: String?, onDone: () -> Unit,
+    connection: Connection, current: String?, ops: HostOps, onDone: () -> Unit,
     onCreated: (Connection.CreatedTab, String?) -> Unit,
 ) {
+    // The host daemon's own create takes a name, a folder and focus only: a source or environment would be dropped silently.
+    val extras = ops.workspaceSourceAndEnv
     val view by connection.view.collectAsState()
     val workspaces = view?.workspaces.orEmpty()
     val suffixes = remember(workspaces) { workspaceSuffixes(workspaces) }
@@ -386,7 +444,7 @@ private fun NewWorkspaceDialog(
     var env by remember { mutableStateOf(emptyList<EnvRow>()) }
     var phase by remember { mutableStateOf<CreatePhase>(CreatePhase.Editing) }
     val scope = rememberCoroutineScope()
-    val request = workspaceRequest(name, folder, source, focus, env)
+    val request = workspaceRequest(name, folder, source.takeIf { extras }, focus, if (extras) env else emptyList())
     val editable = phase.submit() != null
     val submit: () -> Unit = submit@{
         val sent = request ?: return@submit
@@ -431,8 +489,8 @@ private fun NewWorkspaceDialog(
                     keyboardActions = KeyboardActions(onDone = { submit() }),
                     modifier = Modifier.fillMaxWidth().testTag("new_workspace:folder"),
                 )
-                Text(stringResource(R.string.new_workspace_source), style = MaterialTheme.typography.labelLarge)
-                ExposedDropdownMenuBox(expanded = choosing && editable, onExpandedChange = { if (editable) choosing = it }) {
+                if (extras) Text(stringResource(R.string.new_workspace_source), style = MaterialTheme.typography.labelLarge)
+                if (extras) ExposedDropdownMenuBox(expanded = choosing && editable, onExpandedChange = { if (editable) choosing = it }) {
                     GlassField(
                         sourceName, {},
                         readOnly = true,
@@ -462,7 +520,7 @@ private fun NewWorkspaceDialog(
                         }
                     }
                 }
-                Text(
+                if (extras) Text(
                     stringResource(if (folder.isNotBlank()) R.string.new_workspace_folder_wins else R.string.new_workspace_source_help),
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.testTag("new_workspace:source_help"),
@@ -476,11 +534,11 @@ private fun NewWorkspaceDialog(
                     Text(stringResource(R.string.new_workspace_focus), Modifier.weight(1f))
                     Switch(checked = focus, onCheckedChange = null, enabled = editable)
                 }
-                TextButton(
+                if (extras) TextButton(
                     onClick = { advanced = !advanced },
                     modifier = Modifier.heightIn(min = 48.dp).testTag("new_workspace:advanced"),
                 ) { Text(stringResource(if (advanced) R.string.new_workspace_advanced_hide else R.string.new_workspace_advanced)) }
-                if (advanced) {
+                if (extras && advanced) {
                     Text(stringResource(R.string.new_workspace_env_help), style = MaterialTheme.typography.bodySmall)
                     env.forEachIndexed { i, row ->
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {

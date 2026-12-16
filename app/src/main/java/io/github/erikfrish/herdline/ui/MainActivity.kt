@@ -106,6 +106,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -621,6 +622,7 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
                 node = null, needsYou = { 0 }, connecting = false, look = null,
                 settings = app.settings.settings.collectAsState().value, dark = dark,
                 onMenu = { openDrawer(null) }, onConnect = { openDrawer(null) },
+                firstRun = navigation.takeIf { nodes.isEmpty() },
             )
             else -> {
                 val nodeId = here
@@ -650,7 +652,7 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
                             onMenu = { host -> openDrawer(if (host) nodeId else null) },
                             needsYou = { places.value.needsYou },
                             onContent = { if (opening == nodeId) closeDrawer() },
-                            onEditHost = { fromMenu("edit:$nodeId") },
+                            onEditHost = { id -> fromMenu("edit:$id") },
                             showGesturesHint = shared.value == null,
                         )
                     }
@@ -842,13 +844,13 @@ private const val EDGE_TOP_DP = 64
 
 /** The session screen of a saved host that has no connection: ☰ for the drawer, and Connect. */
 @Composable
-private fun IdleSession(node: Node?, needsYou: () -> Int, connecting: Boolean, look: SessionPlace?, settings: Settings, dark: Boolean, onMenu: () -> Unit, onConnect: () -> Unit) {
+private fun IdleSession(node: Node?, needsYou: () -> Int, connecting: Boolean, look: SessionPlace?, settings: Settings, dark: Boolean, onMenu: () -> Unit, onConnect: () -> Unit, firstRun: NodesNavigation? = null) {
     // A terminal last shown: its page colour and key row stand from the first frame, as the live screen will have them.
     val terminalLook = connecting && node != null && look?.title != null && look.chat == false
     val page = if (terminalLook) androidx.compose.ui.graphics.Color(0xff000000 or settings.terminalScheme(dark).background) else MaterialTheme.colorScheme.background
     Column(Modifier.fillMaxSize().background(page)) {
         Row(
-            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).statusBarsPadding().height(56.dp).padding(horizontal = 6.dp),
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).statusBarsPadding().heightIn(min = 56.dp).padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             MenuButton(needsYou(), onMenu, if (connecting) Connection.State.Connecting else null)
@@ -875,6 +877,10 @@ private fun IdleSession(node: Node?, needsYou: () -> Int, connecting: Boolean, l
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
+        if (firstRun != null) {
+            io.github.erikfrish.herdline.ui.nodes.EmptyNodes(Modifier.navigationBarsPadding(), firstRun)
+            return@Column
+        }
         if (connecting && node != null) {
             // B2: a Chat last shown breathes its loading skeleton at the bottom, as the live screen's Loading
             // phase does, so the hand-over continues one picture instead of a blank body.

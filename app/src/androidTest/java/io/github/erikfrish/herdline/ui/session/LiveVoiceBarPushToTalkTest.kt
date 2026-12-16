@@ -21,6 +21,20 @@ class LiveVoiceBarPushToTalkTest {
     private val muteCalls = mutableListOf<Boolean>()
     private var toggles = 0
 
+    @Test fun temporaryTalkRestoresMuteWhenTheControlLeavesTheScreen() {
+        val shown = androidx.compose.runtime.mutableStateOf(true)
+        compose.setContent {
+            if (shown.value) LiveVoiceBar(
+                ui = LiveUi(status = LiveStatus.Active, muted = true), levelsFlow = MutableStateFlow(LiveLevels()),
+                accent = Color.Blue, onMute = {}, onSetMuted = { muteCalls += it }, onSelectRoute = {},
+                onClearRouteError = {}, onEnd = {}, onRetry = {},
+            )
+        }
+        val action = compose.onNodeWithTag("live:mute").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.CustomActions].single()
+        compose.runOnIdle { action.action(); shown.value = false }
+        compose.runOnIdle { assertEquals(listOf(false, true), muteCalls) }
+    }
+
     private fun show(muted: Boolean = true) {
         compose.setContent {
             LiveVoiceBar(

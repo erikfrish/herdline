@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- TalkBack actions and the selection menu on the terminal. -->
+    <string name="terminal_copy_screen">Copy screen text</string>
+    <string name="terminal_copy_last_output">Copy last output</string>
+    <string name="terminal_select_last_output">Select last output</string>
+    <string name="terminal_no_output">No output to select</string>
+    <string name="terminal_nothing_to_copy">Nothing to copy</string>
+    <string name="terminal_copied">Copied</string>
+    <string name="terminal_paste_title">Paste into the terminal?</string>
+    <string name="terminal_paste_message">This text contains line breaks or control characters. A shell may run commands immediately.\n\n%1$s</string>
+    <string name="terminal_paste_confirm">Paste</string>
+</resources>

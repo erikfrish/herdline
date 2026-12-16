@@ -7,6 +7,6 @@
     <string name="notify_short_done">已完成</string>
     <string name="notify_short_connection">连接</string>
     <string name="summary_terminal_value">%1$s · %2$d sp · %3$s</string>
-    <string name="restore_appearance_scope">模式、颜色主题、界面大小、密度、强调色和启动器图标样式将恢复默认。语言保持不变。主机、密钥和草稿保持不变。</string>
-    <string name="restore_terminal_scope">字体、字号、终端配色、键盘建议、响铃振动、保持屏幕常亮和额外按键将恢复默认。导入和下载的字体保持不变。主机、密钥和草稿保持不变。</string>
+    <string name="restore_appearance_scope">主题、界面大小、密度、强调色、代码高亮和启动图标将恢复默认值。语言不变。</string>
+    <string name="restore_terminal_scope">字体、字号、配色、键盘、额外按键、响铃、屏幕常亮和 Herdr 配置偏好将恢复默认值。已下载的字体保留。</string>
 </resources>
