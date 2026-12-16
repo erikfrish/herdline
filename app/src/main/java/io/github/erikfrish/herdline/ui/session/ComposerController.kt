@@ -19,6 +19,7 @@ import io.github.erikfrish.herdline.core.CommandRun
 import io.github.erikfrish.herdline.core.Connection
 import io.github.erikfrish.herdline.core.Harness
 import io.github.erikfrish.herdline.core.IngressProbe
+import io.github.erikfrish.herdline.core.IngressStateHub
 import io.github.erikfrish.herdline.core.HostError
 import io.github.erikfrish.herdline.core.hostError
 import io.github.erikfrish.herdline.core.restartAgent
@@ -185,9 +186,9 @@ internal class ComposerController(
     var probeRead by mutableStateOf<ProbeRead?>(null)
         private set
 
-    // Bumped by every read a send, Withdraw or Steer makes itself, and when one starts: a poll
+    // The shared poll's read count when a send, Withdraw or Steer made its own read, or began one: a poll
     // begun before then answers for an older queue and is dropped, never laid over the fresh one.
-    private var probeEpoch by mutableIntStateOf(0)
+    private var probeFloor = 0L
     var checking by mutableStateOf(false)
         private set
 
@@ -604,7 +605,7 @@ internal class ComposerController(
             val current = (probeRead?.probe as? IngressProbe.Live)
             if (current != null) {
                 val entry = IngressQueued(id, text, if (deliverAs == "steer") "steering" else "followUp")
-                probeEpoch++
+                bumpProbe()
                 probeRead = ProbeRead(instance, IngressProbe.Live(current.state.copy(queued = current.state.queued + entry), current.basic))
             }
         }
@@ -635,7 +636,7 @@ internal class ComposerController(
                 // the server lists nowhere waits by this record and the server's word only.
                 val kept = draft.copy(sent = sent, attachments = draft.attachments.filterNot { it.id in carried })
                 save(if (deliverAs == "steer" && agentNamed(instance.agent, Harness.unlistedSteerAgents)) kept.waitingSteer(id, instance.path) else kept)
-                outcome.state?.let { probeEpoch++; probeRead = ProbeRead(instance, IngressProbe.Live(it, (probe as? IngressProbe.Live)?.basic)) }
+                outcome.state?.let { bumpProbe(); probeRead = ProbeRead(instance, IngressProbe.Live(it, (probe as? IngressProbe.Live)?.basic)) }
             } else {
                 // Refused: nothing is queued, so nothing can be withdrawn. Uncertain keeps its record.
                 if (queues) {
@@ -643,7 +644,7 @@ internal class ComposerController(
                     if (current != null) {
                         val cleaned = current.state.queued.filterNot { it.requestId == id }
                         if (cleaned.size != current.state.queued.size) {
-                            probeEpoch++
+                            bumpProbe()
                             probeRead = ProbeRead(instance, IngressProbe.Live(current.state.copy(queued = cleaned), current.basic))
                         }
                     }
@@ -1148,10 +1149,10 @@ internal class ComposerController(
         val instance = target.instance ?: return
         val via = connection
         restart = RestartPhase.Running
-        probeEpoch++
+        bumpProbe()
         scope.launch {
             val done = via.restartAgent(target.pane)
-            probeEpoch++
+            bumpProbe()
             if (done.isSuccess) {
                 probeRead = null
                 restart = RestartPhase.Idle
@@ -1160,7 +1161,7 @@ internal class ComposerController(
                 val resumed = via.composerInstance(target.pane).getOrNull()
                 draft.afterRestart(inputs.boot, inputs.agent, instance, resumed, fresh = done.getOrDefault(false))?.let(::save)
                 // Herdr's status is not read here: a later poll of the editor's answers for it.
-                pollProbe(target, instance, paneWorking = false)
+                connection.ingressHub(target.pane).refreshNow()
             } else {
                 val code = restartReason(done.exceptionOrNull())
                 if (restartGivesUp(code)) restartGaveUp = true
@@ -1179,13 +1180,15 @@ internal class ComposerController(
     }
 
     /**
-     * The probe read begun at [epoch] answers, unless a read of the controller's own came after it.
-     * [paneWorking]: Herdr's status when it was asked, kept with the read.
+     * The shared poll's [reading] answers, unless a read of the controller's own came after it began.
+     * Its askedWorking is Herdr's status when it was asked, kept with the read.
      */
-    suspend fun pollProbe(target: Connection.ComposerTarget, instance: io.github.erikfrish.herdline.core.TranscriptIdentity, paneWorking: Boolean) {
-        val epoch = probeEpoch
-        val read = connection.ingressState(target)
-        if (epoch == probeEpoch && withdrawing == null) probeRead = read.getOrNull()?.let { ProbeRead(instance, it, askedWorking = paneWorking) }
+    fun onReading(reading: IngressStateHub.Reading, instance: io.github.erikfrish.herdline.core.TranscriptIdentity) {
+        if (reading.seq > probeFloor && withdrawing == null) probeRead = reading.probe?.let { ProbeRead(instance, it, askedWorking = reading.askedWorking) }
+    }
+
+    private fun bumpProbe() {
+        probeFloor = connection.ingressHub(key.pane).started
     }
 
     /**
@@ -1203,12 +1206,12 @@ internal class ComposerController(
         val via = connection
         withdrawing = requestId
         withdrawNote = null
-        probeEpoch++
+        bumpProbe()
         scope.launch {
             val done = via.ingressWithdraw(target, requestId)
             val fresh = via.ingressState(target)
             withdrawing = null
-            probeEpoch++
+            bumpProbe()
             probeRead = fresh.getOrNull()?.let { ProbeRead(instance, it) }
             withdrawNote = done.fold({ if (it) null else R.string.ingress_withdraw_gone }, { R.string.ingress_withdraw_failed })
             // Withdrawn is taken back, not lost: its text and files into the
@@ -1256,12 +1259,12 @@ internal class ComposerController(
         val via = connection
         withdrawing = requestId
         withdrawNote = null
-        probeEpoch++
+        bumpProbe()
         scope.launch {
             val done = via.ingressPromote(target, requestId)
             val fresh = via.ingressState(target)
             withdrawing = null
-            probeEpoch++
+            bumpProbe()
             probeRead = fresh.getOrNull()?.let { ProbeRead(instance, it) }
             withdrawNote = done.fold({ if (it) null else R.string.ingress_promote_gone }, { R.string.ingress_promote_failed })
         }

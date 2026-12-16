@@ -357,15 +357,20 @@ internal fun Editor(
     // a read of a turn Herdr already reads over is asked again soon (probePollMs).
     val probeTarget = controller.composerTarget()?.takeIf { reading && !tspView.available && it.instance != null && agentNamed(it.agent, Harness.endpointAgents) }
     val paneStatus = view?.agentIn(key.pane)?.status
-    LaunchedEffect(probeTarget, connection, paneStatus) {
+    val statusNow by rememberUpdatedState(paneStatus)
+    LaunchedEffect(probeTarget, connection) {
         val target = probeTarget ?: return@LaunchedEffect
-        val instance = target.instance ?: return@LaunchedEffect
+        target.instance ?: return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            var reads = 0
-            while (true) {
-                controller.pollProbe(target, instance, paneWorking)
-                delay(probePollMs(controller.probe, paneStatus, ++reads))
-            }
+            connection.ingressHub(target.pane).hold(target, working = { paneWorking }) { probe, reads -> probePollMs(probe, statusNow, reads) }
+        }
+    }
+    // Herdr's status turned: read at once, not at the next poll.
+    LaunchedEffect(paneStatus) { if (probeTarget != null) connection.ingressHub(key.pane).refreshNow() }
+    LaunchedEffect(probeTarget, connection) {
+        val instance = probeTarget?.instance ?: return@LaunchedEffect
+        connection.ingressHub(key.pane).reading.collect { r ->
+            if (r != null && r.target.instance == instance) controller.onReading(r, instance)
         }
     }
     val probe = controller.probe

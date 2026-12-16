@@ -832,15 +832,29 @@ private fun ChatContent(
         val target = stateTarget ?: return@LaunchedEffect
         val instance = target.instance ?: return@LaunchedEffect
         if (!linkLive) return@LaunchedEffect
+        val hub = connection.ingressHub(target.pane)
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                val probe = connection.ingressState(target).getOrNull()
-                serverRunning = (probe as? IngressProbe.Live)?.let { instance to !it.state.idle }
-                // Only a program's own server (OpenCode, Kilo) lists a session's children; a failed read shows none, never an old list.
-                if (Harness.of(target.agent.orEmpty()).stop == StopRoute.Server) {
-                    serverChildren = connection.ingressChildren(target).getOrNull()?.let { instance to it }
+            // The pane's one shared endpoint poll; a taken Stop reads it at once.
+            launch { hub.hold(target) { _, _ -> if (busy) BUSY_POLL_MS else IDLE_POLL_MS } }
+            launch {
+                while (true) {
+                    stateWake.receive()
+                    hub.refreshNow()
                 }
-                withTimeoutOrNull(if (busy) BUSY_POLL_MS else IDLE_POLL_MS) { stateWake.receive() }
+            }
+            launch {
+                hub.reading.collect { r ->
+                    if (r != null && r.target.instance == instance) {
+                        serverRunning = (r.probe as? IngressProbe.Live)?.let { instance to !it.state.idle }
+                    }
+                }
+            }
+            // Only a program's own server (OpenCode, Kilo) lists a session's children; a failed read shows none, never an old list.
+            if (Harness.of(target.agent.orEmpty()).stop == StopRoute.Server) {
+                while (true) {
+                    serverChildren = connection.ingressChildren(target).getOrNull()?.let { instance to it }
+                    delay(if (busy) BUSY_POLL_MS else IDLE_POLL_MS)
+                }
             }
         }
     }
@@ -992,7 +1006,23 @@ private fun ChatContent(
     LaunchedEffect(dialogTarget, linkLive) {
         val target = dialogTarget ?: return@LaunchedEffect
         if (!linkLive) return@LaunchedEffect
+        val omp = target.agent.equals("omp", ignoreCase = true)
+        val hub = connection.ingressHub(target.pane)
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            // The live state names each child under the tool call that spawned it; only OMP's endpoint has one.
+            // It is the pane's shared poll, not a read of this loop's own.
+            if (omp) {
+                launch { hub.hold(target) { _, _ -> if (push && !busy) PUSH_FALLBACK_MS else BUSY_POLL_MS } }
+                launch {
+                    hub.reading.collect { r ->
+                        val probe = r?.takeIf { it.target.instance == target.instance }?.probe ?: return@collect
+                        ompProbe = probe
+                        val live = (probe as? IngressProbe.Live)?.state
+                        liveSubagents = live?.subagents.orEmpty()
+                        liveJobs = live?.jobs.orEmpty()
+                    }
+                }
+            }
             while (true) {
                 val result = connection.ingressDialogs(target)
                 dialogsRead = true
@@ -1015,17 +1045,8 @@ private fun ChatContent(
                     // Keep the user's answers while a read fails; actions remain disabled below.
                     dialogProblem = error.hostError
                 }
-                // The live state names each child under the tool call that spawned it; a read
-                // that fails keeps the last one. Only OMP's endpoint has one.
-                if (target.agent.equals("omp", ignoreCase = true)) {
-                    connection.ingressState(target).onSuccess { probe ->
-                        ompProbe = probe
-                        val live = (probe as? IngressProbe.Live)?.state
-                        liveSubagents = live?.subagents.orEmpty()
-                        liveJobs = live?.jobs.orEmpty()
-                    }
-                }
-                withTimeoutOrNull(if (push && !busy) PUSH_FALLBACK_MS else BUSY_POLL_MS) { dialogWake.receive() }
+                // A push or a taken Stop also reads the live state at once.
+                withTimeoutOrNull(if (push && !busy) PUSH_FALLBACK_MS else BUSY_POLL_MS) { dialogWake.receive() }?.let { if (omp) hub.refreshNow() }
             }
         }
     }

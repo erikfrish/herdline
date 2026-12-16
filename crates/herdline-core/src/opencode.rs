@@ -405,30 +405,9 @@ impl ChatHost for Core {
                     json!({"endpoint": "live", "aborted": false})
                 }
             }
-            ingress::Op::Dialogs => {
-                let perm = client::request(
-                    exec,
-                    &ep,
-                    "GET",
-                    &format!("/api/session/{sid}/permission"),
-                    None,
-                )?;
-                let form =
-                    client::request(exec, &ep, "GET", &format!("/api/session/{sid}/form"), None)?;
-                // OpenCode's permission and form shapes are not Chat dialogs:
-                // say so with `more` rather than show a list that hides them.
-                let pending = |res: &client::HttpResponse| {
-                    let body = res.json().unwrap_or_else(|_| json!([]));
-                    let list = body.get("data").unwrap_or(&body);
-                    (200..300).contains(&res.status)
-                        && list.as_array().is_some_and(|a| !a.is_empty())
-                };
-                json!({
-                    "endpoint": "live",
-                    "dialogs": [],
-                    "more": pending(&perm) || pending(&form),
-                })
-            }
+            ingress::Op::Dialogs => dialogs(exec, &ep, sid)?,
+            ingress::Op::DialogSubmit => dialog_answer(exec, &ep, sid, &request, true)?,
+            ingress::Op::DialogCancel => dialog_answer(exec, &ep, sid, &request, false)?,
             _ => json!({"endpoint": "live", "unsupported": true}),
         };
         Ok(result.to_string())
@@ -777,6 +756,508 @@ fn entry(row: &Value, idx: usize) -> Option<Entry> {
     })
 }
 
+// ---- Dialogs: OpenCode v2 permissions (`per…`) and forms (`frm_…`) ----
+
+const MAX_DIALOGS: usize = 20;
+const MAX_DIALOG: usize = 12_000;
+const MAX_FIELDS: usize = 50;
+const MAX_OPTIONS: usize = 100;
+const MAX_DETAIL: usize = 4_000;
+const DECISIONS: [(&str, &str); 3] = [
+    ("once", "Allow once"),
+    ("always", "Always allow"),
+    ("reject", "Reject"),
+];
+
+fn str_of(v: &Value) -> &str {
+    v.as_str().unwrap_or("")
+}
+
+fn clip(s: &str, max: usize) -> String {
+    s.chars().take(max).collect()
+}
+
+fn spans(value: &Value, extra: &Value) -> Value {
+    let mut out = Vec::new();
+    if !str_of(value).is_empty() {
+        out.push(json!({"text": clip(str_of(value), MAX_DETAIL)}));
+    }
+    if !str_of(extra).is_empty() {
+        out.push(json!({"text": format!(" — {}", clip(str_of(extra), MAX_DETAIL)), "style": "em"}));
+    }
+    Value::Array(out)
+}
+
+/// A pending OpenCode permission as a Chat `permission` dialog.
+fn permission_dialog(entry: &Value) -> Value {
+    let mut blocks = Vec::new();
+    let message = str_of(&entry["message"]);
+    if !message.is_empty() {
+        blocks.push(json!({"kind": "text", "spans": [{"text": clip(message, MAX_DETAIL)}]}));
+    }
+    let items: Vec<&str> = entry["resources"]
+        .as_array()
+        .map(|a| a.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    if !items.is_empty() {
+        blocks.push(json!({"kind": "pre", "text": clip(&items.join("\n"), MAX_DETAIL)}));
+    }
+    blocks.push(json!({"kind": "field", "field": {"name": "decision"}}));
+    let options: Vec<Value> = DECISIONS
+        .iter()
+        .map(|(value, label)| json!({"value": value, "label": [{"text": label}]}))
+        .collect();
+    json!({
+        "dialogId": entry["id"],
+        "kind": "permission",
+        "title": clip(str_of(&entry["action"]), 200),
+        "submittable": true,
+        "form": {
+            "sections": [{"title": [], "blocks": blocks}],
+            "fields": [{"kind": "choice", "name": "decision", "label": [], "required": true, "options": options}],
+            "hidden": [],
+        },
+    })
+}
+
+fn options_of(field: &Value, checked: &[Value]) -> Option<Value> {
+    let options = field["options"].as_array().filter(|o| o.len() <= MAX_OPTIONS)?;
+    options
+        .iter()
+        .map(|o| {
+            let value = o["value"].as_str()?;
+            let label = if str_of(&o["label"]).is_empty() { &o["value"] } else { &o["label"] };
+            Some(json!({
+                "value": value,
+                "label": spans(label, &o["description"]),
+                "checked": checked.iter().any(|c| c.as_str() == Some(value)),
+            }))
+        })
+        .collect::<Option<Vec<_>>>()
+        .map(Value::Array)
+}
+
+fn is_num(v: &Value) -> bool {
+    v.is_number()
+}
+
+/// One OpenCode form field as the app's field; `None` when Chat cannot show it.
+fn form_field(field: &Value) -> Option<Value> {
+    let key = field["key"].as_str()?;
+    let name = if str_of(&field["title"]).is_empty() { key } else { str_of(&field["title"]) };
+    let mut out = json!({
+        "name": key,
+        "label": spans(&json!(name), &Value::Null),
+        "required": field["required"] == true,
+    });
+    if !str_of(&field["description"]).is_empty() {
+        out["help"] = spans(&field["description"], &Value::Null);
+    }
+    let default = &field["default"];
+    let set = |out: &mut Value, pairs: Vec<(&str, Value)>| {
+        for (k, v) in pairs {
+            out[k] = v;
+        }
+    };
+    match str_of(&field["type"]) {
+        "string" if field.get("options").is_some() => set(
+            &mut out,
+            vec![
+                ("kind", json!("choice")),
+                ("other", json!(field["custom"] == true)),
+                ("options", options_of(field, std::slice::from_ref(default))?),
+            ],
+        ),
+        "string" => {
+            let kind = match field["format"].as_str() {
+                None => "text",
+                Some("email") => "email",
+                Some("uri") => "url",
+                Some("date") => "date",
+                Some("date-time") => "datetime-local",
+                Some(_) => return None,
+            };
+            set(
+                &mut out,
+                vec![
+                    ("kind", json!("text")),
+                    ("type", json!(kind)),
+                    ("value", json!(str_of(default))),
+                    ("placeholder", json!(str_of(&field["placeholder"]))),
+                ],
+            );
+            for limit in ["minLength", "maxLength"] {
+                if field[limit].is_i64() {
+                    out[limit] = field[limit].clone();
+                }
+            }
+            if !str_of(&field["pattern"]).is_empty() {
+                out["pattern"] = field["pattern"].clone();
+            }
+        }
+        kind @ ("number" | "integer") => {
+            set(
+                &mut out,
+                vec![
+                    ("kind", json!("text")),
+                    ("type", json!(kind)),
+                    ("value", if is_num(default) { json!(default.to_string()) } else { json!("") }),
+                    ("placeholder", json!("")),
+                ],
+            );
+            for (limit, to) in [("minimum", "min"), ("maximum", "max")] {
+                if is_num(&field[limit]) {
+                    out[to] = field[limit].clone();
+                }
+            }
+        }
+        "boolean" => set(
+            &mut out,
+            vec![
+                ("kind", json!("choice")),
+                ("other", json!(false)),
+                (
+                    "options",
+                    json!([
+                        {"value": "true", "label": [{"text": "Yes"}], "checked": *default == json!(true)},
+                        {"value": "false", "label": [{"text": "No"}], "checked": *default == json!(false)},
+                    ]),
+                ),
+            ],
+        ),
+        "multiselect" => {
+            let checked = default.as_array().cloned().unwrap_or_default();
+            set(
+                &mut out,
+                vec![
+                    ("kind", json!("choice")),
+                    ("multi", json!(true)),
+                    ("other", json!(field["custom"] == true)),
+                    ("options", options_of(field, &checked)?),
+                ],
+            );
+            for limit in ["minItems", "maxItems"] {
+                if field[limit].is_i64() {
+                    out[limit] = field[limit].clone();
+                }
+            }
+        }
+        _ => return None,
+    }
+    Some(out)
+}
+
+/// An OpenCode form as a Chat `form` dialog, whole or marked `unsupported`.
+fn form_dialog(entry: &Value) -> Value {
+    let mut dialog = json!({
+        "dialogId": entry["id"],
+        "kind": "form",
+        "title": clip(str_of(&entry["title"]), 200),
+        "submittable": false,
+        "cancellable": true,
+    });
+    match build_form(entry) {
+        Ok(form) => {
+            let mut whole = dialog.clone();
+            whole["submittable"] = json!(true);
+            whole["form"] = form;
+            if whole.to_string().len() <= MAX_DIALOG {
+                return whole;
+            }
+            dialog["unsupported"] = json!({"reason": "size", "subject": ""});
+        }
+        Err((reason, subject)) => {
+            dialog["unsupported"] = json!({"reason": reason, "subject": clip(&subject, 120)});
+        }
+    }
+    dialog
+}
+
+fn build_form(entry: &Value) -> std::result::Result<Value, (&'static str, String)> {
+    let fields = entry["fields"]
+        .as_array()
+        .filter(|f| !f.is_empty() && f.len() <= MAX_FIELDS && f.iter().all(|f| f["key"].is_string()))
+        .ok_or(("size", String::new()))?;
+    let (mut blocks, mut shown) = (Vec::new(), Vec::new());
+    let mut kinds: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
+    for field in fields {
+        let key = str_of(&field["key"]);
+        let name = if str_of(&field["title"]).is_empty() { key } else { str_of(&field["title"]) };
+        let when = field["when"].as_array().cloned().unwrap_or_default();
+        // A condition on a field Chat does not answer can't be checked on the phone.
+        let checkable = when.iter().all(|c| {
+            kinds.get(str_of(&c["key"])) == Some(&"answered")
+                && matches!(str_of(&c["op"]), "eq" | "neq")
+        });
+        if !checkable {
+            return Err(("condition", name.to_owned()));
+        }
+        if field["type"] == "external" {
+            let url = str_of(&field["url"]);
+            if !(url.starts_with("http://") || url.starts_with("https://")) {
+                return Err(("link", name.to_owned()));
+            }
+            kinds.insert(key, "external");
+            blocks.push(json!({"kind": "link", "url": url, "label": spans(&json!(name), &field["description"])}));
+            continue;
+        }
+        if field["hidden"] == true {
+            kinds.insert(key, "hidden");
+            continue;
+        }
+        let mut mapped = form_field(field).ok_or(("field", name.to_owned()))?;
+        if !when.is_empty() {
+            mapped["when"] = when
+                .iter()
+                .map(|c| json!({"key": c["key"], "op": c["op"], "value": c["value"]}))
+                .collect();
+        }
+        kinds.insert(key, "answered");
+        shown.push(mapped);
+        blocks.push(json!({"kind": "field", "field": {"name": key}}));
+    }
+    Ok(json!({"sections": [{"title": [], "blocks": blocks}], "fields": shown, "hidden": []}))
+}
+
+/// schema/form.ts: unanswered is false for eq and neq alike; against a
+/// multiselect, eq is "includes".
+fn holds(cond: &Value, answers: &serde_json::Map<String, Value>) -> bool {
+    let Some(value) = answers.get(str_of(&cond["key"])) else {
+        return false;
+    };
+    let wanted = &cond["value"];
+    let hit = if let Some(list) = value.as_array() {
+        match wanted.as_str() {
+            Some(w) => list.iter().any(|v| v.as_str() == Some(w)),
+            None => return false,
+        }
+    } else if (is_num(value) && is_num(wanted))
+        || std::mem::discriminant(value) == std::mem::discriminant(wanted)
+    {
+        value == wanted
+    } else {
+        return false;
+    };
+    if cond["op"] == "eq" { hit } else { !hit }
+}
+
+/// The phone's value as the field's type; `Ok(None)` is no answer, `Err` invalid.
+fn coerced(field: &Value, value: &Value) -> std::result::Result<Option<Value>, ()> {
+    if value.is_null() || value == "" || value.as_array().is_some_and(Vec::is_empty) {
+        return Ok(None);
+    }
+    let known = |v: &str| {
+        field["options"]
+            .as_array()
+            .is_some_and(|o| o.iter().any(|o| o["value"] == v))
+    };
+    let custom = field["custom"] == true;
+    match str_of(&field["type"]) {
+        "string" => {
+            let s = value.as_str().ok_or(())?;
+            if field.get("options").is_some() && !custom && !known(s) {
+                return Err(());
+            }
+            Ok(Some(json!(s)))
+        }
+        kind @ ("number" | "integer") => {
+            let n = match value {
+                Value::String(s) => s.trim().parse::<f64>().map_err(|_| ())?,
+                Value::Number(n) => n.as_f64().ok_or(())?,
+                _ => return Err(()),
+            };
+            if !n.is_finite() {
+                return Err(());
+            }
+            if kind == "integer" {
+                if n.fract() != 0.0 || n.abs() > 9e15 {
+                    return Err(());
+                }
+                return Ok(Some(json!(n as i64)));
+            }
+            Ok(Some(json!(n)))
+        }
+        "boolean" => match value {
+            Value::Bool(b) => Ok(Some(json!(b))),
+            Value::String(s) if s == "true" => Ok(Some(json!(true))),
+            Value::String(s) if s == "false" => Ok(Some(json!(false))),
+            _ => Err(()),
+        },
+        "multiselect" => {
+            let list: Vec<&str> = match value {
+                Value::String(s) => vec![s],
+                Value::Array(a) => a.iter().map(|v| v.as_str().ok_or(())).collect::<std::result::Result<_, _>>()?,
+                _ => return Err(()),
+            };
+            if !custom && list.iter().any(|v| !known(v)) {
+                return Err(());
+            }
+            Ok(Some(json!(list)))
+        }
+        _ => Err(()),
+    }
+}
+
+/// The answer OpenCode takes, re-checked against its own fields: only
+/// active, answerable keys; a required active one must be answered.
+fn form_answer(detail: &Value, data: &Value) -> std::result::Result<Value, ()> {
+    let data = data.as_object().ok_or(())?;
+    let fields = detail["fields"].as_array().ok_or(())?;
+    let answerable =
+        |f: &Value| f["type"] != "external" && f["hidden"] != true && f["key"].is_string();
+    if data
+        .keys()
+        .any(|k| !fields.iter().any(|f| answerable(f) && f["key"] == k.as_str()))
+    {
+        return Err(());
+    }
+    let mut answers = serde_json::Map::new();
+    for field in fields.iter().filter(|f| answerable(f)) {
+        let active = field["when"]
+            .as_array()
+            .is_none_or(|w| w.iter().all(|c| holds(c, &answers)));
+        if !active {
+            continue;
+        }
+        let key = str_of(&field["key"]);
+        match coerced(field, data.get(key).unwrap_or(&Value::Null))? {
+            Some(v) => {
+                answers.insert(key.to_owned(), v);
+            }
+            None if field["required"] == true => return Err(()),
+            None => {}
+        }
+    }
+    Ok(Value::Object(answers))
+}
+
+/// A word for a form no longer pending, else `None`.
+fn settled(detail: &Value) -> Option<&'static str> {
+    if detail.is_null() {
+        return Some("not_open");
+    }
+    match str_of(&detail["state"]["status"]) {
+        "pending" => None,
+        "answered" => Some("answered"),
+        _ => Some("not_open"),
+    }
+}
+
+fn dialog_reply(id: &str, result: &str, settled: Option<&str>) -> Value {
+    let mut reply = json!({"endpoint": "live", "dialogId": id, "result": result});
+    if result == "not_open" && settled == Some("answered") {
+        reply["settled"] = json!("answered");
+    }
+    reply
+}
+
+fn ok(res: &client::HttpResponse) -> bool {
+    (200..300).contains(&res.status)
+}
+
+fn list_of(res: &client::HttpResponse, prefix: &str, sid: &str) -> Vec<Value> {
+    if !ok(res) {
+        return Vec::new();
+    }
+    let body = res.json().unwrap_or(Value::Null);
+    body["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|e| e["sessionID"] == sid && str_of(&e["id"]).starts_with(prefix))
+        .cloned()
+        .collect()
+}
+
+fn form_detail(exec: &Exec, ep: &client::Endpoint, sid: &str, id: &str) -> Result<Value> {
+    let res = client::request(exec, ep, "GET", &format!("/api/session/{sid}/form/{id}"), None)?;
+    if res.status == 404 {
+        return Ok(Value::Null);
+    }
+    let data = res.json()?["data"].clone();
+    if !ok(&res) || data["id"] != id || data["sessionID"] != sid {
+        return Err(Error::BadReply);
+    }
+    Ok(data)
+}
+
+fn dialogs(exec: &Exec, ep: &client::Endpoint, sid: &str) -> Result<Value> {
+    let perm = client::request(exec, ep, "GET", &format!("/api/session/{sid}/permission"), None)?;
+    let form = client::request(exec, ep, "GET", &format!("/api/session/{sid}/form"), None)?;
+    let mut all: Vec<Value> = list_of(&perm, "per", sid).iter().map(permission_dialog).collect();
+    all.extend(list_of(&form, "frm_", sid).iter().map(form_dialog));
+    let more = all.len() > MAX_DIALOGS;
+    all.truncate(MAX_DIALOGS);
+    Ok(json!({"endpoint": "live", "dialogs": all, "more": more}))
+}
+
+fn dialog_answer(
+    exec: &Exec,
+    ep: &client::Endpoint,
+    sid: &str,
+    request: &ingress::Request,
+    submit: bool,
+) -> Result<Value> {
+    let id = request.dialog_id.as_deref().unwrap_or("");
+    let invalid = || Ok(dialog_reply(id, "invalid", None));
+    if !valid_id(id) {
+        return invalid();
+    }
+    let done = if submit { "submitted" } else { "cancelled" };
+    if id.starts_with("per") {
+        let decision = if submit {
+            match request.answer.as_ref().map(|a| &a["decision"]) {
+                Some(d) if DECISIONS.iter().any(|(v, _)| d == v) => d.clone(),
+                _ => return invalid(),
+            }
+        } else {
+            json!("reject")
+        };
+        let res = client::request(exec, ep, "GET", &format!("/api/session/{sid}/permission"), None)?;
+        if !list_of(&res, "per", sid).iter().any(|e| e["id"] == id) {
+            return Ok(dialog_reply(id, "not_open", None));
+        }
+        let res = client::request(
+            exec,
+            ep,
+            "POST",
+            &format!("/api/session/{sid}/permission/{id}/reply"),
+            Some(&json!({"decision": decision})),
+        )?;
+        return Ok(if ok(&res) { dialog_reply(id, done, None) } else { json!({"endpoint": "live", "dialogId": id, "result": "doubt"}) });
+    }
+    if !id.starts_with("frm_") {
+        return invalid();
+    }
+    let detail = form_detail(exec, ep, sid, id)?;
+    if let Some(word) = settled(&detail) {
+        return Ok(dialog_reply(id, "not_open", Some(word)));
+    }
+    let path = format!("/api/session/{sid}/form/{id}");
+    let res = if submit {
+        if form_dialog(&detail)["submittable"] != true {
+            return invalid();
+        }
+        let Some(answer) = request.answer.as_ref().and_then(|a| form_answer(&detail, a).ok()) else {
+            return invalid();
+        };
+        client::request(exec, ep, "POST", &format!("{path}/reply"), Some(&json!({"answer": answer})))?
+    } else {
+        client::request(exec, ep, "DELETE", &format!("{path}?message=Declined%20in%20Herdline%20Chat"), None)?
+    };
+    if !ok(&res) && submit && res.status == 400 {
+        return invalid();
+    }
+    // The state, not the status, says what became of it.
+    let after = form_detail(exec, ep, sid, id)?;
+    Ok(match (submit, settled(&after)) {
+        (true, None) | (false, None) => json!({"endpoint": "live", "dialogId": id, "result": "doubt"}),
+        (true, Some("answered")) if ok(&res) => dialog_reply(id, "submitted", None),
+        (false, Some("not_open")) if ok(&res) => dialog_reply(id, "cancelled", None),
+        (_, Some(word)) => dialog_reply(id, "not_open", Some(word)),
+    })
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -853,5 +1334,66 @@ mod tests {
         // Not connected: refused as not ready, never a silent ok.
         assert!(tab_request(&shared, "tab.close", &json!({"tab_id": "a/b"})).is_err());
         assert!(tab_request(&shared, "tab.rename", &json!({"tab_id": "x", "label": "y"})).is_err());
+    }
+
+    #[test]
+    fn permission_maps_to_a_decision_dialog() {
+        let d = permission_dialog(&json!({"id": "per_1", "action": "bash", "resources": ["ls", "pwd"], "message": "run"}));
+        assert_eq!(d["kind"], "permission");
+        assert_eq!(d["dialogId"], "per_1");
+        assert_eq!(d["title"], "bash");
+        assert_eq!(d["submittable"], true);
+        let blocks = &d["form"]["sections"][0]["blocks"];
+        assert_eq!(blocks[1], json!({"kind": "pre", "text": "ls\npwd"}));
+        let values: Vec<_> = d["form"]["fields"][0]["options"].as_array().unwrap().iter().map(|o| o["value"].clone()).collect();
+        assert_eq!(values, [json!("once"), json!("always"), json!("reject")]);
+    }
+
+    fn form() -> Value {
+        json!({"id": "frm_1", "sessionID": "s", "title": "T", "state": {"status": "pending"}, "fields": [
+            {"key": "name", "type": "string", "required": true, "title": "Name"},
+            {"key": "n", "type": "integer", "default": 3},
+            {"key": "tags", "type": "multiselect", "options": [{"value": "a"}, {"value": "b", "label": "B"}]},
+            {"key": "extra", "type": "string", "when": [{"key": "n", "op": "eq", "value": 5}]},
+            {"key": "h", "type": "string", "hidden": true}
+        ]})
+    }
+
+    #[test]
+    fn form_maps_fields_and_flags_unsupported() {
+        let d = form_dialog(&form());
+        assert_eq!(d["kind"], "form");
+        assert_eq!(d["submittable"], true);
+        let fields = d["form"]["fields"].as_array().unwrap();
+        assert_eq!(fields.len(), 4, "hidden field is not shown");
+        assert_eq!(fields[0]["kind"], "text");
+        assert_eq!(fields[0]["required"], true);
+        assert_eq!(fields[1]["value"], "3");
+        assert_eq!(fields[2]["multi"], true);
+        let odd = form_dialog(&json!({"id": "frm_2", "fields": [{"key": "x", "type": "object"}]}));
+        assert_eq!(odd["submittable"], false);
+        assert_eq!(odd["unsupported"]["reason"], "field");
+    }
+
+    #[test]
+    fn form_answer_is_rechecked_against_the_server_fields() {
+        let f = form();
+        let ok = form_answer(&f, &json!({"name": "x", "n": "5", "tags": ["a"], "extra": "y"})).unwrap();
+        assert_eq!(ok, json!({"name": "x", "n": 5, "tags": ["a"], "extra": "y"}));
+        // A field whose condition fails drops out; an empty optional one too.
+        let skipped = form_answer(&f, &json!({"name": "x", "tags": []})).unwrap();
+        assert_eq!(skipped, json!({"name": "x"}));
+        assert!(form_answer(&f, &json!({})).is_err(), "required");
+        assert!(form_answer(&f, &json!({"name": "x", "tags": ["zz"]})).is_err(), "unknown option");
+        assert!(form_answer(&f, &json!({"name": "x", "h": "v"})).is_err(), "hidden key");
+        assert!(form_answer(&f, &json!({"name": "x", "n": 1.5})).is_err(), "integer");
+    }
+
+    #[test]
+    fn dialog_replies_carry_the_answered_elsewhere_marker() {
+        assert_eq!(dialog_reply("p", "not_open", Some("answered"))["settled"], "answered");
+        assert!(dialog_reply("p", "not_open", Some("not_open")).get("settled").is_none());
+        assert_eq!(settled(&json!({"state": {"status": "pending"}})), None);
+        assert_eq!(settled(&Value::Null), Some("not_open"));
     }
 }

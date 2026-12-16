@@ -1,6 +1,9 @@
 package io.github.erikfrish.herdline.core
 
 import io.github.erikfrish.herdline.core.tsp.TspLive
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.util.UUID
@@ -14,6 +17,8 @@ internal class PaneServices(private val c: Connection) {
     private val tsps = HashMap<String, TspLive>()
     private val controls = HashMap<String, OmpControl>()
     private val serverControls = HashMap<String, ServerAgentControl>()
+    private val hubs = HashMap<String, IngressStateHub>()
+    private val hubScope = CoroutineScope(SupervisorJob() + c.io)
     private val controlTargets = HashMap<String, Connection.ComposerTarget?>()
 
     /**
@@ -41,6 +46,11 @@ internal class PaneServices(private val c: Connection) {
         serverControls.getOrPut(pane) { ServerAgentControl(send = { op, extra -> controlCall(pane, op, extra) }) }
     }
 
+    /** The one endpoint-state poll of [pane]; one object per pane. */
+    fun ingressHub(pane: String): IngressStateHub = synchronized(hubs) {
+        hubs.getOrPut(pane) { IngressStateHub(hubScope) { c.ingressState(it) } }
+    }
+
     /** Points [pane]'s controls at the OMP instance Chat reads there; null where it has no controllable one. */
     fun bindControl(pane: String, target: Connection.ComposerTarget?) {
         synchronized(controlTargets) { controlTargets[pane] = target }
@@ -59,6 +69,7 @@ internal class PaneServices(private val c: Connection) {
     }
 
     fun close() {
+        hubScope.cancel()
         synchronized(tsps) { tsps.values.forEach(TspLive::close) }
         synchronized(controls) { controls.values.forEach(OmpControl::close) }
         synchronized(serverControls) { serverControls.values.forEach(ServerAgentControl::close) }
