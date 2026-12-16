@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10291,
-    "versionName": "0.6.237",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.237/herdline-0.6.237.apk",
-    "sha256": "08398fd1e819b450ac7856334c57084132cfc20286f259808ecbfb7e5aac2b82",
-    "size": 58355496,
+    "versionCode": 10292,
+    "versionName": "0.6.238",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.238/herdline-0.6.238.apk",
+    "sha256": "a39c358ddd552394b43b71d0536817abda3665b375aaa86d4aa73d7522e3272e",
+    "size": 58465096,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Integrated design/audit236 (6e7356ee -> 72d71c3a): NodeStoreIdentity/HostOps/PasteGuard/ScreenText JVM tests passed; designer verified 382 JVM + 62 instrumented + 5 GlassUiTest on Android API 37."
+      "reason": "Rust + Kotlin unit tests and local Hex CLI smoke passed; not yet checked on a phone."
     },
     "accepted": false,
     "notes": {
-      "en": "- First run & host import: clear Add host / Import flow; newly imported hosts no longer auto-connect unexpectedly.\n- Settings & session actions: searchable Settings, Toast/Undo feedback, host capability-aware session actions, improved terminal clipboard/paste guard, block menus, and accessibility polish.",
-      "zh": "- 首次启动与主机导入：清晰的添加/导入流程，新导入主机不再意外自动连接。\n- 设置与会话操作：支持搜索设置、Toast/撤销提示、按主机能力自适应的会话菜单、终端剪贴板与粘贴保护、内容块菜单及无障碍优化。"
+      "en": "- Remote Hex dictation: record speech on the phone and transcribe it locally on the connected Linux or macOS host using your existing Hex setup and model.\n- Remote Hex management: inspect, switch, or download Hex models right from the phone, or install Hex on a host that does not have it yet.",
+      "zh": "- 远程 Hex 语音听写：在手机上录音，通过已连接的 Linux 或 macOS 主机上现有的 Hex 配置和模型进行本地转写。\n- 远程 Hex 管理：可直接在手机上查看、切换或下载 Hex 模型，或在尚未安装的主机上安装 Hex。"
     }
   }
 }
