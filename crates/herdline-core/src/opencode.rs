@@ -18,7 +18,7 @@ use crate::{
     session::{self, Config, UiEvent},
     ssh::{self, Exec, PromptSlot},
     theme::Theme,
-    transcript::{self, Block, Entry, Identity, Kind},
+    transcript::{self, Block, Entry, Identity, Kind, Usage},
     util::lock,
 };
 use crossbeam_channel::{Receiver, Sender, bounded};
@@ -339,7 +339,18 @@ impl ChatHost for Core {
                 if (200..300).contains(&res.status) {
                     let active = client::request(exec, &ep, "GET", "/api/session/active", None)?;
                     let active = active.json().unwrap_or_else(|_| json!({}));
-                    json!({"endpoint": "live", "state": session_state(&active, sid)})
+                    let inbox = client::request(
+                        exec,
+                        &ep,
+                        "GET",
+                        &format!("/api/session/{sid}/inbox"),
+                        None,
+                    )
+                    .ok()
+                    .filter(|r| (200..300).contains(&r.status))
+                    .and_then(|r| r.json().ok())
+                    .unwrap_or_else(|| json!([]));
+                    json!({"endpoint": "live", "state": session_state(&active, &inbox, sid)})
                 } else {
                     json!({"endpoint": "absent"})
                 }
@@ -355,7 +366,10 @@ impl ChatHost for Core {
                             "queue": true,
                             "abort": true,
                             "dialogs": true,
-                            "files": true,
+                            "files": false,
+                            "withdraw": true,
+                            "promote": true,
+                            "children": true,
                         }
                     })
                 } else {
@@ -407,7 +421,9 @@ impl ChatHost for Core {
             ingress::Op::Dialogs => dialogs(exec, &ep, sid)?,
             ingress::Op::DialogSubmit => dialog_answer(exec, &ep, sid, &request, true)?,
             ingress::Op::DialogCancel => dialog_answer(exec, &ep, sid, &request, false)?,
-            _ => json!({"endpoint": "live", "unsupported": true}),
+            ingress::Op::Withdraw => withdraw_inbox(exec, &ep, sid, &request)?,
+            ingress::Op::Promote => promote_inbox(exec, &ep, sid, &request)?,
+            ingress::Op::Children => children(exec, &ep, sid)?,
         };
         Ok(result.to_string())
     }
@@ -604,14 +620,150 @@ impl Drop for Core {
     }
 }
 
-/// Whether `sid` is working (any `/api/session/active` entry) or idle. The
-/// server holds no queue the app could withdraw, so `queued` is empty.
-fn session_state(active: &Value, sid: &str) -> Value {
+/// Whether `sid` is working (any `/api/session/active` entry) or idle, plus
+/// pending queued/steering messages from `/api/session/{sid}/inbox`.
+fn session_state(active: &Value, inbox: &Value, sid: &str) -> Value {
     let map = active
         .get("data")
         .and_then(Value::as_object)
         .or_else(|| active.as_object());
-    json!({"idle": map.is_none_or(|m| !m.contains_key(sid)), "queued": []})
+    let entries = inbox
+        .get("data")
+        .and_then(Value::as_array)
+        .or_else(|| inbox.as_array());
+    let mut queued = Vec::new();
+    if let Some(items) = entries {
+        for entry in items {
+            if entry.get("sessionID").and_then(Value::as_str) != Some(sid)
+                || entry.get("type").and_then(Value::as_str) != Some("user")
+            {
+                continue;
+            }
+            let queue = match entry.get("delivery").and_then(Value::as_str) {
+                Some("steer") => "steering",
+                Some("queue") => "followUp",
+                _ => continue,
+            };
+            let Some(payload) = entry.get("payload").and_then(Value::as_object) else {
+                continue;
+            };
+            let req_id = entry
+                .get("id")
+                .and_then(Value::as_str)
+                .map(|id| id.strip_prefix("msg_").unwrap_or(id));
+            let text = payload
+                .get("text")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            queued.push(json!({
+                "requestId": req_id,
+                "text": clip(text, 200),
+                "queue": queue,
+            }));
+            if queued.len() >= 20 {
+                break;
+            }
+        }
+    }
+    json!({"idle": map.is_none_or(|m| !m.contains_key(sid)), "queued": queued})
+}
+
+fn inbox_id_for(request_id: &str) -> Option<String> {
+    if request_id.is_empty() || !valid_id(request_id) {
+        return None;
+    }
+    Some(if request_id.starts_with("msg_") {
+        request_id.to_owned()
+    } else {
+        format!("msg_{request_id}")
+    })
+}
+
+fn withdraw_inbox(
+    exec: &Exec,
+    ep: &client::Endpoint,
+    sid: &str,
+    request: &ingress::Request,
+) -> Result<Value> {
+    let Some(iid) = inbox_id_for(&request.id) else {
+        return Ok(json!({"endpoint": "live", "outcome": "not_queued"}));
+    };
+    let res = client::request(
+        exec,
+        ep,
+        "DELETE",
+        &format!("/api/session/{sid}/inbox/{iid}"),
+        None,
+    )?;
+    if (200..300).contains(&res.status) {
+        Ok(json!({"endpoint": "live", "outcome": "withdrawn"}))
+    } else if res.status == 404 {
+        Ok(json!({"endpoint": "live", "outcome": "not_queued"}))
+    } else {
+        Ok(json!({"endpoint": "live", "outcome": "refused", "reason": "host_rejected"}))
+    }
+}
+
+fn promote_inbox(
+    exec: &Exec,
+    ep: &client::Endpoint,
+    sid: &str,
+    request: &ingress::Request,
+) -> Result<Value> {
+    let Some(iid) = inbox_id_for(&request.id) else {
+        return Ok(json!({"endpoint": "live", "outcome": "not_queued"}));
+    };
+    let res = client::request(
+        exec,
+        ep,
+        "PATCH",
+        &format!("/api/session/{sid}/inbox/{iid}"),
+        Some(&json!({"delivery": "steer"})),
+    )?;
+    if (200..300).contains(&res.status) {
+        Ok(json!({"endpoint": "live", "outcome": "promoted"}))
+    } else if res.status == 404 {
+        Ok(json!({"endpoint": "live", "outcome": "not_queued"}))
+    } else {
+        Ok(json!({"endpoint": "live", "outcome": "refused", "reason": "host_rejected"}))
+    }
+}
+
+fn children(exec: &Exec, ep: &client::Endpoint, sid: &str) -> Result<Value> {
+    let res = client::request(
+        exec,
+        ep,
+        "GET",
+        &format!("/api/session?parentID={sid}&limit=21"),
+        None,
+    )?;
+    if !(200..300).contains(&res.status) {
+        return Ok(json!({"endpoint": "live", "children": [], "more": false}));
+    }
+    let body = res.json().unwrap_or_else(|_| json!({}));
+    let list = body
+        .get("data")
+        .and_then(Value::as_array)
+        .or_else(|| body.as_array());
+    let mut out = Vec::new();
+    let mut more = false;
+    if let Some(items) = list {
+        for item in items {
+            if item.get("parentID").and_then(Value::as_str) != Some(sid) {
+                continue;
+            }
+            let Some(id) = item.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            if out.len() >= 20 {
+                more = true;
+                break;
+            }
+            let title = clip(str_of(&item["title"]), 200);
+            out.push(json!({"id": id, "title": title}));
+        }
+    }
+    Ok(json!({"endpoint": "live", "children": out, "more": more}))
 }
 
 /// Run one tab request against the server; the error is the reason text.
@@ -866,6 +1018,23 @@ fn entry(row: &Value, idx: usize) -> Option<Entry> {
     let model = row.pointer("/model/id").and_then(Value::as_str).map(str::to_owned);
     let provider = row.pointer("/model/providerID").and_then(Value::as_str).map(str::to_owned);
     let stop_reason = row.get("finish").and_then(Value::as_str).map(str::to_owned);
+    let usage = row.get("tokens").and_then(Value::as_object).map(|t| {
+        let input = t.get("input").and_then(Value::as_u64).unwrap_or(0);
+        let output = t.get("output").and_then(Value::as_u64).unwrap_or(0);
+        let cache_read = row.pointer("/tokens/cache/read").and_then(Value::as_u64);
+        let cache_write = row.pointer("/tokens/cache/write").and_then(Value::as_u64);
+        let cost = row.get("cost").and_then(Value::as_f64);
+        Usage {
+            input,
+            output,
+            total_tokens: input + output + cache_read.unwrap_or(0) + cache_write.unwrap_or(0),
+            cost,
+            cache_read,
+            cache_write,
+            duration_ms: None,
+            ttft_ms: None,
+        }
+    });
     Some(Entry {
         id: Some(id),
         parent_id: None,
@@ -875,7 +1044,7 @@ fn entry(row: &Value, idx: usize) -> Option<Entry> {
         role,
         blocks,
         timestamp: None,
-        usage: None,
+        usage,
         stop_reason,
         steer: None,
         subagent_ends: Vec::new(),
@@ -1469,12 +1638,20 @@ mod tests {
     #[test]
     fn state_is_idle_unless_active() {
         let active = json!({"data": {"ses_1": {"type": "busy"}}});
+        let inbox = json!({"data": [
+            {"id": "msg_abc", "sessionID": "ses_1", "type": "user", "delivery": "queue", "payload": {"text": "next"}},
+            {"id": "msg_def", "sessionID": "ses_1", "type": "user", "delivery": "steer", "payload": {"text": "now"}},
+            {"id": "msg_other", "sessionID": "ses_2", "type": "user", "delivery": "queue", "payload": {"text": "ignore"}},
+        ]});
         assert_eq!(
-            session_state(&active, "ses_1"),
-            json!({"idle": false, "queued": []})
+            session_state(&active, &inbox, "ses_1"),
+            json!({"idle": false, "queued": [
+                {"requestId": "abc", "text": "next", "queue": "followUp"},
+                {"requestId": "def", "text": "now", "queue": "steering"},
+            ]})
         );
         assert_eq!(
-            session_state(&active, "ses_2"),
+            session_state(&active, &json!([]), "ses_2"),
             json!({"idle": true, "queued": []})
         );
     }
