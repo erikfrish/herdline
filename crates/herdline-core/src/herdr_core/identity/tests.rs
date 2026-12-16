@@ -456,3 +456,13 @@ fn an_unlabelled_omp_native_host_names_its_omps_session_in_its_state_file() {
     labelled["labels"]["herdline.agent"] = json!("omp");
     assert_eq!(check(&labelled), Some(3));
 }
+
+#[test]
+fn a_remote_machines_terminal_never_names_a_local_instance() {
+    let mut value = record(json!({"pid": 4242, "name": "omp"}));
+    value["address"] = json!("vps/t7");
+    assert_eq!(of(&value, "p1"), Err(Unknown::Remote));
+    assert!(claim(&value, "p1").is_err());
+    assert!(pending_native(&value, "p1").is_none());
+    assert!(remote("vps/t7") && !remote("t7"));
+}

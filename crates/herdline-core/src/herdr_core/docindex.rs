@@ -56,7 +56,9 @@ impl DocIndex {
     pub(super) fn pair_hosts(&mut self, records: &HashMap<String, Value>) {
         let hosts: HashMap<String, String> = records
             .iter()
-            .filter(|(_, record)| record["state"] == "live")
+            .filter(|(address, record)| {
+                record["state"] == "live" && !super::identity::remote(address)
+            })
             .filter_map(|(address, record)| {
                 let pane = self
                     .native_of

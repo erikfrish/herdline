@@ -39,6 +39,15 @@ pub enum Unknown {
     OtherProcess,
     /// The labels do not have the frozen shape.
     Malformed,
+    /// The terminal runs on another machine: its pids and files are not this host's.
+    Remote,
+}
+
+/// Whether `address` (`machine/t7`) is a terminal of another machine. The
+/// host reads processes and session files of its own machine only, so such a
+/// terminal is a terminal and never a chat.
+pub fn remote(address: &str) -> bool {
+    address.contains('/')
 }
 
 fn label<'a>(record: &'a Value, key: &str) -> Option<&'a str> {
@@ -65,6 +74,9 @@ pub fn of(record: &Value, pane: &str) -> Result<Identity, Unknown> {
         .get("address")
         .and_then(Value::as_str)
         .unwrap_or_default();
+    if remote(address) {
+        return Err(Unknown::Remote);
+    }
     let live = record.get("state").and_then(Value::as_str) == Some("live");
     let foreground = record
         .get("foreground")
@@ -275,7 +287,7 @@ pub fn pending_native(record: &Value, pane: &str) -> Option<Claim> {
     let address = record
         .get("address")
         .and_then(Value::as_str)
-        .filter(|address| !address.is_empty())?;
+        .filter(|address| !address.is_empty() && !remote(address))?;
     let argv: Vec<&str> = record["foreground"]["argv"]
         .as_array()?
         .iter()

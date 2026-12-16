@@ -6,7 +6,7 @@ use super::{
     Command, Shared,
     detect::{Outcome, Target, Why},
     doc::{self, Edit},
-    identity::{Claim, NativeSession, Verdict},
+    identity::{self, Claim, NativeSession, Verdict},
     link::{self, Incoming, Link},
     lock,
     modes::Tracker,
@@ -200,6 +200,8 @@ pub(super) struct Pump {
     pub server: Option<(String, u64, u64)>,
     pub core_run: Option<String>,
     pub doc: Value,
+    /// `doc` plus a workspace per machine for the terminals it does not place; `None` while it adds none.
+    shown: Option<Value>,
     doc_loaded: bool,
     pub version: u64,
     pub fetching: bool,
@@ -313,51 +315,17 @@ pub(super) fn run(
         )
         .map(|out| super::colors::parse(&out.tail))
         .unwrap_or_default();
-    let mut pump = Pump {
-        boot: String::new(),
+    let mut pump = Pump::new(
         shared,
         link,
         exec,
         theme,
         reader,
-        server_version: hello.version,
-        server: None,
-        core_run: None,
-        doc: Value::Null,
-        doc_loaded: false,
-        version: 0,
-        fetching: false,
-        records: HashMap::new(),
-        terms: HashMap::new(),
-        channels: HashMap::new(),
-        closing: HashSet::new(),
-        attaching: HashSet::new(),
-        events_channel: None,
-        line: Vec::new(),
-        early: HashMap::new(),
-        pending: HashMap::new(),
-        liveness: None,
-        native_due: Instant::now() + NATIVE_EVERY,
-        focus: Focus::default(),
-        interactive: HashMap::new(),
-        visible_terminal: None,
-        attempted_terminal: None,
-        docs: DocIndex::default(),
-        claims: Claims::default(),
-        space_colors,
+        hello.version,
+        &options,
         verified,
-        size: (
-            options.surface_size.cols.max(1),
-            options.surface_size.rows.max(1),
-        ),
-        cell: (options.cell_width_px, options.cell_height_px),
-        revision: 0,
-        last_view: String::new(),
-        dirty_view: false,
-        dirty_frame: false,
-        dirty_sync: false,
-        ended: false,
-    };
+        space_colors,
+    );
     if let Err(error) = pump.call("events.subscribe", json!({}), Pending::Subscribe) {
         pump.end(error.to_string());
         return;
@@ -366,6 +334,66 @@ pub(super) fn run(
 }
 
 impl Pump {
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        shared: Arc<Shared>,
+        link: Link,
+        exec: ssh::Exec,
+        theme: Theme,
+        reader: Reader,
+        server_version: String,
+        options: &ConnectOptions,
+        verified: Sender<Verified>,
+        space_colors: HashMap<String, String>,
+    ) -> Self {
+        Self {
+            boot: String::new(),
+            shared,
+            link,
+            exec,
+            theme,
+            reader,
+            server_version,
+            server: None,
+            core_run: None,
+            doc: Value::Null,
+            shown: None,
+            doc_loaded: false,
+            version: 0,
+            fetching: false,
+            records: HashMap::new(),
+            terms: HashMap::new(),
+            channels: HashMap::new(),
+            closing: HashSet::new(),
+            attaching: HashSet::new(),
+            events_channel: None,
+            line: Vec::new(),
+            early: HashMap::new(),
+            pending: HashMap::new(),
+            liveness: None,
+            native_due: Instant::now() + NATIVE_EVERY,
+            focus: Focus::default(),
+            interactive: HashMap::new(),
+            visible_terminal: None,
+            attempted_terminal: None,
+            docs: DocIndex::default(),
+            claims: Claims::default(),
+            space_colors,
+            verified,
+            size: (
+                options.surface_size.cols.max(1),
+                options.surface_size.rows.max(1),
+            ),
+            cell: (options.cell_width_px, options.cell_height_px),
+            revision: 0,
+            last_view: String::new(),
+            dirty_view: false,
+            dirty_frame: false,
+            dirty_sync: false,
+            ended: false,
+        }
+    }
+
     fn run(
         &mut self,
         incoming: Receiver<Incoming>,
@@ -1085,8 +1113,7 @@ impl Pump {
     /// The document changed: indexes, claims, attachments and the view
     /// follow.
     pub(super) fn document_changed(&mut self) {
-        self.docs.rebuild(&self.doc);
-        self.index_hosts();
+        self.refresh_shown();
         // A pane that left the document is no longer held.
         let gone: Vec<String> = self
             .interactive
@@ -1103,6 +1130,19 @@ impl Pump {
         self.dirty_view = true;
         self.dirty_frame = true;
         self.dirty_sync = true;
+    }
+
+    /// The document the phone sees: herdr-app's, and for the live terminals
+    /// of other machines it does not place, one workspace per machine with a
+    /// tab each (`doc.set` never writes these).
+    pub(super) fn view_doc(&self) -> &Value {
+        self.shown.as_ref().unwrap_or(&self.doc)
+    }
+
+    pub(super) fn refresh_shown(&mut self) {
+        self.shown = with_machines(&self.doc, &self.records);
+        self.docs.rebuild(self.shown.as_ref().unwrap_or(&self.doc));
+        self.index_hosts();
     }
 
     /// Pair each omp-native block with the live terminal labelled with its
@@ -1127,7 +1167,7 @@ impl Pump {
                 self.records.insert(address.to_owned(), record.clone());
             }
         }
-        self.index_hosts();
+        self.refresh_shown();
     }
 
     /// Event lines from the event stream, reassembled across frames.
@@ -1169,16 +1209,10 @@ impl Pump {
     fn event(&mut self, params: &Value) -> Result<()> {
         let kind = params["type"].as_str().unwrap_or_default();
         let data = &params["data"];
-        // Terminals and documents of other machines are not herdr-app's here.
-        if params["machine"].is_string()
-            || params["terminal"]
-                .as_str()
-                .is_some_and(|address| address.contains('/'))
-        {
-            return Ok(());
-        }
         if kind == "doc" {
-            if data["name"].as_str() == Some(doc::NAME)
+            // Another machine's herdr-app is not this one: its versions are its own.
+            if !params["machine"].is_string()
+                && data["name"].as_str() == Some(doc::NAME)
                 && data["version"].as_u64().unwrap_or(0) > self.version
             {
                 self.fetch_doc(None)?;
@@ -1286,6 +1320,14 @@ impl Pump {
                 &terminal,
                 matches!(kind, "status" | "labels" | "foreground"),
             );
+        }
+        if identity::remote(&terminal)
+            && matches!(
+                kind,
+                "created" | "restarted" | "finished" | "lost" | "removed"
+            )
+        {
+            self.document_changed();
         }
         self.dirty_view = true;
         Ok(())
@@ -1410,6 +1452,55 @@ impl Pump {
         }
         Ok(())
     }
+}
+
+/// `doc` plus, for the live terminals of other machines it does not place, a
+/// workspace per machine with a tab each; `None` when there are none.
+pub(super) fn with_machines(doc: &Value, records: &HashMap<String, Value>) -> Option<Value> {
+    let placed: HashSet<String> = doc::space_list(doc)
+        .iter()
+        .flat_map(doc::tabs)
+        .filter_map(|tab| tab.get("root"))
+        .flat_map(doc::terminals)
+        .collect();
+    let mut loose: Vec<&String> = records
+        .iter()
+        .filter(|(address, record)| {
+            identity::remote(address) && record["state"] == "live" && !placed.contains(*address)
+        })
+        .map(|(address, _)| address)
+        .collect();
+    if loose.is_empty() {
+        return None;
+    }
+    loose.sort();
+    let mut value = if doc.is_object() {
+        doc.clone()
+    } else {
+        json!({})
+    };
+    let mut spaces = match value["spaces"].take() {
+        Value::Array(spaces) => spaces,
+        _ => Vec::new(),
+    };
+    let mut added: Vec<(&str, Vec<Value>)> = Vec::new();
+    for address in loose {
+        let machine = address.split_once('/').map_or("", |(machine, _)| machine);
+        let tab = json!({
+            "id": format!("tab:{address}"), "name": address,
+            "root": {"id": format!("pane:{address}"), "type": "block",
+                "content": {"terminal": address}},
+        });
+        match added.last_mut().filter(|(name, _)| *name == machine) {
+            Some((_, tabs)) => tabs.push(tab),
+            None => added.push((machine, vec![tab])),
+        }
+    }
+    spaces.extend(added.into_iter().map(|(machine, tabs)| {
+        json!({"id": format!("machine:{machine}"), "name": machine, "tabs": tabs})
+    }));
+    value["spaces"] = Value::Array(spaces);
+    Some(value)
 }
 
 pub(super) fn state(record: &Value) -> Option<&str> {
@@ -1615,5 +1706,132 @@ mod stream_tests {
         // Output that is not a first paint draws over what is there.
         feed(&mut term, &omp, b" more");
         assert!(text(&term).contains("new more"));
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod machine_tests {
+    use super::*;
+    use std::os::unix::net::UnixStream;
+
+    fn pump() -> Pump {
+        let options = ConnectOptions::default();
+        let (shared, _events) = Shared::new("s".into(), 1, &options);
+        let (ours, _theirs) = UnixStream::pair().unwrap();
+        let (verified, _) = bounded(1);
+        Pump::new(
+            shared,
+            Link::new(ours).unwrap(),
+            ssh::Exec::local(Vec::new()),
+            Theme::DARK,
+            Reader::new().unwrap(),
+            String::new(),
+            &options,
+            verified,
+            HashMap::new(),
+        )
+    }
+
+    fn event(pump: &mut Pump, kind: &str, terminal: &str, data: Value) {
+        let machine = terminal.split_once('/').map(|(machine, _)| machine);
+        pump.event(&json!({"type": kind, "terminal": terminal, "machine": machine, "data": data}))
+            .unwrap();
+    }
+
+    fn view(pump: &mut Pump) -> Value {
+        pump.publish_view();
+        serde_json::from_str(&pump.last_view).unwrap()
+    }
+
+    #[test]
+    fn remote_terminal_events_are_kept() {
+        let mut pump = pump();
+        let record = json!({"address": "vps/t1", "state": "live", "pid": 7});
+        event(&mut pump, "created", "vps/t1", record);
+        assert_eq!(pump.records["vps/t1"]["pid"], 7);
+        event(
+            &mut pump,
+            "status",
+            "vps/t1",
+            json!({"status": {"state": "working"}}),
+        );
+        assert_eq!(pump.records["vps/t1"]["status"]["state"], "working");
+        event(&mut pump, "finished", "vps/t1", json!({}));
+        assert_eq!(pump.records["vps/t1"]["state"], "finished");
+        event(&mut pump, "removed", "vps/t1", json!({}));
+        assert!(!pump.records.contains_key("vps/t1"));
+    }
+
+    #[test]
+    fn a_remote_document_event_does_not_refetch_ours() {
+        let mut pump = pump();
+        let params =
+            json!({"type": "doc", "machine": "vps", "data": {"name": doc::NAME, "version": 9}});
+        pump.event(&params).unwrap();
+        assert!(!pump.fetching);
+    }
+
+    #[test]
+    fn an_unplaced_remote_terminal_gets_a_workspace_named_after_its_machine() {
+        let mut pump = pump();
+        pump.doc = json!({"spaces": [{"id": "sp1", "name": "home", "tabs": [{"id": "tb1", "name": "",
+            "root": {"id": "p1", "type": "block", "content": {"terminal": "t1"}}}]}]});
+        event(
+            &mut pump,
+            "created",
+            "vps/t1",
+            json!({"address": "vps/t1", "state": "live", "pid": 7}),
+        );
+        event(
+            &mut pump,
+            "created",
+            "vps/t2",
+            json!({"address": "vps/t2", "state": "finished"}),
+        );
+        let view = view(&mut pump);
+        let labels: Vec<&str> = view["workspaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|space| space["label"].as_str().unwrap())
+            .collect();
+        assert_eq!(labels, ["home", "vps"]);
+        let panes = view["panes"].as_array().unwrap();
+        assert_eq!(panes.len(), 2, "{panes:?}");
+        assert_eq!(pump.docs.pane_of["vps/t1"], "pane:vps/t1");
+        // Never written to herdr-app's document.
+        assert_eq!(doc::space_list(&pump.doc).len(), 1);
+    }
+
+    #[test]
+    fn a_remote_terminal_placed_in_herdr_app_is_shown_where_it_is_placed() {
+        let mut pump = pump();
+        pump.doc = json!({"spaces": [{"id": "sp1", "name": "home", "tabs": [{"id": "tb1", "name": "",
+            "root": {"id": "p1", "type": "block", "content": {"terminal": "vps/t1"}}}]}]});
+        event(
+            &mut pump,
+            "created",
+            "vps/t1",
+            json!({"address": "vps/t1", "state": "live", "pid": 7}),
+        );
+        let view = view(&mut pump);
+        assert_eq!(view["workspaces"].as_array().unwrap().len(), 1);
+        assert_eq!(view["panes"][0]["id"], "p1");
+        assert_eq!(pump.docs.pane_of["vps/t1"], "p1");
+    }
+
+    #[test]
+    fn a_remote_terminal_is_never_claimed_as_a_local_agent() {
+        let mut pump = pump();
+        let record = json!({"address": "vps/t1", "state": "live", "pid": 7,
+            "foreground": {"pid": 4242, "name": "omp", "argv": ["omp"], "cwd": "/w"},
+            "labels": {"herdline.agent": "omp", "herdline.session_file": "/home/u/.omp/agent/sessions/x/a.jsonl",
+                "herdline.session_id": "abc-1", "herdline.pid": "4242"}});
+        event(&mut pump, "created", "vps/t1", record);
+        assert!(pump.claims.current.is_empty());
+        assert!(pump.claims.targets.is_empty());
+        let view = view(&mut pump);
+        assert_eq!(view["panes"][0]["chat"], "identity_unknown");
     }
 }

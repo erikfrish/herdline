@@ -251,14 +251,14 @@ fn run_params(space: &str, tab: &str, cwd: Option<&str>, env: &[(String, String)
 
 impl Pump {
     fn find_space(&self, space: &str) -> Option<&Value> {
-        doc::space_list(&self.doc)
+        doc::space_list(self.view_doc())
             .iter()
             .find(|candidate| doc::id(candidate) == space)
     }
 
     /// The space holding tab `tab`.
     fn space_of_tab(&self, tab: &str) -> Option<String> {
-        doc::space_list(&self.doc)
+        doc::space_list(self.view_doc())
             .iter()
             .find(|space| {
                 doc::tabs(space)
@@ -270,8 +270,8 @@ impl Pump {
 
     /// The space and tab IDs holding pane `pane`.
     fn place_of(&self, pane: &str) -> Option<(String, String)> {
-        let (s, t) = doc::tab_of(&self.doc, pane)?;
-        let space = doc::space_list(&self.doc).get(s)?;
+        let (s, t) = doc::tab_of(self.view_doc(), pane)?;
+        let space = doc::space_list(self.view_doc()).get(s)?;
         let tab = doc::tabs(space).get(t)?;
         Some((doc::id(space).to_owned(), doc::id(tab).to_owned()))
     }

@@ -77,6 +77,12 @@ pub fn target(record: &Value) -> Option<Target> {
     if record.get("state").and_then(Value::as_str) != Some("live") {
         return None;
     }
+    if record["address"]
+        .as_str()
+        .is_some_and(super::identity::remote)
+    {
+        return None;
+    }
     let foreground = record.get("foreground")?;
     let pid = u32::try_from(foreground.get("pid")?.as_u64()?)
         .ok()

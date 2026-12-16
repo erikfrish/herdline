@@ -27,7 +27,7 @@ use std::{
 impl Pump {
     /// The focused space: this phone's choice while it exists, else the first.
     pub(super) fn space(&self) -> Option<&Value> {
-        let spaces = doc::space_list(&self.doc);
+        let spaces = doc::space_list(self.view_doc());
         self.focus
             .space
             .as_deref()
@@ -184,7 +184,7 @@ impl Pump {
         let mut waiting = HashMap::new();
         let mut terminals = HashMap::new();
         let mut registry = HashMap::new();
-        for (s, space) in doc::space_list(&self.doc).iter().enumerate() {
+        for (s, space) in doc::space_list(self.view_doc()).iter().enumerate() {
             let space_id = doc::id(space);
             let active_tab = self.tab_in(space).map(doc::id).unwrap_or_default();
             let mut space_statuses = Vec::new();
@@ -794,6 +794,7 @@ const UNREVISED: &str = "{\"revision\":0";
 
 fn hookless_omp(record: &Value) -> bool {
     record["state"] == "live"
+        && !record["address"].as_str().is_some_and(identity::remote)
         && record["foreground"]["name"] == "omp"
         && record["labels"]
             .as_object()
