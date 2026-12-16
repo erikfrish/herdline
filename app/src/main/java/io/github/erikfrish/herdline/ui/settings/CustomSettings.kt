@@ -183,7 +183,7 @@ internal fun LazyListScope.interfaceSettings(store: SettingsStore, settings: Set
 }
 
 /** The sidebar layout, the switcher's session order, header swipes, how the Tabs list opens, and the Controls page. */
-internal fun LazyListScope.layoutSettings(store: SettingsStore, settings: Settings, onControls: () -> Unit) {
+internal fun LazyListScope.layoutSettings(store: SettingsStore, settings: Settings, onGestures: () -> Unit, onControls: () -> Unit) {
     item {
         Group {
             Toggle(stringResource(R.string.tab_strip_toggle), stringResource(R.string.tab_strip_help), settings.showTabStrip) { on ->
@@ -197,6 +197,15 @@ internal fun LazyListScope.layoutSettings(store: SettingsStore, settings: Settin
             Toggle(stringResource(R.string.header_gestures), stringResource(R.string.header_gestures_help), settings.headerGestures) { on ->
                 store.update { it.copy(headerGestures = on) }
             }
+            GlassDivider()
+            ItemRow(
+                title = stringResource(R.string.gestures_guide_title),
+                detail = stringResource(R.string.gestures_guide_detail),
+                detailMaxLines = Int.MAX_VALUE,
+                onClick = onGestures,
+                chevron = true,
+                modifier = Modifier.testTag("settings:gestures_guide_row"),
+            )
             GlassDivider()
             Toggle(stringResource(R.string.haptics_toggle), stringResource(R.string.haptics_help), settings.haptics) { on ->
                 store.update { it.copy(haptics = on) }

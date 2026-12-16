@@ -181,7 +181,7 @@ private fun ResetScope.confirmText(): Int = when (this) {
 }
 
 /** Screens below a section: Security & hosts › Keys or Known hosts, Layout › Controls. */
-private enum class ChildPage { Keys, KnownHosts, Controls, Updates }
+private enum class ChildPage { Keys, KnownHosts, Controls, Updates, Gestures }
 
 /** From this window width the section index stays beside the open section. */
 private val ListDetailWidth: Dp = 840.dp
@@ -513,6 +513,7 @@ fun SettingsScreen(app: HerdlineApp, onBack: (() -> Unit)?, backLabel: String? =
             ChildPage.KnownHosts -> Box(modifier) { KnownHostsScreen(app, onBack = { child = null }) }
             ChildPage.Controls -> Box(modifier) { ControlsScreen(app, onBack = { child = null }) }
             ChildPage.Updates -> Box(modifier) { AppUpdatesScreen(app, onBack = { child = null }) }
+            ChildPage.Gestures -> Box(modifier) { GesturesGuideScreen(onBack = { child = null }) }
             null -> GlassScreen(
                 title = stringResource(shown.title),
                 onBack = if (wide) null else ({ section = null }),
@@ -531,7 +532,7 @@ fun SettingsScreen(app: HerdlineApp, onBack: (() -> Unit)?, backLabel: String? =
                         when (shown) {
                             SettingsSection.Appearance -> appearance()
                             SettingsSection.Terminal -> terminal()
-                            SettingsSection.Layout -> layoutSettings(app.settings, settings) { child = ChildPage.Controls }
+                            SettingsSection.Layout -> layoutSettings(app.settings, settings, onGestures = { child = ChildPage.Gestures }) { child = ChildPage.Controls }
                             SettingsSection.Notifications -> {
                                 notificationSettings(app.settings, settings)
                                 notificationContentSettings(app.settings, settings)

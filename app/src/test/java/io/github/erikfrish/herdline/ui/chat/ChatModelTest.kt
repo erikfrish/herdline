@@ -352,5 +352,11 @@ class ChatModelTest {
         val second = landed.copy(blocks = listOf(TranscriptBlock.Text("[Image #2, 1079x310] $body", false), landed.blocks[1]))
         assertFalse("marker numbering cannot be guessed", ptyTurnLanded(read.copy(entries = listOf(second)), agent, 100, body, images = 1))
         assertFalse("another process", ptyTurnLanded(read.copy(identity = agent.copy(pid = 43)), agent, 100, body, images = 1))
+        val middle = "до [Image #1, 40x80] после"
+        val inline = read.copy(entries = listOf(landed.copy(blocks = listOf(TranscriptBlock.Text(middle, false), landed.blocks[1]))))
+        assertTrue(ptyTurnLanded(inline, agent, 100, "до [Image #1] после", images = 1))
+        assertFalse(ptyTurnLanded(inline, agent, 100, "до после[Image #1]", images = 1))
+        assertFalse(ptyTurnLanded(inline, agent, 100, "до [Image #1] другое", images = 1))
+        assertEquals(middle, (chatItems(inline.entries).single() as ChatItem.User).text)
     }
 }

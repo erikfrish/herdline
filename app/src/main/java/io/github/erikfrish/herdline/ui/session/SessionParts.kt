@@ -109,7 +109,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -153,9 +152,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-
-/** How much of a failed install or update the state card shows. */
-private const val SETUP_OUTPUT_LINES = 40
 
 /**
  * When the terminal says typed input was not sent: every refusal buzzes, but the "Not sent" note shows only on
@@ -204,6 +200,8 @@ internal fun terminalListener(
     zoomed: (io.github.erikfrish.herdline.ui.terminal.ZoomShown?) -> Unit = {},
     /** A grid sent while Terminal owns it (not Chat's one grid): columns, rows. */
     onTerminalGrid: (Int, Int) -> Unit = { _, _ -> },
+    /** The selection's text to the agent picker; null where there is none, which hides Send to agent. */
+    transfer: (() -> ((String) -> Unit)?)? = null,
 ) = object : TerminalView.Listener {
     private fun pane() = view.frame?.panes?.firstOrNull { it.focused }?.id
 
@@ -275,6 +273,21 @@ internal fun terminalListener(
                 .setPrimaryClip(ClipData.newPlainText("Herdline", text))
             view.haptic(Haptic.Tick)
         }
+    }
+
+    override val transfers: Boolean get() = transfer?.invoke() != null
+
+    override fun onShare(startColumn: Int, startRow: Int, endColumn: Int, endRow: Int) {
+        val text = connection.selectionText(startColumn, startRow, endColumn, endRow)
+        if (text.isBlank()) return
+        // The system's own chooser: the text leaves only to the app the user picks there.
+        val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text)
+        view.context.startActivity(android.content.Intent.createChooser(send, null).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    override fun onTransfer(startColumn: Int, startRow: Int, endColumn: Int, endRow: Int) {
+        val text = connection.selectionText(startColumn, startRow, endColumn, endRow)
+        if (text.isNotBlank()) transfer?.invoke()?.invoke(text)
     }
 
     override fun onPaste() {
@@ -766,6 +779,8 @@ internal fun StateCard(
     shakes: Int = 0,
     /** The answers to an [Connection.State.AuthPrompt], or null to cancel it. */
     onAnswer: (List<String>?) -> Unit = {},
+    /** Opens this host's settings; the card offers it where a wrong setting is the likely cause. */
+    onEditHost: (() -> Unit)? = null,
 ) {
     if (state is Connection.State.AuthPrompt) {
         AuthPromptCard(state, accent, onAnswer)
@@ -790,7 +805,9 @@ internal fun StateCard(
     val orca = backend == Backend.Orca
     val (title, body) = when (state) {
         is Connection.State.Connecting, is Connection.State.Connected, is Connection.State.AuthPrompt -> return
-        is Connection.State.Disconnected -> stringResource(R.string.disconnected) to coreReasonText(state.reason)
+        // Free native text is a technical detail, folded under the card; the body says it in words.
+        is Connection.State.Disconnected -> stringResource(R.string.disconnected) to
+            (coreReasonRes(state.reason)?.let { stringResource(it) } ?: stringResource(R.string.conn_body_lost))
         is Connection.State.AuthRejected -> stringResource(R.string.sign_in_rejected) to stringResource(
             if (passwordUsed) R.string.password_rejected_text else R.string.key_rejected_text,
             state.host,
@@ -810,7 +827,7 @@ internal fun StateCard(
                 stringResource(R.string.incompatible_app_title) to stringResource(R.string.incompatible_app_text, version)
             }
         }
-        is Connection.State.Failed -> stringResource(R.string.could_not_connect) to state.reason
+        is Connection.State.Failed -> stringResource(R.string.could_not_connect) to stringResource(R.string.conn_body_failed)
         is Connection.State.HerdrMissing -> stringResource(R.string.herdr_missing_title) to stringResource(R.string.herdr_missing_text)
         is Connection.State.CoreMissing -> stringResource(R.string.hc_missing_title) to stringResource(R.string.hc_missing_text)
         is Connection.State.TernMissing -> stringResource(R.string.tern_missing_title) to stringResource(R.string.tern_missing_text)
@@ -873,18 +890,14 @@ internal fun StateCard(
                 Text(title, style = MaterialTheme.typography.titleMedium)
             }
             Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            connectionErrorHint(state)?.let {
+                Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("session:error_hint"))
+            }
+            connectionErrorDetails(state)?.let { ConnectionDetails(it) }
             if (state is Connection.State.SettingUp) {
                 BraidProgress(Modifier.fillMaxWidth().testTag("session:setup_progress"), color = accent)
                 GlassButton(stringResource(R.string.nodes), onClick = onLeave, modifier = Modifier.fillMaxWidth())
                 return@Column
-            }
-            if (state is Connection.State.SetupFailed && state.output.isNotBlank()) {
-                Text(
-                    state.output.lines().takeLast(SETUP_OUTPUT_LINES).joinToString("\n"),
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.testTag("session:setup_output"),
-                )
             }
             // A job on the host runs only on this tap: Herdr's install or update where it is the fix, Tern's
             // daemon where SSH reached the host and none runs (see hostAction).
@@ -898,6 +911,13 @@ internal fun StateCard(
                     modifier = Modifier.fillMaxWidth().testTag(
                         if (it.job == HostJob.StartServer) "session:start_server" else "session:setup_herdr",
                     ),
+                )
+            }
+            if (onEditHost != null && connectionErrorOffersSettings(state)) {
+                GlassButton(
+                    stringResource(R.string.conn_host_settings),
+                    onClick = onEditHost,
+                    modifier = Modifier.fillMaxWidth().testTag("session:host_settings"),
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {

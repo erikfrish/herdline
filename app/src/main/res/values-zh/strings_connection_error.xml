@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conn_hint_network">请确认手机已联网，且主机的地址和端口正确，然后重新连接。</string>
+    <string name="conn_hint_auth">请在主机设置中检查密钥或密码，然后重新连接。</string>
+    <string name="conn_hint_session">请在主机设置中检查会话名称，或在主机上创建该会话。</string>
+    <string name="conn_hint_settings">请检查主机设置，然后重新连接。</string>
+    <string name="conn_host_settings">主机设置</string>
+    <string name="conn_details">技术详情</string>
+    <string name="conn_details_copy">复制详情</string>
+    <string name="conn_body_failed">无法连接到主机。</string>
+    <string name="conn_body_lost">与主机的连接已断开。</string>
+</resources>

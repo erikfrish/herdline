@@ -366,4 +366,21 @@ class DraftsTest {
         store.put(key, back.withoutPending(listOf("r1")))
         assertNull(store.get(key))
     }
+
+    @Test
+    fun aDeletedHostsDraftIsNeverWrittenBackByALateSave() {
+        val store = DraftStore(MemoryPrefs())
+        val gone = DraftKey("gone", "s", "w1:p1")
+        val kept = DraftKey("kept", "s", "w1:p1")
+        store.put(gone, Draft("typed"))
+        store.put(kept, Draft("typed"))
+        val scheduled = store.generation(gone)
+        store.forgetNode("gone")
+        // A controller that outlived the host still saves on release, or writes ahead on a tap.
+        store.put(gone, Draft("typed"), scheduled)
+        store.put(gone, Draft("typed"))
+        assertFalse(store.writeAhead(gone, Draft("typed")))
+        assertNull(store.get(gone))
+        assertEquals("typed", store.get(kept)?.text)
+    }
 }

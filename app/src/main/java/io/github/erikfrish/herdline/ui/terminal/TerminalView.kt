@@ -62,6 +62,11 @@ class TerminalView(context: Context) : View(context) {
         fun onText(text: String)
         fun onChord(codepoint: Int, metaState: Int)
         fun onCopy(startColumn: Int, startRow: Int, endColumn: Int, endRow: Int)
+        /** The selection to Android's share sheet. */
+        fun onShare(startColumn: Int, startRow: Int, endColumn: Int, endRow: Int) {}
+        /** Whether the selection menu offers Send to agent; [onTransfer] takes it to the agent picker. */
+        val transfers: Boolean get() = false
+        fun onTransfer(startColumn: Int, startRow: Int, endColumn: Int, endRow: Int) {}
         fun onPaste()
         fun onFontSize(sp: Float)
         /** A pinch is on: the whole size and the grid it gives ([ZoomShown]); null once it ended. */
@@ -916,6 +921,8 @@ class TerminalView(context: Context) : View(context) {
             override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
                 menu.add(0, android.R.id.copy, 0, android.R.string.copy)
                 menu.add(0, android.R.id.paste, 1, android.R.string.paste)
+                menu.add(0, MENU_SHARE, 2, R.string.share)
+                if (listener?.transfers == true) menu.add(0, MENU_TRANSFER, 3, R.string.transfer_to_agent)
                 return true
             }
 
@@ -925,6 +932,8 @@ class TerminalView(context: Context) : View(context) {
                 when (item.itemId) {
                     android.R.id.copy -> ordered()?.let { (a, b) -> listener?.onCopy(a[0], a[1], b[0], b[1]) }
                     android.R.id.paste -> listener?.onPaste()
+                    MENU_SHARE -> ordered()?.let { (a, b) -> listener?.onShare(a[0], a[1], b[0], b[1]) }
+                    MENU_TRANSFER -> ordered()?.let { (a, b) -> listener?.onTransfer(a[0], a[1], b[0], b[1]) }
                 }
                 mode.finish()
                 return true
@@ -1116,6 +1125,8 @@ class TerminalView(context: Context) : View(context) {
     }
 
     companion object {
+        private const val MENU_SHARE = 0x48530001
+        private const val MENU_TRANSFER = 0x48530002
         /** The pinch's end stops, the same as the Settings slider's range. */
         const val MIN_FONT_SP = 8f
         const val MAX_FONT_SP = 24f

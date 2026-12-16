@@ -38,6 +38,11 @@ data class Attachment(
     val size: Long,
     val sha256: String,
     val target: Connection.ComposerTarget,
+    /**
+     * Where an image sits in the delivery's text, in UTF-16 units; set only for a delivery whose
+     * route pastes it there (OMP's own pane), else null: it goes before the text, as it always did.
+     */
+    val at: Int? = null,
 ) {
     fun toJson(): JSONObject = bindingJson(target)
         .put("kind", kind.wire)
@@ -45,6 +50,7 @@ data class Attachment(
         .put("path", path)
         .put("size", size)
         .put("sha256", sha256)
+        .apply { if (at != null) put("at", at) }
 }
 
 sealed interface Staging {

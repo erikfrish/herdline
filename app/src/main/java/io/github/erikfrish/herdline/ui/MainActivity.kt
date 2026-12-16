@@ -21,6 +21,8 @@ import androidx.compose.animation.slideOutHorizontally
 import io.github.erikfrish.herdline.ui.components.glide
 import io.github.erikfrish.herdline.ui.components.motionAllowed
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -48,6 +50,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -74,6 +77,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import io.github.erikfrish.herdline.HerdlineApp
+import io.github.erikfrish.herdline.data.DraftStore
+import io.github.erikfrish.herdline.ui.session.ShareOutcome
+import io.github.erikfrish.herdline.ui.session.shareToDraft
+import androidx.compose.material3.SnackbarResult
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.Connection
 import io.github.erikfrish.herdline.data.AppLanguages
@@ -137,6 +144,11 @@ import io.github.erikfrish.herdline.ui.places.DrawerActions
 import io.github.erikfrish.herdline.ui.places.DrawerContent
 import io.github.erikfrish.herdline.ui.places.Here
 import io.github.erikfrish.herdline.ui.places.PromptHost
+import io.github.erikfrish.herdline.ui.places.ShortcutLink
+import io.github.erikfrish.herdline.ui.places.pickSpace
+import io.github.erikfrish.herdline.ui.places.requestShortcut
+import io.github.erikfrish.herdline.ui.places.retireStaleShortcuts
+import io.github.erikfrish.herdline.ui.places.spaceEntry
 import io.github.erikfrish.herdline.ui.places.rememberPlaces
 import io.github.erikfrish.herdline.ui.session.MenuButton
 import io.github.erikfrish.herdline.ui.session.PaneRequest
@@ -145,6 +157,9 @@ import io.github.erikfrish.herdline.ui.session.Prompt
 class MainActivity : ComponentActivity() {
     private val opened = mutableStateOf<OpenTarget?>(null)
     private val drawerRequested = mutableStateOf(false)
+    // Text another app shared in, waiting for the user to pick the agent that gets it. It is kept across a
+    // recreation (below) and is dropped only by a pick or by the user closing the picker.
+    private val shared = mutableStateOf<PendingShare?>(null)
     // Bumped when a notification opens a place: Root lets go of the focused field, so no keyboard is left up.
     private val imeDismissals = mutableIntStateOf(0)
 
@@ -154,11 +169,17 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) fadeSplash()
+        if (savedInstanceState == null) {
+            handleShare(intent)
+        } else {
+            savedInstanceState.getString(STATE_SHARE)?.let { shared.value = PendingShare(it, savedInstanceState.getBoolean(STATE_SHARE_EXTERNAL)) }
+        }
         handle(intent)
         val app = application as HerdlineApp
         // A cold start brings the host it will show up now, before the first frame, so the link opens
         // while the screen composes instead of after it (Root's launch effect then finds it attached).
-        if (savedInstanceState == null) preconnect(app)
+        // A share arrived cold shows the picker with a Connect for each host; nothing connects before the user says so.
+        if (savedInstanceState == null && shared.value == null) preconnect(app)
         setContent {
             val settings by app.settings.settings.collectAsState()
             // Recents follows the selected icon: this re-runs on every variant
@@ -192,7 +213,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalDensity provides Density(base.density * settings.uiScale, base.fontScale), LocalCodeHighlight provides settings.codeHighlight) {
                     // Test tags double as resource ids, so UiAutomator end-to-end tests can find them.
                     Box(Modifier.semantics { testTagsAsResourceId = true }) {
-                        Root(app, dark, opened, drawerRequested, imeDismissals)
+                        Root(app, dark, opened, drawerRequested, imeDismissals, shared)
                     }
                 }
             }
@@ -217,8 +238,31 @@ class MainActivity : ComponentActivity() {
         view.remove()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        shared.value?.let {
+            outState.putString(STATE_SHARE, it.text)
+            outState.putBoolean(STATE_SHARE_EXTERNAL, it.external)
+        }
+    }
+
+    /**
+     * Takes the plain text another app shares ([Intent.EXTRA_TEXT]) as a pending share: nothing is written, sent or
+     * connected until the user picks one agent. Anything else, and an empty share, is ignored; a share too long to
+     * hold is refused aloud.
+     */
+    private fun handleShare(intent: Intent?) {
+        intent ?: return
+        if (!isTextShare(intent.action, intent.type)) return
+        val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
+        if (text.isBlank()) return
+        val merged = mergedShare(shared.value, text, external = true)
+        if (merged == null) android.widget.Toast.makeText(this, R.string.transfer_too_long, android.widget.Toast.LENGTH_LONG).show() else shared.value = merged
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        handleShare(intent)
         // A notification opens a tab or the drawer, never a composer the user asked for: a keyboard left up
         // from before (the drawer's Jump search, a composer) goes.
         if (handle(intent)) {
@@ -230,11 +274,23 @@ class MainActivity : ComponentActivity() {
     /** Applies the intent's destination; whether it named one. */
     private fun handle(intent: Intent?): Boolean {
         intent ?: return false
+        // A share names no place: its extras are another app's and never open a host or pane.
+        if (intent.action == Intent.ACTION_SEND) return false
         when (val target = launchTarget(
             intent.getStringExtra(EXTRA_NODE), intent.getStringExtra(EXTRA_PANE),
             intent.getBooleanExtra(EXTRA_CHAT, false), intent.getBooleanExtra(EXTRA_AGENTS, false),
         )) {
-            is LaunchTarget.Session -> opened.value = OpenTarget(target.node, target.pane, target.chat)
+            is LaunchTarget.Session -> {
+                val link = ShortcutLink.read(intent)
+                if (link != null && (application as HerdlineApp).nodes.get(target.node) == null) {
+                    // A shortcut to a host that was deleted: say so and show the places that exist.
+                    android.widget.Toast.makeText(this, R.string.shortcut_host_gone, android.widget.Toast.LENGTH_LONG).show()
+                    opened.value = null
+                    drawerRequested.value = true
+                } else {
+                    opened.value = OpenTarget(target.node, target.pane, target.chat, link)
+                }
+            }
             LaunchTarget.Drawer -> {
                 opened.value = null
                 drawerRequested.value = true
@@ -264,6 +320,8 @@ class MainActivity : ComponentActivity() {
         private const val EXTRA_PANE = "pane"
         private const val EXTRA_CHAT = "chat"
         private const val EXTRA_AGENTS = "agents"
+        private const val STATE_SHARE = "share"
+        private const val STATE_SHARE_EXTERNAL = "share_external"
 
         /** Opens [pane] of [nodeId] (the session alone when [pane] is null) and, for a pane, Chat if it has Chat. */
         fun intent(context: Context, nodeId: String, pane: String?) = Intent(context, MainActivity::class.java)
@@ -280,7 +338,7 @@ class MainActivity : ComponentActivity() {
 }
 
 /** A session to open: [pane] focused in it, and Chat on that pane when [chat] and the pane has Chat. */
-internal data class OpenTarget(val node: String, val pane: String?, val chat: Boolean = false)
+internal data class OpenTarget(val node: String, val pane: String?, val chat: Boolean = false, val shortcut: ShortcutLink? = null)
 
 /** Where a launching intent's extras lead. */
 internal sealed interface LaunchTarget {
@@ -324,7 +382,7 @@ private const val OPEN_HOLD_MS = 3_000L
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarget?>, drawerRequested: MutableState<Boolean>, imeDismissals: IntState) {
+private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarget?>, drawerRequested: MutableState<Boolean>, imeDismissals: IntState, shared: MutableState<PendingShare?>) {
     var stack by rememberSaveable(
         stateSaver = Saver(save = { routes -> routes.joinToString(" ") }, restore = { saved -> saved.split(" ") }),
     ) { mutableStateOf(listOf(MAIN)) }
@@ -333,6 +391,8 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
     val connections by app.connections.collectAsState()
     val nodes by app.nodes.nodes.collectAsState()
     val last by app.targets.last.collectAsState()
+    // A launch that came with a share connects nothing by itself: the picker has a Connect for each host.
+    val holdLaunch = remember { shared.value != null }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val fullWindow = rememberWindowClass()
     val scope = rememberCoroutineScope()
@@ -425,7 +485,7 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
     // A cold launch brings the host last viewed up; its session screen shows the progress, or the offline state.
     LaunchedEffect(here, connections.containsKey(here)) {
         val id = here ?: return@LaunchedEffect
-        if (!launchConnects(id, connections.containsKey(id), left)) return@LaunchedEffect
+        if (holdLaunch || !launchConnects(id, connections.containsKey(id), left)) return@LaunchedEffect
         app.nodes.get(id)?.let { node ->
             if (app.passwordsToAsk(node).isEmpty()) app.connect(node, emptyMap(), dark) else askPasswords = id
         }
@@ -456,7 +516,34 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
             closeDrawer()
             current = nodeId
         }
-        if (pane == null) opened.value = null
+        // A shortcut resolves its workspace once the host's view is there (below); the others have nothing more to wait for.
+        if (pane == null && target.shortcut == null) opened.value = null
+    }
+
+    // A pinned shortcut names a host and maybe a workspace: its focused tab opens once the host's view is in. A
+    // workspace that is gone (or renamed twice over) falls back to the host's own session.
+    LaunchedEffect(opened.value, places.value, connections) {
+        val target = opened.value ?: return@LaunchedEffect
+        val link = target.shortcut ?: return@LaunchedEffect
+        val host = places.value.hosts.firstOrNull { it.nodeId == target.node }
+        if (!connections.containsKey(target.node) || host == null || host.loading) return@LaunchedEffect
+        val entry = pickSpace(host.spaces, link.spaceId, link.spaceLabel)?.let(::spaceEntry)
+        // A host that is offline has no view to resolve against: its session screen says so.
+        val named = link.spaceId != null || link.spaceLabel != null
+        if (named && entry == null && !host.offline) scope.launch { snackbar.showSnackbar(app.getString(R.string.shortcut_workspace_gone)) }
+        if (entry != null) {
+            openPane(target.node, entry.second.id, entry.first.key)
+            if (opened.value?.shortcut != null && opened.value?.pane == null) opened.value = null
+        } else {
+            replace(listOf(MAIN))
+            closeDrawer()
+            current = target.node
+            opened.value = null
+        }
+    }
+    LaunchedEffect(nodes) {
+        val ids = nodes.mapTo(HashSet()) { it.id }
+        withContext(Dispatchers.Default) { retireStaleShortcuts(app, ids) }
     }
 
     fun selectHost(node: Node) {
@@ -493,6 +580,7 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
             addHost = { navigation.edit(null) },
             settings = navigation::settings,
             importConfig = navigation::importConfig,
+            shortcut = { node, space -> if (!requestShortcut(app, node, space)) scope.launch { snackbar.showSnackbar(app.getString(R.string.shortcut_failed)) } },
         )
     )
     // One stable set for the drawer that runs this composition's lambdas: they read `here`, which a set made once would keep stale.
@@ -541,7 +629,7 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
                     IdleSession(
                         node = app.nodes.get(nodeId), needsYou = { places.value.needsYou },
                         // Not left by the user: the launch effect above connects it at once, so no Connect screen flashes by.
-                        connecting = launchConnects(nodeId, attached = false, left = left),
+                        connecting = !holdLaunch && launchConnects(nodeId, attached = false, left = left),
                         look = app.targets.places.collectAsState().value[SessionKey(nodeId, app.nodes.get(nodeId)?.session ?: "default")],
                         settings = app.settings.settings.collectAsState().value, dark = dark,
                         onMenu = { openDrawer(nodeId) }, onConnect = { app.nodes.get(nodeId)?.let(::connect) },
@@ -562,6 +650,8 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
                             onMenu = { host -> openDrawer(if (host) nodeId else null) },
                             needsYou = { places.value.needsYou },
                             onContent = { if (opening == nodeId) closeDrawer() },
+                            onEditHost = { fromMenu("edit:$nodeId") },
+                            showGesturesHint = shared.value == null,
                         )
                     }
                 }
@@ -615,6 +705,13 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
             }
         }
     }
+    val transfer: (String) -> Unit = remember(shared) {
+        { text ->
+            val merged = mergedShare(shared.value, text, external = false)
+            if (merged == null) scope.launch { snackbar.showSnackbar(app.getString(R.string.transfer_too_long)) } else shared.value = merged
+        }
+    }
+    CompositionLocalProvider(LocalAgentTransfer provides transfer) {
     Row(Modifier.fillMaxSize()) {
         if (pinned) Sidebar()
         ModalNavigationDrawer(
@@ -663,6 +760,58 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
             GlassSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
         }
         }
+    }
+
+    }
+
+    shared.value?.let { pending ->
+        val drafts = remember { DraftStore.get(app) }
+        var sharing by remember { mutableStateOf(false) }
+        var shareNote by remember { mutableStateOf<String?>(null) }
+        // Keep the text, but let the session ask its authentication questions first.
+        var connecting by rememberSaveable { mutableStateOf<String?>(null) }
+        val state = connecting?.takeIf { it == here && onMain }?.let { connections[it]?.state?.collectAsState()?.value }
+        if (askPasswords != null || state is Connection.State.AuthPrompt || state is Connection.State.UntrustedHostKey) return@let
+        val exclude = if (pending.external) null else here?.let { id -> last?.takeIf { it.nodeId == id }?.pane?.let { Here(id, it) } }
+        AgentPicker(
+            hosts = shareHosts(nodes, places.value, exclude), text = pending.text, busy = sharing,
+            note = shareNote ?: when (state) {
+                is Connection.State.Failed, is Connection.State.Disconnected, is Connection.State.AuthRejected ->
+                    app.getString(R.string.could_not_connect)
+                else -> null
+            },
+            onPick = pick@{ leaf ->
+                if (sharing) return@pick
+                sharing = true
+                scope.launch {
+                    shareNote = null
+                    val connection = app.connection(leaf.nodeId)
+                    val outcome = if (connection == null) ShareOutcome.Unavailable else shareToDraft(drafts, connection, leaf, pending.text)
+                    sharing = false
+                    when (outcome) {
+                        ShareOutcome.Added -> {
+                            shared.value = afterDelivered(shared.value, pending)
+                            val shown = snackbar.showSnackbar(
+                                app.getString(R.string.transfer_added, leaf.title), app.getString(R.string.transfer_open), duration = SnackbarDuration.Long,
+                            )
+                            if (shown == SnackbarResult.ActionPerformed) openPane(leaf.nodeId, leaf.pane.id)
+                        }
+                        ShareOutcome.Held -> shareNote = app.getString(R.string.transfer_held)
+                        ShareOutcome.Unavailable -> shareNote = app.getString(R.string.transfer_unavailable)
+                    }
+                }
+            },
+            onConnect = { node ->
+                if (!sharing) {
+                    shareNote = null
+                    connecting = node.id
+                    replace(listOf(MAIN))
+                    closeDrawer()
+                    connect(node)
+                }
+            },
+            onDismiss = { if (!sharing) shared.value = null },
+        )
     }
 
     PromptHost(app, promptFor, snackbar, onDone = { promptFor = null }, onOpen = { node, pane -> openPane(node, pane) })

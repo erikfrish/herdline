@@ -184,5 +184,6 @@ class AttachmentsTest {
         assertEquals("read\n@\"${notes.path}\" @\"${log.path}\"", ptySubmittedBody("read\n", listOf(notes, photo, log)))
         assertEquals("@\"${notes.path}\"", ptySubmittedBody("", listOf(notes)))
         assertEquals("look", ptySubmittedBody("look", listOf(photo)))
+        assertEquals("a[Image #1]bc[Image #2]d", ptySubmittedBody("abcd", listOf(photo.copy(at = 3), photo.copy(at = 1))))
     }
 }

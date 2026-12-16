@@ -23,6 +23,11 @@ data class DraftAttachment(
     val size: Long?,
     val staged: Attachment? = null,
     val failure: String? = null,
+    /**
+     * Where this image sits in the draft's text, in UTF-16 units, where the draft's route
+     * puts it there; null: before the text. Moves with the text as it is edited.
+     */
+    val at: Int? = null,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
@@ -32,6 +37,7 @@ data class DraftAttachment(
         .put("size", size ?: JSONObject.NULL)
         .put("staged", staged?.let(::stagedJson) ?: JSONObject.NULL)
         .put("failure", failure ?: JSONObject.NULL)
+        .apply { if (at != null) put("at", at) }
 
     companion object {
         /** Null for a record this build can't read, which then drops out of the draft. */
@@ -44,12 +50,23 @@ data class DraftAttachment(
                 size = if (o.isNull("size")) null else o.getLong("size"),
                 staged = o.optJSONObject("staged")?.let(::parseStaged),
                 failure = if (o.isNull("failure")) null else o.optString("failure").ifEmpty { null },
+                at = if (o.has("at") && !o.isNull("at")) o.optInt("at").takeIf { it >= 0 } else null,
             )
         } catch (e: JSONException) {
             null
         }
     }
 }
+
+/**
+ * These attachments for text that came to follow [offset] units of other text, as a draft is
+ * appended or withdrawn after what the editor holds: each image's position moves with its text.
+ */
+fun List<DraftAttachment>.shifted(offset: Int): List<DraftAttachment> =
+    if (offset == 0) this else map { a -> a.at?.let { a.copy(at = it + offset) } ?: a }
+
+/** These attachments with their positions forgotten: the text they were placed in is not known here. */
+fun List<DraftAttachment>.unplaced(): List<DraftAttachment> = map { if (it.at != null) it.copy(at = null) else it }
 
 /** These attachments with their host copies set aside: they are uploaded again for a new target. */
 internal fun List<DraftAttachment>.unstaged(): List<DraftAttachment> = map { it.copy(staged = null, failure = null) }

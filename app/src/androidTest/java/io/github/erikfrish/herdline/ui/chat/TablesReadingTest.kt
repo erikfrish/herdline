@@ -1,6 +1,8 @@
 package io.github.erikfrish.herdline.ui.chat
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.CompositionLocalProvider
+import io.github.erikfrish.herdline.ui.LocalAgentTransfer
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
@@ -47,6 +49,19 @@ class TablesReadingTest {
         assertEquals("b.kt\tx y", pick("chat:table:copy_row", "b.kt"))
         assertEquals("Name\tNote\na.kt\tone two\nb.kt\tx y", pick("chat:table:copy_table", "a.kt"))
         assertEquals("| Name | Note |\n| :--- | :---: |\n| a.kt | one<br>two |\n| b.kt | x y |", pick("chat:table:copy_markdown", "a.kt"))
+    }
+
+    @Test fun transferKeepsTableMarkupAndClosesMenu() {
+        val received = mutableListOf<String>()
+        compose.setContent {
+            CompositionLocalProvider(LocalAgentTransfer provides { received.add(it); Unit }) {
+                HerdlineTheme(dark = true) { Markdown(md, chatColors(Color.Cyan)) }
+            }
+        }
+        compose.onNodeWithText("a.kt").performTouchInput { longClick() }
+        compose.onNodeWithTag("chat:table:transfer").performClick()
+        compose.onNodeWithTag("chat:table:menu").assertDoesNotExist()
+        assertEquals(listOf("| Name | Note |\n| :--- | :---: |\n| a.kt | one<br>two |\n| b.kt | x y |"), received)
     }
 
     @Test fun openWideOffersViewer() {

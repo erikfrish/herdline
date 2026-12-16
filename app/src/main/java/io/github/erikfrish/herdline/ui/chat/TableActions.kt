@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import io.github.erikfrish.herdline.R
+import io.github.erikfrish.herdline.ui.LocalAgentTransfer
 
 private val TABLE_BREAK = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
 
@@ -57,6 +58,13 @@ internal fun TableCellMenu(table: MdBlock.Table, row: Int, column: Int, expanded
         DropdownMenuItem({ Text(stringResource(R.string.chat_table_copy_table)) }, { copy(table.toTsv()) }, Modifier.testTag("chat:table:copy_table"))
         DropdownMenuItem({ Text(stringResource(R.string.chat_table_copy_markdown)) }, { copy(table.toMarkdown()) }, Modifier.testTag("chat:table:copy_markdown"))
         DropdownMenuItem({ Text(stringResource(R.string.chat_table_open)) }, { onDismiss(); onOpen() }, Modifier.testTag("chat:table:open"))
+        LocalAgentTransfer.current?.let { transfer ->
+            DropdownMenuItem(
+                { Text(stringResource(R.string.transfer_to_agent)) },
+                { onDismiss(); transfer(table.toMarkdown()) },
+                Modifier.testTag("chat:table:transfer"),
+            )
+        }
     }
 }
 

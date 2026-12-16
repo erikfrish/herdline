@@ -288,6 +288,7 @@ internal fun attachmentChipDp(fontScale: Float): Float =
 @Composable
 internal fun AttachmentChips(
     attachments: List<DraftAttachment>,
+    numbers: Map<String, Int> = emptyMap(),
     progress: Map<String, Float?>,
     target: Connection.ComposerTarget?,
     host: String,
@@ -329,6 +330,7 @@ internal fun AttachmentChips(
                     }
                     AttachmentChip(
                         attachment = a,
+                        label = numbers[a.id]?.let { "#$it · ${a.name}" } ?: a.name,
                         status = status,
                         spokenStatus = fraction?.takeIf { uploading }
                             ?.let { stringResource(R.string.attachment_uploading, spokenPercent(it)) } ?: status,
@@ -358,6 +360,7 @@ private fun attachmentMeta(a: DraftAttachment): String {
 @Composable
 private fun AttachmentChip(
     attachment: DraftAttachment,
+    label: String,
     status: String,
     /** [status] as announced: an upload's percentage in 25 % steps. */
     spokenStatus: String,
@@ -377,7 +380,7 @@ private fun AttachmentChip(
     val failed = problem == ChipProblem.Failed
     val spoken = stringResource(
         if (attachment.kind == AttachmentKind.IMAGE) R.string.attachment_image_description else R.string.attachment_file_description,
-        attachment.name,
+        label,
         spokenStatus,
     )
     val retryLabel = stringResource(R.string.attachment_retry, attachment.name)
@@ -422,7 +425,7 @@ private fun AttachmentChip(
                 },
         ) {
             Text(
-                attachment.name,
+                label,
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,

@@ -4,7 +4,16 @@ The detailed reference behind the [README](../README.md): what each part of the 
 
 ## Herdr concepts in Herdline
 
-Your session is the home screen. On first launch tap **Connect** to open the sidebar, then **Add host**. Later launches return to the last session. If you explicitly disconnect, **Reconnect** brings it back; temporary link failures still retry automatically. Open the sidebar with ☰ or swipe from just inside the left edge. On a wide screen you can pin it beside the session.
+- Practise tab and title swipes in **Settings → Layout → Gestures guide**.
+  The practice session is local. The bottom input strip no longer switches tabs.
+- On supported launchers, choose **Add shortcut** from a host or workspace
+  menu. Confirm the pin in Android. A workspace that can no longer be matched
+  opens the host instead. The launcher can display your chosen names.
+- If a connection fails, check the suggested action or expand **Technical
+  details**. Review remote output before copying it elsewhere. Verify changed
+  SSH fingerprints independently before trusting them.
+
+Your session is the home screen. On first launch tap **Connect** to open the sidebar, then **Add host**. Later launches return to the last session. If you explicitly disconnect, **Reconnect** brings it back; temporary link failures still retry automatically. Open the sidebar with the crook or swipe from just inside the left edge. On a wide screen you can pin it beside the session.
 
 | Herdr concept | In Herdline |
 | --- | --- |
@@ -114,6 +123,12 @@ harness support.
   sending. In the image viewer, pinch or double-tap to zoom and drag to pan.
 - Hold a table cell to copy a value, row or table, or open the table full screen.
   Long code and diff blocks also have a full-screen view.
+- Share text or a URL to Herdline from Android, or select text in Chat or
+  Terminal and choose an agent. Pick one destination and review the draft
+  before sending. In Terminal, **Share** opens Android's system chooser.
+  The table menu transfers the table as Markdown. In a full-screen code, diff
+  or table viewer, hold **Copy** to choose an agent for the whole block;
+  tapping still copies as before.
 - With the compatible endpoint, Chat renders open HTML forms and submits only
   the user's explicit answer to the exact dialog. Nested host dialogs are hidden
   while their parent is open; non-submittable dialogs have no Submit action.

@@ -23,7 +23,7 @@ const val SWIPE_VERTICAL_DP = 24f
 
 /**
  * The one test for a sideways tab swipe, shared by every surface that hears
- * it (Chat, the cards, the bottom bar, the terminal). [travelPx] is touch slop
+ * it (Chat, the cards, the terminal). [travelPx] is touch slop
  * plus [SWIPE_EXTRA_DP]; [verticalPx] is [SWIPE_VERTICAL_DP]. Distances are
  * from touchdown, in px; times in ms since it.
  */

@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import io.github.erikfrish.herdline.ui.components.motionAllowed
+import io.github.erikfrish.herdline.ui.components.rememberHaptics
 import kotlinx.coroutines.delay
 
 /** How long the map stays after the list stops moving. */
@@ -105,6 +106,7 @@ internal fun ReadingMap(
         }
     }
     val motion = motionAllowed()
+    val haptics = rememberHaptics()
     val alpha by animateFloatAsState(
         if (shown) 1f else 0f,
         if (motion) tween(if (shown) 120 else 300) else snap(),
@@ -128,16 +130,16 @@ internal fun ReadingMap(
             .onGloballyPositioned {
                 origin = it.positionInWindow()
                 stripSize = it.size
-
             }
             .graphicsLayer { this.alpha = alpha }
 
             .then(
-                if (!shown) Modifier else Modifier.pointerInput(list) {
+                if (!shown) Modifier else Modifier.pointerInput(list, haptics) {
                     detectVerticalDragGestures(
                         onDragStart = { at ->
                             finger = (at.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
                             held = true
+                            haptics.hold()
                         },
                         onDragEnd = {
                             held = false
@@ -155,7 +157,7 @@ internal fun ReadingMap(
             ),
     ) {
 
-        val userTick = colors.dim.copy(alpha = 0.7f)
+        val userTick = colors.muted.copy(alpha = 0.75f)
         val viewMark = colors.accent
         Canvas(Modifier.fillMaxSize()) {
             if (!shown && alpha == 0f) return@Canvas
@@ -164,30 +166,29 @@ internal fun ReadingMap(
             val h = size.height
             val w = size.width
             if (h <= 0f) return@Canvas
+            val x = w - 6.dp.toPx()
+            val track = 2.dp.toPx()
+            drawLine(colors.muted.copy(alpha = 0.22f), Offset(x, 0f), Offset(x, h), track)
+            // Dense histories should not turn the rail into a solid column of markers.
+            val spacing = 5.dp.toPx()
+            var last = -spacing
             for (idx in userLines) {
                 val y = idx.toFloat() / total * h
-                drawLine(
-                    userTick,
-                    Offset(w - 6.dp.toPx(), y),
-                    Offset(w - 1.dp.toPx(), y),
-                    strokeWidth = 1.5.dp.toPx(),
-                )
+                if (y - last < spacing) continue
+                drawCircle(userTick, track * 0.8f, Offset(x, y))
+                last = y
             }
-            val top = if (held) finger * h - 6.dp.toPx() else first.toFloat() / total * h
-            val span = if (held) 12.dp.toPx() else (visible.toFloat() / total * h).coerceAtLeast(12.dp.toPx())
-            val from = top.coerceIn(0f, h)
-            drawLine(
-                viewMark,
-                Offset(w - 2.dp.toPx(), from),
-                Offset(w - 2.dp.toPx(), (from + span).coerceAtMost(h)),
-                strokeWidth = if (held) 3.dp.toPx() else 2.dp.toPx(),
-                cap = StrokeCap.Round,
-            )
+            val width = if (held) 7.dp.toPx() else 4.dp.toPx()
+            val span = (if (held) 38.dp.toPx() else (visible.toFloat() / total * h).coerceAtLeast(24.dp.toPx())).coerceAtMost(h)
+            val top = if (held) finger * h - span / 2 else first.toFloat() / total * h
+            val from = top.coerceIn(0f, h - span)
+            val inset = width.coerceAtMost(span) / 2
+            drawLine(viewMark, Offset(x, from + inset), Offset(x, from + span - inset), width, StrokeCap.Round)
         }
         if (held && turn >= 0) {
             val item = (lines.getOrNull(userLines[turn]) as? ChatLine.Single)?.item as? ChatItem.User
             if (item != null) {
-                val marginPx = with(androidx.compose.ui.platform.LocalDensity.current) { 20.dp.roundToPx() }
+                val marginPx = with(androidx.compose.ui.platform.LocalDensity.current) { 44.dp.roundToPx() }
                 Popup(
                     popupPositionProvider = remember(origin, stripSize, finger, marginPx) {
                         object : PopupPositionProvider {
@@ -206,18 +207,18 @@ internal fun ReadingMap(
                         }
                     },
                 ) {
-                    val shape = RoundedCornerShape(10.dp)
+                    val shape = RoundedCornerShape(16.dp)
                     Text(
                         text = item.text.trim().lineSequence().firstOrNull { it.isNotBlank() }.orEmpty(),
                         color = colors.text,
                         fontSize = 13.sp,
-                        maxLines = 3,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .widthIn(max = 240.dp)
                             .background(colors.surf, shape)
                             .border(1.dp, colors.border, shape)
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
                     )
                 }
             }

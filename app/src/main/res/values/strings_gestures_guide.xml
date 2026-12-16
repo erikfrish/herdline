@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gestures_guide_title">Gestures guide</string>
+    <string name="gestures_guide_detail">Try every swipe on a practice session. Nothing here touches a host.</string>
+    <string name="gestures_guide_practice">Practice session</string>
+    <string name="gestures_guide_list">What each gesture does</string>
+    <string name="gestures_guide_host">Practice host</string>
+    <string name="gestures_guide_tab1">Build</string>
+    <string name="gestures_guide_tab1_says">Running the tests…</string>
+    <string name="gestures_guide_tab2">Deploy</string>
+    <string name="gestures_guide_tab2_says">Ship to production?</string>
+    <string name="gestures_guide_tab3">Notes</string>
+    <string name="gestures_guide_tab3_says">Summary is ready.</string>
+    <string name="gestures_guide_here">Swipe sideways here to change tab</string>
+    <string name="gestures_guide_bar_placeholder">The bottom bar does not swipe</string>
+    <string name="gestures_guide_keyboard_hidden">Keyboard hidden</string>
+    <string name="gestures_guide_edge">Sidebar from the edge</string>
+    <string name="gestures_guide_edge_help">Swipe right from just inside the left edge to open the sidebar: hosts, workspaces, sessions. Android\'s own edge belongs to Back.</string>
+    <string name="gestures_guide_crook">Crook</string>
+    <string name="gestures_guide_crook_help">Tap the crook at the top left of a session to open the sidebar. It shows the connection, and a badge counts what needs you.</string>
+    <string name="gestures_guide_content">Swipe Chat or the terminal</string>
+    <string name="gestures_guide_content_help">Swipe sideways to change tab. A card shows the tab you would open; letting go once it says so opens it. Tabs stop at the workspace ends.</string>
+    <string name="gestures_guide_title_swipe">Swipe the title</string>
+    <string name="gestures_guide_title_swipe_help">Swipe sideways on the title to change tab as well.</string>
+    <string name="gestures_guide_title_down">Title down</string>
+    <string name="gestures_guide_title_down_help">Swipe down on the title, or tap it, for the sidebar at this host.</string>
+    <string name="gestures_guide_title_up">Title up</string>
+    <string name="gestures_guide_title_up_help">Swipe up on the title to hide the keyboard.</string>
+    <string name="gestures_guide_bar">Bottom bar</string>
+    <string name="gestures_guide_bar_help">The composer and bar never swipe, so typing and selecting text are never interrupted.</string>
+    <string name="gestures_guide_back">Back</string>
+    <string name="gestures_guide_back_help">Back, or Android\'s edge gesture, also opens the sidebar from a session.</string>
+    <string name="gestures_guide_sheet">Sheets</string>
+    <string name="gestures_guide_sheet_help">Pull a sheet down by its header to close it.</string>
+    <string name="gestures_guide_tried">Tried</string>
+    <string name="gestures_guide_untried">Not tried yet</string>
+    <string name="gestures_guide_reset">Start over</string>
+</resources>

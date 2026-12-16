@@ -30,7 +30,7 @@
     <string name="tab_strip_show">显示</string>
     <string name="tab_strip_hide">隐藏</string>
     <string name="tab_strip_help">会话标题栏下方的一行标签页。隐藏时，可通过标题或在标题栏上滑动来切换标签页。</string>
-    <string name="header_gestures_help">在聊天、终端、底栏或标题上任意位置左右滑动即可切换标签页：卡片会显示将要打开的标签页，提示出现后松手即打开。关闭此项会同时关闭这些滑动。屏幕边缘留给返回手势。从左边缘内侧向右滑动或点按 ☰ 打开抽屉。在标题上下滑打开标签页面板（宽布局下为侧边栏），上滑收起键盘。到工作区两端即止。</string>
+    <string name="header_gestures_help">左右滑动聊天、终端或标题可切换标签页。下滑标题查看会话，上滑收起键盘。</string>
     <string name="haptics_toggle">触感反馈</string>
     <string name="haptics_help">点按、滑动、发送和回答时以及有新问题时轻微振动。遵循 Android 触感反馈设置。终端响铃有单独的开关。</string>
     <string name="tab_swipe_next">下一个标签页</string>

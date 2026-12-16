@@ -123,6 +123,8 @@ class DrawerActions(
     val addHost: () -> Unit,
     val settings: () -> Unit,
     val importConfig: () -> Unit = hosts,
+    /** Asks the launcher to pin a shortcut to the host, or to one of its workspaces. */
+    val shortcut: (Node, PlaceSpace?) -> Unit = { _, _ -> },
 ) {
     companion object {
         /**
@@ -141,6 +143,7 @@ class DrawerActions(
             addHost = { latest().addHost() },
             settings = { latest().settings() },
             importConfig = { latest().importConfig() },
+            shortcut = { node, space -> latest().shortcut(node, space) },
         )
     }
 }
@@ -554,6 +557,8 @@ private fun HostHeader(row: DrawerRow.Host, actions: DrawerActions, onView: () -
         else -> null
     }
     var open by remember { mutableStateOf(false) }
+    val shortcutContext = androidx.compose.ui.platform.LocalContext.current
+    val canShortcut = remember { canPinShortcut(shortcutContext) }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(top = 8.dp, bottom = 2.dp).clip(MaterialTheme.shapes.large)
             .background(accent.copy(alpha = 0.10f))
@@ -596,6 +601,7 @@ private fun HostHeader(row: DrawerRow.Host, actions: DrawerActions, onView: () -
                     stringResource(R.string.view_name) + (ownLabel?.let { " · $it" } ?: ""), Icons.AutoMirrored.Filled.List,
                     onClick = { open = false; onView() },
                 )
+                if (canShortcut) GlassMenuItem(stringResource(R.string.shortcut_add), Icons.Default.Add, onClick = { open = false; actions.shortcut(node, null) })
             }
         }
     }
@@ -624,6 +630,8 @@ private fun HostNote(row: DrawerRow.Note, showHost: Boolean, actions: DrawerActi
 private fun SpaceHeader(row: DrawerRow.Space, showHost: Boolean, actions: DrawerActions, toggle: () -> Unit) {
     val (host, space) = row.host to row.space
     var open by remember { mutableStateOf(false) }
+    val shortcutContext = androidx.compose.ui.platform.LocalContext.current
+    val canShortcut = remember { canPinShortcut(shortcutContext) }
     val expandedState = stringResource(if (row.collapsed) R.string.drawer_collapsed_state else R.string.drawer_expanded_state)
     Row(
         Modifier.fillMaxWidth().padding(start = if (showHost) 8.dp else 0.dp).heightIn(min = 48.dp).clip(MaterialTheme.shapes.large)
@@ -653,6 +661,7 @@ private fun SpaceHeader(row: DrawerRow.Space, showHost: Boolean, actions: Drawer
             GlassMenu(expanded = open, onDismissRequest = { open = false }, offset = DpOffset(0.dp, 0.dp)) {
                 GlassMenuItem(stringResource(R.string.new_tab), Icons.Default.Add, onClick = { open = false; actions.prompt(host.nodeId, Prompt.NewTab(space.id)) })
                 GlassMenuItem(stringResource(R.string.rename_workspace), Icons.Default.Edit, onClick = { open = false; actions.prompt(host.nodeId, Prompt.RenameWorkspace(space.id, space.label)) })
+                if (canShortcut) GlassMenuItem(stringResource(R.string.shortcut_add), Icons.Default.Add, onClick = { open = false; actions.shortcut(host.node, space) })
                 GlassMenuItem(stringResource(R.string.close_workspace), Icons.Default.Close, onClick = { open = false; actions.prompt(host.nodeId, Prompt.CloseWorkspace(space.id, space.label)) }, destructive = true)
             }
         }

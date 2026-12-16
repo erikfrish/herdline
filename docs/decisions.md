@@ -4,6 +4,24 @@ The design record: what was decided, why, and what stays open. Code paths
 are relative to the app's Kotlin package under `app/src/main/java/` unless
 they start with `native/`.
 
+## Everyday interactions (2026-12-16)
+
+- Prefer **Undo** over confirmation for reversible local changes (removing a
+  staged item, clearing draft text, unpinning). Restore the actual data in its
+  original destination, not just the previous label. If a file would already
+  be gone or an action affects a remote process, this isn't Undo. Keep explicit
+  confirmation for destructive operations without a reliable inverse.
+- The bottom strip is for input, not switching tabs. Don't bind a swipe up to
+  a sideways drawer. Before adopting another gesture, prototype its direction,
+  scrim, IME layering, cancellation and Back behavior together. Keep the system
+  edges free. Teach gestures on demand in Settings, not with a mandatory tour.
+- Move context only by deliberate selection and one explicit destination.
+  Append to a draft, never execute terminal input or silently send. Don't poll
+  the clipboard. Keep pasted content intact regardless of its presentation.
+- Favor selection menus and short, setting-aware feedback over permanent
+  controls. No second navigation bar, per-token animation, tool vibrations,
+  auto-expanding tool output, always-on token counter or additional brand marks.
+
 ## Native-first session navigation (2026-12-16)
 
 Design target, not a list of shipped features. People switch between two or

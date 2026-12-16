@@ -274,8 +274,9 @@ data class Draft(
      */
     fun withdrawn(requestId: String, editor: String): Draft {
         val send = queued[requestId]
-        val files = send?.files.orEmpty().filter { file -> attachments.none { it.id == file.id } }
         val text = withdrawnText(editor, send?.text ?: "")
+        val files = send?.files.orEmpty().filter { file -> attachments.none { it.id == file.id } }
+            .shifted(withdrawnOffset(editor, send?.text ?: ""))
         return copy(
             text = text,
             selectionStart = text.length,
@@ -313,7 +314,8 @@ data class Draft(
         }.distinct()
         if (ids.isEmpty()) return null
         val back = ids.mapNotNull { queued[it] }
-        val files = back.flatMap { it.files }.filter { file -> attachments.none { it.id == file.id } }.distinctBy { it.id }
+        // Where those files sat in the agent's editor is not known: they come back before the text.
+        val files = back.flatMap { it.files }.filter { file -> attachments.none { it.id == file.id } }.distinctBy { it.id }.unplaced()
         val text = if (agentEditor.contains(field)) agentEditor else withdrawnText(field, agentEditor)
         return copy(
             text = text,
@@ -354,7 +356,7 @@ data class Draft(
     fun appendedOnto(target: Draft?, current: String?, currentAgent: String?, now: Long): Draft =
         Draft(
             appendText(target?.text ?: "", text), 0, 0, current, currentAgent, now, sent = target?.sent,
-            attachments = (target?.attachments.orEmpty() + attachments).unstaged(),
+            attachments = (target?.attachments.orEmpty() + attachments.shifted(appendedOffset(target?.text ?: "", text))).unstaged(),
         )
 
     fun toJson(): JSONObject = JSONObject()
@@ -515,6 +517,12 @@ fun withdrawnText(editor: String, withdrawn: String): String = when {
     else -> editor + "\n\n" + withdrawn
 }
 
+/** Where [withdrawn] starts in [withdrawnText]`(editor, withdrawn)`, in units. */
+fun withdrawnOffset(editor: String, withdrawn: String): Int = if (editor.isEmpty() || withdrawn.isEmpty()) 0 else editor.length + 2
+
+/** Where [ours] starts in [appendText]`(theirs, ours)`, in units. */
+fun appendedOffset(theirs: String, ours: String): Int = if (theirs.isEmpty() || ours.isEmpty()) 0 else theirs.length + 1
+
 /** Whether a queue entry [shown] is the send of [text]: the same text, or its first line where the queue shows one. */
 private fun shownAs(text: String, shown: String): Boolean {
     val entry = shown.trim()
@@ -583,6 +591,9 @@ fun composerDestination(bound: String?, viewed: String?, boundFlying: Boolean): 
  */
 class DraftStore internal constructor(private val prefs: SharedPreferences) {
     private val generations = HashMap<DraftKey, Long>()
+
+    /** Hosts deleted in this process: a controller still holding one's draft must not write it back. Node IDs are never reused. */
+    private val forgotten = HashSet<String>()
     private val flying = MutableStateFlow<Set<DraftKey>>(emptySet())
     private val heldKeys = MutableStateFlow(prefs.all.keys.mapNotNull { encoded ->
         val parts = encoded.split('\u0000')
@@ -626,7 +637,7 @@ class DraftStore internal constructor(private val prefs: SharedPreferences) {
      * was read; then it is dropped and the stored draft stays as it was.
      */
     fun put(key: DraftKey, draft: Draft, generation: Long = generation(key)) = synchronized(generations) {
-        if ((generations[key] ?: 0L) != generation) return@synchronized
+        if ((generations[key] ?: 0L) != generation || key.nodeId in forgotten) return@synchronized
         if (draft.text.isEmpty() && draft.attachments.isEmpty() && draft.sent == null && draft.queued.isEmpty() && draft.pending.isEmpty()) {
             prefs.edit().remove(key.encode()).apply()
         } else {
@@ -643,9 +654,20 @@ class DraftStore internal constructor(private val prefs: SharedPreferences) {
      * failed. Blocks on disk: never call it on the main thread.
      */
     fun writeAhead(key: DraftKey, draft: Draft): Boolean {
-        synchronized(generations) { generations[key] = (generations[key] ?: 0L) + 1 }
-        return prefs.edit().putString(key.encode(), draft.toJson().toString()).commit().also { stored ->
-            if (stored) recordHeld(key, draft)
+        synchronized(generations) {
+            if (key.nodeId in forgotten) return false
+            generations[key] = (generations[key] ?: 0L) + 1
+        }
+        val stored = prefs.edit().putString(key.encode(), draft.toJson().toString()).commit()
+        return synchronized(generations) {
+            // Deletion can race the blocking commit. Don't hold up the UI on disk I/O.
+            if (key.nodeId in forgotten) {
+                prefs.edit().remove(key.encode()).apply()
+                false
+            } else {
+                if (stored) recordHeld(key, draft)
+                stored
+            }
         }
     }
 
@@ -662,6 +684,7 @@ class DraftStore internal constructor(private val prefs: SharedPreferences) {
 
     /** Drops every draft of a deleted host. */
     fun forgetNode(nodeId: String) = synchronized(generations) {
+        forgotten += nodeId
         keysOn(nodeId).forEach { key ->
             generations[key] = (generations[key] ?: 0L) + 1
             prefs.edit().remove(key.encode()).apply()

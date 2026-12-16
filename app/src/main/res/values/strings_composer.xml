@@ -266,4 +266,9 @@
     <string name="live_notification_title">Live voice active</string>
     <string name="live_notification_text">Tap to return to Herdline</string>
     <string name="live_notification_stop">Stop</string>
+    <string name="paste_image">Paste image</string>
+    <string name="paste_lines">[Paste #%1$d · %2$d lines]</string>
+    <string name="paste_chars">[Paste #%1$d · %2$d chars]</string>
+    <string name="paste_expand">Expand paste #%1$d</string>
+    <string name="paste_fold">Fold paste #%1$d</string>
 </resources>

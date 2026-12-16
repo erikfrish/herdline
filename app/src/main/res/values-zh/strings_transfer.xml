@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="transfer_to_agent">发送给代理</string>
+    <string name="transfer_title">添加到代理的草稿</string>
+    <string name="transfer_hint">不会发送任何内容。文字会添加到你所选代理草稿的末尾。</string>
+    <string name="transfer_no_hosts">尚未保存主机。请先在 Herdline 中添加，再分享。</string>
+    <string name="transfer_no_agents">已连接的主机上没有运行中的代理。请连接其他主机，或关闭此窗口。</string>
+    <string name="transfer_added">已添加到 %1$s 的草稿。</string>
+    <string name="transfer_open">打开</string>
+    <string name="transfer_held">该代理的上一条消息尚未确认，草稿被保留。未添加任何内容。</string>
+    <string name="transfer_unavailable">无法连接该代理。未添加任何内容。</string>
+    <string name="transfer_too_long">文字过长，无法添加到草稿。</string>
+</resources>

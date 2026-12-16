@@ -42,6 +42,10 @@ import io.github.erikfrish.herdline.data.DraftKey
 import io.github.erikfrish.herdline.data.DraftStore
 import io.github.erikfrish.herdline.data.InstanceRead
 import io.github.erikfrish.herdline.data.PendingSend
+import io.github.erikfrish.herdline.data.appendText
+import io.github.erikfrish.herdline.data.shifted
+import io.github.erikfrish.herdline.data.withdrawnOffset
+import io.github.erikfrish.herdline.data.withdrawnText
 import io.github.erikfrish.herdline.data.PendingState
 import io.github.erikfrish.herdline.data.SentRecord
 import io.github.erikfrish.herdline.data.SentState
@@ -277,7 +281,14 @@ internal class ComposerController(
 
     private fun putDraft(next: Draft) {
         if (next.sent?.receipt != draft.sent?.receipt) checkUnknown = false
-        draft = next
+        if (next.text != markedText) {
+            blocks = emptyList()
+            markedText = next.text
+        }
+        // An image's place never lies past the text it sits in, whichever path wrote the text.
+        draft = if (next.attachments.any { (it.at ?: 0) > next.text.length }) {
+            next.copy(attachments = next.attachments.map { a -> if ((a.at ?: 0) > next.text.length) a.copy(at = next.text.length) else a })
+        } else next
         persist()
     }
 
@@ -297,7 +308,31 @@ internal class ComposerController(
         }
     }
 
+    /** Stores the draft now, without waiting out the debounce: the app is going to the background and may be killed there. */
+    fun flush() {
+        persistJob?.cancel()
+        store.put(key, draft)
+    }
+
+    /**
+     * The long pastes in the field, as the agent's editor keeps them: drawn as one label each while
+     * [PasteBlock.collapsed], the text under them whole and what is sent. Not stored: a draft read back
+     * shows its text open.
+     */
+    var blocks by mutableStateOf<List<PasteBlock>>(emptyList())
+        private set
+    private var markedText = draft.text
+
+    /** Collapses or expands one pasted block; the text is never touched. */
+    fun toggleBlock(id: Int) {
+        blocks = blocks.map { if (it.id == id) it.copy(collapsed = !it.collapsed) else it }
+    }
+
+    /** Images sit where they were attached in the text only on a route that pastes them there. */
+    val inlineImages: Boolean get() = inlineImages(connection.node.backend, draft.agent ?: inputs.agent)
+
     fun write(text: String, cursor: Int = text.length) {
+        blocks = emptyList()
         value = TextFieldValue(text, TextRange(cursor))
         save(draft.copy(text = text, selectionStart = cursor, selectionEnd = cursor))
     }
@@ -311,11 +346,21 @@ internal class ComposerController(
         // the pane showed when the draft last followed it (still unread on a fresh install).
         val from = draft.takeIf { it.blank }?.let { it.followed(inputs.boot, inputs.agent, inputs.instance) ?: it } ?: draft
         val edited = editedDraft(from, waiting, next.text, next.selection.start, next.selection.end, detached) ?: return
+        // The edit moves what is placed in the text with it: images and pasted blocks.
+        val span = if (blocks.isEmpty() && edited.attachments.isEmpty() && next.text.length - value.text.length <= 10) null
+            else editSpan(value.text, next.text, value.selection.min, value.selection.max)
+        val placed = if (span == null) edited else edited.copy(attachments = edited.attachments.movedBy(span))
+        if (span != null) {
+            blocks = blocks.edited(span, next.text)
+        } else if (next.selection.collapsed) {
+            blocks.firstOrNull { it.collapsed && next.selection.start > it.start && next.selection.start < it.end }?.let { toggleBlock(it.id) }
+        }
+        markedText = next.text
         value = next
         refusalNotice = null
         // An ended steer's notice goes with the user's next edit.
         steer = SteerPhase.Idle
-        save(edited)
+        save(placed)
         if (from.blank && !edited.blank && edited.instance == null && isChatAgent(edited.agent)) bindToPaneNow()
     }
 
@@ -326,6 +371,18 @@ internal class ComposerController(
             val read = connection.composerInstance(pane).getOrNull() ?: return@launch
             draft.boundAtFirstWrite(inputs.boot, inputs.agent, InstanceRead.Read(read))?.let(::save)
         }
+    }
+
+    /**
+     * Shared [text] added after the draft as if typed, the cursor kept where it was unless it stood at the end.
+     * False when the draft is held by a delivery or the session is not ready: nothing changes then.
+     */
+    fun receive(text: String): Boolean {
+        val joined = appendText(value.text, text)
+        val atEnd = value.selection.start == value.text.length && value.selection.end == value.text.length
+        val selection = if (atEnd) TextRange(joined.length) else value.selection
+        edit(TextFieldValue(joined, selection))
+        return value.text == joined
     }
 
     /** Reuse: the sent text back into the field. */
@@ -379,10 +436,19 @@ internal class ComposerController(
         return true
     }
 
-    /** A message's Quote or Edit in Chat lands here, after whatever is typed; nothing is sent. */
-    fun prefill(words: String) {
+    /**
+     * A message's Quote or Edit in Chat lands here, after whatever is typed; nothing is sent. False
+     * while the composer cannot take text yet: the words wait, never dropped. A held draft refuses in words.
+     */
+    fun prefill(words: String): Boolean {
+        if (!inputs.sessionReady) return false
+        if (!detached && (waiting || draft.unsettled)) {
+            refuse(ComposerRefusal("unsettled"))
+            return true
+        }
         val text = if (value.text.isBlank()) words else value.text.trimEnd() + "\n\n" + words
         edit(TextFieldValue(text, TextRange(text.length)))
+        return true
     }
 
     // ---- the link ----
@@ -574,7 +640,7 @@ internal class ComposerController(
         val target = composerTarget() ?: return
         val instance = target.instance ?: return
         val files = again?.files ?: draft.attachments
-        val staged = files.mapNotNull { it.staged }
+        val staged = positioned(files, inlineImages)
         val carried = files.map { it.id }.toSet()
         val text = again?.text ?: value.text
         val before = draft.sent
@@ -648,7 +714,8 @@ internal class ComposerController(
                             probeRead = ProbeRead(instance, IngressProbe.Live(current.state.copy(queued = cleaned), current.basic))
                         }
                     }
-                    if (detach && value.text.isEmpty()) restore(text, files)
+                    // Typed meanwhile: the refused text and files join it, after it. Nothing is lost.
+                    if (detach && !restore(text, files)) takeBackInto(text, files)
                 }
                 save(draft.copy(sent = sent, queued = if (outcome is IngressSend.Refused) draft.queued - id else draft.queued))
             }
@@ -684,7 +751,9 @@ internal class ComposerController(
             if (step != null) save(draft.pendingAfter(id, step))
             ingressCue(outcome, typed)?.let(now.cue)
             when {
-                typed -> if (posted == null || value.text == text) typeIn()
+                // The fallback types the *current* editor. A refused queue entry may now be
+                // appended to newer input; that combined draft was never approved for delivery.
+                typed -> if (value.text == text && draft.attachments == files && step != BubbleStep.FailedNoRetry) typeIn()
                 outcome is IngressSend.Refused -> ComposerRefusal.endpoint(outcome, via, connection)?.let { refusalNotice = it }
                 // A tap made while this one was on its way goes now, in the order it was made.
                 outcome is IngressSend.Accepted -> next?.invoke()
@@ -702,6 +771,14 @@ internal class ComposerController(
         value = TextFieldValue(text, TextRange(text.length))
         putDraft(draft.copy(text = text, selectionStart = text.length, selectionEnd = text.length, attachments = files, updatedAt = System.currentTimeMillis()))
         return true
+    }
+
+    /** [text] and [files] after what the editor holds now, as a withdrawn send comes back. */
+    private fun takeBackInto(text: String, files: List<DraftAttachment>) {
+        val merged = withdrawnText(value.text, text)
+        val offset = withdrawnOffset(value.text, text)
+        value = TextFieldValue(merged, TextRange(merged.length))
+        putDraft(draft.copy(text = merged, selectionStart = merged.length, selectionEnd = merged.length, attachments = (draft.attachments + files.shifted(offset)).distinctBy { it.id }, updatedAt = System.currentTimeMillis()))
     }
 
     /** [out] was refused: its bubble stays, offering Retry (where the endpoint can take it again) and Edit. */
@@ -873,9 +950,10 @@ internal class ComposerController(
     /** Edit on a failed bubble: its text and files back into the editor, after anything typed since. */
     fun takeBack(out: Outgoing) {
         if (waiting || draft.unsettled) return
-        val text = if (value.text.isBlank()) out.text else value.text.trimEnd() + "\n\n" + out.text
+        val text = withdrawnText(value.text, out.text)
+        val offset = withdrawnOffset(value.text, out.text)
         value = TextFieldValue(text, TextRange(text.length))
-        save(draft.copy(text = text, selectionStart = text.length, selectionEnd = text.length, attachments = (draft.attachments + out.files).distinctBy { it.id }))
+        save(draft.copy(text = text, selectionStart = text.length, selectionEnd = text.length, attachments = (draft.attachments + out.files.shifted(offset)).distinctBy { it.id }))
         inputs.outbox?.unsend(key.pane, out)
     }
 
@@ -929,7 +1007,7 @@ internal class ComposerController(
         if (!mayStart()) return
         // Every file uploaded for exactly this target, or nothing goes.
         if (!attachReady()) return
-        val staged = draft.attachments.mapNotNull { it.staged }
+        val staged = positioned(draft.attachments, inlineImages)
         val target = composerTarget() ?: return
         val text = value.text
         val before = draft.sent
@@ -1320,18 +1398,23 @@ internal class ComposerController(
     }
 
     /** The user's pick: added to the draft, read and uploaded off the main thread. */
-    fun attach(uris: List<Uri>) {
+    fun attach(uris: List<Uri>, at: Int = value.selection.min, input: android.view.inputmethod.InputContentInfo? = null) {
         if (uris.isEmpty()) return
+        val before = value.text
+        val cursor = at.coerceIn(0, before.length)
         scope.launch {
-            val held = draft.attachments.size
-            val room = pickOutcome(uris.size, held, busy = false).added
+            val room = pickOutcome(uris.size, draft.attachments.size, busy = false).added
             val picked = withContext(Dispatchers.IO) { uris.take(room).map { pickedAttachment(context.contentResolver, it) } }
-            val outcome = pickOutcome(uris.size, held, busy = waiting || draft.unsettled)
+            val outcome = pickOutcome(uris.size, draft.attachments.size, busy = waiting || draft.unsettled)
             outcome.refusal?.let { refuse(ComposerRefusal(it)) }
             if (outcome.added == 0) return@launch
-            save(draft.copy(attachments = draft.attachments + picked))
-            picked.forEach { upload(it.id) }
-        }
+            // Pasted or picked at the caret: an image keeps its place in the text where the route pastes it there.
+            val place = if (!inlineImages) null else editSpan(before, value.text, cursor, cursor)?.let { remapAt(cursor, it) } ?: cursor
+            val placed = picked.take(outcome.added).map { if (it.kind == AttachmentKind.IMAGE) it.copy(at = place) else it }
+            save(draft.copy(attachments = draft.attachments + placed))
+            placed.forEach { upload(it.id) }
+            if (input != null) placed.forEach { uploads[it.id]?.join() }
+        }.invokeOnCompletion { input?.releasePermission() }
     }
 
     // ---- lifetime ----
@@ -1392,6 +1475,9 @@ internal class ComposerController(
 /** The live controllers by destination: a send's outcome is awaited here, not by whichever screen showed it. */
 internal object ComposerControllers {
     private val live = HashMap<DraftKey, ComposerController>()
+
+    /** The controller a composition holds for [key] now, none when no composer shows it. */
+    fun of(key: DraftKey): ComposerController? = live[key]
 
     /** The controller for [key], made if none lives; the caller [release][ComposerController.release]s it. */
     fun acquire(key: DraftKey, store: DraftStore, context: Context, connection: Connection): ComposerController {

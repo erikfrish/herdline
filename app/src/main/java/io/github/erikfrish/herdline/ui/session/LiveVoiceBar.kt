@@ -74,6 +74,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.first
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import io.github.erikfrish.herdline.ui.components.rememberHaptics
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -119,6 +125,7 @@ private const val ATTACK_MS = 60f
 private const val DECAY_MS = 240f
 private const val WAVE_MS = 62L
 private const val WAVE_BARS = 64
+private const val PTT_HOLD_MS = 250L
 private const val TALK_ACTION_MS = 5000L
 
 /**
@@ -191,7 +198,10 @@ internal fun LiveVoiceBar(
                     val latestMuted by rememberUpdatedState(muted)
                     val latestOnMute by rememberUpdatedState(onMute)
                     val latestOnSetMuted by rememberUpdatedState(onSetMuted)
-                    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+                    val haptics = rememberHaptics()
+                    val motion = motionAllowed()
+                    val latestMotion by rememberUpdatedState(motion)
+                    val holdFill = remember { Animatable(0f) }
                     val description = stringResource(if (muted) R.string.live_unmute else R.string.live_mute)
                     val talking = stringResource(R.string.live_talking)
                     val hostLabel = stringResource(R.string.live_muted_by_host)
@@ -210,6 +220,11 @@ internal fun LiveVoiceBar(
                             .heightIn(min = 48.dp)
                             .clip(CircleShape)
                             .background(muteBg)
+                            .drawBehind {
+                                if (!pttActive && holdFill.value > 0f) {
+                                    drawRect(muteFg.copy(alpha = 0.18f), size = Size(size.width * holdFill.value, size.height))
+                                }
+                            }
                             .indication(muteSource, LocalIndication.current)
                             .semantics(mergeDescendants = true) {
                                 role = Role.Switch
@@ -238,32 +253,36 @@ internal fun LiveVoiceBar(
                                     suspend fun AwaitPointerEventScope.released(): Boolean {
                                         while (true) {
                                             val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return false
-                                            if (change.changedToUp()) return !change.isConsumed
-                                            if (change.isConsumed || kotlin.math.abs(change.position.x - down.position.x) > slop) return false
+                                            if (change.isConsumed || (change.position - down.position).getDistanceSquared() > slop * slop) return false
+                                            if (change.changedToUp()) return true
                                         }
                                     }
                                     var ended = true
+                                    var fill: Job? = null
                                     try {
                                         if (!latestMuted) {
-                                            if (released()) latestOnMute() else ended = false
+                                            if (released()) { latestOnMute(); haptics.tick() } else ended = false
                                         } else {
-                                            val early = withTimeoutOrNull(250L) { released() }
+                                            if (latestMotion) fill = scope.launch { holdFill.animateTo(1f, tween(PTT_HOLD_MS.toInt(), easing = LinearEasing)) }
+                                            val early = withTimeoutOrNull(PTT_HOLD_MS) { released() }
                                             if (early != null) {
-                                                if (early) latestOnMute() else ended = false
+                                                if (early) { latestOnMute(); haptics.tick() } else ended = false
                                             } else {
                                                 pttActive = true
-                                                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                                haptics.armed()
                                                 latestOnSetMuted(false)
                                                 try {
                                                     ended = released()
                                                 } finally {
                                                     pttActive = false
                                                     latestOnSetMuted(true)
-                                                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                                                 }
+                                                if (ended) haptics.tick()
                                             }
                                         }
                                     } finally {
+                                        fill?.cancel()
+                                        scope.launch { holdFill.snapTo(0f) }
                                         scope.launch { muteSource.emit(if (ended) PressInteraction.Release(press) else PressInteraction.Cancel(press)) }
                                     }
                                 }

@@ -160,6 +160,12 @@ internal fun Editor(
     // it is read there, again on any change Herdr reports for the agent and
     // every few seconds while the composer shows.
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    // Leaving the app may end the process before the typing debounce fires: store the draft now.
+    DisposableEffect(lifecycle, controller) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) controller.flush() }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     var instanceNow by remember(key, connection, boot) { mutableStateOf<InstanceRead>(InstanceRead.Unread) }
     val stateSeq = view?.agentIn(key.pane)?.stateSeq
     LaunchedEffect(key, connection, boot, agentNow, stateSeq) {
@@ -280,11 +286,12 @@ internal fun Editor(
     val asked = chatKept?.prefill
     // Bumped by each prefill: the field takes focus and the keyboard comes up, ready to type.
     var focusAsk by remember { mutableIntStateOf(0) }
-    LaunchedEffect(asked) {
+    LaunchedEffect(asked, sessionReady) {
         val words = asked ?: return@LaunchedEffect
-        chatKept.prefill = null
-        controller.prefill(words)
-        focusAsk++
+        if (controller.prefill(words)) {
+            chatKept.prefill = null
+            focusAsk++
+        }
     }
 
     LaunchedEffect(boot, agentNow, instanceNow, draft.blank, draft.unsettled, waiting) { controller.follow() }
@@ -318,7 +325,7 @@ internal fun Editor(
         val via = connection
         val submitted = if (sent.submittedImages == null && held.attachments.isNotEmpty()) {
             sent.copy(
-                submittedText = ptySubmittedBody(sent.text, held.attachments.mapNotNull { it.staged }),
+                submittedText = ptySubmittedBody(sent.text, positioned(held.attachments, controller.inlineImages)),
                 submittedImages = held.attachments.count { it.kind == AttachmentKind.IMAGE },
             )
         } else sent
@@ -922,9 +929,32 @@ internal fun Editor(
         }
     }
 
+    val numbers = remember(draft.attachments, controller.inlineImages) { imageNumbers(draft.attachments, controller.inlineImages) }
+    val inlineFiles = if (controller.inlineImages) draft.attachments else emptyList()
+    val pasteImages: PasteImages? = if (fieldHeld || !sessionReady) null else { uris, input ->
+        if (attachBlocked != null) {
+            android.widget.Toast.makeText(context, when (attachBlocked) {
+                AttachBlock.Full -> context.getString(R.string.attach_full, MAX_ATTACHMENTS)
+                AttachBlock.Rebind -> context.getString(R.string.attach_confirm_pane)
+                else -> context.getString(R.string.attach_needs_agent)
+            }, android.widget.Toast.LENGTH_SHORT).show()
+        } else {
+            if (!consent.granted(connection.node)) editorOpen = false
+            val at = controller.value.selection.min
+            withConsent {
+                try {
+                    input?.requestPermission()
+                    controller.attach(uris, at, input)
+                } catch (_: SecurityException) {
+                    android.widget.Toast.makeText(context, R.string.attachment_reason_unreadable, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
     val chips: @Composable (Modifier) -> Unit = { modifier ->
         AttachmentChips(
             attachments = draft.attachments,
+            numbers = numbers,
             progress = controller.progress,
             target = controller.composerTarget(),
             host = connection.node.title,
@@ -1021,6 +1051,10 @@ internal fun Editor(
         )
     } else ComposerBand(
         onStartLive = if (liveSupported) ({ startLive(null) }) else null,
+        transformation = pasteVisuals(inlineFiles, numbers, controller.blocks, accent),
+        pasteImages = pasteImages,
+        blocks = controller.blocks,
+        onToggleBlock = controller::toggleBlock,
         value = value,
         onValueChange = controller::edit,
         accent = accent,
@@ -1176,6 +1210,8 @@ internal fun Editor(
     if (editorOpen) {
         LargerEditor(
             value = value,
+            transformation = pasteVisuals(inlineFiles, numbers, emptyList(), accent),
+            pasteImages = pasteImages,
             onValueChange = controller::edit,
             accent = accent,
             title = draftTitle,

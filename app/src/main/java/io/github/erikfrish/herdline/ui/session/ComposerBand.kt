@@ -23,7 +23,6 @@ import io.github.erikfrish.herdline.ui.components.pressScale
 import io.github.erikfrish.herdline.ui.components.rememberHaptics
 import kotlinx.coroutines.delay
 import android.content.ClipboardManager
-import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
@@ -118,6 +117,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
@@ -229,6 +229,10 @@ internal fun ComposerBand(
     ghost: String? = null,
     /** Starts phone Live voice; null where Live is unavailable, so Send is exactly as before. */
     onStartLive: (() -> Unit)? = null,
+    transformation: VisualTransformation = VisualTransformation.None,
+    pasteImages: PasteImages? = null,
+    blocks: List<PasteBlock> = emptyList(),
+    onToggleBlock: ((Int) -> Unit)? = null,
 ) {
     val requester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -457,10 +461,16 @@ internal fun ComposerBand(
                             enabled = !readOnly,
                             onClick = {
                                 onMenu(false)
-                                pasteInto(value, clipboardText(context), readOnly)?.let(onValueChange)
+                                if (!readOnly) pasteClip(context.getSystemService(ClipboardManager::class.java)?.primaryClip, value, onValueChange, pasteImages)
                             },
                         )
                     }
+                }
+                if (onToggleBlock != null) blocks.forEach { block ->
+                    DropdownMenuItem(
+                        text = { Text(stringResource(if (block.collapsed) R.string.paste_expand else R.string.paste_fold, block.id)) },
+                        onClick = { onMenu(false); onToggleBlock(block.id) },
+                    )
                 }
                 // A notice's further actions: the notice line has room for one.
                 noticeLine?.overflow?.forEach { a ->
@@ -485,8 +495,10 @@ internal fun ComposerBand(
         val hardKeyboard = configuration.hardKeyboardHidden == android.content.res.Configuration.HARDKEYBOARDHIDDEN_NO
         @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
         val imeShown = androidx.compose.foundation.layout.WindowInsets.isImeVisible
+        ImageKeyboard(pasteImages) {
         BasicTextField(
             value = value,
+            visualTransformation = transformation,
             onValueChange = onValueChange,
             readOnly = readOnly,
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
@@ -508,6 +520,7 @@ internal fun ComposerBand(
                 .onFieldFocus(onFieldFocus)
                 .fieldState(locked, inFlight, lockedDescription, sendingDescription, hint)
                 .onSizeChanged { fieldPx = it.width }
+                .imagePasteMenu(pasteImages)
                 .testTag("composer:field"),
             decorationBox = { inner ->
                 // Two rows in every state (UR2, design 528f5b8 and 4bced42): the
@@ -517,7 +530,7 @@ internal fun ComposerBand(
                 val toLineDp = with(LocalDensity.current) { fit.toLine.sp.toDp() }
                 val textRowDp = with(LocalDensity.current) { ComposerFit.FIELD_LINE.sp.toDp() }
                 val axisGap = fit.axisGap(LocalDensity.current.fontScale).dp
-                val expand = lines >= 2 && !fit.compact
+                val expand = (lines >= 2 || blocks.isNotEmpty()) && !fit.compact
                 Box(contentAlignment = if (fit.onAxis) Alignment.BottomStart else Alignment.CenterStart) {
                     Column(Modifier.padding(top = fit.field.dp, bottom = fit.field.dp + axisGap)) {
                         // The in-field To-line names the draft's own pane; while
@@ -587,7 +600,7 @@ internal fun ComposerBand(
                             }
                         }
                         Box(Modifier.heightIn(min = textRowDp).testTag("composer:text_row")) {
-                            if (!hasText) {
+                            if (!hasText && transformation === VisualTransformation.None) {
                                 // While the To-line names the pane, the placeholder doesn't
                                 // repeat it; the field's spoken hint always does.
                                 val rowBlank = !(to || lockLine) && inlineNotice == null
@@ -632,6 +645,7 @@ internal fun ComposerBand(
                 }
             },
         )
+        }
         noticeActions.forEach { a ->
             TextButton(
                 onClick = a.onClick,
@@ -751,6 +765,8 @@ internal fun LargerEditor(
     /** The draft's attachment chips, shown above the field in every fit. */
     chips: @Composable (Modifier) -> Unit,
     fieldCanFocus: Boolean,
+    transformation: VisualTransformation = VisualTransformation.None,
+    pasteImages: PasteImages? = null,
 ) {
     val lockedDescription = stringResource(R.string.composer_locked_description)
     val sendingDescription = stringResource(R.string.composer_sending_description)
@@ -808,8 +824,10 @@ internal fun LargerEditor(
                     SendButton(sendEnabled, accent, sendHint, face, sends, onSend)
                 }
                 chips(Modifier.padding(horizontal = 16.dp))
+                ImageKeyboard(pasteImages) {
                 BasicTextField(
                     value = value,
+                    visualTransformation = transformation,
                     onValueChange = onValueChange,
                     readOnly = readOnly,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
@@ -824,10 +842,12 @@ internal fun LargerEditor(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                         .focusProperties { canFocus = fieldCanFocus }
+                        .imagePasteMenu(pasteImages)
                         .onFieldFocus(onFieldFocus)
                         .fieldState(locked, inFlight, lockedDescription, sendingDescription, hint)
                         .testTag("composer:field"),
                 )
+                }
                 // The same notice as the inline composer: a held draft says so
                 // here too, with Check and Unlock (lab.8.1 R2). An action
                 // closes the editor first, so what it opens is not behind it.
@@ -1245,12 +1265,6 @@ internal fun reasonRes(reason: String): Int =
         REASON_UNUSABLE -> R.string.reason_endpoint_unusable
         else -> if (reason.startsWith("editor_")) R.string.reason_editor_unrecognized else R.string.reason_unknown
     }
-
-/** The clipboard's text, read locally for the composer's own paste. */
-private fun clipboardText(context: Context): String {
-    val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip ?: return ""
-    return (0 until clip.itemCount).joinToString("") { clip.getItemAt(it).coerceToText(context) }
-}
 
 /** Reports the field's keyboard focus so the terminal can keep its grid. */
 private fun Modifier.onFieldFocus(report: (Boolean) -> Unit): Modifier =

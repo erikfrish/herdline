@@ -9,6 +9,10 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performTouchInput
+import io.github.erikfrish.herdline.ui.LocalAgentTransfer
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
@@ -23,6 +27,20 @@ class ViewerReadingTest {
 
     private val code = (1..60).joinToString("\n") { "val line$it = ${if (it % 20 == 0) "needle" else "hay"}" }
     private val md = "```kotlin\n$code\n```"
+
+    @Test fun holdingCopyTransfersTheEntireDiffAndClosesTheViewer() {
+        val diff = (1..60).joinToString("\n") { "+added $it" }
+        val received = mutableListOf<String>()
+        compose.setContent {
+            CompositionLocalProvider(LocalAgentTransfer provides { received.add(it); Unit }) {
+                HerdlineTheme(dark = true) { DiffBlock(diff, chatColors(Color.Cyan)) }
+            }
+        }
+        compose.onNodeWithTag("chat:diff:open").performClick()
+        compose.onNodeWithTag("chat:viewer:copy").performTouchInput { longClick() }
+        compose.onNodeWithTag("chat:viewer").assertDoesNotExist()
+        assertEquals(listOf(diff), received)
+    }
 
     @Test fun largeDiffOpensAndCloses() {
         compose.setContent {

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="transfer_to_agent">Send to agent</string>
+    <string name="transfer_title">Add to an agent’s draft</string>
+    <string name="transfer_hint">Nothing is sent. The text goes after the draft of the agent you pick.</string>
+    <string name="transfer_no_hosts">No hosts are saved. Add one in Herdline, then share again.</string>
+    <string name="transfer_no_agents">No agent is running on the connected hosts. Connect another host, or close this.</string>
+    <string name="transfer_added">Added to the draft of %1$s.</string>
+    <string name="transfer_open">Open</string>
+    <string name="transfer_held">That agent’s last message is unconfirmed, so its draft is held. Nothing was added.</string>
+    <string name="transfer_unavailable">That agent could not be reached. Nothing was added.</string>
+    <string name="transfer_too_long">That text is too long to add to a draft.</string>
+</resources>

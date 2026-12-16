@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conn_hint_network">Check that this phone is online and that the host\'s address and port are right, then reconnect.</string>
+    <string name="conn_hint_auth">Check the key or password in the host\'s settings, then reconnect.</string>
+    <string name="conn_hint_session">Check the session name in the host\'s settings, or create that session on the host.</string>
+    <string name="conn_hint_settings">Check the host\'s settings, then reconnect.</string>
+    <string name="conn_host_settings">Host settings</string>
+    <string name="conn_details">Technical details</string>
+    <string name="conn_details_copy">Copy details</string>
+    <string name="conn_body_failed">The connection to the host could not be made.</string>
+    <string name="conn_body_lost">The connection to the host was lost.</string>
+</resources>

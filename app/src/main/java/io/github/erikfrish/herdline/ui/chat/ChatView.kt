@@ -1640,6 +1640,9 @@ private fun ChatContent(
             val canReturn = !follow && back != null && returnIndex >= 0
             if (canReturn && back != null) {
                 androidx.compose.material3.FilledTonalButton(
+                    colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
+                        containerColor = colors.surf, contentColor = colors.text,
+                    ),
                     onClick = {
                         origin = null
                         if (searching) onSearchClose()

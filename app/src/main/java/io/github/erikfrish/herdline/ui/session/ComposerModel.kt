@@ -164,11 +164,22 @@ internal suspend fun awaitPtyTurn(
     return false
 }
 
-/** The native attach::with_files body, before OMP expands image chip markers. */
+/** Mirror attach::pastes, leaving old images-first submissions in their original form. */
 internal fun ptySubmittedBody(text: String, files: List<io.github.erikfrish.herdline.core.Attachment>): String = buildString {
-    append(text)
+    var from = 0
+    if (files.any { it.at != null }) {
+        files.filter { it.kind == io.github.erikfrish.herdline.core.AttachmentKind.IMAGE }
+            .sortedBy { it.at ?: 0 }.forEachIndexed { index, image ->
+                val at = (image.at ?: 0).coerceIn(from, text.length)
+                append(text, from, at)
+                append("[Image #").append(index + 1).append(']')
+                from = at
+            }
+    }
+    val tail = length
+    append(text, from, text.length)
     files.filter { it.kind == io.github.erikfrish.herdline.core.AttachmentKind.FILE }.forEach { file ->
-        if (isNotEmpty() && !last().isWhitespace()) append(' ')
+        if (length > tail && !last().isWhitespace()) append(' ')
         append("@\"").append(file.path).append('"')
     }
 }

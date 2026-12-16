@@ -121,6 +121,8 @@ import io.github.erikfrish.herdline.ui.glass.GlassButton
 import io.github.erikfrish.herdline.ui.glass.GlassField
 import io.github.erikfrish.herdline.ui.glass.GlassDivider
 import io.github.erikfrish.herdline.ui.glass.GlassMenu
+import io.github.erikfrish.herdline.ui.places.canPinShortcut
+import io.github.erikfrish.herdline.ui.places.requestShortcut
 import io.github.erikfrish.herdline.ui.glass.GlassScreen
 import io.github.erikfrish.herdline.ui.glass.GroupShape
 import io.github.erikfrish.herdline.ui.theme.NodeColors
@@ -282,6 +284,7 @@ fun NodesScreen(app: HerdlineApp, navigation: NodesNavigation, onBack: () -> Uni
                         opening = opening == node.id,
                         onOpen = { navigation.open(node) },
                         onEdit = { navigation.edit(node) },
+                        onShortcut = { requestShortcut(app, node, null) },
                         onDuplicate = { app.nodes.upsert(node.copy(id = java.util.UUID.randomUUID().toString(), name = node.title + " (2)", lastUsed = 0)) },
                         onDisconnect = { navigation.disconnect(node) },
                         onDelete = { deleting = node },
@@ -481,6 +484,7 @@ private fun NodeCard(
     opening: Boolean,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
+    onShortcut: () -> Unit,
     onDuplicate: () -> Unit,
     onDisconnect: () -> Unit,
     onDelete: () -> Unit,
@@ -493,6 +497,8 @@ private fun NodeCard(
     modifier: Modifier = Modifier,
 ) {
     var menu by remember { mutableStateOf(false) }
+    val shortcutContext = androidx.compose.ui.platform.LocalContext.current
+    val canShortcut = remember { canPinShortcut(shortcutContext) }
     val state = connection?.state?.collectAsState()?.value
     val reason = state?.let { hostReason(it, node.backend) }
     // The pill names the reason and is read with the card; this adds what the pill leaves out:
@@ -636,6 +642,7 @@ private fun NodeCard(
                     }
                     MenuItem(R.string.edit, Icons.Default.Edit) { menu = false; onEdit() }
                     MenuItem(R.string.duplicate, CopyIcon) { menu = false; onDuplicate() }
+                    if (canShortcut) MenuItem(R.string.shortcut_add, Icons.Default.Add) { menu = false; onShortcut() }
                     if (NodeAction.Disconnect in actions) {
                         MenuItem(R.string.disconnect, Icons.Default.Close) { menu = false; onDisconnect() }
                     }

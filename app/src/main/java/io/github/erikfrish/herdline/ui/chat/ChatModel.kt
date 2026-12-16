@@ -98,17 +98,25 @@ internal fun ptyTurnLanded(page: TranscriptPage, instance: TranscriptIdentity, b
     }
 }
 
-/** Images pasted before the PTY body become sequential markers at its start. */
+/** Only chip dimensions and the separator OMP may add after each chip can differ. */
 private fun ompImageSubmissionMatches(recorded: String, expected: String, images: Int): Boolean {
+    val positioned = "[Image #1]" in expected
+    var from = 0
     var at = 0
     repeat(images) { index ->
-        val marker = OMP_IMAGE_MARKER.find(recorded, at) ?: return false
-        if (marker.range.first != at || marker.groupValues[1].toIntOrNull() != index + 1) return false
+        if (positioned) {
+            val label = "[Image #${index + 1}]"
+            val next = expected.indexOf(label, from)
+            if (next < 0 || !recorded.regionMatches(at, expected, from, next - from)) return false
+            at += next - from
+            from = next + label.length
+        }
+        val marker = OMP_IMAGE_MARKER.matchAt(recorded, at) ?: return false
+        if (marker.groupValues[1].toIntOrNull() != index + 1) return false
         at = marker.range.last + 1
-        // OMP's image chip and following text can be adjacent or separated by a space.
-        if (at < recorded.length && recorded[at] == ' ') at++
+        if (recorded.getOrNull(at) == ' ' && expected.getOrNull(from) != ' ') at++
     }
-    return recorded.substring(at) == expected
+    return recorded.length - at == expected.length - from && recorded.regionMatches(at, expected, from, expected.length - from)
 }
 
 private val OMP_IMAGE_MARKER = Regex("\\[Image #([1-9][0-9]*)(?:, [1-9][0-9]*x[1-9][0-9]*)?\\]")
@@ -370,9 +378,9 @@ internal fun withLiveSubagents(items: List<ChatItem>, live: List<IngressSubagent
     }
 }
 
-private val IMAGE_TOKEN = Regex("\\[Image #\\d+[^\\]]*\\]\\s*")
+private val IMAGE_TOKEN = Regex("^(?:\\[Image #\\d+(?:, \\d+x\\d+)?\\]\\s*)+")
 
-/** A user's text without the `[Image #1, 200x200]` tokens omp's editor leaves where the images were pasted. */
+/** Hide redundant leading chips, but preserve numbered references inside a sentence. */
 internal fun stripImageTokens(text: String): String = text.replace(IMAGE_TOKEN, "").trim()
 
 private fun TranscriptBlock.Image.at(entry: TranscriptEntry) = TranscriptImage(entry.id, entry.offset, entry.end, part, source)

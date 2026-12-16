@@ -148,4 +148,9 @@
     <string name="live_notification_title">实时语音进行中</string>
     <string name="live_notification_text">点按返回 Herdline</string>
     <string name="live_notification_stop">停止</string>
+    <string name="paste_image">粘贴图片</string>
+    <string name="paste_lines">[粘贴 #%1$d · %2$d 行]</string>
+    <string name="paste_chars">[粘贴 #%1$d · %2$d 字符]</string>
+    <string name="paste_expand">展开粘贴 #%1$d</string>
+    <string name="paste_fold">折叠粘贴 #%1$d</string>
 </resources>

@@ -13,6 +13,9 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.erikfrish.herdline.core.RenderFrame
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -120,7 +123,10 @@ class TerminalViewImeTest {
             org.junit.Assert.assertEquals(listOf(1), tabs.toList())
             org.junit.Assert.assertTrue("the peek follows the finger across the terminal", drags.isNotEmpty())
         }
+        // Inside the drawer's start zone the terminal must yield, even moving towards the previous tab.
         drag(at(0.25f, 0.3f), dx = view.width * 0.4f, dy = 0f)
+        compose.runOnIdle { org.junit.Assert.assertEquals(listOf(1), tabs.toList()) }
+        drag(at(0.45f, 0.3f), dx = view.width * 0.4f, dy = 0f)
         compose.runOnIdle { org.junit.Assert.assertEquals(listOf(1, -1), tabs.toList()) }
         drag(at(0.5f, 0.35f), dx = 0f, dy = -6 * slop)
         compose.runOnIdle { org.junit.Assert.assertEquals(listOf(1, -1), tabs.toList()) }
@@ -214,6 +220,38 @@ class TerminalViewImeTest {
         }
         send(down, MotionEvent.ACTION_UP, floatArrayOf(x0, y0))
         assertKeyboardStays()
+    }
+
+    @Test
+    fun sharingAndTransferringTakeTheSameSelectedWordWithoutPasting() {
+        val device = UiDevice.getInstance(instrumentation)
+        val selections = mutableListOf<List<Int>>()
+        compose.runOnIdle {
+            view.listener = object : TerminalView.Listener by quiet {
+                override val transfers = true
+                override fun onShare(startColumn: Int, startRow: Int, endColumn: Int, endRow: Int) {
+                    selections.add(listOf(startColumn, startRow, endColumn, endRow))
+                }
+                override fun onTransfer(startColumn: Int, startRow: Int, endColumn: Int, endRow: Int) {
+                    selections.add(listOf(startColumn, startRow, endColumn, endRow))
+                }
+                override fun onPaste() = fail("Selection must not paste into the terminal")
+            }
+        }
+        for ((i, action) in listOf("Share", "Send to agent").withIndex()) {
+            val point = at(0.02f, 0.2f)
+            val down = SystemClock.uptimeMillis()
+            send(down, MotionEvent.ACTION_DOWN, point)
+            compose.waitUntil(TIMEOUT) { compose.runOnIdle { view.hasSelection } }
+            send(down, MotionEvent.ACTION_UP, point)
+            val item = By.text(action)
+            if (!device.wait(Until.hasObject(item), 1_000)) device.findObject(By.descContains("More"))?.click()
+            val button = device.wait(Until.findObject(item), TIMEOUT) ?: error("No $action in terminal selection")
+            button.click()
+            compose.waitUntil(TIMEOUT) { compose.runOnIdle { selections.size == i + 1 && !view.hasSelection } }
+            assertTrue(device.wait(Until.gone(item), TIMEOUT))
+        }
+        assertTrue(selections.first() == selections.last() && selections.first()[2] > selections.first()[0])
     }
 
     @Test

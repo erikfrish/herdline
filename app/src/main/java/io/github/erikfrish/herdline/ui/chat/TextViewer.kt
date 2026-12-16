@@ -3,7 +3,7 @@ package io.github.erikfrish.herdline.ui.chat
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -52,6 +52,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import io.github.erikfrish.herdline.ui.LocalAgentTransfer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -171,8 +172,13 @@ private fun tableLines(table: MdBlock.Table): Pair<List<ViewerLine>, String> {
 }
 
 @Composable
-private fun ViewerAction(label: String, color: Color, tag: String, onClick: () -> Unit) = Box(
-    Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp).testTag(tag),
+private fun ViewerAction(label: String, color: Color, tag: String, onTransfer: (() -> Unit)?, onClick: () -> Unit) = Box(
+    Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).combinedClickable(
+        role = Role.Button,
+        onLongClickLabel = if (onTransfer != null) stringResource(R.string.transfer_to_agent) else null,
+        onLongClick = onTransfer,
+        onClick = onClick,
+    ).padding(horizontal = 10.dp).testTag(tag),
     contentAlignment = Alignment.Center,
 ) { Text(label, style = ChatType.action.copy(color = color)) }
 
@@ -223,7 +229,11 @@ private fun TextViewer(title: String, lines: List<ViewerLine>, copyText: String,
                         .padding(horizontal = 10.dp).testTag("chat:viewer:wrap"),
                     contentAlignment = Alignment.Center,
                 ) { Text(stringResource(R.string.chat_viewer_wrap), style = ChatType.action.copy(color = if (wrap) colors.accentText else colors.muted)) }
-                ViewerAction(stringResource(if (copied > 0) R.string.chat_copied else R.string.chat_copy), colors.accentText, "chat:viewer:copy") {
+                ViewerAction(
+                    stringResource(if (copied > 0) R.string.chat_copied else R.string.chat_copy),
+                    colors.accentText, "chat:viewer:copy",
+                    onTransfer = LocalAgentTransfer.current?.let { transfer -> { onDismiss(); transfer(copyText) } },
+                ) {
                     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("code", copyText))
                     tick()
                     copied++

@@ -266,6 +266,9 @@ fun SessionScreen(
      * (not linking). The drawer stays open until this frame is ready.
      */
     onContent: () -> Unit = {},
+    /** Opens this host's settings (from a connection error card). */
+    onEditHost: (() -> Unit)? = null,
+    showGesturesHint: Boolean = true,
 ) {
     val context = LocalContext.current
     // The bell's feedback goes through the screen's root view, so Chat and Terminal both feel it.
@@ -306,6 +309,8 @@ fun SessionScreen(
     // A K12 notice reads the bottom rows: the full terminal while it shows.
     var receiptNotice by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    // The agent picker the terminal selection menu hands text to; read at use, so a rebuilt picker is never stale.
+    val transferNow by androidx.compose.runtime.rememberUpdatedState(io.github.erikfrish.herdline.ui.LocalAgentTransfer.current)
     var composerField by remember { mutableStateOf(false) }
     // The pane-row estimate behind the too-short notice's offers (PaneRows.kt):
     // one terminal row, and what the terminal and the composer share, measured.
@@ -869,7 +874,7 @@ fun SessionScreen(
     fun choosePane(pane: String) = navigator.choosePane(pane, ready)
 
     // The tab swipe, from anywhere below the header but Back's edges and the drawer's band: one peek for Chat,
-    // the cards, the bottom bar and the terminal (which hears its own touches and reports here). Its landing
+    // the cards and the terminal (which hears its own touches and reports here). Its landing
     // also plays for a tab chosen any other way (I2), so it is made before [chooseTab].
     val haptics = rememberHaptics()
     val swipe = rememberTabSwipeState(haptics)
@@ -1486,6 +1491,7 @@ fun SessionScreen(
                                             onUsed = { typedOnce = true },
                                             zoomed = { zoomNow = it; if (it != null) zoomLast = it },
                                             onTerminalGrid = { cols, rows -> terminalGrid = IntSize(cols, rows) },
+                                            transfer = { transferNow },
                                         )
                                         terminal = view
                                     }
@@ -1802,6 +1808,7 @@ fun SessionScreen(
                                     waiting = face is CardFace.Waiting,
                                     shakes = cardShakes,
                                     onAnswer = connection::answerAuthPrompt,
+                                    onEditHost = onEditHost,
                                 )
                             }
                         }
@@ -2002,7 +2009,7 @@ fun SessionScreen(
                                 // Zoom is shared with the desktop: only ever turn it on here, never toggle it off by surprise.
                                 if (target != null && targetTab?.zoomed == false) connection.toggleZoom(target)
                             },
-                            modifier = tabSwipes.onSizeChanged { composerPx = it.height },
+                            modifier = Modifier.onSizeChanged { composerPx = it.height },
                             hideKeyboardReachesSend = reach.hideKeyboard,
                             portraitReachesSend = reach.portrait,
                             side = sideComposer != null,
@@ -2022,7 +2029,7 @@ fun SessionScreen(
         }
     }
 
-    GesturesHint()
+    if (ready && showGesturesHint) GesturesHint()
 
     SessionDialogsHost(
         dialogs, connection,
