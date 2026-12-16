@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10285,
-    "versionName": "0.6.231",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.231/herdline-0.6.231.apk",
-    "sha256": "10d8a151ab857296faf9003ec3f34c2974d2e7e0c88e9c1376497f720ce5f6a8",
-    "size": 58037100,
+    "versionCode": 10286,
+    "versionName": "0.6.232",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.232/herdline-0.6.232.apk",
+    "sha256": "7cf3a57ec54f85641704e1b8255ccf147f7f82e8864f87c975372194f8d37d69",
+    "size": 58182980,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "JVM unit tests + design/reading230 API 37 suite (28 tests) + E2E check on T3 Code and Orca; no live-phone QA"
+      "reason": "Rust (881+3+6) + clippy + Kotlin unit tests green; JNI rebuilt for arm64-v8a and x86_64; design/polish231 verified on API 37 (58 instrumented tests)"
     },
     "accepted": false,
     "notes": {
-      "en": "- **Reading & inspection (design/reading230):** quote selected text into the composer, pinch-zoom images, fullscreen viewer for code/diff/tables, tap-to-copy table cells, return to previous reading position, scroll scrubber on long chats, and unread replies counter.\n- **Chat-only backends:** hide the terminal extra-keys bar on empty T3 Code, Orca, and OpenCode hosts where `terminal.view` is unsupported.",
-      "zh": "- **阅读与查看（design/reading230）：** 支持引用选中文本到输入框、图片双指缩放、代码/diff/表格全屏查看器、表格单元格复制、返回原阅读位置、长对话滚动条以及未读回复计数。\n- **纯聊天后端：** 在不支持 `terminal.view` 的空 T3 Code、Orca 和 OpenCode 主机上隐藏终端扩展按键栏。"
+      "en": "- OpenCode v2: full chat support (attachments, model/state reporting, dialogs).\n- OMP prompts: pasted images stay at their position in the prompt.\n- Share context into drafts, launcher shortcuts for hosts and workspaces, interactive gesture guide, cleaner session gestures, folding/paste and error feedback.",
+      "zh": "- OpenCode v2：完整聊天支持（附件、模型/状态上报与交互对话框）。\n- OMP 提示词：粘贴的图片保持在提示词中的原始位置。\n- 支持将分享内容写入草稿、主机与工作区桌面快捷方式、交互式手势指南，以及更清晰的会话手势与错误反馈。"
     }
   }
 }
