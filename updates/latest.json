@@ -4,11 +4,11 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10279,
-    "versionName": "0.6.225",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.225/herdline-0.6.225.apk",
-    "sha256": "a7ae82aec4606bffbf2159926ebc9f24f87316f824c3f061f32ef1c4cb31f240",
-    "size": 56906764,
+    "versionCode": 10280,
+    "versionName": "0.6.226",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.226/herdline-0.6.226.apk",
+    "sha256": "a5e97aa7fb54732c7da1fae896e3fc7c94f714951b593393f77f24691fc61170",
+    "size": 57054224,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
@@ -16,8 +16,8 @@
     },
     "accepted": false,
     "notes": {
-      "en": "- Hardened OpenCode backend: fixed transcript/state/dialogs/tab.create/tab.rename contracts, non-blocking requests with unique IDs, HTTP path validation, clean SSH/SSE teardown on close/drop, bounded reads, and live-PID discovery.\n- Hardened Live voice: safe foreground service start/stop tokens, generation-fenced polling and client-generated session tokens, reconnect-safe live_stop, resilient audio unroute, TalkBack PTT action, and swipe-safe push-to-talk.\n- Core & host reliability: prompt SSH open_command cancellation, atomic Keychain writes with IV bounds checks, no global umask mutation in ingress-server, SIGKILL fallback and lstat checks in watch.py, OpenCode attachment limit, and bounded TSP reads.\n- UI & Live updates: integrated compact crook live-status indicators and simplified launcher icons from the design branch; fixed *_not_running reconnect loop, Start server card after live loss, uiScale drawer width, landscape drawer safe areas, SVG WebView cleanup, Markdown depth cap, contrast, and host-delete draft cleanup.",
-      "zh": "- 加固 OpenCode 后端：修复聊天记录/状态/弹窗/标签页创建与重命名协议，非阻塞请求与唯一 ID，路径校验，关闭时释放 SSH/SSE 连接与读取上限。\n- 加固 Live 语音：安全的前台服务启停令牌、按代次隔离轮询与客户端令牌、重连后可靠停止、音频路由恢复容错、TalkBack 与防误触。\n- 核心与主机可靠性：支持取消 SSH 连接、原子写入 Keychain 与 IV 校验、移除全局 umask 修改、watch.py 超时强杀与权限校验。\n- 界面与实时状态：合并精简牧杖实时状态胶囊与启动图标；修复未运行服务重连闪烁、uiScale 侧栏宽度、横屏安全区、SVG WebView 释放、Markdown 深度限制与对比度。"
+      "en": "- Unified per-pane ingressState polling into a single shared StateFlow (IngressStateHub), eliminating redundant SSH exec channels between ChatView and ComposerEditor.\n- Implemented OpenCode v2 interactive dialogs (Op::Dialogs, Op::DialogSubmit, Op::DialogCancel) for permissions and forms.",
+      "zh": "- 将每个面板的 ingressState 轮询合并为单一共享 StateFlow（IngressStateHub），减少 ChatView 与 ComposerEditor 之间重复的 SSH exec 通道。\n- 实现 OpenCode v2 权限与表单交互弹窗（Op::Dialogs、Op::DialogSubmit、Op::DialogCancel）。"
     }
   }
 }
