@@ -60,4 +60,14 @@
     <string name="opencode_start_running_title">正在启动 OpenCode</string>
     <string name="opencode_start_running_text">正在主机上启动 OpenCode 服务器，随后重新连接。</string>
     <string name="opencode_start_failed_title">OpenCode 未能启动</string>
+    <string name="t3code_reason_not_running">主机可以连接，但其上没有运行 T3 Code 服务器。</string>
+    <string name="start_server_t3code">在主机上启动 T3 Code</string>
+    <string name="t3code_start_running_title">正在启动 T3 Code</string>
+    <string name="t3code_start_running_text">正在主机上启动 T3 Code 服务器，随后重新连接。</string>
+    <string name="t3code_start_failed_title">T3 Code 未能启动</string>
+    <string name="orca_reason_not_running">主机可以连接，但其上没有运行 Orca 服务器。</string>
+    <string name="start_server_orca">在主机上启动 Orca</string>
+    <string name="orca_start_running_title">正在启动 Orca</string>
+    <string name="orca_start_running_text">正在主机上启动 Orca 服务器，随后重新连接。</string>
+    <string name="orca_start_failed_title">Orca 未能启动</string>
 </resources>

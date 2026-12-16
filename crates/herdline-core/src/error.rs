@@ -7,6 +7,10 @@ pub enum Error {
     /// `hop` is the rejecting host's place in the route.
     #[error("{host} rejected the sign-in")]
     AuthRejected { hop: usize, host: String },
+    /// A backend's own refusal: a short machine `kind` (such as
+    /// `t3code_not_running`) and a sentence for the log.
+    #[error("{1}")]
+    Backend(String, String),
     #[error("the host's reply could not be read")]
     BadReply,
     #[error("connection setup was cancelled")]

@@ -59,6 +59,10 @@ pub enum Backend {
     Tern,
     /// OpenCode v2 server (`opencode serve --service`) over SSH HTTP/SSE.
     OpenCode,
+    /// T3 Code v0.1.15+ (`t3 serve`) over SSH HTTP v2 + Effect RPC WebSocket.
+    T3Code,
+    /// Orca (`orca-ide serve`) over SSH Unix-socket NDJSON JSON-RPC.
+    Orca,
     /// A backend this build does not know: refused at connect.
     Unsupported,
 }
@@ -1039,6 +1043,8 @@ impl Session {
             Backend::OpenCode => {
                 Link::Open(Box::new(crate::opencode::Core::connect(config, slot)?))
             }
+            Backend::T3Code => Link::Open(crate::t3code::connect(config, slot)?),
+            Backend::Orca => Link::Open(crate::orca::connect(config, slot)?),
             Backend::Unsupported => {
                 let (events, receiver) = bounded(1);
                 let _ = events.try_send(UiEvent::Disconnected {

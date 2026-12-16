@@ -23,4 +23,8 @@
     <string name="hc_session_help">Empty = default. No . or .., control characters, or / \\ : * ? \" &lt; &gt; |</string>
     <string name="backend_opencode">OpenCode</string>
     <string name="backend_opencode_help">OpenCode’s server on this host: Chat only, with no terminal.</string>
+    <string name="backend_t3code">T3 Code</string>
+    <string name="backend_t3code_help">T3 Code’s server on this host: Chat only, with no terminal.</string>
+    <string name="backend_orca">Orca</string>
+    <string name="backend_orca_help">Orca’s server on this host: Chat only, with no terminal.</string>
 </resources>

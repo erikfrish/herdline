@@ -24,6 +24,8 @@ pub enum Server {
     HerdrCore,
     Tern,
     OpenCode,
+    T3Code,
+    Orca,
 }
 
 impl Server {
@@ -32,6 +34,8 @@ impl Server {
             "herdr-core" => Some(Self::HerdrCore),
             "tern" => Some(Self::Tern),
             "opencode" => Some(Self::OpenCode),
+            "t3code" => Some(Self::T3Code),
+            "orca" => Some(Self::Orca),
             _ => None,
         }
     }
@@ -94,6 +98,8 @@ echo "OpenCode server did not publish a live service.json" >&2
 exit 1"#,
             find = crate::opencode::client::FIND,
         ),
+        Server::T3Code => crate::t3code::start_server_command().to_owned(),
+        Server::Orca => crate::orca::start_server_command().to_owned(),
     }
 }
 

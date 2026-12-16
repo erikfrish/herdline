@@ -66,4 +66,14 @@
     <string name="opencode_start_running_title">Starting OpenCode</string>
     <string name="opencode_start_running_text">Starting OpenCode’s server on the host, then connecting again.</string>
     <string name="opencode_start_failed_title">OpenCode did not start</string>
+    <string name="t3code_reason_not_running">The host is reachable, but T3 Code’s server isn’t running there.</string>
+    <string name="start_server_t3code">Start T3 Code on the host</string>
+    <string name="t3code_start_running_title">Starting T3 Code</string>
+    <string name="t3code_start_running_text">Starting T3 Code’s server on the host, then connecting again.</string>
+    <string name="t3code_start_failed_title">T3 Code did not start</string>
+    <string name="orca_reason_not_running">The host is reachable, but Orca’s server isn’t running there.</string>
+    <string name="start_server_orca">Start Orca on the host</string>
+    <string name="orca_start_running_title">Starting Orca</string>
+    <string name="orca_start_running_text">Starting Orca’s server on the host, then connecting again.</string>
+    <string name="orca_start_failed_title">Orca did not start</string>
 </resources>

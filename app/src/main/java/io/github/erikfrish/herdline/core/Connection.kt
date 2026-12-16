@@ -57,6 +57,12 @@ class Connection internal constructor(
 
                 /** OpenCode has no server running on the host. */
                 const val OPENCODE_NOT_RUNNING = "opencode_not_running"
+
+                /** T3 Code has no server running on the host. */
+                const val T3CODE_NOT_RUNNING = "t3code_not_running"
+
+                /** Orca has no server running on the host. */
+                const val ORCA_NOT_RUNNING = "orca_not_running"
             }
         }
         /** [host] is `address:port` of the hop whose key is not trusted, [hop] its place in the route. */

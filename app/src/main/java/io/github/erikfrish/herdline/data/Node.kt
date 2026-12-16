@@ -21,6 +21,12 @@ enum class Backend(val key: String) {
 
     /** OpenCode's server: Chat only, no terminal. */
     OpenCode("opencode"),
+
+    /** T3 Code's server: Chat only, no terminal. */
+    T3Code("t3code"),
+
+    /** Orca's server: Chat only, no terminal. */
+    Orca("orca"),
     ;
 
     companion object {
@@ -112,7 +118,7 @@ data class Node(
             Backend.HerdrCore -> validCoreSession(name)
             // Tern has one daemon per user: the session name is never used.
             Backend.Tern -> true
-            Backend.OpenCode -> true
+            Backend.OpenCode, Backend.T3Code, Backend.Orca -> true
             else -> validSession(name)
         }
 

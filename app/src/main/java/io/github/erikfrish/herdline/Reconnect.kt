@@ -13,7 +13,14 @@ internal fun reconnectsByItself(state: Connection.State): Boolean =
     state is Connection.State.Disconnected && !state.byUser &&
         state.reason != ReasonCode.UNSUPPORTED_BACKEND && state.reason != Connection.State.Disconnected.INVALID_SESSION &&
         // SSH reached the host and no daemon runs: the Start server card is the fix, not another probe.
-        state.reason != Connection.State.Disconnected.TERN_NOT_RUNNING && state.reason != Connection.State.Disconnected.OPENCODE_NOT_RUNNING
+        state.reason !in SERVER_NOT_RUNNING
+
+private val SERVER_NOT_RUNNING = setOf(
+    Connection.State.Disconnected.TERN_NOT_RUNNING,
+    Connection.State.Disconnected.OPENCODE_NOT_RUNNING,
+    Connection.State.Disconnected.T3CODE_NOT_RUNNING,
+    Connection.State.Disconnected.ORCA_NOT_RUNNING,
+)
 
 /**
  * The wait before automatic try [tries] (0-based): 1 s, then every 2 s for the first half minute, so a

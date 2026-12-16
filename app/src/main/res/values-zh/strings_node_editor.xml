@@ -21,4 +21,8 @@
     <string name="hc_session_help">留空即 default。不能是 . 或 ..，不能包含控制字符或 / \\ : * ? \" &lt; &gt; |</string>
     <string name="backend_opencode">OpenCode</string>
     <string name="backend_opencode_help">此主机上的 OpenCode 服务器：仅聊天，没有终端。</string>
+    <string name="backend_t3code">T3 Code</string>
+    <string name="backend_t3code_help">此主机上的 T3 Code 服务器：仅聊天，没有终端。</string>
+    <string name="backend_orca">Orca</string>
+    <string name="backend_orca_help">此主机上的 Orca 服务器：仅聊天，没有终端。</string>
 </resources>

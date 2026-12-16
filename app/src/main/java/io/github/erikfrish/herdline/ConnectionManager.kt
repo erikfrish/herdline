@@ -206,6 +206,8 @@ class ConnectionManager(
         val server = when ((nodes.get(node.id) ?: node).backend) {
             Backend.Tern -> "tern"
             Backend.OpenCode -> "opencode"
+            Backend.T3Code -> "t3code"
+            Backend.Orca -> "orca"
             Backend.HerdrCore -> "herdr-core"
             else -> return
         }

@@ -722,6 +722,8 @@ internal enum class HostAction(val job: HostJob, @StringRes val label: Int) {
     RetrySetup(HostJob.SetupHerdr, R.string.try_again),
     StartServer(HostJob.StartServer, R.string.start_server_tern),
     StartOpenCode(HostJob.StartServer, R.string.start_server_opencode),
+    StartT3Code(HostJob.StartServer, R.string.start_server_t3code),
+    StartOrca(HostJob.StartServer, R.string.start_server_orca),
     RetryStart(HostJob.StartServer, R.string.try_again),
 }
 
@@ -733,7 +735,9 @@ internal enum class HostAction(val job: HostJob, @StringRes val label: Int) {
 internal fun hostAction(state: Connection.State, backend: Backend?): HostAction? = when {
     state is Connection.State.Disconnected && state.reason == Connection.State.Disconnected.TERN_NOT_RUNNING -> HostAction.StartServer
     state is Connection.State.Disconnected && state.reason == Connection.State.Disconnected.OPENCODE_NOT_RUNNING -> HostAction.StartOpenCode
-    backend == Backend.Tern || backend == Backend.OpenCode -> HostAction.RetryStart.takeIf { state is Connection.State.SetupFailed }
+    state is Connection.State.Disconnected && state.reason == Connection.State.Disconnected.T3CODE_NOT_RUNNING -> HostAction.StartT3Code
+    state is Connection.State.Disconnected && state.reason == Connection.State.Disconnected.ORCA_NOT_RUNNING -> HostAction.StartOrca
+    backend == Backend.Tern || backend == Backend.OpenCode || backend == Backend.T3Code || backend == Backend.Orca -> HostAction.RetryStart.takeIf { state is Connection.State.SetupFailed }
     backend == Backend.HerdrCore -> null
     state is Connection.State.Incompatible && state.daemonOutdated -> HostAction.UpdateHerdr
     state is Connection.State.HerdrMissing -> HostAction.InstallHerdr
@@ -782,6 +786,8 @@ internal fun StateCard(
     val core = backend == Backend.HerdrCore
     val tern = backend == Backend.Tern
     val opencode = backend == Backend.OpenCode
+    val t3code = backend == Backend.T3Code
+    val orca = backend == Backend.Orca
     val (title, body) = when (state) {
         is Connection.State.Connecting, is Connection.State.Connected, is Connection.State.AuthPrompt -> return
         is Connection.State.Disconnected -> stringResource(R.string.disconnected) to coreReasonText(state.reason)
@@ -809,14 +815,18 @@ internal fun StateCard(
         is Connection.State.CoreMissing -> stringResource(R.string.hc_missing_title) to stringResource(R.string.hc_missing_text)
         is Connection.State.TernMissing -> stringResource(R.string.tern_missing_title) to stringResource(R.string.tern_missing_text)
         is Connection.State.OpenCodeMissing -> stringResource(R.string.opencode_missing_title) to stringResource(R.string.opencode_missing_text)
-        is Connection.State.SettingUp -> if (opencode) {
+        is Connection.State.SettingUp -> if (t3code) {
+            stringResource(R.string.t3code_start_running_title) to stringResource(R.string.t3code_start_running_text)
+        } else if (orca) {
+            stringResource(R.string.orca_start_running_title) to stringResource(R.string.orca_start_running_text)
+        } else if (opencode) {
             stringResource(R.string.opencode_start_running_title) to stringResource(R.string.opencode_start_running_text)
         } else if (tern) {
             stringResource(R.string.tern_start_running_title) to stringResource(R.string.tern_start_running_text)
         } else {
             stringResource(R.string.herdr_setup_running_title) to stringResource(R.string.herdr_setup_running_text)
         }
-        is Connection.State.SetupFailed -> stringResource(if (opencode) R.string.opencode_start_failed_title else if (tern) R.string.tern_start_failed_title else R.string.herdr_setup_failed_title) to stringResource(
+        is Connection.State.SetupFailed -> stringResource(if (t3code) R.string.t3code_start_failed_title else if (orca) R.string.orca_start_failed_title else if (opencode) R.string.opencode_start_failed_title else if (tern) R.string.tern_start_failed_title else R.string.herdr_setup_failed_title) to stringResource(
             R.string.herdr_setup_failed_text,
             state.exitStatus?.toString() ?: stringResource(R.string.unknown_exit_status),
         )

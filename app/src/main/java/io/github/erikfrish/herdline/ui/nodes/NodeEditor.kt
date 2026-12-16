@@ -316,13 +316,15 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
                                 Backend.HerdrCore -> R.string.backend_herdr_core
                                 Backend.Tern -> R.string.backend_tern
                                 Backend.OpenCode -> R.string.backend_opencode
+                                Backend.T3Code -> R.string.backend_t3code
+                                Backend.Orca -> R.string.backend_orca
                             },
                         )
                         val isSelected = backend == item
                         FilterChip(
                             selected = isSelected,
                             onClick = { backend = item },
-                            label = { Text(label, maxLines = 1) },
+                            label = { Text(label, maxLines = 1, softWrap = false) },
                             leadingIcon = if (isSelected) {
                                 { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
                             } else null,
@@ -335,11 +337,13 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
                         Backend.HerdrCore -> stringResource(R.string.backend_herdr_core_help)
                         Backend.Tern -> stringResource(R.string.backend_tern_help)
                         Backend.OpenCode -> stringResource(R.string.backend_opencode_help)
+                        Backend.T3Code -> stringResource(R.string.backend_t3code_help)
+                        Backend.Orca -> stringResource(R.string.backend_orca_help)
                         null -> stringResource(R.string.backend_unknown_help, initial?.backendKey.orEmpty())
                     },
                 )
-                // Tern and OpenCode run one server per user: there is no session to name.
-                if (backend != Backend.Tern && backend != Backend.OpenCode) GlassField(
+                // Tern, OpenCode, T3 Code and Orca run one server per user: there is no session to name.
+                if (backend != Backend.Tern && backend != Backend.OpenCode && backend != Backend.T3Code && backend != Backend.Orca) GlassField(
                     session, { session = it.trim() },
                     label = { Text(sessionLabel) },
                     // The rules show only once the name broke them.

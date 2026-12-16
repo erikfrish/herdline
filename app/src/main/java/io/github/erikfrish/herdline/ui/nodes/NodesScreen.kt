@@ -466,6 +466,8 @@ internal fun nodeMenuActions(state: Connection.State?): List<NodeAction> = when 
 internal fun setupPill(backend: Backend?): Int = when (backend) {
     Backend.Tern -> R.string.tern_start_running_title
     Backend.OpenCode -> R.string.opencode_start_running_title
+    Backend.T3Code -> R.string.t3code_start_running_title
+    Backend.Orca -> R.string.orca_start_running_title
     else -> R.string.herdr_setup_pill
 }
 
