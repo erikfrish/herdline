@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10288,
-    "versionName": "0.6.234",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.234/herdline-0.6.234.apk",
-    "sha256": "5c2d4684d8180325454cba1e207aeb4f0b50bb8de911e3973b3cc9c66385b9e8",
-    "size": 58232132,
+    "versionCode": 10289,
+    "versionName": "0.6.235",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.235/herdline-0.6.235.apk",
+    "sha256": "84210a0f2efe301b35fc4e5602320e874243be824e4c671ab06a8e892855930d",
+    "size": 58252176,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Unit-tested remote machine support in herdr-core and live-checked classic Herdr 0.9.5, herdr-core 0.1.23, and OpenCode 2.5.1 on macOS arm64."
+      "reason": "Verified Tern and herdr-core live on macOS arm64; ChatGallery/Chat unit tests passed; design/input232 verified 16/16 on Android API 37."
     },
     "accepted": false,
     "notes": {
-      "en": "- herdr-core: support remote machines added via `hc machine add` (terminals and events with machine addresses are no longer dropped).\n- Verified classic Herdr 0.9.5 and herdr-core 0.1.23 live on macOS arm64.",
-      "zh": "- herdr-core：支持通过 `hc machine add` 添加的远程机器（不再丢弃带机器地址的终端与事件）。\n- 已在 macOS arm64 上实测 classic Herdr 0.9.5 与 herdr-core 0.1.23。"
+      "en": "- Tern on macOS: detect `/Applications/Tern.app/Contents/MacOS/tern` and `~/Library/Application Support/Tern/daemon.sock` automatically.\n- Chat attachments & context: swipe gallery across the chat, `⋮ Attachments` sheet (images/files/links), automatic loading of the user prompt behind long tool runs, calmer sidebar, grouped input actions.",
+      "zh": "- macOS 上的 Tern：自动识别 `/Applications/Tern.app/Contents/MacOS/tern` 与 `~/Library/Application Support/Tern/daemon.sock`。\n- 聊天附件与上下文：全聊天滑动相册、`⋮ Attachments` 面板（图片/文件/链接）、长工具调用后自动补全用户提问、更简洁的侧边栏与输入操作分组。"
     }
   }
 }
