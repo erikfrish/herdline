@@ -82,9 +82,9 @@ class ComposerNoticeTest {
     }
 
     @Test
-    fun `Queue is offered unless a refusal or held files outrank it`() {
+    fun `Steer with Queue shows no banner unless a refusal or held files outrank it`() {
         val working = quiet.copy(steerRoute = true, queueVerb = true, blocked = "agent_working")
-        assertEquals(ComposerNotice.WorkingQueue, composerNotice(working))
+        assertNull(composerNotice(working))
         assertEquals(ComposerNotice.Blocked("agent_working"), composerNotice(working.copy(refused = true)))
         assertEquals(ComposerNotice.AttachHeld, composerNotice(working.copy(attachReady = false, blocked = null)))
     }

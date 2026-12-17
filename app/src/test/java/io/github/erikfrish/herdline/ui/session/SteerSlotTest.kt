@@ -20,8 +20,9 @@ class SteerSlotTest {
         assertEquals(SlotFace.Queue, slotFace(steerRoute = false, queueVerb = true, notice = NoticeRole.None))
         // Working, neither: the disabled Send with agent_working.
         assertEquals(SlotFace.Send, slotFace(steerRoute = false, queueVerb = false, notice = NoticeRole.Other))
-        // Working, both: Steer in the slot, Queue in the working notice.
-        assertEquals(SlotFace.Steer, slotFace(steerRoute = true, queueVerb = true, notice = NoticeRole.WorkingQueue))
+        // Working, both: Steer in the slot, no banner needed; Queue is the compact action beside it.
+        assertEquals(SlotFace.Steer, slotFace(steerRoute = true, queueVerb = true, notice = NoticeRole.None))
+        assertEquals(SlotFace.Steer, slotFace(steerRoute = true, queueVerb = true, notice = NoticeRole.Working))
         // Working, steer only: Steer, with or without the PTY working notice.
         assertEquals(SlotFace.Steer, slotFace(steerRoute = true, queueVerb = false, notice = NoticeRole.Working))
         assertEquals(SlotFace.Steer, slotFace(steerRoute = true, queueVerb = false, notice = NoticeRole.None))
@@ -31,18 +32,6 @@ class SteerSlotTest {
     fun `an outranking notice takes Steer out of the slot`() {
         assertEquals(SlotFace.Queue, slotFace(steerRoute = true, queueVerb = true, notice = NoticeRole.Other))
         assertEquals(SlotFace.Send, slotFace(steerRoute = true, queueVerb = false, notice = NoticeRole.Other))
-        // Without the Queue action shown, the queue route never yields Steer.
-        assertEquals(SlotFace.Queue, slotFace(steerRoute = true, queueVerb = true, notice = NoticeRole.None))
-        assertEquals(SlotFace.Queue, slotFace(steerRoute = true, queueVerb = true, notice = NoticeRole.Working))
-    }
-
-    @Test
-    fun `Queue stays one visible tap away in every state`() {
-        for (route in listOf(false, true)) for (queue in listOf(false, true)) for (role in NoticeRole.entries) {
-            val face = slotFace(route, queue, role)
-            assertTrue("route=$route queue=$queue role=$role face=$face", queueReachable(face, queue, role))
-            if (face == SlotFace.Steer) assertTrue(route)
-        }
     }
 
     @Test

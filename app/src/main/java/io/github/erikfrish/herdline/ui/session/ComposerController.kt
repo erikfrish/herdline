@@ -959,6 +959,9 @@ internal class ComposerController(
         inputs.outbox?.unsend(key.pane, out)
     }
 
+    /** Whether the field holds a slash command that Send runs as one. */
+    fun holdsCommand(): Boolean = slashNow() != null
+
     /** The slash command the field holds, when Chat's composer sends it as one (see [slashRun]); else null. */
     private fun slashNow(): SlashRun? {
         if (!inputs.reading || draft.instance == null || !commandAgent(draft.agent)) return null

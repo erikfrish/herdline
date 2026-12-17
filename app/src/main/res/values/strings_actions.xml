@@ -4,7 +4,7 @@
     <string name="archive_tab">Archive thread</string>
     <string name="session_archive_tab">Archive thread…</string>
     <string name="archive_tab_title">Archive “%1$s”?</string>
-    <string name="archive_tab_text">T3 Code moves this thread to its archive. Its history is kept there, and nothing is deleted.</string>
+    <string name="archive_tab_text">Moves this session to the archive. Its history is kept and nothing is deleted.</string>
     <string name="close_session">End session</string>
     <string name="session_close_session">End session…</string>
     <string name="close_session_title">End “%1$s”?</string>

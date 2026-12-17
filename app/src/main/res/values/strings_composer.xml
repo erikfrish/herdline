@@ -187,6 +187,9 @@
     <string name="ingress_check_description">Ask the agent whether it has the message</string>
     <string name="ingress_check_unknown">Still unknown: the agent has no settled record of it. Nothing was resent.</string>
     <string name="ingress_queue_title">Queued · sends after this step</string>
+    <string name="ingress_queue_bar">Queued · %1$d</string>
+    <string name="ingress_queue_open">Show %1$d queued messages</string>
+    <string name="ingress_queue_kind_queue">Queue</string>
     <string name="ingress_queue_no_text">(images only)</string>
     <string name="ingress_queue_desktop">From the desktop</string>
     <string name="ingress_withdraw">Withdraw</string>

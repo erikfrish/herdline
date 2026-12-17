@@ -344,10 +344,11 @@ fn parse_transcribe_output(exit: Option<u32>, text: &str) -> String {
     let parsed = json_of(text);
     match exit {
         Some(0) => {
-            let said = match parsed
-                .as_ref()
-                .and_then(|v| v.get("processed").or_else(|| v.get("text")).or_else(|| v.get("transcript")))
-            {
+            let said = match parsed.as_ref().and_then(|v| {
+                v.get("processed")
+                    .or_else(|| v.get("text"))
+                    .or_else(|| v.get("transcript"))
+            }) {
                 Some(Value::String(said)) => said.trim().to_string(),
                 _ if parsed.is_some() => String::new(),
                 _ => text.trim().to_string(),

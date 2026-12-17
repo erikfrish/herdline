@@ -8,6 +8,13 @@
     <string name="view_layout_cards">卡片</string>
     <string name="view_layout_rails">横排</string>
     <string name="view_layout_all">全部会话（平铺）</string>
+    <string name="view_layout_inbox">收件箱</string>
+    <string name="inbox_attention">需要关注</string>
+    <string name="inbox_recent">最近</string>
+    <string name="inbox_working">进行中</string>
+    <string name="inbox_archived">已归档</string>
+    <string name="inbox_show_more">再显示 %1$d 个</string>
+    <string name="inbox_unarchive">取消归档</string>
     <string name="view_order">排序</string>
     <string name="view_order_workspace">按工作区</string>
     <string name="view_order_activity">按最近活动</string>

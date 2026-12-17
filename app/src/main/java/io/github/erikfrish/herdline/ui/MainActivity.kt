@@ -134,6 +134,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -415,8 +416,13 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
     var opening by remember { mutableStateOf<String?>(null) }
     // A notification opened a place: the field that had the keyboard lets go of it (MainActivity.onNewIntent).
     val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    fun hideKeyboard() {
+        focus.clearFocus(force = true)
+        keyboard?.hide()
+    }
     LaunchedEffect(imeDismissals.intValue) {
-        if (imeDismissals.intValue > 0) focus.clearFocus(force = true)
+        if (imeDismissals.intValue > 0) hideKeyboard()
     }
 
     // Where the session is: the host the user picked, else the one last viewed (or used last).
@@ -440,6 +446,7 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
         if (!pinned && (drawer.currentValue == DrawerValue.Open || drawer.targetValue == DrawerValue.Open)) scope.launch { drawer.close() }
     }
     fun openDrawer(host: String?) {
+        hideKeyboard()
         managing = false
         drawerHost = host
         drawerSeq++
@@ -556,6 +563,15 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
         }
         connect(node)
     }
+    fun connectFromDrawer(node: Node) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        val live = app.connection(node.id)?.isOpen == true
+        if (!live && app.passwordsToAsk(node).isNotEmpty()) {
+            askPasswords = node.id
+            return
+        }
+        app.connect(node, emptyMap(), dark)
+    }
     fun fromMenu(page: String) {
         focus.clearFocus(force = true)
         closeDrawer()
@@ -574,7 +590,8 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
             openPane = { node, pane, key -> key?.let { app.targets.visited(node, it) }; openPane(node, pane, key) },
             prompt = { node, p -> promptFor = node to p },
             pin = { node, key -> app.targets.togglePin(node, key) },
-            connect = ::selectHost,
+            unarchive = { node, id -> app.connection(node)?.unarchiveTab(id) },
+            connect = ::connectFromDrawer,
             disconnect = navigation::disconnect,
             edit = navigation::edit,
             hosts = { managing = true },
@@ -679,7 +696,9 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
         }
     }
     LaunchedEffect(drawerShown) {
-        if (!drawerShown && !pinned) {
+        if (drawerShown && !pinned) {
+            hideKeyboard()
+        } else if (!drawerShown && !pinned) {
             managing = false
             opening = null
         }
@@ -725,7 +744,7 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
             Modifier.fillMaxSize().testTag("drawer:edge").drawerEdge(
                 active = { edgeActive },
                 edge = systemEdge, band = (width * DRAWER_ZONE - systemEdge).coerceAtLeast(EDGE_SWIPE_DP.dp), top = edgeTop,
-                onStart = { managing = false; drawerHost = null; drawerSeq++; drawerFollow.start() },
+                onStart = { hideKeyboard(); managing = false; drawerHost = null; drawerSeq++; drawerFollow.start() },
                 onDrag = drawerFollow::drag,
                 onEnd = { velocity -> drawerFollow.end(velocity / density.density) },
             ),

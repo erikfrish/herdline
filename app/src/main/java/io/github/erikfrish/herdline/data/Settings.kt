@@ -35,8 +35,8 @@ enum class IconVariant { Default, Mono, Contrast, Ember, Signal, Pasture, Meadow
 /** The black-and-white crook; its alias is the only launcher entry the manifest enables. */
 val DEFAULT_ICON_VARIANT = IconVariant.Contrast
 
-/** How the drawer lists tabs: tree, dense rows, cards with a pane map, sideways rails, or one flat list across hosts. */
-enum class DrawerLayout { List, Compact, Cards, Rails, All }
+/** How the drawer lists tabs: tree, dense rows, cards with a pane map, sideways rails, one flat list across hosts, or an inbox of attention, recent, working and archived sessions. */
+enum class DrawerLayout { List, Compact, Cards, Rails, All, Inbox }
 
 /** The drawer's order: Herdr's workspaces and tabs, or each tab's last state change (docs/ordering.md). */
 enum class DrawerOrder { Workspace, LastActivity }

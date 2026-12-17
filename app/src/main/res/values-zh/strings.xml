@@ -471,6 +471,9 @@
     <string name="ingress_check_description">询问代理是否已收到该消息</string>
     <string name="ingress_check_unknown">仍然未知：代理没有该消息的确定记录。没有重新发送。</string>
     <string name="ingress_queue_title">已排队 · 本步骤后发送</string>
+    <string name="ingress_queue_bar">已排队 · %1$d</string>
+    <string name="ingress_queue_open">查看 %1$d 条排队消息</string>
+    <string name="ingress_queue_kind_queue">排队</string>
     <string name="ingress_queue_no_text">（仅图片）</string>
     <string name="ingress_queue_desktop">来自桌面</string>
     <string name="ingress_withdraw">撤回</string>

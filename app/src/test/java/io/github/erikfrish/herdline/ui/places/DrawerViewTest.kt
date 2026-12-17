@@ -1,6 +1,7 @@
 package io.github.erikfrish.herdline.ui.places
 
 import io.github.erikfrish.herdline.core.Agent
+import io.github.erikfrish.herdline.core.ArchivedSession
 import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.core.Layout
 import io.github.erikfrish.herdline.core.Pane
@@ -311,5 +312,74 @@ class DrawerViewTest {
         assertEquals(rails, s.withHostView("a", rails).viewFor("a"))
         assertEquals(default, s.withHostView("a", rails).viewFor("b"))
         assertEquals(default, s.withHostView("a", rails).withHostView("a", null).viewFor("a"))
+    }
+
+    private val inbox = DrawerView(layout = DrawerLayout.Inbox)
+
+    private fun inboxModel(settled: Int, archived: Int = 0): PlacesModel {
+        val tabs = listOf(T("ask", listOf(ask), 100), T("busy", listOf(work), 90)) +
+            (1..settled).map { T("s$it", listOf(done), it.toLong()) }
+        val v = view("api" to tabs).copy(
+            archived = (1..archived).map { ArchivedSession("x$it", "w0", "api", "old$it", 1, it.toLong()) },
+        )
+        return model(lab to v)
+    }
+
+    private fun inboxRows(m: PlacesModel, folds: DrawerFolds = DrawerFolds(), pins: Map<String, List<String>> = emptyMap(), query: String = "") =
+        drawerRows(m, emptyList(), null, folds, query, inbox, pins = pins)
+
+    private fun DrawerRow.name() = when (this) {
+        is DrawerRow.Section -> kind.name
+        is DrawerRow.Tab -> tab.title
+        is DrawerRow.ShowMore -> "more$count"
+        is DrawerRow.ArchivedTab -> item.title
+        else -> "?"
+    }
+
+    @Test
+    fun inboxOrdersAttentionRecentWorkingArchived() {
+        val m = inboxModel(settled = 12, archived = 2)
+        val rows = inboxRows(m)
+        val names = rows.filter { it !is DrawerRow.NewWorkspace }.map { it.name() }
+        assertEquals(
+            listOf("Attention", "ask", "Recent") + (12 downTo 3).map { "s$it" } + listOf("more2", "Working", "Archived"),
+            names,
+        )
+        assertTrue((rows.first { it is DrawerRow.Section && it.kind == InboxKind.Working } as DrawerRow.Section).collapsed)
+        assertTrue((rows.first { it is DrawerRow.Section && it.kind == InboxKind.Archived } as DrawerRow.Section).collapsed)
+    }
+
+    @Test
+    fun inboxSectionsExpandByHand() {
+        val m = inboxModel(settled = 12, archived = 2)
+        val host = m.hosts[0]
+        val folds = DrawerFolds(inboxExpanded = InboxKind.entries.map { DrawerFolds().inboxKey(host, it) }.toSet())
+        val names = inboxRows(m, folds).filter { it !is DrawerRow.NewWorkspace }.map { it.name() }
+        assertEquals(12, names.count { it.startsWith("s") })
+        assertFalse(names.any { it.startsWith("more") })
+        assertEquals(listOf("Working", "busy", "Archived", "old2", "old1"), names.takeLast(5))
+    }
+
+    @Test
+    fun inboxRecentListsPinsFirstAndOutsideTheCap() {
+        val m = inboxModel(settled = 12)
+        val pinned = m.hosts[0].spaces[0].tabs.first { it.title == "s1" }
+        val names = inboxRows(m, pins = mapOf("a" to listOf(pinned.key))).map { it.name() }
+        assertEquals(listOf("Recent", "s1", "s12"), names.slice(names.indexOf("Recent")..names.indexOf("Recent") + 2))
+        assertTrue("more1" in names)
+    }
+
+    @Test
+    fun archivedTrailsEveryLayoutAndIsSearchable() {
+        val m = inboxModel(settled = 1, archived = 1)
+        val rows = drawerRows(m, emptyList(), null, DrawerFolds(), "", DrawerView())
+        assertTrue(rows.any { it is DrawerRow.Section && it.kind == InboxKind.Archived && it.count == 1 })
+        assertEquals(listOf("old1"), inboxRows(m, query = "old").filterIsInstance<DrawerRow.ArchivedTab>().map { it.item.title })
+    }
+
+    @Test
+    fun withoutArchivedThereIsNoArchivedSection() {
+        val rows = inboxRows(inboxModel(settled = 1))
+        assertFalse(rows.any { it is DrawerRow.Section && it.kind == InboxKind.Archived })
     }
 }

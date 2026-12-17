@@ -80,7 +80,12 @@ fn status_of(state: &str) -> &'static str {
 
 /// Worktrees, their repos' colours, the chat tabs of every worktree
 /// (`session.tabs.listAll`) and each agent's state (`agent.list`).
-pub(crate) fn parse_snapshot(repos: &Value, worktrees: &Value, tabs: &Value, agents: &Value) -> Snapshot {
+pub(crate) fn parse_snapshot(
+    repos: &Value,
+    worktrees: &Value,
+    tabs: &Value,
+    agents: &Value,
+) -> Snapshot {
     let colors: HashMap<&str, &str> = repos["repos"]
         .as_array()
         .into_iter()
@@ -116,7 +121,9 @@ pub(crate) fn parse_snapshot(repos: &Value, worktrees: &Value, tabs: &Value, age
         .collect();
     let mut chats = Vec::new();
     for snap in tabs["snapshots"].as_array().into_iter().flatten() {
-        let Some(worktree) = text(snap, "worktree") else { continue };
+        let Some(worktree) = text(snap, "worktree") else {
+            continue;
+        };
         if !workspaces.iter().any(|w| w.id == worktree) {
             continue;
         }
@@ -169,7 +176,12 @@ pub(crate) fn render(boot: &str, revision: u64, snapshot: &Snapshot, focus: &mut
     for (w_idx, ws) in snapshot.workspaces.iter().enumerate() {
         let (mut ws_focused, mut ws_active, mut ws_status) = (false, None, "idle");
         let mut first = None;
-        for (t_idx, c) in snapshot.chats.iter().filter(|c| c.worktree == ws.id).enumerate() {
+        for (t_idx, c) in snapshot
+            .chats
+            .iter()
+            .filter(|c| c.worktree == ws.id)
+            .enumerate()
+        {
             first.get_or_insert_with(|| c.session.clone());
             let is_focused = focused_pane.as_deref() == Some(c.session.as_str());
             if is_focused {
@@ -260,7 +272,11 @@ mod tests {
         let s = parse_snapshot(&r, &w, &t, &a);
         assert_eq!(s.workspaces.len(), 2);
         assert_eq!(s.workspaces[0].color.as_deref(), Some("#737373"));
-        let ids: Vec<_> = s.chats.iter().map(|c| (c.session.as_str(), c.status)).collect();
+        let ids: Vec<_> = s
+            .chats
+            .iter()
+            .map(|c| (c.session.as_str(), c.status))
+            .collect();
         assert_eq!(ids, [("s2", "working"), ("s1", "blocked")]);
     }
 
@@ -279,7 +295,17 @@ mod tests {
             assert!(v[key].is_array(), "{key}");
         }
         let ws = &v["workspaces"][0];
-        for key in ["id", "number", "label", "branch", "worktree", "linked_worktree", "active_tab", "focused", "status"] {
+        for key in [
+            "id",
+            "number",
+            "label",
+            "branch",
+            "worktree",
+            "linked_worktree",
+            "active_tab",
+            "focused",
+            "status",
+        ] {
             assert!(ws.get(key).is_some(), "workspace.{key}");
         }
         assert_eq!(ws["active_tab"], "s2");
@@ -288,13 +314,34 @@ mod tests {
         assert_eq!(v["workspaces"][1]["active_tab"], "");
         assert!(v["workspaces"][1].get("color").is_some());
         let tab = &v["tabs"][0];
-        assert_eq!((tab["id"].as_str(), tab["number"].as_u64(), tab["status"].as_str()), (Some("s2"), Some(1), Some("working")));
+        assert_eq!(
+            (
+                tab["id"].as_str(),
+                tab["number"].as_u64(),
+                tab["status"].as_str()
+            ),
+            (Some("s2"), Some(1), Some("working"))
+        );
         assert_eq!(v["tabs"][1]["number"], 2);
         let pane = &v["panes"][0];
-        assert_eq!((pane["id"].as_str(), pane["tab"].as_str(), pane["kind"].as_str()), (Some("s2"), Some("s2"), Some("chat")));
+        assert_eq!(
+            (
+                pane["id"].as_str(),
+                pane["tab"].as_str(),
+                pane["kind"].as_str()
+            ),
+            (Some("s2"), Some("s2"), Some("chat"))
+        );
         assert!(pane["chat"].is_null() && pane["unsupported"].is_null());
         let agent = &v["agents"][1];
-        assert_eq!((agent["pane"].as_str(), agent["agent"].as_str(), agent["status"].as_str()), (Some("s1"), Some("omp"), Some("blocked")));
+        assert_eq!(
+            (
+                agent["pane"].as_str(),
+                agent["agent"].as_str(),
+                agent["status"].as_str()
+            ),
+            (Some("s1"), Some("omp"), Some("blocked"))
+        );
         assert!(agent["state_seq"].is_u64());
     }
 
@@ -302,7 +349,9 @@ mod tests {
     fn focus_follows_the_phone_and_falls_back_when_gone() {
         let (r, w, t, a) = inputs();
         let s = parse_snapshot(&r, &w, &t, &a);
-        let mut focus = Focus { pane: Some("s1".into()) };
+        let mut focus = Focus {
+            pane: Some("s1".into()),
+        };
         let v: Value = serde_json::from_str(&render("b", 0, &s, &mut focus)).unwrap();
         assert_eq!(v["focused_pane"], "s1");
         assert_eq!(v["tabs"][1]["focused"], true);
@@ -313,7 +362,9 @@ mod tests {
 
     #[test]
     fn empty_snapshot_has_no_focus() {
-        let v: Value = serde_json::from_str(&render("b", 0, &Snapshot::default(), &mut Focus::default())).unwrap();
+        let v: Value =
+            serde_json::from_str(&render("b", 0, &Snapshot::default(), &mut Focus::default()))
+                .unwrap();
         assert!(v["focused_pane"].is_null() && v["focused_workspace"].is_null());
     }
 

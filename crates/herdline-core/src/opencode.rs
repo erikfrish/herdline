@@ -82,6 +82,7 @@ struct Shared {
     endpoint: Mutex<Option<client::Endpoint>>,
     focus: Mutex<view::Focus>,
     sessions: Mutex<Vec<view::SessionItem>>,
+    archived: Mutex<Vec<view::SessionItem>>,
     projects_by_id: Mutex<std::collections::BTreeMap<String, view::ProjectMeta>>,
     projects_by_dir: Mutex<std::collections::BTreeMap<String, view::ProjectMeta>>,
 }
@@ -115,10 +116,11 @@ impl Shared {
     fn publish_view(&self) {
         let Some(boot) = self.boot() else { return };
         let sessions = lock(&self.sessions).clone();
+        let archived = lock(&self.archived).clone();
         let by_id = lock(&self.projects_by_id).clone();
         let by_dir = lock(&self.projects_by_dir).clone();
         let mut focus = lock(&self.focus);
-        let rendered = view::render(&boot, &sessions, &by_id, &by_dir, &mut focus);
+        let rendered = view::render(&boot, &sessions, &archived, &by_id, &by_dir, &mut focus);
         drop(focus);
         self.outbox.publish_view(rendered);
     }
@@ -154,6 +156,23 @@ impl Shared {
         }
         let parsed = view::parse_sessions(&sessions_res.json()?, &active_json);
         *lock(&self.sessions) = parsed;
+        // Best-effort: archived sessions never fail the refresh.
+        let mut archived = client::request(
+            &exec,
+            &ep,
+            "GET",
+            "/api/session?archived=true&limit=50",
+            None,
+        )
+        .ok()
+        .filter(|r| (200..300).contains(&r.status))
+        .and_then(|r| r.json().ok())
+        .map(|j| view::parse_sessions(&j, &json!({})))
+        .unwrap_or_default();
+        for s in &mut archived {
+            s.archived = true;
+        }
+        *lock(&self.archived) = archived;
         self.publish_view();
         Ok(())
     }
@@ -178,6 +197,7 @@ impl Core {
             endpoint: Mutex::new(None),
             focus: Mutex::new(view::Focus::default()),
             sessions: Mutex::new(Vec::new()),
+            archived: Mutex::default(),
             projects_by_id: Mutex::default(),
             projects_by_dir: Mutex::default(),
         });
@@ -664,7 +684,10 @@ impl Backend for Core {
             });
             return Ok(id);
         }
-        if !matches!(method, "tab.create" | "tab.close" | "tab.rename") {
+        if !matches!(
+            method,
+            "tab.create" | "tab.close" | "tab.rename" | "tab.unarchive"
+        ) {
             self.shared.outbox.emit(UiEvent::Rejected {
                 request_id: Some(id.clone()),
                 reason: UNSUPPORTED.to_owned(),
@@ -938,7 +961,10 @@ fn tab_request(
 ) -> std::result::Result<Value, String> {
     let fail = |e: Error| e.to_string();
     // Closing a tab archives the session (reversible; never DELETE).
-    if !matches!(method, "tab.create" | "tab.close" | "tab.rename") {
+    if !matches!(
+        method,
+        "tab.create" | "tab.close" | "tab.rename" | "tab.unarchive"
+    ) {
         return Err(UNSUPPORTED.to_owned());
     }
     let (exec, ep) = shared.endpoint().map_err(fail)?;
@@ -1002,6 +1028,8 @@ fn tab_request(
                             directory,
                             status: "idle".to_owned(),
                             updated_ms: 0,
+                            archived: false,
+                            archived_ms: 0,
                         },
                     );
                 }
@@ -1019,6 +1047,17 @@ fn tab_request(
                 Some(&json!({"archived": true})),
             )?;
             lock(&shared.sessions).retain(|s| s.id != sid);
+            shared.publish_view();
+            Ok(json!({"ok": true}))
+        }
+        "tab.unarchive" => {
+            let sid = tab()?;
+            call(
+                "PATCH",
+                &format!("/api/session/{sid}"),
+                Some(&json!({"archived": false})),
+            )?;
+            lock(&shared.archived).retain(|s| s.id != sid);
             shared.publish_view();
             Ok(json!({"ok": true}))
         }
@@ -2022,9 +2061,12 @@ mod tests {
             endpoint: Mutex::new(None),
             focus: Mutex::default(),
             sessions: Mutex::default(),
+            archived: Mutex::default(),
             projects_by_id: Mutex::default(),
             projects_by_dir: Mutex::default(),
         };
+        assert!(tab_request(&shared, "tab.unarchive", &json!({"tab_id": "a/b"})).is_err());
+        assert!(tab_request(&shared, "tab.unarchive", &json!({"tab_id": "ses_valid"})).is_err());
         // Not connected: refused as not ready, never a silent ok.
         assert!(tab_request(&shared, "tab.close", &json!({"tab_id": "ses_valid"})).is_err());
         assert!(tab_request(&shared, "tab.close", &json!({"tab_id": "a/b"})).is_err());

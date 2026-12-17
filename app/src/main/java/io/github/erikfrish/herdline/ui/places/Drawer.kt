@@ -96,6 +96,7 @@ import androidx.compose.ui.unit.dp
 import io.github.erikfrish.herdline.HerdlineApp
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.AgentStatus
+import androidx.compose.material3.TextButton
 import io.github.erikfrish.herdline.ui.theme.color
 import io.github.erikfrish.herdline.data.DrawerOrder
 import io.github.erikfrish.herdline.data.Node
@@ -125,6 +126,8 @@ class DrawerActions(
     val importConfig: () -> Unit = hosts,
     /** Asks the launcher to pin a shortcut to the host, or to one of its workspaces. */
     val shortcut: (Node, PlaceSpace?) -> Unit = { _, _ -> },
+    /** Brings an archived session of [nodeId] back as a tab. */
+    val unarchive: (nodeId: String, id: String) -> Unit = { _, _ -> },
 ) {
     companion object {
         /**
@@ -144,6 +147,7 @@ class DrawerActions(
             settings = { latest().settings() },
             importConfig = { latest().importConfig() },
             shortcut = { node, space -> latest().shortcut(node, space) },
+            unarchive = { node, id -> latest().unarchive(node, id) },
         )
     }
 }
@@ -194,7 +198,7 @@ fun DrawerContent(
     val changed = changedSince(onScreen, fresh)
     val ranks = remember(onScreen) { onScreen.ranks() }
     val hiddenTabs = remember(places, view, own) { places.hiddenTabs(view, own) }
-    val rows = remember(places, idle, here, folds, query, view, ranks, own, nodes, reveal) { drawerRows(places, idle, here, folds, query, view, ranks, own, nodes, reveal) }
+    val rows = remember(places, idle, here, folds, query, view, ranks, own, nodes, reveal, pins) { drawerRows(places, idle, here, folds, query, view, ranks, own, nodes, reveal, pins) }
     val questions = rememberQuestions(app, places.leaves)
     val state = rememberLazyListState()
     LaunchedEffect(openSeq, query, view.layout) {
@@ -227,6 +231,14 @@ fun DrawerContent(
                     when (row) {
                         is DrawerRow.NeedsHeader -> SectionLabel(stringResource(R.string.drawer_needs_you) + " · " + row.count, AgentStatus.Blocked)
                         is DrawerRow.Needs -> LeafRow(row.leaf, here, showHost, questions[row.leaf.eventKey], null, actions, pins, "needs", ringOn = openSeq)
+                        is DrawerRow.Section -> InboxHeader(row) {
+                            val k = folds.inboxKey(row.host, row.kind)
+                            folds = folds.copy(inboxExpanded = if (k in folds.inboxExpanded) folds.inboxExpanded - k else folds.inboxExpanded + k)
+                        }
+                        is DrawerRow.ShowMore -> ActionRow(
+                            stringResource(R.string.inbox_show_more, row.count), Icons.Default.Add, 0.dp, "drawer:more:${row.host.nodeId}",
+                        ) { folds = folds.copy(inboxExpanded = folds.inboxExpanded + folds.inboxKey(row.host, InboxKind.Recent)) }
+                        is DrawerRow.ArchivedTab -> ArchivedItem(row, actions)
                         is DrawerRow.Found -> LeafRow(row.leaf, here, showHost, null, query, actions, pins, "jump")
                         is DrawerRow.Host -> HostHeader(row, actions, { hostSheet = row.host.nodeId }) { host ->
                             folds = folds.copy(hosts = if (host in folds.hosts) folds.hosts - host else folds.hosts + host)
@@ -691,6 +703,65 @@ private fun TabItem(row: DrawerRow.Tab, showHost: Boolean, pins: List<String>, a
         },
         placeTint = rememberPlaceColor(tab.color ?: row.space.color),
         state = statusLabel(status)?.takeIf { tab.status != PlaceStatus.Idle },
+    )
+}
+
+/** An Inbox section header: label, count, a dot while Working, a chevron where the section folds. */
+@Composable
+private fun InboxHeader(row: DrawerRow.Section, toggle: () -> Unit) {
+    val folds = row.kind == InboxKind.Working || row.kind == InboxKind.Archived
+    val label = stringResource(
+        when (row.kind) {
+            InboxKind.Attention -> R.string.inbox_attention
+            InboxKind.Recent -> R.string.inbox_recent
+            InboxKind.Working -> R.string.inbox_working
+            InboxKind.Archived -> R.string.inbox_archived
+        },
+    )
+    val state = stringResource(if (row.collapsed) R.string.drawer_collapsed_state else R.string.drawer_expanded_state)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.large)
+            .then(if (folds) Modifier.clickable(onClickLabel = stringResource(if (row.collapsed) R.string.drawer_expand else R.string.drawer_collapse), onClick = toggle) else Modifier)
+            .padding(start = 12.dp, end = 8.dp)
+            .semantics { heading(); if (folds) stateDescription = state }.testTag("drawer:inbox:${row.kind.name.lowercase()}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        when (row.kind) {
+            InboxKind.Attention -> Box(Modifier.clearAndSetSemantics { }) { StatusGlyph(AgentStatus.Blocked, 10.dp, slot = 24.dp) }
+            InboxKind.Working -> Box(Modifier.clearAndSetSemantics { }) { StatusGlyph(AgentStatus.Working, 10.dp, slot = 24.dp) }
+            else -> {}
+        }
+        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(row.count.toString(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+        if (folds) DisclosureArrow(!row.collapsed, 18.dp, MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** An archived session: its workspace badge, title and workspace; a tap or the Unarchive button restores it where the host can. */
+@Composable
+private fun ArchivedItem(row: DrawerRow.ArchivedTab, actions: DrawerActions) {
+    val (host, item) = row.host to row.item
+    val can = host.ops.can("tab.unarchive")
+    val detail = listOfNotNull(host.label.takeIf { row.showHost }, item.workspaceLabel.takeIf { it.isNotBlank() }).joinToString(" · ").takeIf { it.isNotEmpty() }
+    val restore = { actions.unarchive(host.nodeId, item.id) }
+    Line(
+        title = item.title,
+        detail = detail,
+        selected = false,
+        indent = 8.dp,
+        tag = "archived:${item.id}",
+        onClick = { if (can) restore() },
+        picks = false,
+        leading = { WorkspaceBadge(label = item.workspaceLabel, icon = item.icon, tint = rememberPlaceColor(item.color)) },
+        trailing = if (can) {
+            {
+                TextButton(onClick = restore, modifier = Modifier.heightIn(min = 48.dp).testTag("archived:${item.id}:unarchive")) {
+                    Text(stringResource(R.string.inbox_unarchive))
+                }
+            }
+        } else null,
     )
 }
 

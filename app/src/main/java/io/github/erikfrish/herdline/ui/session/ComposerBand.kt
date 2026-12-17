@@ -189,6 +189,9 @@ internal fun ComposerBand(
     face: SlotFace = SlotFace.Send,
     onInsert: () -> Unit,
     onSend: () -> Unit,
+    /** Queue beside Steer, shown while text is typed; null where the slot offers no second verb. */
+    onQueue: (() -> Unit)? = null,
+    queueEnabled: Boolean = true,
     /** Deliveries Send has started: the face flicks as it grows. */
     sends: Int = 0,
     destinationMismatch: Boolean,
@@ -321,6 +324,15 @@ internal fun ComposerBand(
         }
     }
     val sendSlot: @Composable () -> Unit = {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        if (onQueue != null && hasText && !stopHeld) {
+            val queueLabel = stringResource(R.string.composer_queue)
+            TextButton(
+                onClick = onQueue,
+                enabled = queueEnabled,
+                modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = queueLabel }.testTag("composer:queue_action"),
+            ) { Text(queueLabel, maxLines = 1) }
+        }
         AnimatedContent(
             targetState = primaryAction(face, canStop = onStop != null || stopping || stopHeld, hasText = hasText && !stopHeld),
             transitionSpec = {
@@ -363,6 +375,7 @@ internal fun ComposerBand(
                 }
             }
         }
+      }
     }
     val idleRow = fit.twoRow && !namesPane && tspBar == null && value.text.isEmpty() && attachments == null &&
         noticeLine == null && !locked && !destinationMismatch && !inFlight
@@ -709,7 +722,7 @@ internal fun ComposerBand(
                 tspBar()
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     voiceSlot()
-                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { sendSlot() }
+                    Box(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp), contentAlignment = Alignment.Center) { sendSlot() }
                 }
             }
         }

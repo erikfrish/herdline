@@ -117,9 +117,6 @@ internal sealed interface ComposerNotice {
     /** CT-1 S6: the pane read here isn't on the desktop, so the check can't see its terminal. */
     data object TargetUnchecked : ComposerNotice
 
-    /** Steer has the slot, Queue this notice's labelled action. */
-    data object WorkingQueue : ComposerNotice
-
     /** Why Send is off, by the refusal code. */
     data class Blocked(val code: String) : ComposerNotice
 
@@ -158,7 +155,8 @@ internal fun composerNotice(f: NoticeFacts): ComposerNotice? = when {
     f.restart is RestartPhase.Refused -> ComposerNotice.RestartRefused(f.restart.code)
     f.olderHook -> ComposerNotice.OlderHook
     f.blocked == "not_visible" && f.reading && f.desktopElsewhere -> ComposerNotice.TargetUnchecked
-    f.steerRoute && f.queueVerb && !f.refused && f.attachReady -> ComposerNotice.WorkingQueue
+    // Steer in the slot with Queue beside it says everything itself: no instructional banner.
+    f.steerRoute && f.queueVerb && !f.refused && f.attachReady -> null
     f.blocked != null -> when (f.blocked) {
         // The compact panel already explains this refusal and opens its full hook diagnostic.
         REASON_UNSUPPORTED -> if (f.panelUnsupported) null else ComposerNotice.Blocked(f.blocked)

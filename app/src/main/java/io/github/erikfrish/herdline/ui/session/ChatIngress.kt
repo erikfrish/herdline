@@ -1,7 +1,9 @@
 package io.github.erikfrish.herdline.ui.session
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,7 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import io.github.erikfrish.herdline.ui.components.AppSheet
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -402,41 +405,70 @@ internal fun IngressQueuePanel(
             color = error,
             modifier = modifier.padding(bottom = 4.dp).testTag("ingress:unusable"),
         )
-        is QueuePanel.Queue -> Column(
-            modifier.fillMaxWidth().padding(bottom = 4.dp).testTag("ingress:queue"),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(stringResource(R.string.ingress_queue_title), style = MaterialTheme.typography.labelMedium)
-            panel.entries.forEach { entry ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
+        is QueuePanel.Queue -> {
+            var open by remember { mutableStateOf(false) }
+            Column(modifier.fillMaxWidth().padding(bottom = 4.dp).testTag("ingress:queue")) {
+                // One compact bar however many wait: the list lives in the sheet, never crowding the chat.
+                val first = panel.entries.first().text.ifEmpty { stringResource(R.string.ingress_queue_no_text) }
+                val openLabel = stringResource(R.string.ingress_queue_open, panel.entries.size)
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .clickable(onClickLabel = openLabel) { open = true }
+                        .testTag("ingress:queue_bar"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stringResource(R.string.ingress_queue_bar, panel.entries.size), style = MaterialTheme.typography.labelMedium)
                     Text(
-                        entry.text.ifEmpty { stringResource(R.string.ingress_queue_no_text) },
+                        first,
                         style = MaterialTheme.typography.bodySmall,
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                     )
-                    if (entry.requestId == null) {
-                        Text(stringResource(R.string.ingress_queue_desktop), style = MaterialTheme.typography.labelSmall)
-                    } else {
-                        if (onPromote != null && !entry.steering) {
-                            TextButton(
-                                onClick = { onPromote(entry) },
-                                enabled = withdrawEnabled(entry, withdrawing),
-                                modifier = Modifier.heightIn(min = 48.dp).testTag("ingress:promote"),
-                            ) { Text(stringResource(R.string.ingress_promote)) }
-                        }
-                        if (onWithdraw != null) {
-                            androidx.compose.material3.IconButton(
-                                onClick = { onWithdraw(entry) },
-                                enabled = withdrawEnabled(entry, withdrawing),
-                                modifier = Modifier.testTag("ingress:withdraw"),
-                            ) { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.Close, stringResource(R.string.ingress_withdraw)) }
+                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.KeyboardArrowUp, null)
+                }
+                noteText()
+            }
+            if (open) {
+                AppSheet(stringResource(R.string.ingress_queue_title), onDismiss = { open = false }, closeTag = "ingress:queue_close") {
+                    Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp)) {
+                        panel.entries.forEach { entry ->
+                            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                                    Text(
+                                        stringResource(if (entry.steering) R.string.ingress_promote else R.string.ingress_queue_kind_queue),
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                    Text(
+                                        entry.text.ifEmpty { stringResource(R.string.ingress_queue_no_text) },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (entry.requestId == null) {
+                                    Text(stringResource(R.string.ingress_queue_desktop), style = MaterialTheme.typography.labelSmall)
+                                } else {
+                                    if (onPromote != null && !entry.steering) {
+                                        TextButton(
+                                            onClick = { onPromote(entry) },
+                                            enabled = withdrawEnabled(entry, withdrawing),
+                                            modifier = Modifier.heightIn(min = 48.dp).testTag("ingress:promote"),
+                                        ) { Text(stringResource(R.string.ingress_promote)) }
+                                    }
+                                    if (onWithdraw != null) {
+                                        TextButton(
+                                            onClick = { onWithdraw(entry) },
+                                            enabled = withdrawEnabled(entry, withdrawing),
+                                            modifier = Modifier.heightIn(min = 48.dp).testTag("ingress:withdraw"),
+                                        ) { Text(stringResource(R.string.ingress_withdraw)) }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
-            noteText()
         }
     }
 }

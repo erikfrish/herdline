@@ -55,7 +55,10 @@ pub(crate) fn parse_runtime(text: &str) -> Option<Endpoint> {
         .filter(|s| !s.is_empty())?;
     Some(Endpoint {
         socket: socket.to_owned(),
-        token: v["authToken"].as_str().filter(|t| !t.is_empty())?.to_owned(),
+        token: v["authToken"]
+            .as_str()
+            .filter(|t| !t.is_empty())?
+            .to_owned(),
         pid: u32::try_from(v["pid"].as_u64()?).ok()?,
     })
 }
@@ -75,7 +78,10 @@ pub(crate) fn discover(exec: &Exec) -> Result<Endpoint> {
         64,
     )?;
     if !String::from_utf8_lossy(&alive.tail).contains("ALIVE") {
-        return Err(backend_error(NOT_RUNNING, "the Orca runtime process is gone"));
+        return Err(backend_error(
+            NOT_RUNNING,
+            "the Orca runtime process is gone",
+        ));
     }
     Ok(ep)
 }
@@ -187,7 +193,10 @@ fn canonical(v: &Value) -> String {
                 .collect();
             format!("{{{}}}", body.join(","))
         }
-        Value::Array(a) => format!("[{}]", a.iter().map(canonical).collect::<Vec<_>>().join(",")),
+        Value::Array(a) => format!(
+            "[{}]",
+            a.iter().map(canonical).collect::<Vec<_>>().join(",")
+        ),
         other => other.to_string(),
     }
 }
@@ -210,7 +219,14 @@ pub(crate) fn uuid() -> Result<String> {
     b[6] = b[6] & 0x0f | 0x40;
     b[8] = b[8] & 0x3f | 0x80;
     let h = hex(&b);
-    Ok(format!("{}-{}-{}-{}-{}", &h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..]))
+    Ok(format!(
+        "{}-{}-{}-{}-{}",
+        &h[..8],
+        &h[8..12],
+        &h[12..16],
+        &h[16..20],
+        &h[20..]
+    ))
 }
 
 fn now_ms() -> u64 {
@@ -221,7 +237,12 @@ fn now_ms() -> u64 {
 
 /// Params for a mutating `agentSession.*` call: the envelope plus `fields`.
 /// `fence` is the session's runtime fence (`None` for a create).
-pub(crate) fn envelope(method: &str, session: &str, fence: Option<u64>, fields: Value) -> Result<Value> {
+pub(crate) fn envelope(
+    method: &str,
+    session: &str,
+    fence: Option<u64>,
+    fields: Value,
+) -> Result<Value> {
     let print = hex(&sha256(
         canonical(&json!({"method": method, "sessionId": session, "fields": fields})).as_bytes(),
     ));
@@ -266,17 +287,33 @@ pub(crate) fn sha256(data: &[u8]) -> [u8; 32] {
         for i in 16..64 {
             let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
             let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
         }
         let mut v = h;
         for i in 0..64 {
             let s1 = v[4].rotate_right(6) ^ v[4].rotate_right(11) ^ v[4].rotate_right(25);
             let ch = (v[4] & v[5]) ^ (!v[4] & v[6]);
-            let t1 = v[7].wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(w[i]);
+            let t1 = v[7]
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(K[i])
+                .wrapping_add(w[i]);
             let s0 = v[0].rotate_right(2) ^ v[0].rotate_right(13) ^ v[0].rotate_right(22);
             let maj = (v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2]);
             let t2 = s0.wrapping_add(maj);
-            v = [t1.wrapping_add(t2), v[0], v[1], v[2], v[3].wrapping_add(t1), v[4], v[5], v[6]];
+            v = [
+                t1.wrapping_add(t2),
+                v[0],
+                v[1],
+                v[2],
+                v[3].wrapping_add(t1),
+                v[4],
+                v[5],
+                v[6],
+            ];
         }
         for (a, b) in h.iter_mut().zip(v) {
             *a = a.wrapping_add(b);
@@ -296,7 +333,11 @@ mod tests {
     use std::io::Cursor;
 
     fn ep() -> Endpoint {
-        Endpoint { socket: "/s".into(), token: "tok".into(), pid: 7 }
+        Endpoint {
+            socket: "/s".into(),
+            token: "tok".into(),
+            pid: 7,
+        }
     }
 
     #[test]
@@ -342,7 +383,14 @@ mod tests {
     #[test]
     fn runtime_file_gives_socket_token_and_pid() {
         let flat = r#"{"pid":5,"socketPath":"/a.sock","authToken":"t"}"#;
-        assert_eq!(parse_runtime(flat).unwrap(), Endpoint { socket: "/a.sock".into(), token: "t".into(), pid: 5 });
+        assert_eq!(
+            parse_runtime(flat).unwrap(),
+            Endpoint {
+                socket: "/a.sock".into(),
+                token: "t".into(),
+                pid: 5
+            }
+        );
         let nested = r#"{"pid":5,"authToken":"t","transports":[{"kind":"websocket","endpoint":"ws://x"},{"kind":"unix","endpoint":"/b.sock"}]}"#;
         assert_eq!(parse_runtime(nested).unwrap().socket, "/b.sock");
         assert!(parse_runtime(r#"{"pid":5,"authToken":"t"}"#).is_none());
@@ -354,32 +402,69 @@ mod tests {
         let line = frame("1", "repo.list", &json!({}), "tok");
         assert_eq!(*line.last().unwrap(), b'\n');
         let v: Value = serde_json::from_slice(&line).unwrap();
-        assert_eq!(v, json!({"id": "1", "method": "repo.list", "params": {}, "authToken": "tok"}));
+        assert_eq!(
+            v,
+            json!({"id": "1", "method": "repo.list", "params": {}, "authToken": "tok"})
+        );
         assert_eq!(line.iter().filter(|b| **b == b'\n').count(), 1);
     }
 
     #[test]
     fn reply_is_matched_by_id_and_errors_are_typed() {
         let wire = concat!(
-            r#"{"id":"other","ok":true,"result":1}"#, "\n",
-            r#"{"id":"1","ok":true,"result":{"repos":[]},"_meta":{}}"#, "\n",
+            r#"{"id":"other","ok":true,"result":1}"#,
+            "\n",
+            r#"{"id":"1","ok":true,"result":{"repos":[]},"_meta":{}}"#,
+            "\n",
         );
         let mut out = Vec::new();
-        let got = call_over(&mut Cursor::new(wire), &mut out, &ep(), "1", "repo.list", &json!({})).unwrap();
+        let got = call_over(
+            &mut Cursor::new(wire),
+            &mut out,
+            &ep(),
+            "1",
+            "repo.list",
+            &json!({}),
+        )
+        .unwrap();
         assert_eq!(got, json!({"repos": []}));
         assert!(String::from_utf8(out).unwrap().ends_with('\n'));
 
         let bad = r#"{"id":"1","ok":false,"error":{"code":"unauthorized","message":"Invalid auth token"}}"#;
-        let err = call_over(&mut Cursor::new(format!("{bad}\n")), &mut Vec::new(), &ep(), "1", "x", &json!({})).unwrap_err();
+        let err = call_over(
+            &mut Cursor::new(format!("{bad}\n")),
+            &mut Vec::new(),
+            &ep(),
+            "1",
+            "x",
+            &json!({}),
+        )
+        .unwrap_err();
         assert!(is_kind(&err, UNAUTHORIZED));
         let bad = r#"{"id":"1","ok":false,"error":{"code":"invalid_argument","message":"no"}}"#;
-        let err = call_over(&mut Cursor::new(format!("{bad}\n")), &mut Vec::new(), &ep(), "1", "x", &json!({})).unwrap_err();
+        let err = call_over(
+            &mut Cursor::new(format!("{bad}\n")),
+            &mut Vec::new(),
+            &ep(),
+            "1",
+            "x",
+            &json!({}),
+        )
+        .unwrap_err();
         assert!(matches!(err, Error::Backend(k, m) if k == REJECTED && m == "no"));
     }
 
     #[test]
     fn a_closed_socket_is_ssh_closed() {
-        let err = call_over(&mut Cursor::new(""), &mut Vec::new(), &ep(), "1", "x", &json!({})).unwrap_err();
+        let err = call_over(
+            &mut Cursor::new(""),
+            &mut Vec::new(),
+            &ep(),
+            "1",
+            "x",
+            &json!({}),
+        )
+        .unwrap_err();
         assert!(matches!(err, Error::SshClosed));
     }
 }

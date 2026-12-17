@@ -61,6 +61,20 @@ data class Tab(
      */
     val custom: Boolean? = null,
     val color: String? = null,
+    /** Epoch millis of the tab's last update; null where the backend does not say. */
+    val updatedMs: Long? = null,
+)
+
+/** A session the backend moved to its archive (OpenCode): not a tab until it is unarchived. */
+data class ArchivedSession(
+    val id: String,
+    val workspace: String,
+    val workspaceLabel: String,
+    val title: String,
+    val updatedMs: Long,
+    val archivedMs: Long,
+    val color: String? = null,
+    val icon: String? = null,
 )
 
 /** A tab's split tree as Tern reports it: panes at the leaves, [Split.ratio] the share of [Split.a]. */
@@ -184,6 +198,7 @@ data class ShellView(
     val tabs: List<Tab>,
     val panes: List<Pane>,
     val agents: List<Agent>,
+    val archived: List<ArchivedSession> = emptyList(),
 ) {
     val workspace: Workspace? get() = workspaces.firstOrNull { it.id == focusedWorkspace }
     val tab: Tab? get() = tabs.firstOrNull { it.id == focusedTab }
@@ -240,6 +255,7 @@ data class ShellView(
                         layout = Layout.parse(optJSONObject("layout")),
                         custom = if (has("custom") && !isNull("custom")) getBoolean("custom") else null,
                         color = optString("color").takeIf { it.isNotBlank() },
+                        updatedMs = longOrNull("updated_ms"),
                     )
                 },
                 panes = o.list("panes") {
@@ -270,6 +286,18 @@ data class ShellView(
                         status = AgentStatus.parse(optString("status")),
                         stateSeq = longOrNull("state_seq"),
                         focused = optBoolean("focused"),
+                    )
+                },
+                archived = o.list("archived") {
+                    ArchivedSession(
+                        id = getString("id"),
+                        workspace = optString("workspace"),
+                        workspaceLabel = optString("workspace_label"),
+                        title = optString("title"),
+                        updatedMs = optLong("updated_ms"),
+                        archivedMs = optLong("archived_ms"),
+                        color = optString("color").takeIf { it.isNotBlank() },
+                        icon = optString("icon").takeIf { it.isNotBlank() },
                     )
                 },
             )

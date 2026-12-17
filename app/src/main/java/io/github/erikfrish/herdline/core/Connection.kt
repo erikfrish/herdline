@@ -848,6 +848,7 @@ class Connection internal constructor(
     fun focusTab(id: String) = request("tab.focus", JSONObject().put("tab_id", id))
     fun focusPane(id: String) = request("pane.focus", JSONObject().put("pane_id", id))
     fun closeTab(id: String) = request("tab.close", JSONObject().put("tab_id", id))
+    fun unarchiveTab(id: String) = request("tab.unarchive", JSONObject().put("tab_id", id))
     fun renameTab(id: String, label: String) = request("tab.rename", JSONObject().put("tab_id", id).put("label", label))
     fun split(pane: String, direction: String) =
         request("pane.split", JSONObject().put("target_pane_id", pane).put("direction", direction).put("focus", true))

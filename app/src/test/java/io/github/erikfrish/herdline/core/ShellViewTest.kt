@@ -69,4 +69,17 @@ class ShellViewTest {
         )
         assertEquals(listOf("p4", "p2", "p5", "p3", "p1", "p6"), view.agentsByAttention().map { it.pane })
     }
+
+    @Test
+    fun parsesArchivedAndUpdatedMs() {
+        val plain = ShellView.parse(json)
+        assertEquals(emptyList<ArchivedSession>(), plain.archived)
+        assertNull(plain.tabs.first().updatedMs)
+        val extra = json.replaceFirst("\"tabs\":[", "\"archived\":[{\"id\":\"s1\",\"workspace\":\"w1\",\"workspace_label\":\"api\"," +
+            "\"title\":\"Old\",\"updated_ms\":5,\"archived_ms\":9,\"color\":\"#fff\",\"icon\":null}],\"tabs\":[")
+            .replaceFirst("\"label\":\"shell\"", "\"label\":\"shell\",\"updated_ms\":42")
+        val view = ShellView.parse(extra)
+        assertEquals(ArchivedSession("s1", "w1", "api", "Old", 5, 9, "#fff", null), view.archived.single())
+        assertEquals(42L, view.tabs.first { it.label == "shell" }.updatedMs)
+    }
 }

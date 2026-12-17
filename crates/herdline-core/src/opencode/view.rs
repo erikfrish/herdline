@@ -15,6 +15,8 @@ pub(crate) struct SessionItem {
     pub(crate) directory: String,
     pub(crate) status: String,
     pub(crate) updated_ms: u64,
+    pub(crate) archived: bool,
+    pub(crate) archived_ms: u64,
 }
 
 /// Project metadata from `GET /api/project` (`icon.{override,color,url}`, `name`).
@@ -63,7 +65,10 @@ pub(crate) fn parse_projects(
         // 1. override, 2. color tile (suppresses url), 3. url. Only inline data:image/ URIs are forwarded.
         let chosen = override_src.or_else(|| if color.is_some() { None } else { url_src });
         let icon = chosen
-            .filter(|s| s.len() <= MAX_INLINE_ICON_BYTES && s.to_ascii_lowercase().starts_with("data:image/"))
+            .filter(|s| {
+                s.len() <= MAX_INLINE_ICON_BYTES
+                    && s.to_ascii_lowercase().starts_with("data:image/")
+            })
             .map(str::to_owned);
         let name = item
             .get("name")
@@ -116,6 +121,7 @@ pub(crate) fn capabilities() -> Value {
         "pane.focus": Value::Null,
         "tab.create": Value::Null,
         "tab.close": Value::Null,
+        "tab.unarchive": Value::Null,
         "tab.rename": Value::Null,
         "workspace.create": UNSUPPORTED,
         "workspace.rename": UNSUPPORTED,
@@ -183,6 +189,10 @@ pub(crate) fn parse_sessions(sessions_json: &Value, active_json: &Value) -> Vec<
             .and_then(Value::as_u64)
             .or_else(|| item.get("updated").and_then(Value::as_u64))
             .unwrap_or(0);
+        let archived_ms = item
+            .pointer("/time/archived")
+            .and_then(Value::as_u64)
+            .unwrap_or(updated_ms);
         let status = match active_map.and_then(|m| m.get(id)) {
             Some(entry) => match entry.get("type").and_then(Value::as_str) {
                 Some("permission" | "form" | "blocked") => "blocked",
@@ -198,6 +208,8 @@ pub(crate) fn parse_sessions(sessions_json: &Value, active_json: &Value) -> Vec<
             directory,
             status,
             updated_ms,
+            archived: false,
+            archived_ms,
         });
     }
     out.sort_by(|a, b| {
@@ -212,6 +224,7 @@ pub(crate) fn parse_sessions(sessions_json: &Value, active_json: &Value) -> Vec<
 pub(crate) fn render(
     boot: &str,
     sessions: &[SessionItem],
+    archived: &[SessionItem],
     projects_by_id: &BTreeMap<String, ProjectMeta>,
     projects_by_dir: &BTreeMap<String, ProjectMeta>,
     focus: &mut Focus,
@@ -250,14 +263,12 @@ pub(crate) fn render(
                     .flatten()
             })
             .or_else(|| projects_by_dir.get(norm_dir));
-        let label = meta
-            .and_then(|m| m.name.clone())
-            .unwrap_or_else(|| {
-                dir.rsplit('/')
-                    .find(|part| !part.is_empty())
-                    .unwrap_or("OpenCode")
-                    .to_owned()
-            });
+        let label = meta.and_then(|m| m.name.clone()).unwrap_or_else(|| {
+            dir.rsplit('/')
+                .find(|part| !part.is_empty())
+                .unwrap_or("OpenCode")
+                .to_owned()
+        });
         let mut ws_focused = false;
         let mut ws_active_tab: Option<String> = None;
         let mut ws_status = "idle";
@@ -281,6 +292,7 @@ pub(crate) fn render(
                 "zoomed": false,
                 "focused": is_focused,
                 "status": s.status,
+                "updated_ms": s.updated_ms,
             }));
             panes.push(json!({
                 "id": s.id,
@@ -336,6 +348,38 @@ pub(crate) fn render(
     view.insert("tabs".into(), Value::Array(tabs));
     view.insert("panes".into(), Value::Array(panes));
     view.insert("agents".into(), Value::Array(agents));
+    let archived: Vec<Value> = archived
+        .iter()
+        .map(|s| {
+            let dir = s.directory.trim_end_matches('/');
+            let meta = (!s.project_id.is_empty() && s.project_id != "global")
+                .then(|| projects_by_id.get(&s.project_id))
+                .flatten()
+                .or_else(|| projects_by_dir.get(dir));
+            let ws = if s.directory.is_empty() {
+                "default"
+            } else {
+                &s.directory
+            };
+            let label = meta.and_then(|m| m.name.clone()).unwrap_or_else(|| {
+                ws.rsplit('/')
+                    .find(|part| !part.is_empty())
+                    .unwrap_or("OpenCode")
+                    .to_owned()
+            });
+            json!({
+                "id": s.id,
+                "workspace": format!("ws:{ws}"),
+                "workspace_label": label,
+                "title": s.title,
+                "updated_ms": s.updated_ms,
+                "archived_ms": s.archived_ms,
+                "color": meta.and_then(|m| m.color.clone()),
+                "icon": meta.and_then(|m| m.icon.clone()),
+            })
+        })
+        .collect();
+    view.insert("archived".into(), Value::Array(archived));
     Value::Object(view).to_string()
 }
 
@@ -375,7 +419,7 @@ mod tests {
             }
         ]);
         let (by_id, by_dir) = parse_projects(&projects);
-        let raw = render("oc-42", &items, &by_id, &by_dir, &mut focus);
+        let raw = render("oc-42", &items, &[], &by_id, &by_dir, &mut focus);
         let v: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(v["focused_pane"], "ses_2");
         assert_eq!(v["focused_tab"], "ses_2");
@@ -386,11 +430,54 @@ mod tests {
         assert_eq!(v["panes"][0]["tab"], "ses_1");
         assert_eq!(v["agents"][0]["pane"], "ses_1");
         assert_eq!(v["workspaces"].as_array().unwrap().len(), 2);
-        assert_eq!(v["workspaces"][0]["icon"], "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=");
+        assert_eq!(
+            v["workspaces"][0]["icon"],
+            "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4="
+        );
         assert_eq!(v["workspaces"][0]["color"], Value::Null);
         assert_eq!(v["workspaces"][1]["color"], "cyan");
         assert_eq!(v["workspaces"][1]["icon"], Value::Null);
         assert_eq!(v["panes"].as_array().unwrap().len(), 2);
+        assert_eq!(v["tabs"][0]["updated_ms"], 100);
+        assert_eq!(v["archived"], json!([]));
+    }
+
+    #[test]
+    fn archived_sessions_stay_out_of_active_tabs() {
+        let active = parse_sessions(
+            &json!([{"id": "ses_1", "projectID": "p", "location": {"directory": "/w"}, "time": {"updated": 5}}]),
+            &json!({}),
+        );
+        let mut gone = parse_sessions(
+            &json!([
+                {"id": "ses_old", "title": "Old", "projectID": "p", "location": {"directory": "/w"}, "time": {"updated": 3, "archived": 9}},
+                {"id": "ses_nt", "location": {"directory": "/w"}, "time": {"updated": 4}},
+            ]),
+            &json!({}),
+        );
+        for s in &mut gone {
+            s.archived = true;
+        }
+        assert_eq!(
+            gone.iter().find(|s| s.id == "ses_old").unwrap().archived_ms,
+            9
+        );
+        assert_eq!(
+            gone.iter().find(|s| s.id == "ses_nt").unwrap().archived_ms,
+            4
+        );
+        let (by_id, by_dir) = parse_projects(&json!([
+            {"id": "p", "worktree": "/w", "name": "Proj", "icon": {"color": "cyan"}}
+        ]));
+        let raw = render("b", &active, &gone, &by_id, &by_dir, &mut Focus::default());
+        let v: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(v["tabs"].as_array().unwrap().len(), 1);
+        let arch = v["archived"].as_array().unwrap();
+        assert_eq!(arch.len(), 2);
+        let old = arch.iter().find(|a| a["id"] == "ses_old").unwrap();
+        assert_eq!(old["color"], "cyan");
+        assert_eq!(old["workspace_label"], "Proj");
+        assert_eq!(old["archived_ms"], 9);
     }
 
     #[test]
@@ -400,5 +487,6 @@ mod tests {
         assert_eq!(caps["chat.transcript"], Value::Null);
         assert_eq!(caps["chat.send"], Value::Null);
         assert_eq!(caps["tab.create"], Value::Null);
+        assert_eq!(caps["tab.unarchive"], Value::Null);
     }
 }

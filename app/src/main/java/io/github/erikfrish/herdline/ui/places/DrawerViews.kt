@@ -99,6 +99,7 @@ private fun DrawerLayout.label() = stringResource(
         DrawerLayout.Cards -> R.string.view_layout_cards
         DrawerLayout.Rails -> R.string.view_layout_rails
         DrawerLayout.All -> R.string.view_layout_all
+        DrawerLayout.Inbox -> R.string.view_layout_inbox
     },
 )
 

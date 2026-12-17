@@ -1,5 +1,6 @@
 package io.github.erikfrish.herdline.ui.places
 
+import io.github.erikfrish.herdline.core.ArchivedSession
 import io.github.erikfrish.herdline.data.DrawerLayout
 import io.github.erikfrish.herdline.data.DrawerOrder
 import io.github.erikfrish.herdline.data.DrawerView
@@ -15,7 +16,17 @@ data class DrawerFolds(
     val spaces: Set<String> = emptySet(),
     /** Split tabs by `node:tab`; a tab not here is open when it holds the pane on screen or one that needs the user. */
     val tabs: Map<String, Boolean> = emptyMap(),
+    /** Inbox sections opened by hand, by `node:kind` ([DrawerFolds.inboxKey]): Working and Archived start closed, Recent starts cut to [RECENT_LIMIT]. */
+    val inboxExpanded: Set<String> = emptySet(),
 )
+
+/** The parts of an Inbox; Archived also trails the other layouts. */
+enum class InboxKind { Attention, Recent, Working, Archived }
+
+/** How many unpinned sessions Recent lists before "Show more". */
+const val RECENT_LIMIT = 10
+
+fun DrawerFolds.inboxKey(host: PlaceHost, kind: InboxKind) = host.nodeId + ":" + kind.name
 
 /** One line of the drawer, flat so a LazyColumn, a scroll target and a test read the same rows. */
 sealed interface DrawerRow {
@@ -82,6 +93,21 @@ sealed interface DrawerRow {
         override val key get() = "nw:" + host.nodeId
     }
 
+    /** An Inbox section header; [count] sessions under it. Working and Archived fold ([collapsed]); the others are always open. */
+    data class Section(val host: PlaceHost, val kind: InboxKind, val count: Int, val collapsed: Boolean) : DrawerRow {
+        override val key get() = "sec:" + host.nodeId + ":" + kind.name
+    }
+
+    /** Recent's tail: [count] more sessions than its limit. */
+    data class ShowMore(val host: PlaceHost, val count: Int) : DrawerRow {
+        override val key get() = "more:" + host.nodeId
+    }
+
+    /** An archived session; a tap or its Unarchive button brings it back. */
+    data class ArchivedTab(val host: PlaceHost, val item: ArchivedSession, val showHost: Boolean = false) : DrawerRow {
+        override val key get() = "a:" + host.nodeId + ":" + item.id
+    }
+
     data class Found(val leaf: PlaceLeaf) : DrawerRow {
         override val key get() = "j:" + leaf.key
     }
@@ -138,6 +164,8 @@ fun drawerRows(
     own: Map<String, DrawerView> = emptyMap(),
     order: List<Node> = emptyList(),
     revealHidden: Boolean = false,
+    /** Pinned tab keys by host, for the Inbox's Recent. */
+    pins: Map<String, List<String>> = emptyMap(),
 ): List<DrawerRow> {
     val many = model.hosts.size + idle.size > 1
     if (query.isNotBlank()) {
@@ -151,8 +179,13 @@ fun drawerRows(
         val visible = matches.filter { (it.nodeId + "\u0000" + it.tabId) in listed }
         val hidden = matches.size - visible.size
         val found = if (revealHidden) matches else visible
+        val words = query.lowercase().split(' ').filter { it.isNotBlank() }
+        val archived = (model.hosts + idle).flatMap { host ->
+            host.archived.filter { a -> words.all { it in (a.title + "\n" + a.workspaceLabel).lowercase() } }.map { DrawerRow.ArchivedTab(host, it, many) }
+        }
         return buildList {
-            if (found.isEmpty()) add(DrawerRow.NothingFound) else found.forEach { add(DrawerRow.Found(it)) }
+            if (found.isEmpty() && archived.isEmpty()) add(DrawerRow.NothingFound) else found.forEach { add(DrawerRow.Found(it)) }
+            addAll(archived)
             if (hidden > 0) add(DrawerRow.Scope(hidden, revealHidden))
         }
     }
@@ -160,7 +193,8 @@ fun drawerRows(
     val default = view
     return buildList {
         val asking = model.asking()
-        if (asking.isNotEmpty()) {
+        // The Inbox's own Needs attention section already lists them.
+        if (asking.isNotEmpty() && default.layout != DrawerLayout.Inbox) {
             add(DrawerRow.NeedsHeader(asking.size))
             asking.forEach { add(DrawerRow.Needs(it)) }
         }
@@ -172,6 +206,40 @@ fun drawerRows(
         }
         fun cards(entries: List<TabEntry>, workspace: Boolean) {
             entries.chunked(2).forEach { add(DrawerRow.Cards(it, workspace)) }
+        }
+        fun archived(host: PlaceHost) {
+            if (host.archived.isEmpty()) return
+            val collapsed = folds.inboxKey(host, InboxKind.Archived) !in folds.inboxExpanded
+            add(DrawerRow.Section(host, InboxKind.Archived, host.archived.size, collapsed))
+            if (!collapsed) host.archived.forEach { add(DrawerRow.ArchivedTab(host, it, many)) }
+        }
+        fun inbox(host: PlaceHost, view: DrawerView) {
+            val pinned = pins[host.nodeId].orEmpty().toSet()
+            val newest = compareByDescending<TabEntry> { it.tab.updatedMs ?: Long.MIN_VALUE }.thenByDescending { it.tab.seq ?: Long.MIN_VALUE }
+            val (held, rest) = host.entries(view).partition { it.tab.key in pinned }
+            val attention = rest.filter { it.tab.status == PlaceStatus.NeedsYou || it.tab.status == PlaceStatus.Error }
+                .sortedWith(compareBy<TabEntry> { it.tab.status.ordinal }.then(newest))
+            val working = rest.filter { it.tab.status == PlaceStatus.Working }.sortedWith(newest)
+            val settled = rest.filter { it.tab.status == PlaceStatus.Done || it.tab.status == PlaceStatus.Idle }.sortedWith(newest)
+            fun rows(entries: List<TabEntry>) = entries.forEach { tabRow(it.host, it.space, it.tab, flat = true, showHost = false) }
+            if (attention.isNotEmpty()) {
+                add(DrawerRow.Section(host, InboxKind.Attention, attention.size, collapsed = false))
+                rows(attention)
+            }
+            if (held.isNotEmpty() || settled.isNotEmpty()) {
+                val all = folds.inboxKey(host, InboxKind.Recent) in folds.inboxExpanded
+                add(DrawerRow.Section(host, InboxKind.Recent, held.size + settled.size, collapsed = false))
+                rows(held.sortedWith(newest))
+                // The tab on screen stays listed even past the cap, so the drawer can open on it.
+                val shown = if (all) settled else settled.filterIndexed { i, e -> i < RECENT_LIMIT || here.holds(host, e.tab) }
+                rows(shown)
+                if (shown.size < settled.size) add(DrawerRow.ShowMore(host, settled.size - shown.size))
+            }
+            if (working.isNotEmpty()) {
+                val collapsed = folds.inboxKey(host, InboxKind.Working) !in folds.inboxExpanded
+                add(DrawerRow.Section(host, InboxKind.Working, working.size, collapsed))
+                if (!collapsed) rows(working)
+            }
         }
         fun group(host: PlaceHost, attached: Boolean) {
             // A lone host has no header to pick its own view from: the View pill is its view.
@@ -186,6 +254,8 @@ fun drawerRows(
                 add(DrawerRow.Note(host, attached))
             } else if (view.narrowing && host.entries(view).isEmpty()) {
                 add(DrawerRow.NoMatch(host))
+            } else if (view.layout == DrawerLayout.Inbox) {
+                inbox(host, view)
             } else if (view.layout == DrawerLayout.Rails || (!activity && view.layout != DrawerLayout.Compact)) {
                 // Grouped by workspace: the tree, the cards or the rails, each workspace with its own header.
                 for (space in host.spaces) {
@@ -217,6 +287,7 @@ fun drawerRows(
                     else -> entries.forEach { tabRow(host, it.space, it.tab, flat = named, dense = view.layout == DrawerLayout.Compact) }
                 }
             }
+            archived(host)
             if (!many && attached && !host.offline && host.ops.can("workspace.create")) add(DrawerRow.NewWorkspace(host))
         }
         val hosts = (model.hosts.map { it to true } + idle.map { it to false }).inNodeOrder(order) { it.first.nodeId }
@@ -239,6 +310,7 @@ fun drawerRows(
                     if (many) add(DrawerRow.Host(host, attached, collapsed = false))
                     add(DrawerRow.Note(host, attached))
                 }
+                archived(host)
             }
         } else {
             hosts.forEach { (host, attached) -> group(host, attached) }

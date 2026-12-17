@@ -65,6 +65,8 @@ data class PlaceTab(
     /** Tern's split tree of the tab; null where the host does not say. */
     val layout: io.github.erikfrish.herdline.core.Layout? = null,
     val color: String? = null,
+    /** Epoch millis of the last update; null where the backend does not say. */
+    val updatedMs: Long? = null,
 ) {
     val key: String get() = "t:$id"
 
@@ -99,6 +101,8 @@ data class PlaceHost(
     val spaces: List<PlaceSpace>,
     /** What the backend reported it does; null before it connected. */
     val capabilities: io.github.erikfrish.herdline.core.Capabilities? = null,
+    /** Sessions the backend archived, newest archived first. */
+    val archived: List<io.github.erikfrish.herdline.core.ArchivedSession> = emptyList(),
 ) {
     val nodeId: String get() = node.id
 }
@@ -177,7 +181,7 @@ fun placesModel(inputs: List<HostInput>): PlacesModel {
                         pane = pane, offline = input.offline,
                     )
                 }
-                PlaceTab(tab.id, tabTitle, tab.number, tab.label, panes.map { it.status }.worst(), panes, tab.focused, tab.zoomed, tab.layout, tab.color)
+                PlaceTab(tab.id, tabTitle, tab.number, tab.label, panes.map { it.status }.worst(), panes, tab.focused, tab.zoomed, tab.layout, tab.color, tab.updatedMs)
             }
             PlaceSpace(ws.id, ws.label, ws.number, ws.branch, tabs.map { it.status }.worst(), tabs, ws.focused, ws.color, ws.icon)
         }
@@ -190,6 +194,7 @@ fun placesModel(inputs: List<HostInput>): PlacesModel {
             status = if (input.offline) PlaceStatus.Error else spaces.map { it.status }.worst(),
             spaces = spaces,
             capabilities = input.capabilities,
+            archived = view?.archived.orEmpty().sortedByDescending { it.archivedMs },
         )
     }
     return PlacesModel(hosts, leaves)

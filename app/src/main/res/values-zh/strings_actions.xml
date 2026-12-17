@@ -4,7 +4,7 @@
     <string name="archive_tab">归档会话</string>
     <string name="session_archive_tab">归档会话…</string>
     <string name="archive_tab_title">归档“%1$s”？</string>
-    <string name="archive_tab_text">T3 Code 会把此会话移入归档。历史记录会保留在归档中，不会删除任何内容。</string>
+    <string name="archive_tab_text">此会话将移入归档。历史记录会保留，不会删除任何内容。</string>
     <string name="close_session">结束会话</string>
     <string name="session_close_session">结束会话…</string>
     <string name="close_session_title">结束“%1$s”？</string>

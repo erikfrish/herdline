@@ -670,19 +670,6 @@ internal fun Editor(
             insertNoEnter,
             NoticeAction(stringResource(R.string.focus_reading_shared, draftTitle), tag = "composer:show_shared") { onShowShared(key.pane) },
         )
-        // Steer has the slot, Queue this notice's labelled action: whichever
-        // the route allows stays one visible tap away. A refusal or held
-        // files outrank it; a held Steer says why here, in its words.
-        ComposerNotice.WorkingQueue -> Notice(
-            steerHold?.let { stringResource(holdRes(it, SlotFace.Steer)) } ?: stringResource(R.string.steer_working_queue),
-            NoticeAction(
-                stringResource(R.string.composer_queue),
-                tag = "composer:queue_action",
-                enabled = sendEnabled,
-            ) { controller.send() },
-            warning = false,
-            role = NoticeRole.WorkingQueue,
-        )
         is ComposerNotice.Blocked -> when (val code = model.code) {
             // The compact panel already explains this refusal and opens its full hook diagnostic.
             REASON_UNSUPPORTED -> Notice(reasonText(code), cause = code)
@@ -803,7 +790,7 @@ internal fun Editor(
             )
         }
     }
-    // The slot's verb: Steer only where the shown notice leaves Queue in reach.
+    // The slot's verb: Steer while no outranking notice is shown.
     val face = slotFace(steerRoute, queueVerb, primary?.role ?: NoticeRole.None)
     val slotEnabled = if (face == SlotFace.Steer) steerEnabled else sendEnabled
     val slotGate = if (face == SlotFace.Steer) paneSteer else check?.send
@@ -1142,6 +1129,9 @@ internal fun Editor(
         face = face,
         onInsert = { controller.deliver(submit = false) },
         onSend = slotTap,
+        // Beside Steer, Queue stays one tap away; a command only runs, so it gets no second verb.
+        onQueue = controller::send.takeIf { face == SlotFace.Steer && queueVerb && !controller.holdsCommand() },
+        queueEnabled = sendEnabled,
         sends = controller.sends,
         onTerminalKeyboard = {
             menu = false

@@ -17,9 +17,6 @@ internal enum class NoticeRole {
     /** The working notice where Steer is the slot's verb and nothing queues. */
     Working,
 
-    /** The working notice that carries the labelled Queue action. */
-    WorkingQueue,
-
     /** Any other notice: it outranks the working one. */
     Other,
 }
@@ -30,18 +27,13 @@ internal enum class NoticeRole {
  * text, so the face does not flip while typing. Steer takes the slot only
  * while the working notice is the one shown, or no notice where nothing
  * queues, so wherever Queue is offered it stays one visible tap away: the
- * slot itself, or the working notice's Queue action ([queueReachable]).
+ * slot itself, or the compact Queue action beside Steer.
  */
 internal fun slotFace(steerRoute: Boolean, queueVerb: Boolean, notice: NoticeRole): SlotFace = when {
-    steerRoute && notice == NoticeRole.WorkingQueue -> SlotFace.Steer
-    steerRoute && !queueVerb && (notice == NoticeRole.None || notice == NoticeRole.Working) -> SlotFace.Steer
+    steerRoute && (notice == NoticeRole.None || notice == NoticeRole.Working) -> SlotFace.Steer
     queueVerb -> SlotFace.Queue
     else -> SlotFace.Send
 }
-
-/** Queue, where the route offers it, is the slot's face or the shown notice's action. */
-internal fun queueReachable(face: SlotFace, queueVerb: Boolean, notice: NoticeRole): Boolean =
-    !queueVerb || face == SlotFace.Queue || notice == NoticeRole.WorkingQueue
 
 /**
  * Which verb the slot wears and whether each of its taps may go. [rereading]: the slot waits for
