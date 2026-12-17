@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10297,
-    "versionName": "0.6.243",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.243/herdline-0.6.243.apk",
-    "sha256": "59e6b0a8c2d80fde4cee9033c645f617ee45e3891ae2eab12005ce4542a0779a",
-    "size": 58570276,
+    "versionCode": 10298,
+    "versionName": "0.6.244",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.244/herdline-0.6.244.apk",
+    "sha256": "b264ebf4edfc2be9389cab50311eb6dbdad45434011eaa1a25f342f038a37a38",
+    "size": 58603044,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Unit-tested + live OpenCode v2.5.1 E2E + 3-model frontier audit"
+      "reason": "Unit-checked and live-verified against OpenCode v2.5.1; installed on phone"
     },
     "accepted": false,
     "notes": {
-      "en": "- OpenCode: assistant replies now stream and complete in Chat reliably (SSE watch over /api/event + re-reading open and newly completed rows).\n- OpenCode: model and variant picker now works in OpenCode chats (GET /api/model, POST /api/session/{id}/model, context meter).\n- Chat: failed outgoing messages now have Dismiss (×) and Retry (↻) icon buttons, wrap cleanly at large font sizes, and editing or dismissing no longer shifts chat history.",
-      "zh": "- OpenCode：助手回复现可在聊天中稳定实时显示并完整收尾（通过 /api/event 监听并重读未完成与刚完成的消息行）。\n- OpenCode：聊天中现已支持模型与变体切换及上下文用量显示。\n- 聊天：发送失败的消息气泡新增取消（×）与重试（↻）图标按钮，大字号自动换行，编辑或取消不再导致历史记录跳动。"
+      "en": "- OpenCode: show the full model catalog (fixed 48 KB truncation that hid providers such as prism-home).\n- OpenCode: closing a tab now archives the session (reversible, never deletes it) and hides archived sessions from the list.\n- OpenCode: image/file attachments and slash commands (/init, /review, /compact, …) now work in Chat.",
+      "zh": "- OpenCode：显示完整模型目录（修复 48 KB 截断导致部分提供方隐藏的问题）。\n- OpenCode：关闭标签页现在会归档会话（可恢复，不删除），列表仅显示未归档会话。\n- OpenCode：聊天现已支持图片/文件附件与斜杠命令（/init、/review、/compact 等）。"
     }
   }
 }
