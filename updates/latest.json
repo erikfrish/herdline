@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10306,
-    "versionName": "0.6.252",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.252/herdline-0.6.252.apk",
-    "sha256": "433ecedc804a6184f5665779e6881f482c3a243d2093e668f42c893cf19a8cc2",
-    "size": 58774676,
+    "versionCode": 10307,
+    "versionName": "0.6.253",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.253/herdline-0.6.253.apk",
+    "sha256": "aa946582c38a5d540f7493136c55749398a5c15bf01c4777610a945f0f448e52",
+    "size": 58810832,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Rust + Kotlin unit tests and signed release build verified; no live-host QA"
+      "reason": "Unit-tested across bun, Rust, and Kotlin + OpenCode live /revert/stage and /revert/commit smoke"
     },
     "accepted": false,
     "notes": {
-      "en": "- OpenCode: rename project groups (PATCH /api/project), fork sessions, and permanently delete sessions (with confirmation) from the sidebar context menu.\n- Horizontal scrolling inside code blocks, diffs, and tables now takes priority over the left-side sidebar swipe gesture.",
-      "zh": "- OpenCode：支持在侧边栏菜单中重命名项目分组、分支会话（Fork）以及永久删除会话（带确认）。\n- 代码块、差异和表格内的水平滚动现在优先于左侧边栏滑动手势。"
+      "en": "- Session rewind: long-press any user message in OMP or OpenCode chat to rewind the session to that point (with confirmation), returning the message text to the input box.",
+      "zh": "- 会话回退：在 OMP 或 OpenCode 聊天中长按任意用户消息即可将历史回退到该处（带确认弹窗），并将该消息内容填回输入框。"
     }
   }
 }
