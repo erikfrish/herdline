@@ -277,8 +277,9 @@ fun UpdateOrderPill(changed: Int, modifier: Modifier = Modifier, onClick: () -> 
 internal fun tabDetail(tab: PlaceTab): String? {
     val split = tab.panes.size > 1
     val status = tab.status.toAgent()
+    val programs = tab.programs.joinToString(" + ")
     return listOfNotNull(
-        tab.programs.joinToString(" + ").takeIf { tab.isAgentTab && !split },
+        programs.takeIf { tab.isAgentTab && !split && !programs.equals(tab.title, ignoreCase = true) },
         pluralStringResource(R.plurals.pane_count, tab.panes.size, tab.panes.size).takeIf { split },
         statusLabel(status)?.takeIf { tab.isAgentTab },
     ).joinToString(" · ").takeIf { it.isNotEmpty() }

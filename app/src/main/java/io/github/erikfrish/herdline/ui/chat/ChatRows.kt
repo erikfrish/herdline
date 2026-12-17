@@ -245,12 +245,7 @@ internal fun Modifier.chatResize(): Modifier =
 @Composable
 internal fun AgentLabel(colors: ChatColors, tabTitle: String?, agent: String) {
     Text(
-        buildAnnotatedString {
-            append(agent)
-            if (!tabTitle.isNullOrBlank() && !tabTitle.equals(agent, ignoreCase = true)) {
-                withStyle(ChatType.meta.toSpanStyle().copy(color = colors.dim)) { append(" · $tabTitle") }
-            }
-        },
+        agent,
         style = ChatType.label.copy(color = colors.accentText),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,

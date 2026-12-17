@@ -175,8 +175,10 @@ fun ContextMeterChip(context: OmpContext?, c: TspColors, cost: String?, onClick:
 /** The ring and "percent · total" of a [meter]; a 48 dp target when [onClick] is given. */
 @Composable
 fun MeterChip(meter: TspMeter, c: TspColors, onClick: (() -> Unit)?) {
-    val label = if (meter.total.isEmpty()) meter.label else stringResource(R.string.chat_context_meter, meter.label, meter.total)
-    ChipBox(label, "tsp:meter", onClick) {
+    val full = if (meter.total.isEmpty()) meter.label else stringResource(R.string.chat_context_meter, meter.label, meter.total)
+    val compact = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f && meter.total.isNotEmpty()
+    val shown = if (compact) meter.label else full
+    ChipBox(full, "tsp:meter", onClick) {
         val color = c.tone(meter.tone) ?: c.accent
         Canvas(Modifier.size(16.dp)) {
             val stroke = 2.dp.toPx()
@@ -186,7 +188,7 @@ fun MeterChip(meter: TspMeter, c: TspColors, onClick: (() -> Unit)?) {
             drawArc(c.muted.copy(alpha = 0.35f), 0f, 360f, false, androidx.compose.ui.geometry.Offset(inset, inset), arc, style = Stroke(stroke))
             drawArc(color, -90f, 360f * meter.value, false, androidx.compose.ui.geometry.Offset(inset, inset), arc, style = Stroke(stroke, cap = StrokeCap.Round))
         }
-        Text(label, color = c.muted, fontSize = 13.sp, maxLines = 1, softWrap = false)
+        Text(shown, color = c.muted, fontSize = 13.sp, maxLines = 1, softWrap = false)
     }
 }
 
