@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
@@ -474,9 +475,11 @@ internal fun TabMenuItems(host: PlaceHost, tab: PlaceTab, pinned: Boolean, actio
     PinItem(pinned, close) { actions.pin(host.nodeId, tab.key) }
     val ops = host.ops
     if (ops.can("tab.rename")) GlassMenuItem(stringResource(R.string.rename_tab), Icons.Default.Edit, onClick = { close(); actions.prompt(host.nodeId, Prompt.RenameTab(tab.id, tab.label)) })
+    if (ops.can("tab.fork")) GlassMenuItem(stringResource(R.string.fork_tab), Icons.Default.Add, onClick = { close(); actions.prompt(host.nodeId, Prompt.ForkTab(tab.id)) })
     ops.tabEnding?.let { ending ->
-        GlassMenuItem(stringResource(endingMenuLabel(ending)), Icons.Default.Close, onClick = { close(); actions.prompt(host.nodeId, Prompt.CloseTab(tab.id, tab.title)) }, destructive = true)
+        GlassMenuItem(stringResource(endingMenuLabel(ending)), Icons.Default.Close, onClick = { close(); actions.prompt(host.nodeId, Prompt.CloseTab(tab.id, tab.title)) }, destructive = !ops.can("tab.delete"))
     }
+    if (ops.can("tab.delete")) GlassMenuItem(stringResource(R.string.delete_tab), Icons.Default.Delete, onClick = { close(); actions.prompt(host.nodeId, Prompt.DeleteTab(tab.id, tab.title)) }, destructive = true)
 }
 
 /** A small dot in the workspace/tab colour, the only workspace colour in a quiet row. */

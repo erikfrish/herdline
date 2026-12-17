@@ -17,4 +17,9 @@
         <item quantity="other">正在显示此视图隐藏的 %d 个匹配项。点按再次隐藏</item>
     </plurals>
     <string name="close_tern_workspace_text">这会结束整个 Tern 会话，包括其中所有的标签页和正在运行的程序。</string>
+    <string name="fork_tab">分支会话</string>
+    <string name="delete_tab">删除会话</string>
+    <string name="delete_tab_title">删除“%1$s”？</string>
+    <string name="delete_tab_text">将在服务器上永久删除此会话及其历史记录，且无法撤销。</string>
+    <string name="delete_confirm">删除</string>
 </resources>

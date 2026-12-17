@@ -19,4 +19,9 @@
         <item quantity="other">Showing %d matches the view hides. Hide them again</item>
     </plurals>
     <string name="close_tern_workspace_text">This ends the Tern session, including all its tabs and running programs.</string>
+    <string name="fork_tab">Fork session</string>
+    <string name="delete_tab">Delete session</string>
+    <string name="delete_tab_title">Delete “%1$s”?</string>
+    <string name="delete_tab_text">Permanently deletes this session and its history on the server. This cannot be undone.</string>
+    <string name="delete_confirm">Delete</string>
 </resources>

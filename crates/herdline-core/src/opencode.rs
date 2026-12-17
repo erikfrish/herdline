@@ -681,7 +681,13 @@ impl Backend for Core {
         }
         if !matches!(
             method,
-            "tab.create" | "tab.close" | "tab.rename" | "tab.unarchive"
+            "tab.create"
+                | "tab.close"
+                | "tab.rename"
+                | "tab.unarchive"
+                | "tab.fork"
+                | "tab.delete"
+                | "workspace.rename"
         ) {
             self.shared.outbox.emit(UiEvent::Rejected {
                 request_id: Some(id.clone()),
@@ -1084,10 +1090,16 @@ fn tab_request(
     params: &Value,
 ) -> std::result::Result<Value, String> {
     let fail = |e: Error| e.to_string();
-    // Closing a tab archives the session (reversible; never DELETE).
+    // Closing a tab archives the session (reversible); `tab.delete` is the explicit permanent delete.
     if !matches!(
         method,
-        "tab.create" | "tab.close" | "tab.rename" | "tab.unarchive"
+        "tab.create"
+            | "tab.close"
+            | "tab.rename"
+            | "tab.unarchive"
+            | "tab.fork"
+            | "tab.delete"
+            | "workspace.rename"
     ) {
         return Err(UNSUPPORTED.to_owned());
     }
@@ -1183,6 +1195,85 @@ fn tab_request(
             )?;
             lock(&shared.archived).retain(|s| s.id != sid);
             shared.publish_view();
+            Ok(json!({"ok": true}))
+        }
+        "tab.fork" => {
+            let sid = tab()?;
+            let res = call("POST", &format!("/api/session/{sid}/fork"), Some(&json!({})))?;
+            let created = res.json().map_err(fail)?;
+            let id = created
+                .pointer("/data/id")
+                .or_else(|| created.get("id"))
+                .and_then(Value::as_str)
+                .filter(|id| valid_id(id))
+                .ok_or_else(|| "bad_reply".to_owned())?;
+            lock(&shared.focus).pane = Some(id.to_owned());
+            Ok(json!({"result": {
+                "tab": {"tab_id": id},
+                "root_pane": {"pane_id": id, "terminal_id": id},
+            }}))
+        }
+        "tab.delete" => {
+            let sid = tab()?;
+            call("DELETE", &format!("/api/session/{sid}"), None)?;
+            lock(&shared.sessions).retain(|s| s.id != sid);
+            lock(&shared.archived).retain(|s| s.id != sid);
+            shared.publish_view();
+            Ok(json!({"ok": true}))
+        }
+        "workspace.rename" => {
+            let ws_id = params
+                .get("workspace_id")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "bad_workspace".to_owned())?;
+            let name = params
+                .get("label")
+                .or_else(|| params.get("name"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| "bad_label".to_owned())?;
+            let dir = ws_id.strip_prefix("ws:").unwrap_or(ws_id);
+            let norm_dir = dir.trim_end_matches('/');
+            let project_id = {
+                let sessions = lock(&shared.sessions);
+                sessions
+                    .iter()
+                    .find(|s| {
+                        s.directory.trim_end_matches('/') == norm_dir
+                            && !s.project_id.is_empty()
+                            && s.project_id != "global"
+                    })
+                    .map(|s| s.project_id.clone())
+            }
+            .or_else(|| {
+                let res = call("GET", "/api/project", None).ok()?;
+                let body = res.json().ok()?;
+                let list = body
+                    .get("data")
+                    .and_then(Value::as_array)
+                    .or_else(|| body.as_array())?;
+                list.iter().find_map(|item| {
+                    let wt = item
+                        .get("worktree")
+                        .or_else(|| item.get("directory"))
+                        .and_then(Value::as_str)
+                        .map(|s| s.trim_end_matches('/'));
+                    let id = item.get("id").and_then(Value::as_str)?;
+                    (wt == Some(norm_dir) && id != "global" && valid_id(id)).then(|| id.to_owned())
+                })
+            })
+            .ok_or_else(|| "project_not_found".to_owned())?;
+            let mut body = serde_json::Map::new();
+            body.insert("name".to_owned(), json!(name));
+            if let Some(color) = params.get("color").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                body.insert("icon".to_owned(), json!({"color": color}));
+            }
+            call(
+                "PATCH",
+                &format!("/api/project/{project_id}"),
+                Some(&Value::Object(body)),
+            )?;
             Ok(json!({"ok": true}))
         }
         _ => {

@@ -109,6 +109,8 @@ internal fun PromptDialog(
         is Prompt.NewWorkspace -> "workspace.create"
         is Prompt.RenameTab -> "tab.rename"
         is Prompt.RenameWorkspace -> "workspace.rename"
+        is Prompt.ForkTab -> "tab.fork"
+        is Prompt.DeleteTab -> "tab.delete"
         else -> null
     }
     if (action != null && !ops.can(action)) {
@@ -144,6 +146,19 @@ internal fun PromptDialog(
                 )
             }
         }
+        is Prompt.ForkTab -> {
+            LaunchedEffect(prompt) {
+                connection.forkTab(prompt.id)
+                onDone()
+            }
+        }
+        is Prompt.DeleteTab -> ConfirmDialog(
+            title = stringResource(R.string.delete_tab_title, prompt.label),
+            text = stringResource(R.string.delete_tab_text),
+            confirm = stringResource(R.string.delete_confirm),
+            onConfirm = { closing(prompt.id, connection::deleteTab) },
+            onDismiss = onDone,
+        )
         is Prompt.ClosePane -> if (!ops.can("pane.close")) {
             LaunchedEffect(prompt) { onDone() }
         } else {

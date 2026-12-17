@@ -56,11 +56,13 @@ internal fun Modifier.drawerEdge(
         var last = down.position.x
         try {
             while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
+                // Before locking, watch Final so horizontally scrollable blocks (code, diff, tables) claim the drag first.
+                // Once locked, switch to Initial so children never see the drawer's moves.
+                val event = awaitPointerEvent(if (locked) PointerEventPass.Initial else PointerEventPass.Final)
                 val change = event.changes.firstOrNull { it.id == down.id }
                 if (change == null || event.changes.size > 1) return@awaitEachGesture
                 if (!locked) {
-                    if (!change.pressed) return@awaitEachGesture
+                    if (!change.pressed || change.isConsumed) return@awaitEachGesture
                     val dx = change.position.x - down.position.x
                     val dy = change.position.y - down.position.y
                     if (abs(dy) >= slop && abs(dy) >= abs(dx)) return@awaitEachGesture
