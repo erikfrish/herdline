@@ -292,6 +292,9 @@ fun rememberHarnessRuntime(connection: Connection, memory: ChatMemory, pane: Str
     return HarnessRuntime(server = probe, ambiguousSession = ambiguousSession(pane?.let { memory.of(it).read.refusal }))
 }
 
+/** Text handed from Chat to the composer; [askIfNonEmpty] prompts Replace vs Append when a draft is already in the field. */
+internal data class ChatPrefill(val text: String, val askIfNonEmpty: Boolean = false)
+
 /** One spoken turn with the Live session ([epoch]) it came from. */
 internal data class LiveSpeech(val epoch: Int, val transcript: io.github.erikfrish.herdline.core.OmpLiveTranscript) {
     val role get() = transcript.role
@@ -336,8 +339,8 @@ internal class ChatKept {
     val liveShown = HashSet<Long>()
     /** The text of each live reply row being written (liveTexts), read by that row alone. */
     val liveText = mutableStateMapOf<String, String>()
-    /** Text a message's Quote or Edit hands the composer; it takes it once and clears it. */
-    var prefill by mutableStateOf<String?>(null)
+    /** Text a message's Quote, Edit, or Rewind hands the composer; it takes it once and clears it. */
+    var prefill by mutableStateOf<ChatPrefill?>(null)
     val read = ChatReadState()
     val expanded = mutableStateMapOf<String, Boolean>()
     var seen by mutableStateOf<ReadBoundary?>(null)
@@ -1216,7 +1219,7 @@ private fun ChatContent(
     val outbox = kept.outbox
     val motion = motionAllowed()
     // Quote and Edit hand their text to the composer under this Chat; none where it has none.
-    val prefill: ((String) -> Unit)? = if (footerByEditor) ({ text -> kept.prefill = text }) else null
+    val prefill: ((String) -> Unit)? = if (footerByEditor) ({ text -> kept.prefill = ChatPrefill(text) }) else null
     val activeControl = if (controlTarget != null) control else if (serverTarget != null) serverControl else null
     val rewindSupported by (activeControl?.rewindSupported ?: remember { kotlinx.coroutines.flow.MutableStateFlow(false) }).collectAsState()
     var rewindTarget by remember(pane, history?.identity) { mutableStateOf<ChatItem.User?>(null) }
@@ -1430,7 +1433,7 @@ private fun ChatContent(
                                 rewinding = false
                                 if (reason == null) {
                                     rewindTarget = null
-                                    if (footerByEditor && target.text.isNotBlank()) kept.prefill = target.text
+                                    if (footerByEditor && target.text.isNotBlank()) kept.prefill = ChatPrefill(target.text, askIfNonEmpty = true)
                                     kept.identify(connection::transcript, pane)
                                     wake.trySend(Unit)
                                     ctl.refresh()

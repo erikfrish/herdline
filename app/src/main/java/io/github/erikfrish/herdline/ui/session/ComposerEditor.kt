@@ -283,14 +283,20 @@ internal fun Editor(
         }
     }
 
-    // A message's Quote or Edit in Chat lands here, after whatever is typed; nothing is sent.
+    // A message's Quote, Edit, or Rewind in Chat lands here; nothing is sent.
     val chatKept = outbox?.takeIf { reading }?.of(key.pane)
     val asked = chatKept?.prefill
+    // Rewind into a non-empty input box asks whether to replace the draft or append to it.
+    var prefillConflict by remember(key) { mutableStateOf<String?>(null) }
     // Bumped by each prefill: the field takes focus and the keyboard comes up, ready to type.
     var focusAsk by remember { mutableIntStateOf(0) }
     LaunchedEffect(asked, sessionReady) {
-        val words = asked ?: return@LaunchedEffect
-        if (controller.prefill(words)) {
+        val req = asked ?: return@LaunchedEffect
+        if (!sessionReady) return@LaunchedEffect
+        if (req.askIfNonEmpty && controller.value.text.isNotBlank() && controller.value.text.trim() != req.text.trim()) {
+            chatKept.prefill = null
+            prefillConflict = req.text
+        } else if (controller.prefill(req.text, replace = req.askIfNonEmpty)) {
             chatKept.prefill = null
             focusAsk++
         }
@@ -1261,6 +1267,29 @@ internal fun Editor(
             notice = notice,
             chips = chips,
         )
+    }
+
+    prefillConflict?.let { incoming ->
+        InfoSheet(
+            title = stringResource(R.string.composer_rewind_draft_title),
+            onDismiss = { prefillConflict = null },
+        ) {
+            Text(stringResource(R.string.composer_rewind_draft_body))
+            ItemRow(
+                title = stringResource(R.string.composer_replace),
+                onClick = {
+                    prefillConflict = null
+                    if (controller.prefill(incoming, replace = true)) focusAsk++
+                },
+            )
+            ItemRow(
+                title = stringResource(R.string.composer_append),
+                onClick = {
+                    prefillConflict = null
+                    if (controller.prefill(incoming, replace = false)) focusAsk++
+                },
+            )
+        }
     }
 
     // A held source or target refuses the move: the dialog's Replace and

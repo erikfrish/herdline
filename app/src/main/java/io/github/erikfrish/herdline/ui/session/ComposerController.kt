@@ -437,16 +437,17 @@ internal class ComposerController(
     }
 
     /**
-     * A message's Quote or Edit in Chat lands here, after whatever is typed; nothing is sent. False
-     * while the composer cannot take text yet: the words wait, never dropped. A held draft refuses in words.
+     * A message's Quote, Edit, or Rewind in Chat lands here; nothing is sent. False while the
+     * composer cannot take text yet: the words wait, never dropped. A held draft refuses in words.
+     * When [replace] is true, [words] replaces the current field text; otherwise it appends after a blank line.
      */
-    fun prefill(words: String): Boolean {
+    fun prefill(words: String, replace: Boolean = false): Boolean {
         if (!inputs.sessionReady) return false
         if (!detached && (waiting || draft.unsettled)) {
             refuse(ComposerRefusal("unsettled"))
             return true
         }
-        val text = if (value.text.isBlank()) words else value.text.trimEnd() + "\n\n" + words
+        val text = if (replace || value.text.isBlank()) words else value.text.trimEnd() + "\n\n" + words
         edit(TextFieldValue(text, TextRange(text.length)))
         return true
     }
