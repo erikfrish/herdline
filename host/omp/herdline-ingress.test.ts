@@ -751,7 +751,7 @@ describe("publishing", () => {
 			"submitDialog",
 			"flush",
 		]);
-		expect(s.sidecar.caps).toEqual(["send_basic", "steer_basic", "commands", "models", "set_model", "set_thinking", "context", "ask_dialogs", "ask_answer", "ask_cancel", "run_command"]);
+		expect(s.sidecar.caps).toEqual(["send_basic", "steer_basic", "commands", "models", "set_model", "set_thinking", "context", "ask_dialogs", "ask_answer", "ask_cancel", "run_command", "rewind"]);
 		expect(s.sidecar.ops).toEqual(["abort"]);
 		expect(fs.statSync(s.ingress.socket as string).mode & 0o777).toBe(0o600);
 		// What needs a missing hook is refused exactly as with no endpoint: nothing is sent.
@@ -1080,4 +1080,26 @@ test("state reports running bash/eval watcher jobs from getAsyncJobSnapshot and 
 		{ id: "bg_1", type: "bash", status: "running", label: "tail -f /var/log/app.log", intent: "Watching app logs", caption: "24 lines", startTime: 1700000000000 },
 		{ id: "eval_1", type: "eval", status: "running", label: "bench.py", startTime: 1700000002000 },
 	]);
+});
+
+describe("rewind", () => {
+	test("rewinds an idle OMP session to a user entry via navigateTree and persists the leaf", async () => {
+		const s = await setup();
+		s.omp.idle = true;
+		expect(s.sidecar.caps).toContain("rewind");
+		expect(await s.ask({ op: "rewind", entry: "u1" })).toEqual({ id: OTHER, ok: true });
+		expect(s.navigated).toEqual(["u1"]);
+		expect(s.omp.editor).toBe("");
+		expect(s.entries.some(e => e.type === "custom" && (e.data as { rewind?: string })?.rewind === "u1")).toBe(true);
+	});
+
+	test("refuses rewind while working, for non-user entries, or missing entries", async () => {
+		const s = await setup();
+		s.omp.idle = false;
+		expect(await s.ask({ op: "rewind", entry: "u1" })).toEqual({ id: OTHER, ok: false, reason: "agent_working" });
+		s.omp.idle = true;
+		expect(await s.ask({ op: "rewind", entry: "a1" })).toEqual({ id: OTHER, ok: false, reason: "not_found" });
+		expect(await s.ask({ op: "rewind", entry: "missing" })).toEqual({ id: OTHER, ok: false, reason: "not_found" });
+		expect(s.navigated).toEqual([]);
+	});
 });

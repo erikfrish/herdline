@@ -62,6 +62,7 @@ pub const WIRE_OPS_CONTROL: &[&str] = &[
     "live_start",
     "live_stop",
     "live_state",
+    "rewind",
 ];
 pub const WIRE_OPS_FULL: &[&str] = &["status", "withdraw", "dialogs", "dialog_submit", "abort"];
 pub const WIRE_OPS_BASIC: &[&str] = &["send_basic", "status"];
@@ -91,6 +92,7 @@ pub const APP_OPS_CONTROL: &[&str] = &[
     "live_start",
     "live_stop",
     "live_state",
+    "rewind",
 ];
 pub const OMP_BUILTINS: &[&str] = &[
     "exit",

@@ -39,6 +39,12 @@ interface AgentControl {
     /** Moves the effort one step along the levels; false when there is none to move to or it was refused. */
     suspend fun cycleThinking(): Boolean
 
+    /** Whether this session advertises the `rewind` control op (false until verified). */
+    val rewindSupported: StateFlow<Boolean>
+
+    /** Rewinds the session to just before the user message [entryId]; null on success, else the refusal reason. */
+    suspend fun rewind(entryId: String): String?
+
     fun reset()
 
     fun close()
@@ -63,6 +69,9 @@ abstract class ModelControl(
     protected val _commands = MutableStateFlow<List<OmpCommand>>(emptyList())
     val commands: StateFlow<List<OmpCommand>> = _commands
 
+    protected val _rewindSupported = MutableStateFlow(false)
+    override val rewindSupported: StateFlow<Boolean> = _rewindSupported
+
     override val supported: StateFlow<Boolean?> = _supported
     override val models: StateFlow<OmpModels?> = _models
     override val context: StateFlow<OmpContext?> = _context
@@ -75,6 +84,14 @@ abstract class ModelControl(
         _models.value = null
         _context.value = null
         _commands.value = emptyList()
+        _rewindSupported.value = false
+    }
+
+    override suspend fun rewind(entryId: String): String? = lock.withLock {
+        when (val r = OmpControlJson.ok(send("rewind", mapOf("entry" to entryId)))) {
+            is OmpReply.Ok -> null
+            is OmpReply.Refused -> r.reason
+        }
     }
 
     protected fun <T> take(reply: OmpReply<T>, use: (T) -> Unit) {
@@ -142,6 +159,7 @@ class ServerAgentControl(
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) : ModelControl(send, scope) {
     private val _notAttached = MutableStateFlow(false)
+    private var capsRead = false
 
     /**
      * A Codex whose TUI is not attached to the shared app-server (started by hand, not `codex --remote`):
@@ -152,6 +170,7 @@ class ServerAgentControl(
     override fun reset() {
         super.reset()
         _notAttached.value = false
+        capsRead = false
     }
 
     override suspend fun refresh(commands: Boolean) {
@@ -162,6 +181,13 @@ class ServerAgentControl(
             take(models) { _models.value = it }
             if (_supported.value != true) return@withLock
             take(OmpControlJson.context(send("context", emptyMap()))) { _context.value = it }
+            if (!capsRead) {
+                val caps = OmpControlJson.caps(send("caps", emptyMap()))
+                if (caps is OmpReply.Ok) {
+                    capsRead = true
+                    _rewindSupported.value = "rewind" in caps.value
+                }
+            }
             if (commands) {
                 val cmdReply = OmpControlJson.commands(send("commands", emptyMap()))
                 if (cmdReply is OmpReply.Ok) _commands.value = cmdReply.value

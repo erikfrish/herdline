@@ -53,6 +53,8 @@ pub enum ControlOp {
     LiveStart,
     LiveStop,
     LiveState,
+    /// Rewind the session to just before a user message (by its entry/message id).
+    Rewind,
 }
 
 impl ControlOp {
@@ -74,6 +76,7 @@ impl ControlOp {
             Self::LiveStart => "live_start",
             Self::LiveStop => "live_stop",
             Self::LiveState => "live_state",
+            Self::Rewind => "rewind",
         }
     }
 
@@ -87,6 +90,7 @@ impl ControlOp {
                 | Self::RunCommand
                 | Self::LiveStart
                 | Self::LiveStop
+                | Self::Rewind
         )
     }
 }
@@ -134,6 +138,9 @@ pub struct Control {
     /// `live_state`: only transcripts after this sequence number.
     #[serde(default)]
     pub since: Option<u64>,
+    /// `rewind`: the user message/entry id to rewind to (just before it).
+    #[serde(default)]
+    pub entry: Option<String>,
 }
 
 fn voice_name(voice: &str) -> bool {
@@ -239,6 +246,10 @@ pub(super) fn line(request: &Control, endpoint: &Endpoint) -> Option<String> {
                 line.insert("since".into(), json!(since));
             }
         }
+        ControlOp::Rewind => {
+            let entry = request.entry.as_deref().filter(|id| token(id, 1))?;
+            line.insert("entry".into(), json!(entry));
+        }
         ControlOp::Commands
         | ControlOp::Models
         | ControlOp::Context
@@ -273,6 +284,7 @@ fn shape(op: ControlOp) -> (Required, &'static [&'static str]) {
         ControlOp::LiveStart => (&[("sdpAnswer", Value::is_string)], &["voice", "token"]),
         ControlOp::LiveStop => (&[], &[]),
         ControlOp::LiveState => (&[("live", Value::is_object)], &[]),
+        ControlOp::Rewind => (&[], &[]),
     }
 }
 

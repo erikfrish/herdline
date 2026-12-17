@@ -12,6 +12,7 @@
     "ask_dialogs",
     "ask_answer",
     "ask_cancel",
-    "run_command"
+    "run_command",
+    "rewind"
   ]
 }

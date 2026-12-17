@@ -317,13 +317,17 @@ pub(super) fn run(
     level: Option<&str>,
     command_name: Option<&str>,
     command_args: Option<&str>,
+    entry_id: Option<&str>,
 ) -> Value {
     if !valid_id(sid) {
         return failed("bad_request");
     }
+    if op == ControlOp::Caps {
+        return json!({"ok": true, "caps": ["models", "set_model", "set_thinking", "context", "commands", "run_command", "rewind"]});
+    }
     let changes = matches!(
         op,
-        ControlOp::SetModel | ControlOp::SetThinking | ControlOp::RunCommand
+        ControlOp::SetModel | ControlOp::SetThinking | ControlOp::RunCommand | ControlOp::Rewind
     );
     if !matches!(
         op,
@@ -333,6 +337,7 @@ pub(super) fn run(
             | ControlOp::SetThinking
             | ControlOp::Commands
             | ControlOp::RunCommand
+            | ControlOp::Rewind
     ) {
         return failed("unsupported");
     }
@@ -343,6 +348,39 @@ pub(super) fn run(
             Err(_) => return Ok(failed("unavailable")),
         };
         let session = &session["data"];
+        if op == ControlOp::Rewind {
+            let Some(message_id) = entry_id.filter(|s| valid_id(s)) else {
+                return Ok(failed("bad_request"));
+            };
+            let res = client::request(
+                exec,
+                ep,
+                "POST",
+                &format!("/api/session/{sid}/revert/stage"),
+                Some(&json!({"messageID": message_id})),
+            )?;
+            if !(200..300).contains(&res.status) {
+                return Ok(if res.status == 409 {
+                    failed("agent_working")
+                } else if res.status == 404 {
+                    failed("not_found")
+                } else {
+                    failed("unavailable")
+                });
+            }
+            let commit = client::request(
+                exec,
+                ep,
+                "POST",
+                &format!("/api/session/{sid}/revert/commit"),
+                Some(&json!({})),
+            )?;
+            return Ok(if (200..300).contains(&commit.status) {
+                json!({"ok": true})
+            } else {
+                failed("unavailable")
+            });
+        }
         let query = session["location"]["directory"]
             .as_str()
             .filter(|d| !d.is_empty())

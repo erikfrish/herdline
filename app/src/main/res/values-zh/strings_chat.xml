@@ -140,4 +140,11 @@
     <string name="chat_svg_code">代码</string>
     <string name="chat_svg_preview">预览</string>
     <string name="chat_file_path">仅路径</string>
+    <string name="chat_rewind_message">回退到此处</string>
+    <string name="chat_rewind_title">回退会话到此处？</string>
+    <string name="chat_rewind_body">此条之后的消息将被撤销，该条内容会回到输入框中。</string>
+    <string name="chat_rewind_confirm">回退</string>
+    <string name="chat_rewinding">正在回退…</string>
+    <string name="chat_rewind_failed_busy">代理正在工作，无法回退。</string>
+    <string name="chat_rewind_failed">无法将会话回退到此处。</string>
 </resources>

@@ -18,21 +18,31 @@ class AgentControlTest {
         "thinking":"default","levels":["default","low","high"],
         "items":[{"provider":"anthropic","id":"opus","name":"Opus","contextWindow":200000,"reasoning":true},{"provider":"local","id":"tiny","name":"Tiny"}],"total":2}"""
     private val contextReply = """{"ok":true,"context":{"tokens":40000,"contextWindow":200000,"percent":20.0}}"""
+    private val capsReply = """{"ok":true,"caps":["models","context","rewind"]}"""
 
     private fun control(calls: MutableList<Pair<String, Map<String, Any>>>, answer: (String) -> String?) =
         ServerAgentControl({ op, extra -> calls += op to extra; answer(op) }, CoroutineScope(Dispatchers.Unconfined))
 
     @Test
-    fun `refresh reads the server's models, effort levels and context`() = runBlocking {
+    fun `refresh reads the server's models, effort levels, context and caps`() = runBlocking {
         val calls = mutableListOf<Pair<String, Map<String, Any>>>()
-        val c = control(calls) { if (it == "models") modelsReply else contextReply }
+        val c = control(calls) {
+            when (it) {
+                "models" -> modelsReply
+                "context" -> contextReply
+                "caps" -> capsReply
+                else -> """{"ok":true}"""
+            }
+        }
         c.refresh()
         assertEquals(true, c.supported.value)
+        assertEquals(true, c.rewindSupported.value)
         assertEquals(listOf("default", "low", "high"), c.models.value?.levels)
         assertEquals("opus", c.models.value?.current?.id)
         assertEquals(20.0, c.context.value?.percent!!, 0.0)
-        // No slash commands and no ask line: only the two reads.
-        assertEquals(listOf("models", "context"), calls.map { it.first })
+        assertEquals(listOf("models", "context", "caps"), calls.map { it.first })
+        assertNull(c.rewind("msg_2"))
+        assertEquals("rewind" to mapOf<String, Any>("entry" to "msg_2"), calls.last())
     }
 
     @Test
@@ -53,7 +63,7 @@ class AgentControlTest {
     fun `an effort is set through set_thinking and shown at once, a refusal leaves it`() = runBlocking {
         val calls = mutableListOf<Pair<String, Map<String, Any>>>()
         var reply = """{"ok":true,"thinking":"low"}"""
-        val c = control(calls) { if (it == "models") modelsReply else if (it == "context") contextReply else reply }
+        val c = control(calls) { if (it == "models") modelsReply else if (it == "context") contextReply else if (it == "caps") capsReply else reply }
         c.refresh()
         assertTrue(c.cycleThinking())
         assertEquals("low", c.models.value?.thinking)
@@ -65,7 +75,7 @@ class AgentControlTest {
 
     @Test
     fun `a refused pick puts the old model back`() = runBlocking {
-        val c = control(mutableListOf()) { if (it == "models") modelsReply else if (it == "context") contextReply else """{"ok":false,"reason":"uncertain"}""" }
+        val c = control(mutableListOf()) { if (it == "models") modelsReply else if (it == "context") contextReply else if (it == "caps") capsReply else """{"ok":false,"reason":"uncertain"}""" }
         c.refresh()
         val tiny = c.models.value!!.items.first { it.id == "tiny" }
         val refusal = async(start = CoroutineStart.UNDISPATCHED) { c.rejectedPicks.first() }

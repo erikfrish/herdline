@@ -60,10 +60,14 @@ export function fakeOmp(options: { hooks?: boolean; control?: boolean; ask?: boo
 	};
 	const fire = (name: string, event: unknown, as: unknown = ctx) =>
 		Promise.all((handlers.get(name) ?? []).map(handler => handler(event, as)));
+	const registeredCommands = new Map<string, (args: string, ctx: unknown) => unknown>();
 	const pi = {
 		events,
 		on: (name: string, handler: (event: unknown, ctx: unknown) => unknown) => {
 			handlers.set(name, [...(handlers.get(name) ?? []), handler]);
+		},
+		registerCommand: (name: string, spec: { handler: (args: string, ctx: unknown) => unknown }) => {
+			registeredCommands.set(name, spec.handler);
 		},
 		appendEntry: (customType: string, data: unknown) => {
 			log.push(`append:${(data as { outcome: string }).outcome}`);
@@ -111,18 +115,41 @@ export function fakeOmp(options: { hooks?: boolean; control?: boolean; ask?: boo
 		},
 		getEditorText: () => omp.editor,
 	};
+	const navigated: string[] = [];
 	const press = (data: string) => {
 		omp.pressed.push(data);
 		if (data !== "\r" || !omp.takesEnter) return;
 		const text = omp.editor;
 		omp.editor = "";
 		omp.submitted.push(text);
-		queueMicrotask(() => void fire("input", { type: "input", text, source: "interactive" }));
+		queueMicrotask(() => {
+			void fire("input", { type: "input", text, source: "interactive" });
+			if (text.startsWith("/")) {
+				const space = text.indexOf(" ");
+				const name = space < 0 ? text.slice(1) : text.slice(1, space);
+				const args = space < 0 ? "" : text.slice(space + 1);
+				const handler = registeredCommands.get(name);
+				if (handler) {
+					void handler(args, {
+						...ctx,
+						navigateTree: async (entryId: string) => {
+							navigated.push(entryId);
+							return { cancelled: false };
+						},
+					});
+				}
+			}
+		});
 	};
+	const sessionEntries = new Map<string, { type: string; id: string; message?: { role: string } }>([
+		["u1", { type: "message", id: "u1", message: { role: "user" } }],
+		["a1", { type: "message", id: "a1", message: { role: "assistant" } }],
+	]);
 	const sessionManager: { [key: string]: unknown } = {
 		getSessionId: () => "s1",
 		getSessionFile: () => "/home/u/.omp/sessions/s1.jsonl",
 		getEntries: () => entries,
+		getEntry: (id: string) => sessionEntries.get(id),
 		ensureOnDisk: async () => {
 			log.push("disk");
 		},
@@ -201,6 +228,7 @@ export function fakeOmp(options: { hooks?: boolean; control?: boolean; ask?: boo
 		native,
 		ui,
 		press,
+		navigated,
 		pi: pi as unknown as ExtensionAPI,
 		ctx: ctx as unknown as ExtensionContext,
 		log,

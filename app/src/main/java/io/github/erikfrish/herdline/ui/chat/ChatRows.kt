@@ -357,7 +357,7 @@ private fun QuietAction(icon: androidx.compose.ui.graphics.vector.ImageVector, l
  * null then), Edit, which puts its text back in the composer to change and send again; nothing is sent by the tap.
  */
 @Composable
-private fun UserActions(text: String, colors: ChatColors, onPrefill: ((String) -> Unit)?, selecting: Boolean, onSelect: () -> Unit) {
+private fun UserActions(text: String, colors: ChatColors, onPrefill: ((String) -> Unit)?, onRewind: (() -> Unit)?, selecting: Boolean, onSelect: () -> Unit) {
     val context = LocalContext.current
     val tick = rememberTick()
     var copied by remember { mutableStateOf(0) }
@@ -366,23 +366,26 @@ private fun UserActions(text: String, colors: ChatColors, onPrefill: ((String) -
     // Compose starts a selection only from a long press on the text itself, so say so.
     if (selecting) Text(stringResource(R.string.chat_select_hint), style = ChatType.meta.copy(color = colors.muted), modifier = Modifier.padding(top = 4.dp).testTag("chat:select_hint"))
     Row(verticalAlignment = Alignment.CenterVertically) {
-        QuietAction(if (copied > 0) Icons.Default.Check else CopyIcon, stringResource(if (copied > 0) R.string.chat_copied else R.string.chat_copy), colors, "chat:copy_user") {
+        if (text.isNotBlank()) QuietAction(if (copied > 0) Icons.Default.Check else CopyIcon, stringResource(if (copied > 0) R.string.chat_copied else R.string.chat_copy), colors, "chat:copy_user") {
             context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("message", text))
             tick()
             copied++
         }
-        if (onPrefill != null) QuietAction(Icons.Default.Edit, stringResource(R.string.chat_edit_message), colors, "chat:edit_user") { tick(); onPrefill(text) }
-        val select = stringResource(if (selecting) R.string.chat_select_done else R.string.chat_select_text)
-        Box(
-            Modifier
-                .heightIn(min = 48.dp)
-                .clip(CircleShape)
-                .clickable(role = Role.Button) { tick(); onSelect() }
-                .padding(horizontal = 10.dp)
-                .testTag("chat:select_user"),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(select, style = ChatType.action.copy(color = colors.muted))
+        if (onPrefill != null && text.isNotBlank()) QuietAction(Icons.Default.Edit, stringResource(R.string.chat_edit_message), colors, "chat:edit_user") { tick(); onPrefill(text) }
+        if (onRewind != null) QuietAction(Icons.Default.Refresh, stringResource(R.string.chat_rewind_message), colors, "chat:rewind_user") { tick(); onRewind() }
+        if (text.isNotBlank()) {
+            val select = stringResource(if (selecting) R.string.chat_select_done else R.string.chat_select_text)
+            Box(
+                Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button) { tick(); onSelect() }
+                    .padding(horizontal = 10.dp)
+                    .testTag("chat:select_user"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(select, style = ChatType.action.copy(color = colors.muted))
+            }
         }
     }
     }
@@ -673,14 +676,23 @@ private fun OutgoingAction(label: String, colors: ChatColors, tag: String, onCli
 internal const val OUTGOING_SPINNER_MS = 300L
 
 @Composable
-internal fun ChatRow(item: ChatItem, colors: ChatColors, expanded: MutableMap<String, Boolean>, dense: Boolean, onPrefill: ((String) -> Unit)? = null) {
+internal fun ChatRow(
+    item: ChatItem,
+    colors: ChatColors,
+    expanded: MutableMap<String, Boolean>,
+    dense: Boolean,
+    onPrefill: ((String) -> Unit)? = null,
+    onRewind: (() -> Unit)? = null,
+) {
     val open = expanded[item.key] == true
     val toggle = { expanded[item.key] = !open }
     when (item) {
         // The row ends on the prose edge, so a bubble never sits far right of the reply.
         is ChatItem.User -> UserBubble(
             item.text, colors, dense, images = item.images,
-            actions = item.text.takeIf { it.isNotBlank() }?.let { text -> { selecting, toggle -> UserActions(text, colors, onPrefill, selecting, toggle) } },
+            actions = if (item.text.isNotBlank() || onRewind != null) {
+                { selecting, toggle -> UserActions(item.text, colors, onPrefill, onRewind, selecting, toggle) }
+            } else null,
             // Already in the history, so OMP has taken it: a plain message, steered or not.
         )
         is ChatItem.Assistant -> Column(Modifier.fillMaxWidth().testTag("chat:assistant")) {

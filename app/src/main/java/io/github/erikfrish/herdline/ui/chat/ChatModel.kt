@@ -179,6 +179,8 @@ sealed interface ChatItem {
         val steer: TranscriptSteer? = null,
         /** The images the message carried, drawn with its bubble. */
         val images: List<TranscriptImage> = emptyList(),
+        /** The host entry/message id for rewind, when the transcript recorded one. */
+        val entryId: String? = null,
     ) : ChatItem
     /** [streaming]: the agent is still writing it (a live reply, ChatLive.kt); it is drawn as it is revealed. */
     data class Assistant(override val key: String, val text: String, val truncated: Boolean, override val timestamp: Long? = null, val streaming: Boolean = false) : ChatItem
@@ -283,7 +285,7 @@ fun chatItems(entries: List<TranscriptEntry>): List<ChatItem> {
                     val key = "$base:$index"
                     when (block) {
                         is TranscriptBlock.Text -> items += when (entry.role) {
-                            "user" -> ChatItem.User(key, if (userImages.isEmpty()) block.text else stripImageTokens(block.text), at, entry.steer)
+                            "user" -> ChatItem.User(key, if (userImages.isEmpty()) block.text else stripImageTokens(block.text), at, entry.steer, entryId = entry.id)
                             "assistant" -> ChatItem.Assistant(key, block.text, block.truncated, at)
                             "custom" -> ChatItem.Note(key, "custom", noticeText(block.text), at)
                             else -> ChatItem.Note(key, entry.role.orEmpty(), block.text, at)
@@ -312,7 +314,7 @@ fun chatItems(entries: List<TranscriptEntry>): List<ChatItem> {
                     // The images ride with the message's last text; one without text is a bubble of its own.
                     val text = (first until items.size).lastOrNull { items[it] is ChatItem.User }
                     if (text != null) items[text] = (items[text] as ChatItem.User).copy(images = userImages)
-                    else items += ChatItem.User("$base:img", "", at, entry.steer, userImages)
+                    else items += ChatItem.User("$base:img", "", at, entry.steer, userImages, entryId = entry.id)
                 }
             }
         }

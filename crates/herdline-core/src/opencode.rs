@@ -541,6 +541,12 @@ impl Backend for Core {
             return Err(Error::BadReply);
         }
         let (exec, ep) = self.shared.endpoint()?;
+        let revert_id = client::request(&exec, &ep, "GET", &format!("/api/session/{}", req.pane), None)
+            .ok()
+            .filter(|r| (200..300).contains(&r.status))
+            .and_then(|r| r.json().ok())
+            .and_then(|v| v["data"]["revert"]["messageID"].as_str().map(str::to_owned))
+            .filter(|s| !s.is_empty());
         let res = client::request(
             &exec,
             &ep,
@@ -565,6 +571,9 @@ impl Backend for Core {
             if first_t > last_t {
                 rows.reverse();
             }
+        }
+        if let Some(boundary) = revert_id.as_deref() {
+            trim_reverted(&mut rows, boundary);
         }
         let identity = self.instance_now(&req.pane)?;
         Ok(page(&rows, req.read, identity).to_string())
@@ -619,6 +628,7 @@ impl Backend for Core {
                 .args
                 .as_deref()
                 .filter(|v| v.len() <= 8192 && !v.contains(char::is_control)),
+            name(&request.entry),
         );
         Ok(reply.to_string())
     }
@@ -1289,6 +1299,18 @@ fn tab_request(
             )?;
             Ok(json!({"ok": true}))
         }
+    }
+}
+
+/// Drop a staged revert boundary and every message at or after it (oldest-first `rows`).
+fn trim_reverted(rows: &mut Vec<Value>, boundary: &str) {
+    if let Some(at) = rows.iter().position(|r| {
+        r.get("id")
+            .or_else(|| r.pointer("/info/id"))
+            .and_then(Value::as_str)
+            == Some(boundary)
+    }) {
+        rows.truncate(at);
     }
 }
 
@@ -2531,6 +2553,21 @@ mod tests {
             form_answer(&q, &json!({"q0": "Своя схема"})).unwrap(),
             json!({"q0": "Своя схема"})
         );
+    }
+
+    #[test]
+    fn trim_reverted_drops_boundary_and_following_messages() {
+        let mut rows = vec![
+            json!({"id": "msg_1", "type": "user"}),
+            json!({"id": "msg_2", "type": "assistant"}),
+            json!({"id": "msg_3", "type": "user"}),
+            json!({"id": "msg_4", "type": "assistant"}),
+        ];
+        trim_reverted(&mut rows, "msg_3");
+        let ids: Vec<_> = rows.iter().filter_map(|r| r["id"].as_str()).collect();
+        assert_eq!(ids, vec!["msg_1", "msg_2"]);
+        trim_reverted(&mut rows, "missing");
+        assert_eq!(rows.len(), 2);
     }
 
     #[test]

@@ -182,6 +182,7 @@ class OmpControl(
             capsRead = true
             _askCancel.value = "ask_cancel" in caps.value
             _liveSupported.value = "live_start" in caps.value
+            _rewindSupported.value = "rewind" in caps.value
         }
     }
 

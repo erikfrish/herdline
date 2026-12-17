@@ -43,7 +43,9 @@ export type ControlOp =
 	// Native Live voice: the phone carries the audio, OMP the Codex signaling (ingress-control.ts).
 	| "live_start"
 	| "live_stop"
-	| "live_state";
+	| "live_state"
+	// Rewind to just before a user entry via OMP's navigateTree (ingress-control.ts).
+	| "rewind";
 export const CONTROL_OPS = constants.wire_ops.control as readonly ControlOp[];
 /** Sending through `pi.sendUserMessage` alone, for an OMP without the queue and dialog hooks. */
 export type Cap = ControlOp | "send_basic" | "steer_basic";

@@ -1217,6 +1217,11 @@ private fun ChatContent(
     val motion = motionAllowed()
     // Quote and Edit hand their text to the composer under this Chat; none where it has none.
     val prefill: ((String) -> Unit)? = if (footerByEditor) ({ text -> kept.prefill = text }) else null
+    val activeControl = if (controlTarget != null) control else if (serverTarget != null) serverControl else null
+    val rewindSupported by (activeControl?.rewindSupported ?: remember { kotlinx.coroutines.flow.MutableStateFlow(false) }).collectAsState()
+    var rewindTarget by remember(pane, history?.identity) { mutableStateOf<ChatItem.User?>(null) }
+    var rewinding by remember(pane, history?.identity) { mutableStateOf(false) }
+    var rewindError by remember(pane, history?.identity) { mutableStateOf<String?>(null) }
     // Each Chat send shows at once, pale, until the history has it; only a read history can settle it.
     LaunchedEffect(newestUser, outbox.size, shown != null) {
         if (shown != null) settleOutbox(outbox, newestUser, System.currentTimeMillis(), newestUserItem?.text, newestUserItem?.timestamp, userItems)
@@ -1388,6 +1393,62 @@ private fun ChatContent(
             )
         }
         moreCause?.let { words -> StaleCauseSheet(words, onDismiss = { moreCause = null }) }
+        rewindTarget?.let { target ->
+            val preview = target.text.trim().lineSequence().firstOrNull()?.take(120).orEmpty()
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { if (!rewinding) { rewindTarget = null; rewindError = null } },
+                title = { Text(stringResource(R.string.chat_rewind_title)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.chat_rewind_body))
+                        if (preview.isNotEmpty()) {
+                            Text(
+                                "“$preview”",
+                                style = ChatType.meta.copy(color = colors.muted),
+                                maxLines = 2,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            )
+                        }
+                        rewindError?.let { err ->
+                            Text(err, style = ChatType.meta.copy(color = colors.err), modifier = Modifier.testTag("chat:rewind_error"))
+                        }
+                    }
+                },
+                confirmButton = {
+                    val failedBusy = stringResource(R.string.chat_rewind_failed_busy)
+                    val failedGeneric = stringResource(R.string.chat_rewind_failed)
+                    androidx.compose.material3.TextButton(
+                        enabled = !rewinding,
+                        modifier = Modifier.testTag("chat:rewind_confirm"),
+                        onClick = {
+                            val entryId = target.entryId ?: return@TextButton
+                            val ctl = activeControl ?: return@TextButton
+                            rewinding = true
+                            rewindError = null
+                            scope.launch {
+                                val reason = ctl.rewind(entryId)
+                                rewinding = false
+                                if (reason == null) {
+                                    rewindTarget = null
+                                    if (footerByEditor && target.text.isNotBlank()) kept.prefill = target.text
+                                    kept.identify(connection::transcript, pane)
+                                    wake.trySend(Unit)
+                                    ctl.refresh()
+                                } else {
+                                    rewindError = if (reason == "agent_working") failedBusy else failedGeneric
+                                }
+                            }
+                        },
+                    ) { Text(stringResource(if (rewinding) R.string.chat_rewinding else R.string.chat_rewind_confirm)) }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(
+                        enabled = !rewinding,
+                        onClick = { rewindTarget = null; rewindError = null },
+                    ) { Text(stringResource(android.R.string.cancel)) }
+                },
+            )
+        }
         // The read-only binding ended: the page below is the last confirmed one, and a tap identifies anew.
         kept.read.detached?.takeIf { linkLive }?.let { detachment ->
             DetachedStrip(detachment, kept.read.identifying, dense) { identifyTap.trySend(Unit) }
@@ -1508,8 +1569,16 @@ private fun ChatContent(
                                 when (line) {
                                     is ChatLine.Single -> {
                                         if (line.labelled) AgentLabel(colors, tabTitle.takeIf { line.key == titled }, identity?.agent ?: view?.agentIn(pane)?.agent.orEmpty())
+                                        val userForRewind = (line.item as? ChatItem.User)?.takeIf {
+                                            rewindSupported && !it.entryId.isNullOrBlank() && linkLive && !tspView.available &&
+                                                status != AgentStatus.Working && status != AgentStatus.Blocked
+                                        }
                                         ReplyQuoteScope(prefill.takeIf { sessionReady && line.item is ChatItem.Assistant }) {
-                                            ChatRow(line.item, colors, expanded, dense, onPrefill = prefill.takeIf { line.item.key == newestUser && status != AgentStatus.Working && status != AgentStatus.Blocked })
+                                            ChatRow(
+                                                line.item, colors, expanded, dense,
+                                                onPrefill = prefill.takeIf { line.item.key == newestUser && status != AgentStatus.Working && status != AgentStatus.Blocked },
+                                                onRewind = userForRewind?.let { u -> { rewindError = null; rewindTarget = u } },
+                                            )
                                         }
                                     }
                                     is ChatLine.ToolGroup -> {

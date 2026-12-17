@@ -11,7 +11,9 @@ import { COMMANDS_MAX, CONTROL_OPS, type ControlOp, type Line, MODELS_MAX, type 
 const VOICE = /^[A-Za-z0-9_-]{1,64}$/;
 const SDP_MAX = 65536;
 const TOKEN = /^[A-Za-z0-9_-]{8,64}$/;
+const ENTRY_ID = /^[A-Za-z0-9_.:-]{1,128}$/;
 const STOPPED_MAX = 32;
+export const REWIND_COMMAND = "herdline-rewind";
 
 type LiveSession = { sdpAnswer: string; voice?: string; stop(): Promise<void> | void };
 type LiveStartOptions = {
@@ -41,6 +43,7 @@ export class Control {
 	readonly #book: DialogBook;
 	readonly #same: (published: Published, given: unknown) => boolean;
 	readonly #runner: Commands;
+	readonly #rewind: ((ctx: ExtensionContext, entryId: string) => Promise<Run>) | undefined;
 	#session: LiveSession | undefined;
 	#token: object | undefined;
 	#live: LiveState = IDLE;
@@ -51,11 +54,18 @@ export class Control {
 	#seq = 0;
 	#recent: (LiveTranscript & { seq: number })[] = [];
 
-	constructor(pi: ExtensionAPI, book: DialogBook, same: (published: Published, given: unknown) => boolean, commands: Commands) {
+	constructor(
+		pi: ExtensionAPI,
+		book: DialogBook,
+		same: (published: Published, given: unknown) => boolean,
+		commands: Commands,
+		rewind?: (ctx: ExtensionContext, entryId: string) => Promise<Run>,
+	) {
 		this.#pi = pi;
 		this.#book = book;
 		this.#same = same;
 		this.#runner = commands;
+		this.#rewind = rewind;
 	}
 
 	/** Whether [op] is one of the requests this module answers. */
@@ -99,6 +109,13 @@ export class Control {
 					return { id, ok: true, commands: this.#commands() };
 				case "run_command": {
 					const run = await this.#runner.run(ctx, line.name, line.args);
+					return run.ok ? { id, ok: true } : refuse(run.reason);
+				}
+				case "rewind": {
+					const entry = line.entry;
+					if (typeof entry !== "string" || !ENTRY_ID.test(entry)) return refuse("bad_request");
+					if (!this.#rewind) return refuse("unsupported");
+					const run = await this.#rewind(ctx, entry);
 					return run.ok ? { id, ok: true } : refuse(run.reason);
 				}
 				case "models":
@@ -235,7 +252,7 @@ export class Control {
 	}
 
 	#commands(): object[] {
-		return this.#pi.getCommands().slice(0, COMMANDS_MAX).map(command => {
+		return this.#pi.getCommands().filter(command => command.name !== REWIND_COMMAND).slice(0, COMMANDS_MAX).map(command => {
 			const extra = command as { argumentHint?: unknown };
 			return {
 				name: command.name,
@@ -361,15 +378,21 @@ export class Commands {
 		if (TERMINAL_ONLY.includes(name)) return refuse("terminal_only");
 		const listed = this.#pi.getCommands().find(command => typed(command) === name);
 		if (!listed && !BUILTINS.includes(name)) return refuse("unknown_command");
-		const text = rest.trim() === "" ? `/${name}` : `/${name} ${rest.trim()}`;
+		return await this.dispatch(ctx, `/${name}`, rest, listed?.source === "extension");
+	}
+
+	/** Submits a slash command line into OMP's interactive composer (used by `run_command` and internal `rewind`). */
+	async dispatch(ctx: ExtensionContext, slash: string, rest: string, allowWhileWorking: boolean): Promise<Run> {
+		const refuse = (reason: string): Run => ({ ok: false, reason });
+		if (!this.can(ctx)) return refuse("unsupported");
+		const text = rest.trim() === "" ? slash : `${slash} ${rest.trim()}`;
 		if (this.#via) {
-			if (listed?.source !== "extension") return refuse("unsupported");
+			if (!allowWhileWorking) return refuse("unsupported");
 			this.#via(text);
 			return { ok: true };
 		}
 		if (ctx.ui.hasOpenDialog?.()) return refuse("dialog_open");
-		// An extension command runs at any time; the rest start a prompt or change the session under one.
-		if (listed?.source !== "extension" && !ctx.isIdle()) return refuse("agent_working");
+		if (!allowWhileWorking && !ctx.isIdle()) return refuse("agent_working");
 		if (this.#waiting || ctx.ui.getEditorText() !== "") return refuse("composer_busy");
 		const { promise, resolve } = Promise.withResolvers<boolean>();
 		this.#waiting = { text, seen: () => resolve(true) };

@@ -221,6 +221,7 @@ fn the_op_names_are_the_ones_the_app_and_the_extension_use() {
         ControlOp::LiveStart,
         ControlOp::LiveStop,
         ControlOp::LiveState,
+        ControlOp::Rewind,
     ]
     .into_iter()
     .map(op_name)
@@ -248,6 +249,7 @@ fn op_name(op: ControlOp) -> &'static str {
         voice: None,
         token: None,
         since: None,
+        entry: Some("e1".into()),
     };
     let endpoint = Endpoint {
         sidecar: SIDECAR.into(),

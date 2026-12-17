@@ -34,7 +34,7 @@ import * as path from "node:path";
 import { randomBytes } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import type * as net from "node:net";
-import { Commands, Control } from "./ingress-control";
+import { Commands, Control, REWIND_COMMAND, type Run } from "./ingress-control";
 import { DialogBook } from "./ingress-intercept";
 import { Journal } from "./ingress-records";
 import { holdsRole, isSubagent, ownsRole } from "./ingress-roles";
@@ -84,6 +84,8 @@ export class Ingress {
 	readonly #sender: Sender;
 	readonly #control: Control;
 	readonly #commands: Commands;
+	readonly #hasRewindCommand: boolean;
+	#pendingRewind: { entryId: string; done: (result: Run) => void } | undefined;
 	/** The assistant message OMP is writing, pushed to the clients that asked for it. */
 	readonly #live = new LiveReply(update => this.#published?.endpoint.pushLive({ live: update }));
 
@@ -98,7 +100,71 @@ export class Ingress {
 		this.#journal = new Journal(pi, current);
 		this.#sender = new Sender(pi, options, this.#journal, this.#book, this.#subagents, current);
 		this.#commands = new Commands(pi, options.press, options.commandMs, compat.command);
-		this.#control = new Control(pi, this.#book, (published, given) => this.#same(published, given), this.#commands);
+		this.#hasRewindCommand = typeof pi.registerCommand === "function" && compat.flavor === "omp";
+		if (this.#hasRewindCommand) {
+			pi.registerCommand(REWIND_COMMAND, {
+				description: "Herdline internal session rewind",
+				handler: async (args, cmdCtx) => {
+					const target = args.trim();
+					const waiter = this.#pendingRewind && this.#pendingRewind.entryId === target ? this.#pendingRewind : undefined;
+					if (waiter) this.#pendingRewind = undefined;
+					const finish = (res: Run) => waiter?.done(res);
+					try {
+						const entry = cmdCtx.sessionManager.getEntry?.(target);
+						if (!entry || entry.type !== "message" || entry.message?.role !== "user") {
+							finish({ ok: false, reason: "not_found" });
+							return;
+						}
+						const nav = await cmdCtx.navigateTree(target, { summarize: false });
+						if (nav?.cancelled) {
+							finish({ ok: false, reason: "cancelled" });
+							return;
+						}
+						// Persist the new leaf in the JSONL file so Herdline's currentBranch() sees the rewind immediately.
+						this.#pi.appendEntry(CUSTOM_TYPE, { rewind: target, at: Date.now() });
+						await cmdCtx.sessionManager.ensureOnDisk?.();
+						await cmdCtx.sessionManager.flush?.();
+						// Clear the terminal composer if navigateTree restored the prompt text into it, so the next mobile command works.
+						if (typeof cmdCtx.ui?.getEditorText === "function" && typeof cmdCtx.ui?.setEditorText === "function") {
+							cmdCtx.ui.setEditorText("");
+						}
+						finish({ ok: true });
+					} catch (error) {
+						this.#pi.logger?.warn("herdline-ingress: rewind failed", { error: String(error) });
+						finish({ ok: false, reason: "error" });
+					}
+				},
+			});
+		}
+		this.#control = new Control(
+			pi,
+			this.#book,
+			(published, given) => this.#same(published, given),
+			this.#commands,
+			(ctx, entryId) => this.#runRewind(ctx, entryId),
+		);
+	}
+
+	async #runRewind(ctx: ExtensionContext, entryId: string): Promise<Run> {
+		if (!this.#hasRewindCommand || !this.#commands.can(ctx)) return { ok: false, reason: "unsupported" };
+		if (!ctx.isIdle()) return { ok: false, reason: "agent_working" };
+		if (ctx.ui.hasOpenDialog?.()) return { ok: false, reason: "dialog_open" };
+		const entry = ctx.sessionManager.getEntry?.(entryId);
+		if (!entry || entry.type !== "message" || entry.message?.role !== "user") return { ok: false, reason: "not_found" };
+		if (this.#pendingRewind) return { ok: false, reason: "composer_busy" };
+		const { promise, resolve } = Promise.withResolvers<Run>();
+		const timer = setTimeout(() => {
+			if (this.#pendingRewind?.entryId === entryId) this.#pendingRewind = undefined;
+			resolve({ ok: false, reason: "not_submitted" });
+		}, 10_000);
+		this.#pendingRewind = { entryId, done: res => { clearTimeout(timer); resolve(res); } };
+		const dispatched = await this.#commands.dispatch(ctx, `/${REWIND_COMMAND}`, entryId, false);
+		if (!dispatched.ok) {
+			clearTimeout(timer);
+			if (this.#pendingRewind?.entryId === entryId) this.#pendingRewind = undefined;
+			return dispatched;
+		}
+		return await promise;
 	}
 
 	#same(published: Published, given: unknown): boolean {
@@ -110,6 +176,7 @@ export class Ingress {
 		const caps = controlCaps(this.#pi, ctx);
 		if (this.#book.intercept(ctx)) caps.push("ask_dialogs", "ask_answer", "ask_cancel");
 		if (this.#commands.can(ctx)) caps.push("run_command");
+		if (this.#hasRewindCommand && this.#commands.can(ctx) && typeof ctx.sessionManager.getEntry === "function") caps.push("rewind");
 		return caps;
 	}
 

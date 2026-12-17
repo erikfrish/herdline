@@ -214,4 +214,11 @@
     <string name="chat_svg_code">Code</string>
     <string name="chat_svg_preview">Preview</string>
     <string name="chat_file_path">Path only</string>
+    <string name="chat_rewind_message">Rewind to here</string>
+    <string name="chat_rewind_title">Rewind session here?</string>
+    <string name="chat_rewind_body">Messages after this point will be undone, and this message will return to the input box.</string>
+    <string name="chat_rewind_confirm">Rewind</string>
+    <string name="chat_rewinding">Rewinding…</string>
+    <string name="chat_rewind_failed_busy">Can\'t rewind while the agent is working.</string>
+    <string name="chat_rewind_failed">Couldn\'t rewind the session here.</string>
 </resources>
