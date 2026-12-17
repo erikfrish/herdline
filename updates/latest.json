@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10303,
-    "versionName": "0.6.249",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.249/herdline-0.6.249.apk",
-    "sha256": "af8ec8ac17c8a5ea81f9642d5e4327c31ac15b4d6d180152267287dda819a7bb",
+    "versionCode": 10304,
+    "versionName": "0.6.250",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.250/herdline-0.6.250.apk",
+    "sha256": "75e0bfe742e15e0fc3b32ba4e3513d6e74ecd7c79982a57edd106f5e9d0dcb20",
     "size": 58723204,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Rust + Kotlin unit-tested and signed release built for both ABIs after pre-1.0 code/UX audit"
+      "reason": "Unit-tested Rust and Kotlin with live OpenCode v2.5.1 API verification; no live-device QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- OpenCode: creating a new tab from a workspace now opens the session in that workspace's folder with the chosen title, and blocked sessions roll up to the workspace status.\n- Chat-only backends (OpenCode, T3 Code, Orca): hide non-applicable \"Open Terminal\" fallback buttons on error/blocked/stale banners.\n- Forms & Hex dictation: integer fields now use the numeric keyboard without a mic button, and Hex recording updates its timer at 1 Hz instead of 10 Hz.\n- Live voice: transient SSH reconnects no longer tear down an active voice call.",
-      "zh": "- OpenCode：在工作区内新建标签页现在会正确使用该工作区目录并传递标题；等待确认状态会正确汇总到工作区状态。\n- 纯聊天后端（OpenCode、T3 Code、Orca）：在错误、阻塞和过期提示栏中隐藏不适用的“打开终端”按钮。\n- 表单与 Hex 语音输入：整数字段现在使用数字键盘且不显示麦克风按钮；Hex 录音计时改为每秒更新一次，减少无效重绘。\n- Live 语音：短暂的 SSH 重连不再中断进行中的语音通话。"
+      "en": "- OpenCode interactive questions and permissions now appear in Chat immediately when the agent waits for input (pending `/api/form` and `/permission` are detected even while `/api/session/active` reports `running`).\n- Chat bottom fade now shows only while scrolled up, with extra spacing above the Working strip so the last row is never dimmed.",
+      "zh": "- OpenCode 的交互式问题与权限卡片现在会在代理等待输入时立即显示在聊天中（即使 `/api/session/active` 仅报告 `running`，也会检测待处理的 `/api/form` 与 `/permission`）。\n- 聊天底部渐变遮罩现在仅在向上滚动时显示，并在运行状态条上方增加了留白，最后一条内容不再发暗。"
     }
   }
 }
