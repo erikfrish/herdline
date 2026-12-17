@@ -34,15 +34,12 @@ class LiveVoiceTest {
         assertNull(parseLiveCommand("/live bad;voice"))
     }
 
-    @Test fun micOnlyAfterLongPressOnEmptySend() {
-        assertTrue(micToggles(true, false, PrimaryAction.Send))
-        assertFalse(micToggles(false, false, PrimaryAction.Send))
-        assertFalse(micToggles(true, true, PrimaryAction.Send))
-        assertFalse(micToggles(true, false, PrimaryAction.Stop))
-        assertTrue(micShown(true, true, false, PrimaryAction.Send))
-        assertFalse(micShown(true, true, true, PrimaryAction.Send))
-        assertFalse(micShown(true, true, false, PrimaryAction.Stop))
-        assertFalse(micShown(false, true, false, PrimaryAction.Send))
+    @Test fun voiceButtonShowsWhenAvailableAndUnlocked() {
+        assertTrue(voiceButtonShown(hasDictate = true, hasLive = false, locked = false, inFlight = false))
+        assertTrue(voiceButtonShown(hasDictate = false, hasLive = true, locked = false, inFlight = false))
+        assertFalse(voiceButtonShown(hasDictate = false, hasLive = false, locked = false, inFlight = false))
+        assertFalse(voiceButtonShown(hasDictate = true, hasLive = true, locked = true, inFlight = false))
+        assertFalse(voiceButtonShown(hasDictate = true, hasLive = true, locked = false, inFlight = true))
     }
 
     @Test fun micFollowsUserMuteAndHostMutedPhase() {

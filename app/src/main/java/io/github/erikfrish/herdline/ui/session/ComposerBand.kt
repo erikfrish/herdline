@@ -292,9 +292,34 @@ internal fun ComposerBand(
         }
     }
     val sendPress = remember { MutableInteractionSource() }
-    var micArmed by remember { mutableStateOf(false) }
-    // Typing, or the slot becoming Stop, puts Send back.
-    LaunchedEffect(hasText) { if (hasText) micArmed = false }
+    val micPress = remember { MutableInteractionSource() }
+    val voiceSlot: @Composable () -> Unit = {
+        if (voiceButtonShown(onDictate != null, onStartLive != null, locked, inFlight)) {
+            val tapAction = onDictate ?: onStartLive
+            val longAction = if (onDictate != null) onStartLive else null
+            val tapLabel = stringResource(if (onDictate != null) R.string.hex_mic_start else R.string.live_mic)
+            val longLabel = if (longAction != null) stringResource(R.string.live_mic) else null
+            Box(
+                Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .pressScale(micPress, Press.Icon)
+                    .combinedClickable(
+                        onClickLabel = tapLabel,
+                        onLongClickLabel = longLabel,
+                        role = Role.Button,
+                        interactionSource = micPress,
+                        indication = LocalIndication.current,
+                        hapticFeedbackEnabled = false,
+                        onLongClick = if (longAction != null) ({ haptics.hold(); longAction() }) else null,
+                    ) { tapAction?.invoke() }
+                    .testTag("composer:mic"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(MicGlyph, tapLabel, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+            }
+        }
+    }
     val sendSlot: @Composable () -> Unit = {
         AnimatedContent(
             targetState = primaryAction(face, canStop = onStop != null || stopping || stopHeld, hasText = hasText && !stopHeld),
@@ -312,63 +337,29 @@ internal fun ComposerBand(
                 }
                 // Nothing to deliver and nothing to stop: no dead button, the slot keeps its width.
                 PrimaryAction.None -> Box(Modifier.size(48.dp))
-                else -> {
-                    val micAvailable = onStartLive != null || onDictate != null
-                    val micIsHex = onStartLive == null && onDictate != null
-                    val micLabel = stringResource(if (micIsHex) R.string.hex_mic_start else R.string.live_mic)
-                    val toggles = micToggles(micAvailable, hasText, action)
-                    if (micShown(micArmed, micAvailable, hasText, action)) {
-                        Box(
-                            Modifier
-                                .heightIn(min = 48.dp)
-                                .widthIn(min = 48.dp)
-                                .clip(CircleShape)
-                                .combinedClickable(
-                                    onClickLabel = micLabel,
-                                    onLongClickLabel = stringResource(R.string.live_switch_to_send),
-                                    role = Role.Button,
-                                    interactionSource = sendPress,
-                                    indication = LocalIndication.current,
-                                    hapticFeedbackEnabled = false,
-                                    onLongClick = { haptics.hold(); micArmed = false },
-                                ) {
-                                    micArmed = false
-                                    (onStartLive ?: onDictate)?.invoke()
-                                }
-                                .testTag("composer:mic"),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(Modifier.pressScale(sendPress, Press.Button).size(40.dp).background(accent, CircleShape), contentAlignment = Alignment.Center) {
-                                Icon(MicGlyph, micLabel, tint = io.github.erikfrish.herdline.ui.theme.onColor(accent), modifier = Modifier.size(20.dp))
-                            }
-                        }
-                    } else Box(
-                        Modifier
-                            .heightIn(min = 48.dp)
-                            .widthIn(min = 48.dp)
-                            .clip(CircleShape)
-                            // The accessibility node must say what the visuals say: a
-                            // greyed Send is disabled even though the tap target stays
-                            // clickable so the precheck notice explains the refusal
-                            // (lab.3 D5).
-                            .semantics { if (!sendEnabled && !toggles) disabled() }
-                            // No tick on the tap: the answer plays Sent or Failed once it comes (ComposerInputs.cue).
-                            // An empty Send stays hit-testable when Live is offered: its long press arms the Mic.
-                            .combinedClickable(
-                                enabled = sendEnabled || toggles,
-                                onClickLabel = sendHint,
-                                onLongClickLabel = if (toggles) stringResource(if (micIsHex) R.string.hex_mic_hint else R.string.live_switch_to_voice) else null,
-                                role = Role.Button,
-                                interactionSource = sendPress,
-                                indication = LocalIndication.current,
-                                hapticFeedbackEnabled = false,
-                                onLongClick = if (toggles) ({ haptics.hold(); micArmed = true }) else null,
-                            ) { if (sendEnabled) onSend() }
-                            .testTag("composer:send"),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        SendFace(sendEnabled, accent, face, sends, sendPress)
-                    }
+                else -> Box(
+                    Modifier
+                        .heightIn(min = 48.dp)
+                        .widthIn(min = 48.dp)
+                        .clip(CircleShape)
+                        // The accessibility node must say what the visuals say: a
+                        // greyed Send is disabled even though the tap target stays
+                        // clickable so the precheck notice explains the refusal
+                        // (lab.3 D5).
+                        .semantics { if (!sendEnabled) disabled() }
+                        // No tick on the tap: the answer plays Sent or Failed once it comes (ComposerInputs.cue).
+                        .clickable(
+                            enabled = sendEnabled,
+                            onClickLabel = sendHint,
+                            role = Role.Button,
+                            interactionSource = sendPress,
+                            indication = LocalIndication.current,
+                            onClick = onSend,
+                        )
+                        .testTag("composer:send"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SendFace(sendEnabled, accent, face, sends, sendPress)
                 }
             }
         }
@@ -438,16 +429,6 @@ internal fun ComposerBand(
                     },
                     onClick = { onMenu(false); onStartLive() },
                     modifier = Modifier.testTag("composer:menu_live"),
-                )
-                if (onDictate != null) DropdownMenuItem(
-                    text = {
-                        Column {
-                            Text(stringResource(R.string.hex_dictate))
-                            Text(stringResource(R.string.hex_dictate_help), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    },
-                    onClick = { onMenu(false); onDictate() },
-                    modifier = Modifier.testTag("composer:menu_hex"),
                 )
                 if (onHexModels != null) DropdownMenuItem(
                     text = { Text(stringResource(R.string.hex_models_menu)) },
@@ -692,7 +673,10 @@ internal fun ComposerBand(
                     .then(a.tag?.let { Modifier.testTag(it) } ?: Modifier),
             ) { Text(a.label, maxLines = 1) }
         }
-        if (idleRow || (tspBar == null && !fit.twoRow)) sendSlot()
+        if (idleRow || (tspBar == null && !fit.twoRow)) {
+            voiceSlot()
+            sendSlot()
+        }
     }
     if (fit.twoRow) {
         Column(bandModifier) {
@@ -706,6 +690,7 @@ internal fun ComposerBand(
                         plus()
                         tspBar?.invoke(this)
                     }
+                    voiceSlot()
                     sendSlot()
                 }
             }
@@ -722,7 +707,10 @@ internal fun ComposerBand(
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
             ) {
                 tspBar()
-                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { sendSlot() }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    voiceSlot()
+                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { sendSlot() }
+                }
             }
         }
     }

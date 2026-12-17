@@ -241,6 +241,11 @@ fn parse_install_output(exit: Option<u32>, text: &str) -> String {
 }
 
 /// The text Hex recognizes in `wav`, a WAV recording.
+///
+/// When the host's Hex app is running with `labs.api_processing` enabled, this posts the WAV to
+/// Hex's local API with `process=global` so the host's Global mode (vocabulary, AI rewrite,
+/// transformations) applies identically to desktop dictation. Otherwise it falls back to
+/// `hex transcribe "$f" --json`.
 pub fn transcribe(exec: &Exec, wav: &[u8]) -> Result<String> {
     if wav.is_empty() || wav.len() > MAX_WAV {
         return Ok(failure("bad_audio", "The recording is empty or too long."));
@@ -249,6 +254,81 @@ pub fn transcribe(exec: &Exec, wav: &[u8]) -> Result<String> {
         r#"f=$(mktemp "${{TMPDIR:-/tmp}}/herdline-hex-XXXXXX.wav") || exit 1
 trap 'rm -f "$f"' EXIT
 cat > "$f"
+if command -v python3 >/dev/null 2>&1; then
+  python3 - "$f" <<'PY'
+import json, os, sys, urllib.parse, urllib.request
+
+wav_path = sys.argv[1]
+home = os.path.expanduser("~")
+xdg_data = os.environ.get("XDG_DATA_HOME") or os.path.join(home, ".local", "share")
+dirs = [
+    os.path.join(xdg_data, "hex"),
+    os.path.join(home, "Library", "Application Support", "Hex"),
+    os.path.join(home, "Library", "Application Support", "com.kitlangton.Hex"),
+]
+api = None
+data_dir = None
+for d in dirs:
+    p = os.path.join(d, "local-api.json")
+    if os.path.isfile(p):
+        try:
+            api = json.load(open(p))
+            data_dir = d
+            break
+        except Exception:
+            pass
+if not api or not api.get("port") or not api.get("token"):
+    sys.exit(2)
+
+base = f"http://127.0.0.1:{{api['port']}}"
+hdrs = {{"Authorization": f"Bearer {{api['token']}}"}}
+try:
+    with urllib.request.urlopen(urllib.request.Request(base + "/capabilities", headers=hdrs), timeout=2) as r:
+        caps = json.loads(r.read().decode("utf-8", "replace"))
+except Exception:
+    sys.exit(2)
+
+if not caps.get("outputProcessing"):
+    sys.exit(2)
+
+model = ""
+lang = "auto"
+sp = os.path.join(data_dir, "settings.json")
+if os.path.isfile(sp):
+    try:
+        s = json.load(open(sp))
+        model = str(s.get("selected_model") or "")
+        lang = str(s.get("transcription_language") or s.get("language") or "auto")
+    except Exception:
+        pass
+if not model:
+    sys.exit(2)
+
+qs = urllib.parse.urlencode({{"model": model, "language": lang, "process": "global"}})
+try:
+    data = open(wav_path, "rb").read()
+    req = urllib.request.Request(
+        f"{{base}}/transcriptions?{{qs}}",
+        data=data,
+        headers={{**hdrs, "Content-Type": "audio/wav"}},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=110) as r:
+        res = json.loads(r.read().decode("utf-8", "replace"))
+except Exception:
+    sys.exit(2)
+
+text = (res.get("processed") if isinstance(res.get("processed"), str) and res.get("processed").strip() else res.get("transcript") or "").strip()
+if not text:
+    sys.exit({NO_SPEECH})
+print(json.dumps({{"text": text}}))
+sys.exit(0)
+PY
+  rc=$?
+  if [ "$rc" -eq 0 ] || [ "$rc" -eq {NO_SPEECH} ]; then
+    exit "$rc"
+  fi
+fi
 {HEX_FIND}[ -n "$HEX" ] || exit {NOT_INSTALLED}
 "$HEX" transcribe "$f" --json 2>/dev/null
 "#
@@ -264,7 +344,10 @@ fn parse_transcribe_output(exit: Option<u32>, text: &str) -> String {
     let parsed = json_of(text);
     match exit {
         Some(0) => {
-            let said = match parsed.as_ref().and_then(|v| v.get("text")) {
+            let said = match parsed
+                .as_ref()
+                .and_then(|v| v.get("processed").or_else(|| v.get("text")).or_else(|| v.get("transcript")))
+            {
                 Some(Value::String(said)) => said.trim().to_string(),
                 _ if parsed.is_some() => String::new(),
                 _ => text.trim().to_string(),

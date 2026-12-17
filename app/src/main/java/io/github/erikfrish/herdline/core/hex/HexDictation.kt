@@ -163,7 +163,11 @@ class WavRecorder {
         val min = AudioRecord.getMinBufferSize(HEX_SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         if (min <= 0) return false
         val size = maxOf(min, 4096)
-        val r = AudioRecord(MediaRecorder.AudioSource.MIC, HEX_SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)
+        var r = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, HEX_SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)
+        if (r.state != AudioRecord.STATE_INITIALIZED) {
+            r.release()
+            r = AudioRecord(MediaRecorder.AudioSource.MIC, HEX_SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)
+        }
         if (r.state != AudioRecord.STATE_INITIALIZED) {
             r.release()
             return false
