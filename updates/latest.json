@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10295,
-    "versionName": "0.6.241",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.241/herdline-0.6.241.apk",
-    "sha256": "942167ebdfed6245d9dee9ddffadb1c370ac04226f960e4ce3a302e6da27d88e",
-    "size": 58487432,
+    "versionCode": 10296,
+    "versionName": "0.6.242",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.242/herdline-0.6.242.apk",
+    "sha256": "9675b21caaf9f1a61b4baa667c00c47610f1088fc33645e672738fb7467b0ed4",
+    "size": 58487944,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Unit-tested across Rust, bun, and Kotlin; signed release installed on device"
+      "reason": "Verified OpenCode v2 tab.create + prompt live E2E against isolated opencode serve, Rust and Kotlin unit suites green"
     },
     "accepted": false,
     "notes": {
-      "en": "- Fixed new chats on OpenCode, T3 Code, and Orca showing \"Offline · draft kept\" even when connected.\n- Added `auto` effort level to the OMP model/effort picker.\n- Image gallery now closes with a vertical swipe up or down.\n- Fresh Hex installs enable `labs.api_processing` automatically so desktop Global mode settings apply from the phone.",
-      "zh": "- 修复 OpenCode、T3 Code 和 Orca 新建聊天在已连接状态下显示“离线 · 草稿已保留”的问题。\n- OMP 模型与推理强度选择器新增 `auto` 档位。\n- 图片画廊支持上下滑动关闭。\n- 全新安装 Hex 时自动开启 `labs.api_processing`，手机端默认复用桌面端全局处理设置。"
+      "en": "- OpenCode: fix message sending (use required `msg_` id prefix for OpenCode v2 `/prompt`) and eliminate the new-tab session binding race.\n- Hex dictation: keep the text field and keyboard visible while dictating, and add a direct Models button to the dictation bar.",
+      "zh": "- OpenCode：修复消息发送（为 OpenCode v2 `/prompt` 添加必需的 `msg_` ID 前缀）并消除新建标签页时的会话绑定竞态。\n- Hex 听写：听写时保持输入框和键盘可见，并在听写栏中直接提供模型设置按钮。"
     }
   }
 }
