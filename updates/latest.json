@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10292,
-    "versionName": "0.6.238",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.238/herdline-0.6.238.apk",
-    "sha256": "a39c358ddd552394b43b71d0536817abda3665b375aaa86d4aa73d7522e3272e",
-    "size": 58465096,
+    "versionCode": 10293,
+    "versionName": "0.6.239",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.239/herdline-0.6.239.apk",
+    "sha256": "eae6f196d51241e64d54c8910e647026ebce352a607b2e01f9750315c9943dd0",
+    "size": 58487432,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Rust + Kotlin unit tests and local Hex CLI smoke passed; not yet checked on a phone."
+      "reason": "Emulator-verified UI screenshots (light/dark, 100%/150%) + Rust and Kotlin unit tests; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- Remote Hex dictation: record speech on the phone and transcribe it locally on the connected Linux or macOS host using your existing Hex setup and model.\n- Remote Hex management: inspect, switch, or download Hex models right from the phone, or install Hex on a host that does not have it yet.",
-      "zh": "- 远程 Hex 语音听写：在手机上录音，通过已连接的 Linux 或 macOS 主机上现有的 Hex 配置和模型进行本地转写。\n- 远程 Hex 管理：可直接在手机上查看、切换或下载 Hex 模型，或在尚未安装的主机上安装 Hex。"
+      "en": "- Hex voice dictation redesigned to match Live voice: live scrolling waveform, tabular timer, clear phase labels, and persistent error bar with Retry / Models / Open settings instead of auto-dismissing.\n- Dictation checks Hex availability before recording, retains recorded audio for Retry on failure, cancels cleanly on backgrounding, and installs Hex via a verified temp script.\n- Improved Speech model & installation sheets with host context, transparent install command, post-install Start dictation button, and clear Active / Select / Download states.",
+      "zh": "- 重构 Hex 语音听写界面，统一至实时语音风格：滚动波形、等宽计时、明确阶段提示，错误栏保留并提供重试 / 模型 / 打开设置操作。\n- 录音前先检查主机 Hex 状态，失败时保留音频以便直接重试，切至后台自动取消，Linux 安装改用临时脚本并校验结果。\n- 优化语音模型与安装弹窗：显示目标主机、透明展示安装命令、安装完成后可直接开始听写，并清晰区分当前使用 / 选择 / 下载状态。"
     }
   }
 }
