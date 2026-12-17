@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -142,7 +143,7 @@ internal fun HexDictationBar(
                         }
                     }
                 }
-                HexPhase.Recording -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                HexPhase.Recording -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     RoundIconButton(Icons.Default.Close, stringResource(R.string.hex_cancel), scheme.surfaceContainerHighest, scheme.onSurface, "hex:cancel", onCancel)
                     Column(Modifier.weight(1f).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -155,6 +156,7 @@ internal fun HexDictationBar(
                         }
                         HexWave(levelsFlow, accent)
                     }
+                    RoundIconButton(Icons.Default.Settings, stringResource(R.string.hex_models_action), scheme.surfaceContainerHighest, scheme.onSurface, "hex:models", onModels)
                     RoundIconButton(Icons.Default.Check, stringResource(R.string.hex_done), accent, onColor(accent), "hex:done", onDone)
                 }
                 else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

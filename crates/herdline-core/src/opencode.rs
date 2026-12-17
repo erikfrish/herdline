@@ -381,7 +381,7 @@ impl ChatHost for Core {
                     return Ok(json!({"outcome": "refused", "reason": UNSUPPORTED}).to_string());
                 }
                 let mut body = json!({
-                    "id": request.id,
+                    "id": inbox_id_for(&request.id),
                     "text": request.text,
                 });
                 match request.deliver_as {
@@ -822,6 +822,34 @@ fn tab_request(
                 .and_then(Value::as_str)
                 .filter(|id| valid_id(id))
                 .ok_or_else(|| "bad_reply".to_owned())?;
+            {
+                let mut sessions = lock(&shared.sessions);
+                if !sessions.iter().any(|s| s.id == id) {
+                    let directory = created
+                        .pointer("/data/directory")
+                        .or_else(|| created.get("directory"))
+                        .and_then(Value::as_str)
+                        .or_else(|| params.get("cwd").and_then(Value::as_str))
+                        .unwrap_or("")
+                        .to_owned();
+                    let title = created
+                        .pointer("/data/title")
+                        .or_else(|| created.get("title"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned();
+                    sessions.insert(
+                        0,
+                        view::SessionItem {
+                            id: id.to_owned(),
+                            title,
+                            directory,
+                            status: "idle".to_owned(),
+                            updated_ms: 0,
+                        },
+                    );
+                }
+            }
             Ok(json!({"result": {
                 "tab": {"tab_id": id},
                 "root_pane": {"pane_id": id, "terminal_id": id},

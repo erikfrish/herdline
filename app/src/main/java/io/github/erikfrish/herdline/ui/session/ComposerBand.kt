@@ -1286,6 +1286,7 @@ internal fun reasonRes(reason: String): Int =
         "unsupported_type" -> R.string.reason_unsupported_type
         "empty" -> R.string.reason_empty
         "dropped" -> R.string.reason_dropped
+        "host_rejected" -> R.string.reason_host_rejected
         REASON_UNSUPPORTED -> R.string.reason_endpoint_unsupported
         REASON_UNUSABLE -> R.string.reason_endpoint_unusable
         else -> if (reason.startsWith("editor_")) R.string.reason_editor_unrecognized else R.string.reason_unknown

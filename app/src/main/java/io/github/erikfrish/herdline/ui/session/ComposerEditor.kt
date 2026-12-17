@@ -889,14 +889,10 @@ internal fun Editor(
     var hexSheet by remember { mutableStateOf(false) }
     androidx.lifecycle.compose.LifecycleEventEffect(Lifecycle.Event.ON_STOP) { hex.onBackground() }
     val askHexMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) {
-            keyboard?.hide()
-            hex.start()
-        } else hex.onPermissionDenied()
+        if (granted) hex.start() else hex.onPermissionDenied()
     }
     fun startHex() {
         if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            keyboard?.hide()
             hex.start()
         } else {
             askHexMic.launch(android.Manifest.permission.RECORD_AUDIO)
@@ -1094,18 +1090,21 @@ internal fun Editor(
             onRetry = { startLive(liveVoice) },
             modifier = Modifier.padding(top = 12.dp),
         )
-    } else if (hexUi.phase != HexPhase.Idle) {
-        HexDictationBar(
-            ui = hexUi,
-            levelsFlow = { hex.levels },
-            accent = accent,
-            onCancel = hex::cancel,
-            onDone = hex::finish,
-            onRetry = hex::retry,
-            onModels = { hexSheet = true },
-            onDismissError = hex::clearError,
-        )
-    } else ComposerBand(
+    } else androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth()) {
+        if (hexUi.phase != HexPhase.Idle) {
+            HexDictationBar(
+                ui = hexUi,
+                levelsFlow = { hex.levels },
+                accent = accent,
+                onCancel = hex::cancel,
+                onDone = hex::finish,
+                onRetry = hex::retry,
+                onModels = { hexSheet = true },
+                onDismissError = hex::clearError,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+        }
+        ComposerBand(
         onStartLive = if (liveSupported) ({ startLive(null) }) else null,
         onDictate = if (sessionReady) ::startHex else null,
         onHexModels = if (sessionReady) ({ hexSheet = true }) else null,
@@ -1204,6 +1203,7 @@ internal fun Editor(
             AttachBlock.Full -> stringResource(R.string.attach_full, MAX_ATTACHMENTS)
         },
     )
+    }
     }
 
     consentAsk?.let { (node, action) ->

@@ -309,4 +309,5 @@
     <string name="hex_select">Select</string>
     <string name="hex_applying">Applying…</string>
     <string name="hex_downloading">Downloading…</string>
+    <string name="reason_host_rejected">The host rejected the message. Nothing sent.</string>
 </resources>
