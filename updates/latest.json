@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10307,
-    "versionName": "0.6.253",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.253/herdline-0.6.253.apk",
-    "sha256": "aa946582c38a5d540f7493136c55749398a5c15bf01c4777610a945f0f448e52",
-    "size": 58810832,
+    "versionCode": 10308,
+    "versionName": "0.6.254",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.254/herdline-0.6.254.apk",
+    "sha256": "768f65e0ca64526a5279321649ac8dc0637e17fe7fe7b78af5ad33db755bba19",
+    "size": 58811876,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Unit-tested across bun, Rust, and Kotlin + OpenCode live /revert/stage and /revert/commit smoke"
+      "reason": "Unit-tested ui.session + ui.chat; E2E emulator-checked rewind flow on 0.6.253"
     },
     "accepted": false,
     "notes": {
-      "en": "- Session rewind: long-press any user message in OMP or OpenCode chat to rewind the session to that point (with confirmation), returning the message text to the input box.",
-      "zh": "- 会话回退：在 OMP 或 OpenCode 聊天中长按任意用户消息即可将历史回退到该处（带确认弹窗），并将该消息内容填回输入框。"
+      "en": "- Rewind into a non-empty input box now asks whether to Replace the existing draft or Append the rewound message below it.",
+      "zh": "- 在输入框已有内容时执行回退，会弹出选项询问替换当前草稿还是追加在后面。"
     }
   }
 }
