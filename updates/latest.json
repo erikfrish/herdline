@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10296,
-    "versionName": "0.6.242",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.242/herdline-0.6.242.apk",
-    "sha256": "9675b21caaf9f1a61b4baa667c00c47610f1088fc33645e672738fb7467b0ed4",
-    "size": 58487944,
+    "versionCode": 10297,
+    "versionName": "0.6.243",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.243/herdline-0.6.243.apk",
+    "sha256": "59e6b0a8c2d80fde4cee9033c645f617ee45e3891ae2eab12005ce4542a0779a",
+    "size": 58570276,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Verified OpenCode v2 tab.create + prompt live E2E against isolated opencode serve, Rust and Kotlin unit suites green"
+      "reason": "Unit-tested + live OpenCode v2.5.1 E2E + 3-model frontier audit"
     },
     "accepted": false,
     "notes": {
-      "en": "- OpenCode: fix message sending (use required `msg_` id prefix for OpenCode v2 `/prompt`) and eliminate the new-tab session binding race.\n- Hex dictation: keep the text field and keyboard visible while dictating, and add a direct Models button to the dictation bar.",
-      "zh": "- OpenCode：修复消息发送（为 OpenCode v2 `/prompt` 添加必需的 `msg_` ID 前缀）并消除新建标签页时的会话绑定竞态。\n- Hex 听写：听写时保持输入框和键盘可见，并在听写栏中直接提供模型设置按钮。"
+      "en": "- OpenCode: assistant replies now stream and complete in Chat reliably (SSE watch over /api/event + re-reading open and newly completed rows).\n- OpenCode: model and variant picker now works in OpenCode chats (GET /api/model, POST /api/session/{id}/model, context meter).\n- Chat: failed outgoing messages now have Dismiss (×) and Retry (↻) icon buttons, wrap cleanly at large font sizes, and editing or dismissing no longer shifts chat history.",
+      "zh": "- OpenCode：助手回复现可在聊天中稳定实时显示并完整收尾（通过 /api/event 监听并重读未完成与刚完成的消息行）。\n- OpenCode：聊天中现已支持模型与变体切换及上下文用量显示。\n- 聊天：发送失败的消息气泡新增取消（×）与重试（↻）图标按钮，大字号自动换行，编辑或取消不再导致历史记录跳动。"
     }
   }
 }
