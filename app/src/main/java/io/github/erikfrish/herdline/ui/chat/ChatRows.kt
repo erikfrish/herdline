@@ -66,6 +66,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lock
@@ -638,15 +639,28 @@ private fun OutgoingStatus(out: Outgoing, phase: OutgoingPhase, colors: ChatColo
                 Text(stringResource(R.string.chat_outgoing_not_confirmed), style = meta, modifier = Modifier.padding(end = 4.dp))
                 out.onDiscard?.let { discard -> OutgoingAction(stringResource(R.string.chat_outgoing_discard), colors, "chat:outgoing_discard") { tick(); discard() } }
             }
-            OutgoingPhase.Failed -> Row(Modifier.testTag("chat:outgoing_failed"), verticalAlignment = Alignment.CenterVertically) {
+            OutgoingPhase.Failed -> @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class) androidx.compose.foundation.layout.FlowRow(Modifier.testTag("chat:outgoing_failed"), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.Center, itemVerticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.chat_outgoing_failed), style = ChatType.meta.copy(color = colors.err), modifier = Modifier.padding(end = 4.dp))
-                // Another session runs in the pane now: the one tap says where it goes.
+                // Another session runs in the pane now: the one tap says where it goes, in words; else the circular arrow.
                 out.onRetry?.let { retry ->
-                    OutgoingAction(stringResource(if (out.toNewSession) R.string.composer_send_new_session else R.string.chat_outgoing_retry), colors, "chat:outgoing_retry") { tick(); retry() }
+                    if (out.toNewSession) OutgoingAction(stringResource(R.string.composer_send_new_session), colors, "chat:outgoing_retry") { tick(); retry() }
+                    else OutgoingIcon(Icons.Default.Refresh, stringResource(R.string.chat_outgoing_retry), colors.accentText, "chat:outgoing_retry") { tick(); retry() }
                 }
                 out.onEdit?.let { edit -> OutgoingAction(stringResource(R.string.chat_outgoing_edit), colors, "chat:outgoing_edit") { tick(); edit() } }
+                out.onDismiss?.let { dismiss -> OutgoingIcon(Icons.Default.Close, stringResource(R.string.chat_outgoing_dismiss), colors.muted, "chat:outgoing_dismiss") { tick(); dismiss() } }
             }
         }
+    }
+}
+
+/** A quiet icon action, 48 dp to touch, named for TalkBack. */
+@Composable
+private fun OutgoingIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tint: Color, tag: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, label, Modifier.size(20.dp), tint = tint)
     }
 }
 

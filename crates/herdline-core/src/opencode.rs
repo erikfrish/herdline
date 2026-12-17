@@ -4,6 +4,7 @@
 //! Tern. Each top-level OpenCode session is one Chat-only tab and pane.
 
 pub(crate) mod client;
+mod control;
 mod view;
 
 use crate::{
@@ -512,6 +513,54 @@ impl Backend for Core {
         Ok(page(&rows, req.read, identity).to_string())
     }
 
+    /// What tells a read that there is more: the server's own event stream
+    /// (`GET /api/event`), followed on the host by a script that prints a line
+    /// as it opens and one for each event naming the session. OpenCode keeps
+    /// its history in the server, so there is no session file to watch.
+    fn watch_path(&self, pane: &str, _expect: &Identity) -> Result<Option<crate::watch::Target>> {
+        if !valid_id(pane) {
+            return Err(Error::NoTranscript);
+        }
+        let ep = lock(&self.shared.endpoint).clone().ok_or(Error::NotReady)?;
+        Ok(Some(crate::watch::Target::Script(events_script(
+            ep.pid, pane,
+        ))))
+    }
+
+    /// Model, effort and context controls straight over the server's HTTP
+    /// API; see [`control`].
+    fn omp_control(&self, request: &str) -> Result<String> {
+        let request: ingress::Control = serde_json::from_str(request)?;
+        if request.session != self.shared.session
+            || self.shared.boot().as_deref() != Some(request.boot.as_str())
+        {
+            return Ok(ingress::control_failed("boot_changed"));
+        }
+        let Ok((exec, ep)) = self.shared.endpoint() else {
+            return Ok(ingress::control_failed("not_connected"));
+        };
+        if request.instance.agent != Agent::OpenCode {
+            return Ok(ingress::control_failed("unsupported"));
+        }
+        if request.instance.pane_id != request.pane {
+            return Ok(ingress::control_failed("instance_changed"));
+        }
+        fn name(v: &Option<String>) -> Option<&str> {
+            v.as_deref()
+                .filter(|v| !v.is_empty() && v.len() <= 256 && !v.contains(char::is_control))
+        }
+        let reply = control::run(
+            &exec,
+            &ep,
+            &request.pane,
+            request.op,
+            name(&request.provider),
+            name(&request.model),
+            name(&request.level),
+        );
+        Ok(reply.to_string())
+    }
+
     fn composer_check(&self, pane: &str, _viewport: Option<&str>) -> Result<String> {
         let sessions = lock(&self.shared.sessions);
         let item = sessions.iter().find(|s| s.id == pane);
@@ -632,6 +681,56 @@ impl Drop for Core {
     fn drop(&mut self) {
         self.disconnect();
     }
+}
+
+/// The host script behind [`Backend::watch_path`]: follows the OpenCode
+/// server `pid`'s event stream and prints a line as it opens and one for each
+/// event that names session `sid`. It reads the server's credentials from the
+/// service file itself, so no password rides on a command line.
+fn events_script(pid: u32, sid: &str) -> String {
+    const PY: &str = r#"import glob, json, os, stat, sys, urllib.parse, urllib.request
+pid, sid = int(sys.argv[1]), json.dumps(sys.argv[2]).encode()
+for path in glob.glob(os.path.expanduser("~/.local/state/opencode/service*.json")):
+    try:
+        st = os.lstat(path)
+        if st.st_uid != os.getuid() or not stat.S_ISREG(st.st_mode) or (st.st_mode & 0o077) != 0:
+            continue
+        with open(path, encoding="utf-8") as f:
+            info = json.load(f)
+        if int(info.get("pid") or 0) != pid:
+            continue
+        url = str(info.get("url") or "")
+        parsed = urllib.parse.urlparse(url)
+        if parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "localhost", "::1"):
+            continue
+    except Exception:
+        continue
+    break
+else:
+    sys.exit(1)
+headers = {"Accept": "text/event-stream"}
+if isinstance(info.get("password"), str) and info["password"]:
+    import base64
+    headers["Authorization"] = "Basic " + base64.b64encode(("opencode:" + info["password"]).encode()).decode()
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
+with opener.open(urllib.request.Request(url.rstrip("/") + "/api/event", headers=headers)) as stream:
+    sys.stdout.write("c\n")
+    sys.stdout.flush()
+    for line in stream:
+        if len(line) > (8 << 20):
+            break
+        if line.startswith(b"data:") and sid in line:
+            sys.stdout.write("c\n")
+            sys.stdout.flush()
+"#;
+    format!(
+        "exec python3 -u -c {} {pid} {}",
+        herdr_client::shell_quote(PY),
+        herdr_client::shell_quote(sid)
+    )
 }
 
 /// Whether `sid` is working (any `/api/session/active` entry) or idle, plus
@@ -766,7 +865,11 @@ fn children(exec: &Exec, ep: &client::Endpoint, sid: &str) -> Result<Value> {
             if item.get("parentID").and_then(Value::as_str) != Some(sid) {
                 continue;
             }
-            let Some(id) = item.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
+            let Some(id) = item
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+            else {
                 continue;
             };
             if out.len() >= 20 {
@@ -882,7 +985,20 @@ fn page(rows: &[Value], read: transcript::Read, identity: Option<Identity>) -> V
             if from > size {
                 (true, size.saturating_sub(PAGE), size)
             } else {
-                (false, from, size)
+                // A reply still streaming sits below `offset` with the text it
+                // had when last read (or none); read it again until it completes.
+                let open = rows[..from].iter().rposition(is_open).unwrap_or(from);
+                let mut start = from.min(open);
+                // The turn that just completed sits at the end with the text
+                // it had when last read: read it once more.
+                let last = rows
+                    .last()
+                    .and_then(|r| r.get("type"))
+                    .and_then(Value::as_str);
+                if from > 0 && from == size && matches!(last, Some("assistant" | "shell")) {
+                    start = start.min(size - 1);
+                }
+                (false, start, size)
             }
         }
         transcript::Read::Before { offset } => {
@@ -903,6 +1019,13 @@ fn page(rows: &[Value], read: transcript::Read, identity: Option<Identity>) -> V
         "has_older": start > 0,
         "entries": entries,
     })
+}
+
+/// An assistant message the server has not finished writing.
+fn is_open(row: &Value) -> bool {
+    row.get("type").and_then(Value::as_str) == Some("assistant")
+        && row.pointer("/time/completed").is_none_or(Value::is_null)
+        && row.get("error").is_none_or(Value::is_null)
 }
 
 fn row_created_ms(row: &Value) -> u64 {
@@ -937,7 +1060,11 @@ fn entry(row: &Value, idx: usize) -> Option<Entry> {
     let mut blocks = Vec::new();
     match msg_type {
         "user" | "system" | "synthetic" | "skill" => {
-            if let Some(t) = row.get("text").and_then(Value::as_str).filter(|t| !t.is_empty()) {
+            if let Some(t) = row
+                .get("text")
+                .and_then(Value::as_str)
+                .filter(|t| !t.is_empty())
+            {
                 blocks.push(Block::Text {
                     text: t.to_owned(),
                     truncated: false,
@@ -945,7 +1072,11 @@ fn entry(row: &Value, idx: usize) -> Option<Entry> {
             }
         }
         "compaction" => {
-            if let Some(t) = row.get("summary").and_then(Value::as_str).filter(|t| !t.is_empty()) {
+            if let Some(t) = row
+                .get("summary")
+                .and_then(Value::as_str)
+                .filter(|t| !t.is_empty())
+            {
                 blocks.push(Block::Text {
                     text: t.to_owned(),
                     truncated: false,
@@ -953,14 +1084,21 @@ fn entry(row: &Value, idx: usize) -> Option<Entry> {
             }
         }
         "shell" => {
-            let cmd = row.get("command").and_then(Value::as_str).unwrap_or_default();
+            let cmd = row
+                .get("command")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             if !cmd.is_empty() {
                 blocks.push(Block::Text {
                     text: format!("$ {cmd}"),
                     truncated: false,
                 });
             }
-            if let Some(out) = row.get("output").and_then(Value::as_str).filter(|t| !t.is_empty()) {
+            if let Some(out) = row
+                .get("output")
+                .and_then(Value::as_str)
+                .filter(|t| !t.is_empty())
+            {
                 blocks.push(Block::Text {
                     text: out.to_owned(),
                     truncated: false,
@@ -973,7 +1111,11 @@ fn entry(row: &Value, idx: usize) -> Option<Entry> {
         for part in content {
             match part.get("type").and_then(Value::as_str).unwrap_or_default() {
                 "text" => {
-                    if let Some(t) = part.get("text").and_then(Value::as_str).filter(|t| !t.is_empty()) {
+                    if let Some(t) = part
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .filter(|t| !t.is_empty())
+                    {
                         blocks.push(Block::Text {
                             text: t.to_owned(),
                             truncated: false,
@@ -981,7 +1123,11 @@ fn entry(row: &Value, idx: usize) -> Option<Entry> {
                     }
                 }
                 "reasoning" => {
-                    if let Some(t) = part.get("text").and_then(Value::as_str).filter(|t| !t.is_empty()) {
+                    if let Some(t) = part
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .filter(|t| !t.is_empty())
+                    {
                         blocks.push(Block::Thinking {
                             text: t.to_owned(),
                             truncated: false,
@@ -1039,14 +1185,22 @@ fn entry(row: &Value, idx: usize) -> Option<Entry> {
     } else if blocks.is_empty() {
         if let Some(parts) = row.get("parts").and_then(Value::as_array) {
             for part in parts {
-                if let Some(t) = part.get("text").and_then(Value::as_str).filter(|t| !t.is_empty()) {
+                if let Some(t) = part
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .filter(|t| !t.is_empty())
+                {
                     blocks.push(Block::Text {
                         text: t.to_owned(),
                         truncated: false,
                     });
                 }
             }
-        } else if let Some(t) = row.get("text").and_then(Value::as_str).filter(|t| !t.is_empty()) {
+        } else if let Some(t) = row
+            .get("text")
+            .and_then(Value::as_str)
+            .filter(|t| !t.is_empty())
+        {
             blocks.push(Block::Text {
                 text: t.to_owned(),
                 truncated: false,
@@ -1057,8 +1211,14 @@ fn entry(row: &Value, idx: usize) -> Option<Entry> {
         return None;
     }
     let pos = idx as u64;
-    let model = row.pointer("/model/id").and_then(Value::as_str).map(str::to_owned);
-    let provider = row.pointer("/model/providerID").and_then(Value::as_str).map(str::to_owned);
+    let model = row
+        .pointer("/model/id")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let provider = row
+        .pointer("/model/providerID")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
     let stop_reason = row.get("finish").and_then(Value::as_str).map(str::to_owned);
     let usage = row.get("tokens").and_then(Value::as_object).map(|t| {
         let input = t.get("input").and_then(Value::as_u64).unwrap_or(0);
@@ -1160,12 +1320,18 @@ fn permission_dialog(entry: &Value) -> Value {
 }
 
 fn options_of(field: &Value, checked: &[Value]) -> Option<Value> {
-    let options = field["options"].as_array().filter(|o| o.len() <= MAX_OPTIONS)?;
+    let options = field["options"]
+        .as_array()
+        .filter(|o| o.len() <= MAX_OPTIONS)?;
     options
         .iter()
         .map(|o| {
             let value = o["value"].as_str()?;
-            let label = if str_of(&o["label"]).is_empty() { &o["value"] } else { &o["label"] };
+            let label = if str_of(&o["label"]).is_empty() {
+                &o["value"]
+            } else {
+                &o["label"]
+            };
             Some(json!({
                 "value": value,
                 "label": spans(label, &o["description"]),
@@ -1183,7 +1349,11 @@ fn is_num(v: &Value) -> bool {
 /// One OpenCode form field as the app's field; `None` when Chat cannot show it.
 fn form_field(field: &Value) -> Option<Value> {
     let key = field["key"].as_str()?;
-    let name = if str_of(&field["title"]).is_empty() { key } else { str_of(&field["title"]) };
+    let name = if str_of(&field["title"]).is_empty() {
+        key
+    } else {
+        str_of(&field["title"])
+    };
     let mut out = json!({
         "name": key,
         "label": spans(&json!(name), &Value::Null),
@@ -1240,7 +1410,14 @@ fn form_field(field: &Value) -> Option<Value> {
                 vec![
                     ("kind", json!("text")),
                     ("type", json!(kind)),
-                    ("value", if is_num(default) { json!(default.to_string()) } else { json!("") }),
+                    (
+                        "value",
+                        if is_num(default) {
+                            json!(default.to_string())
+                        } else {
+                            json!("")
+                        },
+                    ),
                     ("placeholder", json!("")),
                 ],
             );
@@ -1315,13 +1492,19 @@ fn form_dialog(entry: &Value) -> Value {
 fn build_form(entry: &Value) -> std::result::Result<Value, (&'static str, String)> {
     let fields = entry["fields"]
         .as_array()
-        .filter(|f| !f.is_empty() && f.len() <= MAX_FIELDS && f.iter().all(|f| f["key"].is_string()))
+        .filter(|f| {
+            !f.is_empty() && f.len() <= MAX_FIELDS && f.iter().all(|f| f["key"].is_string())
+        })
         .ok_or(("size", String::new()))?;
     let (mut blocks, mut shown) = (Vec::new(), Vec::new());
     let mut kinds: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
     for field in fields {
         let key = str_of(&field["key"]);
-        let name = if str_of(&field["title"]).is_empty() { key } else { str_of(&field["title"]) };
+        let name = if str_of(&field["title"]).is_empty() {
+            key
+        } else {
+            str_of(&field["title"])
+        };
         let when = field["when"].as_array().cloned().unwrap_or_default();
         // A condition on a field Chat does not answer can't be checked on the phone.
         let checkable = when.iter().all(|c| {
@@ -1425,7 +1608,10 @@ fn coerced(field: &Value, value: &Value) -> std::result::Result<Option<Value>, (
         "multiselect" => {
             let list: Vec<&str> = match value {
                 Value::String(s) => vec![s],
-                Value::Array(a) => a.iter().map(|v| v.as_str().ok_or(())).collect::<std::result::Result<_, _>>()?,
+                Value::Array(a) => a
+                    .iter()
+                    .map(|v| v.as_str().ok_or(()))
+                    .collect::<std::result::Result<_, _>>()?,
                 _ => return Err(()),
             };
             if !custom && list.iter().any(|v| !known(v)) {
@@ -1444,10 +1630,11 @@ fn form_answer(detail: &Value, data: &Value) -> std::result::Result<Value, ()> {
     let fields = detail["fields"].as_array().ok_or(())?;
     let answerable =
         |f: &Value| f["type"] != "external" && f["hidden"] != true && f["key"].is_string();
-    if data
-        .keys()
-        .any(|k| !fields.iter().any(|f| answerable(f) && f["key"] == k.as_str()))
-    {
+    if data.keys().any(|k| {
+        !fields
+            .iter()
+            .any(|f| answerable(f) && f["key"] == k.as_str())
+    }) {
         return Err(());
     }
     let mut answers = serde_json::Map::new();
@@ -1509,7 +1696,13 @@ fn list_of(res: &client::HttpResponse, prefix: &str, sid: &str) -> Vec<Value> {
 }
 
 fn form_detail(exec: &Exec, ep: &client::Endpoint, sid: &str, id: &str) -> Result<Value> {
-    let res = client::request(exec, ep, "GET", &format!("/api/session/{sid}/form/{id}"), None)?;
+    let res = client::request(
+        exec,
+        ep,
+        "GET",
+        &format!("/api/session/{sid}/form/{id}"),
+        None,
+    )?;
     if res.status == 404 {
         return Ok(Value::Null);
     }
@@ -1521,9 +1714,18 @@ fn form_detail(exec: &Exec, ep: &client::Endpoint, sid: &str, id: &str) -> Resul
 }
 
 fn dialogs(exec: &Exec, ep: &client::Endpoint, sid: &str) -> Result<Value> {
-    let perm = client::request(exec, ep, "GET", &format!("/api/session/{sid}/permission"), None)?;
+    let perm = client::request(
+        exec,
+        ep,
+        "GET",
+        &format!("/api/session/{sid}/permission"),
+        None,
+    )?;
     let form = client::request(exec, ep, "GET", &format!("/api/session/{sid}/form"), None)?;
-    let mut all: Vec<Value> = list_of(&perm, "per", sid).iter().map(permission_dialog).collect();
+    let mut all: Vec<Value> = list_of(&perm, "per", sid)
+        .iter()
+        .map(permission_dialog)
+        .collect();
     all.extend(list_of(&form, "frm_", sid).iter().map(form_dialog));
     let more = all.len() > MAX_DIALOGS;
     all.truncate(MAX_DIALOGS);
@@ -1552,7 +1754,13 @@ fn dialog_answer(
         } else {
             json!("reject")
         };
-        let res = client::request(exec, ep, "GET", &format!("/api/session/{sid}/permission"), None)?;
+        let res = client::request(
+            exec,
+            ep,
+            "GET",
+            &format!("/api/session/{sid}/permission"),
+            None,
+        )?;
         if !list_of(&res, "per", sid).iter().any(|e| e["id"] == id) {
             return Ok(dialog_reply(id, "not_open", None));
         }
@@ -1563,7 +1771,11 @@ fn dialog_answer(
             &format!("/api/session/{sid}/permission/{id}/reply"),
             Some(&json!({"decision": decision})),
         )?;
-        return Ok(if ok(&res) { dialog_reply(id, done, None) } else { json!({"endpoint": "live", "dialogId": id, "result": "doubt"}) });
+        return Ok(if ok(&res) {
+            dialog_reply(id, done, None)
+        } else {
+            json!({"endpoint": "live", "dialogId": id, "result": "doubt"})
+        });
     }
     if !id.starts_with("frm_") {
         return invalid();
@@ -1577,12 +1789,28 @@ fn dialog_answer(
         if form_dialog(&detail)["submittable"] != true {
             return invalid();
         }
-        let Some(answer) = request.answer.as_ref().and_then(|a| form_answer(&detail, a).ok()) else {
+        let Some(answer) = request
+            .answer
+            .as_ref()
+            .and_then(|a| form_answer(&detail, a).ok())
+        else {
             return invalid();
         };
-        client::request(exec, ep, "POST", &format!("{path}/reply"), Some(&json!({"answer": answer})))?
+        client::request(
+            exec,
+            ep,
+            "POST",
+            &format!("{path}/reply"),
+            Some(&json!({"answer": answer})),
+        )?
     } else {
-        client::request(exec, ep, "DELETE", &format!("{path}?message=Declined%20in%20Herdline%20Chat"), None)?
+        client::request(
+            exec,
+            ep,
+            "DELETE",
+            &format!("{path}?message=Declined%20in%20Herdline%20Chat"),
+            None,
+        )?
     };
     if !ok(&res) && submit && res.status == 400 {
         return invalid();
@@ -1590,7 +1818,9 @@ fn dialog_answer(
     // The state, not the status, says what became of it.
     let after = form_detail(exec, ep, sid, id)?;
     Ok(match (submit, settled(&after)) {
-        (true, None) | (false, None) => json!({"endpoint": "live", "dialogId": id, "result": "doubt"}),
+        (true, None) | (false, None) => {
+            json!({"endpoint": "live", "dialogId": id, "result": "doubt"})
+        }
         (true, Some("answered")) if ok(&res) => dialog_reply(id, "submitted", None),
         (false, Some("not_open")) if ok(&res) => dialog_reply(id, "cancelled", None),
         (_, Some(word)) => dialog_reply(id, "not_open", Some(word)),
@@ -1638,6 +1868,25 @@ mod tests {
         assert_eq!(entries[1]["model"], "glm-5.3");
         assert_eq!(entries[1]["blocks"][0]["type"], "thinking");
         assert_eq!(entries[1]["blocks"][1]["text"], "ASTRA_OK");
+    }
+
+    #[test]
+    fn an_after_read_goes_back_to_a_reply_still_streaming() {
+        let rows = vec![
+            json!({"id": "u", "type": "user", "text": "hi", "time": {"created": 1}}),
+            json!({"id": "a", "type": "assistant", "time": {"created": 2},
+                   "content": [{"type": "text", "text": "partial"}]}),
+        ];
+        let read = transcript::Read::After { offset: 2 };
+        let open = page(&rows, read, None);
+        assert_eq!(open["start"], 1);
+        assert_eq!(open["entries"][0]["id"], "a");
+        let mut done = rows.clone();
+        done[1]["time"]["completed"] = json!(3);
+        let settled = page(&done, read, None);
+        assert_eq!(settled["start"], 1);
+        assert_eq!(settled["entries"][0]["id"], "a");
+        assert_eq!(settled["entries"].as_array().unwrap().len(), 1);
     }
 
     #[test]
@@ -1720,14 +1969,21 @@ mod tests {
 
     #[test]
     fn permission_maps_to_a_decision_dialog() {
-        let d = permission_dialog(&json!({"id": "per_1", "action": "bash", "resources": ["ls", "pwd"], "message": "run"}));
+        let d = permission_dialog(
+            &json!({"id": "per_1", "action": "bash", "resources": ["ls", "pwd"], "message": "run"}),
+        );
         assert_eq!(d["kind"], "permission");
         assert_eq!(d["dialogId"], "per_1");
         assert_eq!(d["title"], "bash");
         assert_eq!(d["submittable"], true);
         let blocks = &d["form"]["sections"][0]["blocks"];
         assert_eq!(blocks[1], json!({"kind": "pre", "text": "ls\npwd"}));
-        let values: Vec<_> = d["form"]["fields"][0]["options"].as_array().unwrap().iter().map(|o| o["value"].clone()).collect();
+        let values: Vec<_> = d["form"]["fields"][0]["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| o["value"].clone())
+            .collect();
         assert_eq!(values, [json!("once"), json!("always"), json!("reject")]);
     }
 
@@ -1760,21 +2016,44 @@ mod tests {
     #[test]
     fn form_answer_is_rechecked_against_the_server_fields() {
         let f = form();
-        let ok = form_answer(&f, &json!({"name": "x", "n": "5", "tags": ["a"], "extra": "y"})).unwrap();
-        assert_eq!(ok, json!({"name": "x", "n": 5, "tags": ["a"], "extra": "y"}));
+        let ok = form_answer(
+            &f,
+            &json!({"name": "x", "n": "5", "tags": ["a"], "extra": "y"}),
+        )
+        .unwrap();
+        assert_eq!(
+            ok,
+            json!({"name": "x", "n": 5, "tags": ["a"], "extra": "y"})
+        );
         // A field whose condition fails drops out; an empty optional one too.
         let skipped = form_answer(&f, &json!({"name": "x", "tags": []})).unwrap();
         assert_eq!(skipped, json!({"name": "x"}));
         assert!(form_answer(&f, &json!({})).is_err(), "required");
-        assert!(form_answer(&f, &json!({"name": "x", "tags": ["zz"]})).is_err(), "unknown option");
-        assert!(form_answer(&f, &json!({"name": "x", "h": "v"})).is_err(), "hidden key");
-        assert!(form_answer(&f, &json!({"name": "x", "n": 1.5})).is_err(), "integer");
+        assert!(
+            form_answer(&f, &json!({"name": "x", "tags": ["zz"]})).is_err(),
+            "unknown option"
+        );
+        assert!(
+            form_answer(&f, &json!({"name": "x", "h": "v"})).is_err(),
+            "hidden key"
+        );
+        assert!(
+            form_answer(&f, &json!({"name": "x", "n": 1.5})).is_err(),
+            "integer"
+        );
     }
 
     #[test]
     fn dialog_replies_carry_the_answered_elsewhere_marker() {
-        assert_eq!(dialog_reply("p", "not_open", Some("answered"))["settled"], "answered");
-        assert!(dialog_reply("p", "not_open", Some("not_open")).get("settled").is_none());
+        assert_eq!(
+            dialog_reply("p", "not_open", Some("answered"))["settled"],
+            "answered"
+        );
+        assert!(
+            dialog_reply("p", "not_open", Some("not_open"))
+                .get("settled")
+                .is_none()
+        );
         assert_eq!(settled(&json!({"state": {"status": "pending"}})), None);
         assert_eq!(settled(&Value::Null), Some("not_open"));
     }

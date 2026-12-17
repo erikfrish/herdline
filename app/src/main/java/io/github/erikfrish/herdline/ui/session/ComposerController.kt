@@ -781,9 +781,9 @@ internal class ComposerController(
         putDraft(draft.copy(text = merged, selectionStart = merged.length, selectionEnd = merged.length, attachments = (draft.attachments + files.shifted(offset)).distinctBy { it.id }, updatedAt = System.currentTimeMillis()))
     }
 
-    /** [out] was refused: its bubble stays, offering Retry (where the endpoint can take it again) and Edit. */
+    /** [out] was refused: its bubble stays, offering Retry (where the endpoint can take it again), Edit and Dismiss. */
     private fun failedBubble(out: Outgoing, canRetry: Boolean) {
-        out.failed(retry = if (canRetry) ({ retry(out) }) else null, edit = { takeBack(out) })
+        out.failed(retry = if (canRetry) ({ retry(out) }) else null, edit = { takeBack(out) }, dismiss = { discard(out) })
     }
 
     /**
@@ -832,6 +832,7 @@ internal class ComposerController(
      * holds for it leaves, so the composer is free for the next message.
      */
     fun discard(out: Outgoing) {
+        if (retryHeld === out) retryHeld = null
         inputs.outbox?.unsend(key.pane, out)
         val id = out.record ?: return
         val held = draft.sent?.takeIf { it.state == SentState.Uncertain && ingressId(it) == id }
@@ -949,6 +950,7 @@ internal class ComposerController(
 
     /** Edit on a failed bubble: its text and files back into the editor, after anything typed since. */
     fun takeBack(out: Outgoing) {
+        if (retryHeld === out) retryHeld = null
         if (waiting || draft.unsettled) return
         val text = withdrawnText(value.text, out.text)
         val offset = withdrawnOffset(value.text, out.text)

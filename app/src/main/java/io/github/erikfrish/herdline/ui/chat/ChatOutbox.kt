@@ -39,6 +39,8 @@ internal class Outgoing(val id: Long, val text: String, val at: Long, val files:
     var onRetry by mutableStateOf<(() -> Unit)?>(null)
     /** A failed send back into the editor, after anything typed since. */
     var onEdit by mutableStateOf<(() -> Unit)?>(null)
+    /** A failed send the user lets go: its bubble goes, nothing is sent and nothing returns to the editor. */
+    var onDismiss by mutableStateOf<(() -> Unit)?>(null)
     /** An unconfirmed send the user lets go: its bubble goes, nothing is sent. */
     var onDiscard by mutableStateOf<(() -> Unit)?>(null)
     /** The agent session (its session file) it was written for; null where none was bound. */
@@ -47,9 +49,10 @@ internal class Outgoing(val id: Long, val text: String, val at: Long, val files:
     var toNewSession by mutableStateOf(false)
 
     /** The host refused it: the bubble stays, with what the user can do about it. */
-    fun failed(retry: (() -> Unit)?, edit: (() -> Unit)?) {
+    fun failed(retry: (() -> Unit)?, edit: (() -> Unit)?, dismiss: (() -> Unit)? = null) {
         onRetry = retry
         onEdit = edit
+        onDismiss = dismiss
         phase = OutgoingPhase.Failed
     }
 }

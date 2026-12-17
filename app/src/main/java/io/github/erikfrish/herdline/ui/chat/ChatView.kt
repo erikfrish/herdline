@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -1226,9 +1227,21 @@ private fun ChatContent(
     if (landing != null) newestUser?.let(kept.handedOff::add)
     val drawnOutbox = if (landing == null) unlanded else unlanded.filter { it !== landing }
     // The user's own send brings the end into view, as any chat does.
-    var outboxSeen by remember { mutableStateOf(outbox.size) }
+    var outboxSeen by remember(pane) { mutableStateOf(outbox.size) }
+    // A bubble that leaves (Edit or Dismiss on a failed send) shortens the list at its end: the history above must not
+    // glide down into the space it left while the editor grows, so for that frame nothing animates its place,
+    // and a following list is held on its very end (below).
+    val outboxCount = remember(pane) { intArrayOf(outbox.size) }
+    val bubbleLeft = outbox.size < outboxCount[0]
+    SideEffect { outboxCount[0] = outbox.size }
     LaunchedEffect(outbox.size) {
-        if (outbox.size > outboxSeen) {
+        val before = outboxSeen
+        outboxSeen = outbox.size
+        if (outbox.size < before && follow) {
+            androidx.compose.runtime.withFrameNanos { }
+            if (follow && !list.isScrollInProgress) list.scrollToEnd()
+        }
+        if (outbox.size > before) {
             origin = null
             follow = true
             // The bubble is laid out on the next frame; then the end includes it.
@@ -1237,7 +1250,6 @@ private fun ChatContent(
             // A bubble taller than the list still ends at its own end.
             list.scrollToEnd()
         }
-        outboxSeen = outbox.size
     }
 
     // A reopened chat shows the latest question and its answer, not a window of tool calls ending in "Load
@@ -1487,7 +1499,7 @@ private fun ChatContent(
                         CompositionLocalProvider(LocalChatImages provides images, LocalChatGallery provides gallery, LocalLiveText provides kept.liveText, LocalRevealSnap provides revealSnap, LocalActivityChildren provides activityChildren) {
                             // A new line fades in and the rest glide up to make room; nothing moves with motion off. The
                             // user's own message that replaced its pale bubble is already there: it does not fade in again.
-                            Column((if (motion) Modifier.animateItem(fadeInSpec = if (returning || line.key in kept.handedOff) null else tween(220, easing = EmphasizedDecelerate), placementSpec = if (returning) null else glide(), fadeOutSpec = null) else Modifier).padding(top = line.gap.dp()).freshInk(land.landedAt.takeIf { line.key == land.landed }, colors.accent)) {
+                            Column((if (motion) Modifier.animateItem(fadeInSpec = if (returning || line.key in kept.handedOff) null else tween(220, easing = EmphasizedDecelerate), placementSpec = if (returning || bubbleLeft) null else glide(), fadeOutSpec = null) else Modifier).padding(top = line.gap.dp()).freshInk(land.landedAt.takeIf { line.key == land.landed }, colors.accent)) {
                                 when (line) {
                                     is ChatLine.Single -> {
                                         if (line.labelled) AgentLabel(colors, tabTitle.takeIf { line.key == titled }, identity?.agent ?: view?.agentIn(pane)?.agent.orEmpty())
@@ -1518,7 +1530,7 @@ private fun ChatContent(
                         }
                     }
                     items(drawnOutbox, key = { "out:" + it.id }) { out ->
-                        val shift = if (motion) Modifier.animateItem(fadeInSpec = tween(120, easing = EmphasizedDecelerate), placementSpec = glide(), fadeOutSpec = null) else Modifier
+                        val shift = if (motion) Modifier.animateItem(fadeInSpec = tween(120, easing = EmphasizedDecelerate), placementSpec = if (bubbleLeft) null else glide(), fadeOutSpec = null) else Modifier
                         // A new send rises from the composer into its place (S5); one already in the list when Chat opens stays put.
                         val rise = Modifier.riseIn(32.dp, fresh = System.currentTimeMillis() - out.at < OUTGOING_RISE_MS, scaleFrom = 0.96f, origin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f))
                         OutgoingBubble(out, colors, dense, shift.then(rise).padding(top = ChatSpace.turn))

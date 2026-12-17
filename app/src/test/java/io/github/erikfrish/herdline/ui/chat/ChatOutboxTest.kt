@@ -144,6 +144,17 @@ class ChatOutboxTest {
         assertEquals(emptyList<Outgoing>(), outbox.toList())
     }
 
+    @Test fun aFailedSendCarriesItsDismissAndLosesItWhenItGoesAgain() {
+        val outbox = ChatMemory().of("p").outbox
+        val failed = sent(1, at = 0).also(outbox::add)
+        var dismissed = 0
+        failed.failed(retry = {}, edit = {}, dismiss = { dismissed++ })
+        failed.onDismiss!!()
+        assertEquals(1, dismissed)
+        failed.failed(retry = null, edit = null)
+        assertEquals(null, failed.onDismiss)
+    }
+
     @Test fun aQuoteMarksEveryLineAndLeavesRoomToReply() {
         assertEquals("> a\n> \n> b\n\n", quoted("a\n\nb\n"))
     }
