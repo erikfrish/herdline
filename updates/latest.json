@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10308,
-    "versionName": "0.6.254",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.254/herdline-0.6.254.apk",
-    "sha256": "768f65e0ca64526a5279321649ac8dc0637e17fe7fe7b78af5ad33db755bba19",
-    "size": 58811876,
+    "versionCode": 10309,
+    "versionName": "0.6.255",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.255/herdline-0.6.255.apk",
+    "sha256": "862834281b7348cc74d7fd3c749bec88c99a036b99586048db51b70be461f554",
+    "size": 58828660,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Unit-tested ui.session + ui.chat; E2E emulator-checked rewind flow on 0.6.253"
+      "reason": "Unit-tested ui.places (DrawerModelTest, DrawerViewTest) + SwipeTabsTest"
     },
     "accepted": false,
     "notes": {
-      "en": "- Rewind into a non-empty input box now asks whether to Replace the existing draft or Append the rewound message below it.",
-      "zh": "- 在输入框已有内容时执行回退，会弹出选项询问替换当前草稿还是追加在后面。"
+      "en": "- Last activity view now groups tabs into Needs you, Working, and Idle sections with colored headers, counts, and collapsible Working/Idle groups (matching desktop Herdr).\n- Inbox view fixes: Working moved above Recent (open by default), pinned tabs surface in Needs you when blocked/errored, New tab row restored, cross-host unified Inbox when selected globally, Order hidden under Inbox, and tab swipe/strip order synced with status groups.",
+      "zh": "- 按最近活动排序现按状态分为「需要你 / 进行中 / 空闲」分组（带彩色标题、计数，进行中与空闲可折叠），与桌面 Herdr 一致。\n- 收件箱视图修复：将「进行中」移至「最近」上方并默认展开；置顶标签需要关注/出错时仍显示在顶部；恢复新建标签行；全局收件箱跨主机统一聚合；收件箱下隐藏无效排序项；滑动切标签与顶部标签栏顺序与状态分组同步。"
     }
   }
 }
