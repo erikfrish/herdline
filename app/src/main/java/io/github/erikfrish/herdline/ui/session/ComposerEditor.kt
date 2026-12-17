@@ -887,17 +887,17 @@ internal fun Editor(
     DisposableEffect(hex) { onDispose { hex.close() } }
     val hexUi by hex.ui.collectAsState()
     var hexSheet by remember { mutableStateOf(false) }
-    val hexMicMissing = stringResource(R.string.hex_mic_unavailable)
+    androidx.lifecycle.compose.LifecycleEventEffect(Lifecycle.Event.ON_STOP) { hex.onBackground() }
     val askHexMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
             keyboard?.hide()
-            hex.startRecording(hexMicMissing)
-        } else android.widget.Toast.makeText(context, R.string.hex_permission_denied, android.widget.Toast.LENGTH_SHORT).show()
+            hex.start()
+        } else hex.onPermissionDenied()
     }
     fun startHex() {
         if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
             keyboard?.hide()
-            hex.startRecording(hexMicMissing)
+            hex.start()
         } else {
             askHexMic.launch(android.Manifest.permission.RECORD_AUDIO)
         }
@@ -905,12 +905,21 @@ internal fun Editor(
     LaunchedEffect(hexUi.needsSetup) {
         if (hexUi.needsSetup) {
             hexSheet = true
-            hex.setupHandled()
+            hex.consumeSetup()
         }
     }
     if (hexSheet) {
         LaunchedEffect(Unit) { hex.refreshStatus() }
-        HexDictationSheet(ui = hexUi, accent = accent, onInstall = hex::installHex, onSelect = hex::selectModel, onDismiss = { hexSheet = false })
+        HexDictationSheet(
+            hostName = connection.node.name.ifBlank { connection.node.address },
+            ui = hexUi,
+            accent = accent,
+            onInstall = hex::installHex,
+            onSelect = hex::selectModel,
+            onRetryStatus = hex::refreshStatus,
+            onStartDictation = ::startHex,
+            onDismiss = { hexSheet = false },
+        )
     }
     val sendTap: () -> Unit = if (face == SlotFace.Steer) controller::steerTap else controller::send
     val slotTap: () -> Unit = {
@@ -1090,9 +1099,11 @@ internal fun Editor(
             ui = hexUi,
             levelsFlow = { hex.levels },
             accent = accent,
-            onSettings = { hexSheet = true },
             onCancel = hex::cancel,
-            onDone = hex::stopAndTranscribe,
+            onDone = hex::finish,
+            onRetry = hex::retry,
+            onModels = { hexSheet = true },
+            onDismissError = hex::clearError,
         )
     } else ComposerBand(
         onStartLive = if (liveSupported) ({ startLive(null) }) else null,

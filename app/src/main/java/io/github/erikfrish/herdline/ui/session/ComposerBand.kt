@@ -232,7 +232,7 @@ internal fun ComposerBand(
     onStartLive: (() -> Unit)? = null,
     /** Starts Hex dictation on the host; null where it can't run. Also what the armed Mic does when Live is unavailable. */
     onDictate: (() -> Unit)? = null,
-    /** Opens the host's Hex setup and model picker. */
+    /** Opens the host's speech model picker. */
     onHexModels: (() -> Unit)? = null,
     transformation: VisualTransformation = VisualTransformation.None,
     pasteImages: PasteImages? = null,
@@ -314,6 +314,8 @@ internal fun ComposerBand(
                 PrimaryAction.None -> Box(Modifier.size(48.dp))
                 else -> {
                     val micAvailable = onStartLive != null || onDictate != null
+                    val micIsHex = onStartLive == null && onDictate != null
+                    val micLabel = stringResource(if (micIsHex) R.string.hex_mic_start else R.string.live_mic)
                     val toggles = micToggles(micAvailable, hasText, action)
                     if (micShown(micArmed, micAvailable, hasText, action)) {
                         Box(
@@ -322,7 +324,7 @@ internal fun ComposerBand(
                                 .widthIn(min = 48.dp)
                                 .clip(CircleShape)
                                 .combinedClickable(
-                                    onClickLabel = stringResource(R.string.live_mic),
+                                    onClickLabel = micLabel,
                                     onLongClickLabel = stringResource(R.string.live_switch_to_send),
                                     role = Role.Button,
                                     interactionSource = sendPress,
@@ -337,7 +339,7 @@ internal fun ComposerBand(
                             contentAlignment = Alignment.Center,
                         ) {
                             Box(Modifier.pressScale(sendPress, Press.Button).size(40.dp).background(accent, CircleShape), contentAlignment = Alignment.Center) {
-                                Icon(MicGlyph, stringResource(R.string.live_mic), tint = io.github.erikfrish.herdline.ui.theme.onColor(accent), modifier = Modifier.size(20.dp))
+                                Icon(MicGlyph, micLabel, tint = io.github.erikfrish.herdline.ui.theme.onColor(accent), modifier = Modifier.size(20.dp))
                             }
                         }
                     } else Box(
@@ -355,7 +357,7 @@ internal fun ComposerBand(
                             .combinedClickable(
                                 enabled = sendEnabled || toggles,
                                 onClickLabel = sendHint,
-                                onLongClickLabel = if (toggles) stringResource(R.string.live_switch_to_voice) else null,
+                                onLongClickLabel = if (toggles) stringResource(if (micIsHex) R.string.hex_mic_hint else R.string.live_switch_to_voice) else null,
                                 role = Role.Button,
                                 interactionSource = sendPress,
                                 indication = LocalIndication.current,

@@ -101,4 +101,27 @@ class HexDictationTest {
         assertEquals("one 2 three", r.text)
         assertEquals(TextRange(5), r.selection)
     }
+
+    private fun pcm(vararg v: Int): ByteArray =
+        ByteBuffer.allocate(v.size * 2).order(ByteOrder.LITTLE_ENDIAN).also { b -> v.forEach { b.putShort(it.toShort()) } }.array()
+
+    @Test
+    fun levelIsZeroForSilenceAndGrowsWithLoudness() {
+        val quiet = pcm(*IntArray(64) { 30 })
+        val loud = pcm(*IntArray(64) { 8000 })
+        assertEquals(0f, pcmLevel(pcm(*IntArray(64)), 128), 0f)
+        assertEquals(0f, pcmLevel(quiet, 0), 0f)
+        assertTrue(pcmLevel(loud, 128) > pcmLevel(quiet, 128))
+        assertTrue(pcmLevel(loud, 128) in 0.5f..1f)
+        assertEquals(1f, pcmLevel(pcm(*IntArray(64) { 32767 }), 128), 0f)
+    }
+
+    @Test
+    fun errorKindsAreDistinctAndDefaultUiIsIdle() {
+        val ui = HexUi()
+        assertEquals(HexPhase.Idle, ui.phase)
+        assertEquals(HexErrorKind.Generic, ui.errorKind)
+        assertFalse(ui.hasPendingAudio)
+        assertEquals(4, HexErrorKind.entries.size)
+    }
 }

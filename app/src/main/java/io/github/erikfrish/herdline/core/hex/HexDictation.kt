@@ -10,6 +10,7 @@ import io.github.erikfrish.herdline.core.Connection
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.log10
 import kotlin.math.sqrt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -130,6 +131,19 @@ fun insertDictatedText(current: TextFieldValue, spoken: String): TextFieldValue 
     return TextFieldValue(s.substring(0, start) + before + text + after + s.substring(end), TextRange(caret))
 }
 
+/** Mic loudness of the 16-bit LE PCM in [buf] (first [n] bytes) as 0..1: silence is 0, speech moves visibly. */
+fun pcmLevel(buf: ByteArray, n: Int): Float {
+    val samples = n / 2
+    if (samples == 0) return 0f
+    val bb = ByteBuffer.wrap(buf, 0, n).order(ByteOrder.LITTLE_ENDIAN)
+    var sum = 0.0
+    repeat(samples) { val v = bb.short.toDouble() / 32768.0; sum += v * v }
+    val rms = sqrt(sum / samples)
+    if (rms <= 0.0) return 0f
+    // -50 dB (room noise) .. -6 dB (loud speech) mapped to 0..1.
+    return ((20 * log10(rms) + 50) / 44).toFloat().coerceIn(0f, 1f)
+}
+
 /** Records the phone's mic as 16 kHz mono PCM, up to five minutes. Permission is the caller's. */
 class WavRecorder {
     private val pcm = ByteArrayOutputStream()
@@ -139,6 +153,10 @@ class WavRecorder {
     private var thread: Thread? = null
 
     @Volatile private var running = false
+
+    /** The mic stopped delivering audio (a negative [AudioRecord.read]); the recording is incomplete. */
+    @Volatile var failed = false
+        private set
 
     @SuppressLint("MissingPermission")
     fun start(): Boolean {
@@ -157,62 +175,76 @@ class WavRecorder {
             val buf = ByteArray(size)
             while (running && pcm.size() < HEX_MAX_PCM_BYTES) {
                 val n = r.read(buf, 0, buf.size)
-                if (n <= 0) break
+                if (n < 0) {
+                    // Stopping from outside also surfaces here; only an unrequested failure counts.
+                    if (running) failed = true
+                    break
+                }
+                if (n == 0) continue
                 pcm.write(buf, 0, minOf(n, HEX_MAX_PCM_BYTES - pcm.size()))
-                _level.value = rms(buf, n)
+                _level.value = pcmLevel(buf, n)
             }
         }, "hex-recorder").also { it.start() }
         return true
     }
 
-    /** Ends the recording and answers it as WAV bytes. */
+    /** Ends the recording and answers it as WAV bytes. Joins the reader: call off the main thread. */
     fun stop(): ByteArray {
-        release()
+        running = false
+        record?.let { runCatching { it.stop() } }
+        thread?.join()
+        finishRelease()
         return encodeWav(pcm.toByteArray())
     }
 
-    fun cancel() = release()
-
-    private fun release() {
+    /** Never blocks the caller: the mic is stopped at once, the rest is released in the background. */
+    fun cancel() {
         running = false
-        thread?.join()
+        val r = record
+        val t = thread
+        record = null
         thread = null
-        record?.let {
-            runCatching { it.stop() }
-            it.release()
-        }
+        _level.value = 0f
+        if (r == null) return
+        runCatching { r.stop() }
+        Thread({
+            t?.join()
+            r.release()
+        }, "hex-recorder-release").start()
+    }
+
+    private fun finishRelease() {
+        thread = null
+        record?.release()
         record = null
         _level.value = 0f
     }
-
-    private fun rms(buf: ByteArray, n: Int): Float {
-        val samples = n / 2
-        if (samples == 0) return 0f
-        val bb = ByteBuffer.wrap(buf, 0, n).order(ByteOrder.LITTLE_ENDIAN)
-        var sum = 0.0
-        repeat(samples) { val v = bb.short.toDouble() / 32768.0; sum += v * v }
-        // Speech sits low in the range: a gentle boost keeps the bars lively.
-        return (sqrt(sum / samples) * 4.0).toFloat().coerceIn(0f, 1f)
-    }
 }
 
-enum class HexPhase { Idle, Recording, Transcribing, Error }
+enum class HexPhase { Idle, Checking, Recording, Transcribing, Error }
+
+enum class HexErrorKind { Generic, NoSpeech, MissingHex, PermissionDenied }
 
 data class HexUi(
     val phase: HexPhase = HexPhase.Idle,
     val elapsedSec: Int = 0,
+    val level: Float = 0f,
     val error: String? = null,
+    val errorKind: HexErrorKind = HexErrorKind.Generic,
+    val hasPendingAudio: Boolean = false,
     val status: HexStatus? = null,
     val loadingStatus: Boolean = false,
+    val statusError: String? = null,
     val busyModelId: String? = null,
     val installingHex: Boolean = false,
     val installError: String? = null,
+    val justInstalled: Boolean = false,
     /** The host answered that Hex is missing: the setup sheet should open. */
     val needsSetup: Boolean = false,
 )
 
-private const val ERROR_SHOWN_MS = 3000L
 private const val MAX_SECONDS = HEX_MAX_PCM_BYTES / (HEX_SAMPLE_RATE * 2)
+private const val TICK_MS = 100L
 
 /** Records speech on the phone and has the host's Hex turn it into text, handed to [onText]. */
 class HexDictationController(
@@ -223,66 +255,106 @@ class HexDictationController(
     private val _ui = MutableStateFlow(HexUi())
     val ui: StateFlow<HexUi> = _ui.asStateFlow()
     private var recorder: WavRecorder? = null
+    private val silentLevel = MutableStateFlow(0f).asStateFlow()
+    val levels: StateFlow<Float> get() = recorder?.level ?: silentLevel
     private var timer: Job? = null
     private var work: Job? = null
     private var statusJob: Job? = null
+    private var pendingWav: ByteArray? = null
 
-    /** The mic level, 0..1, while recording. */
-    val levels: StateFlow<Float> get() = recorder?.level ?: IDLE_LEVEL
+    fun start() {
+        val phase = _ui.value.phase
+        if (phase == HexPhase.Checking || phase == HexPhase.Recording || phase == HexPhase.Transcribing) return
+        pendingWav = null
+        _ui.update { it.copy(phase = HexPhase.Checking, error = null, hasPendingAudio = false, needsSetup = false, level = 0f, elapsedSec = 0) }
+        work = scope.launch {
+            if (_ui.value.status?.installed != true) {
+                val st = withContext(Dispatchers.IO) { parseHexStatus(connection.hexStatus()) }.getOrElse { e ->
+                    _ui.update { it.copy(phase = HexPhase.Error, errorKind = HexErrorKind.Generic, error = e.message, statusError = e.message) }
+                    return@launch
+                }
+                _ui.update { it.copy(status = st, statusError = null) }
+                if (!st.installed) {
+                    _ui.update { it.copy(phase = HexPhase.Idle, needsSetup = true) }
+                    return@launch
+                }
+            }
+            record()
+        }
+    }
 
-    fun startRecording(unavailable: String) {
-        if (_ui.value.phase == HexPhase.Recording || _ui.value.phase == HexPhase.Transcribing) return
+    private fun record() {
         val r = WavRecorder()
         if (!r.start()) {
-            fail(unavailable)
+            _ui.update { it.copy(phase = HexPhase.Error, errorKind = HexErrorKind.Generic, error = "Microphone unavailable") }
             return
         }
         recorder = r
-        _ui.update { it.copy(phase = HexPhase.Recording, elapsedSec = 0, error = null, needsSetup = false) }
+        _ui.update { it.copy(phase = HexPhase.Recording, elapsedSec = 0, level = 0f) }
         timer = scope.launch {
+            var ms = 0L
             while (true) {
-                delay(1000)
-                val n = _ui.value.elapsedSec + 1
-                _ui.update { it.copy(elapsedSec = n) }
-                if (n >= MAX_SECONDS) {
-                    stopAndTranscribe()
+                delay(TICK_MS)
+                ms += TICK_MS
+                val sec = (ms / 1000).toInt()
+                _ui.update { it.copy(elapsedSec = sec, level = r.level.value) }
+                if (sec >= MAX_SECONDS) {
+                    finish()
                     break
                 }
             }
         }
-        if (_ui.value.status == null) refreshStatus()
     }
 
-    fun stopAndTranscribe() {
+    fun finish() {
         val r = recorder ?: return
         recorder = null
         timer?.cancel()
-        _ui.update { it.copy(phase = HexPhase.Transcribing) }
+        _ui.update { it.copy(phase = HexPhase.Transcribing, level = 0f) }
         work = scope.launch {
-            val answer = withContext(Dispatchers.IO) { connection.hexTranscribe(r.stop()) }
-            when (val result = parseHexTranscribe(answer)) {
-                is HexTranscribeResult.Ok ->
-                    if (result.text.isEmpty()) fail(null) else {
-                        _ui.update { it.copy(phase = HexPhase.Idle) }
-                        onText(result.text)
-                    }
-                HexTranscribeResult.NoSpeech -> fail(null)
-                HexTranscribeResult.NotInstalled -> {
-                    _ui.update { it.copy(phase = HexPhase.Idle, needsSetup = true) }
-                    refreshStatus()
-                }
-                is HexTranscribeResult.Failed -> fail(result.message)
+            val wav = withContext(Dispatchers.IO) { r.stop() }
+            if (r.failed) {
+                pendingWav = null
+                _ui.update { it.copy(phase = HexPhase.Error, errorKind = HexErrorKind.Generic, error = "Microphone stopped", hasPendingAudio = false) }
+                return@launch
             }
+            pendingWav = wav
+            _ui.update { it.copy(hasPendingAudio = true) }
+            transcribe(wav)
         }
     }
 
-    /** Shows [message] (null: no speech) briefly in the bar, then returns to Idle. */
-    private fun fail(message: String?) {
-        _ui.update { it.copy(phase = HexPhase.Error, error = message) }
-        work = scope.launch {
-            delay(ERROR_SHOWN_MS)
-            if (_ui.value.phase == HexPhase.Error) _ui.update { it.copy(phase = HexPhase.Idle, error = null) }
+    private suspend fun transcribe(wav: ByteArray) {
+        val answer = withContext(Dispatchers.IO) { connection.hexTranscribe(wav) }
+        when (val result = parseHexTranscribe(answer)) {
+            is HexTranscribeResult.Ok ->
+                if (result.text.isEmpty()) noSpeech() else {
+                    pendingWav = null
+                    _ui.update { it.copy(phase = HexPhase.Idle, hasPendingAudio = false, error = null) }
+                    onText(result.text)
+                }
+            HexTranscribeResult.NoSpeech -> noSpeech()
+            HexTranscribeResult.NotInstalled -> {
+                _ui.update { it.copy(phase = HexPhase.Error, errorKind = HexErrorKind.MissingHex, error = null, needsSetup = true, hasPendingAudio = true) }
+                refreshStatus()
+            }
+            is HexTranscribeResult.Failed ->
+                _ui.update { it.copy(phase = HexPhase.Error, errorKind = HexErrorKind.Generic, error = result.message, hasPendingAudio = true) }
         }
+    }
+
+    private fun noSpeech() {
+        pendingWav = null
+        _ui.update { it.copy(phase = HexPhase.Error, errorKind = HexErrorKind.NoSpeech, error = null, hasPendingAudio = false) }
+    }
+
+    /** Re-sends the kept recording; with none, records anew. */
+    fun retry() {
+        val wav = pendingWav ?: return start()
+        timer?.cancel()
+        work?.cancel()
+        _ui.update { it.copy(phase = HexPhase.Transcribing, error = null, needsSetup = false) }
+        work = scope.launch { transcribe(wav) }
     }
 
     fun cancel() {
@@ -290,25 +362,45 @@ class HexDictationController(
         work?.cancel()
         recorder?.cancel()
         recorder = null
-        _ui.update { it.copy(phase = HexPhase.Idle, error = null) }
+        pendingWav = null
+        _ui.update { it.copy(phase = HexPhase.Idle, error = null, level = 0f, elapsedSec = 0, hasPendingAudio = false) }
     }
 
-    fun setupHandled() = _ui.update { it.copy(needsSetup = false) }
+    fun clearError() = cancel()
+
+    fun onPermissionDenied() {
+        _ui.update { it.copy(phase = HexPhase.Error, errorKind = HexErrorKind.PermissionDenied, error = null) }
+    }
+
+    fun onBackground() {
+        val phase = _ui.value.phase
+        if (phase == HexPhase.Recording || phase == HexPhase.Checking) cancel()
+    }
+
+    fun consumeSetup() = _ui.update { it.copy(needsSetup = false) }
 
     fun refreshStatus() {
         statusJob?.cancel()
-        _ui.update { it.copy(loadingStatus = true) }
+        _ui.update { it.copy(loadingStatus = true, statusError = null) }
         statusJob = scope.launch {
-            val status = parseHexStatus(connection.hexStatus())
-            _ui.update { it.copy(loadingStatus = false, status = status.getOrNull() ?: it.status, installError = status.exceptionOrNull()?.message ?: it.installError) }
+            val status = withContext(Dispatchers.IO) { parseHexStatus(connection.hexStatus()) }
+            _ui.update {
+                it.copy(
+                    loadingStatus = false,
+                    status = status.getOrNull() ?: it.status,
+                    statusError = status.exceptionOrNull()?.message,
+                )
+            }
         }
     }
 
-    fun selectModel(model: HexModel) {
-        if (_ui.value.busyModelId != null) return
-        _ui.update { it.copy(busyModelId = model.id, installError = null) }
+    fun selectModel(id: String) {
+        val ui = _ui.value
+        if (ui.busyModelId != null) return
+        val installed = ui.status?.models?.firstOrNull { it.id == id }?.installed == true
+        _ui.update { it.copy(busyModelId = id, installError = null) }
         scope.launch {
-            val answer = if (model.installed) connection.hexUseModel(model.id) else connection.hexInstallModel(model.id)
+            val answer = withContext(Dispatchers.IO) { if (installed) connection.hexUseModel(id) else connection.hexInstallModel(id) }
             val failure = parseHexOk(answer).exceptionOrNull()
             _ui.update { it.copy(busyModelId = null, installError = failure?.message) }
             refreshStatus()
@@ -317,21 +409,27 @@ class HexDictationController(
 
     fun installHex() {
         if (_ui.value.installingHex) return
-        _ui.update { it.copy(installingHex = true, installError = null) }
+        _ui.update { it.copy(installingHex = true, installError = null, justInstalled = false) }
         scope.launch {
-            val failure = parseHexInstall(connection.hexInstall()).exceptionOrNull()
+            val failure = withContext(Dispatchers.IO) { parseHexInstall(connection.hexInstall()) }.exceptionOrNull()
             _ui.update { it.copy(installingHex = false, installError = failure?.message) }
-            refreshStatus()
+            statusJob?.cancel()
+            val status = withContext(Dispatchers.IO) { parseHexStatus(connection.hexStatus()) }
+            _ui.update {
+                val st = status.getOrNull() ?: it.status
+                it.copy(
+                    status = st,
+                    statusError = status.exceptionOrNull()?.message,
+                    justInstalled = failure == null && st?.installed == true,
+                )
+            }
         }
     }
 
     /** Ends everything for good: the owner is leaving. */
     fun close() {
         cancel()
+        statusJob?.cancel()
         scope.cancel()
-    }
-
-    private companion object {
-        val IDLE_LEVEL: StateFlow<Float> = MutableStateFlow(0f)
     }
 }

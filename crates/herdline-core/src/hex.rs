@@ -211,7 +211,11 @@ pub fn install(exec: &Exec) -> Result<String> {
     let script = format!(
         r#"PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 case "$(uname -s)" in
-  Linux) curl -fsSL https://anoma.ly/hex/install-linux.sh | sh ;;
+  Linux)
+    export PATH="$PATH:$HOME/.local/bin"
+    f="$(mktemp)" || exit 1
+    trap 'rm -f "$f"' EXIT
+    curl -fsSL https://anoma.ly/hex/install-linux.sh -o "$f" && sh "$f" && hex --version >/dev/null 2>&1 && hex status --json >/dev/null 2>&1 ;;
   Darwin)
     command -v brew >/dev/null 2>&1 || exit {NO_BREW}
     brew install --cask anomalyco/tap/hex && mkdir -p "$HOME/.local/bin" && ln -sf /Applications/Hex.app/Contents/MacOS/hex "$HOME/.local/bin/hex" ;;
