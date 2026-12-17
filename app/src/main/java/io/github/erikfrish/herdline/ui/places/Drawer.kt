@@ -232,12 +232,16 @@ fun DrawerContent(
                         is DrawerRow.NeedsHeader -> SectionLabel(stringResource(R.string.drawer_needs_you) + " · " + row.count, AgentStatus.Blocked)
                         is DrawerRow.Needs -> LeafRow(row.leaf, here, showHost, questions[row.leaf.eventKey], null, actions, pins, "needs", ringOn = openSeq)
                         is DrawerRow.Section -> InboxHeader(row) {
-                            val k = folds.inboxKey(row.host, row.kind)
-                            folds = folds.copy(inboxExpanded = if (k in folds.inboxExpanded) folds.inboxExpanded - k else folds.inboxExpanded + k)
+                            val k = folds.inboxKey(row.scopeId, row.kind)
+                            folds = if (row.kind == InboxKind.Archived) {
+                                folds.copy(inboxExpanded = if (k in folds.inboxExpanded) folds.inboxExpanded - k else folds.inboxExpanded + k)
+                            } else {
+                                folds.copy(inboxCollapsed = if (k in folds.inboxCollapsed) folds.inboxCollapsed - k else folds.inboxCollapsed + k)
+                            }
                         }
                         is DrawerRow.ShowMore -> ActionRow(
-                            stringResource(R.string.inbox_show_more, row.count), Icons.Default.Add, 0.dp, "drawer:more:${row.host.nodeId}",
-                        ) { folds = folds.copy(inboxExpanded = folds.inboxExpanded + folds.inboxKey(row.host, InboxKind.Recent)) }
+                            stringResource(R.string.inbox_show_more, row.count), Icons.Default.Add, 0.dp, "drawer:more:${row.scopeId}",
+                        ) { folds = folds.copy(inboxExpanded = folds.inboxExpanded + folds.inboxKey(row.scopeId, InboxKind.Recent)) }
                         is DrawerRow.ArchivedTab -> ArchivedItem(row, actions)
                         is DrawerRow.Found -> LeafRow(row.leaf, here, showHost, null, query, actions, pins, "jump")
                         is DrawerRow.Host -> HostHeader(row, actions, { hostSheet = row.host.nodeId }) { host ->
@@ -706,33 +710,34 @@ private fun TabItem(row: DrawerRow.Tab, showHost: Boolean, pins: List<String>, a
     )
 }
 
-/** An Inbox section header: label, count, a dot while Working, a chevron where the section folds. */
+/** A status or Inbox section header: colored label, count, and a chevron where the section folds. */
 @Composable
 private fun InboxHeader(row: DrawerRow.Section, toggle: () -> Unit) {
-    val folds = row.kind == InboxKind.Working || row.kind == InboxKind.Archived
+    val folds = row.kind == InboxKind.Working || row.kind == InboxKind.Idle || row.kind == InboxKind.Archived
     val label = stringResource(
         when (row.kind) {
-            InboxKind.Attention -> R.string.inbox_attention
-            InboxKind.Recent -> R.string.inbox_recent
+            InboxKind.Attention -> R.string.drawer_needs_you
             InboxKind.Working -> R.string.inbox_working
+            InboxKind.Recent -> R.string.inbox_recent
+            InboxKind.Idle -> R.string.inbox_idle
             InboxKind.Archived -> R.string.inbox_archived
         },
     )
+    val labelColor = when (row.kind) {
+        InboxKind.Attention -> AgentStatus.Blocked.color()
+        InboxKind.Working -> AgentStatus.Working.color()
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
     val state = stringResource(if (row.collapsed) R.string.drawer_collapsed_state else R.string.drawer_expanded_state)
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.large)
+        Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(MaterialTheme.shapes.large)
             .then(if (folds) Modifier.clickable(onClickLabel = stringResource(if (row.collapsed) R.string.drawer_expand else R.string.drawer_collapse), onClick = toggle) else Modifier)
             .padding(start = 12.dp, end = 8.dp)
             .semantics { heading(); if (folds) stateDescription = state }.testTag("drawer:inbox:${row.kind.name.lowercase()}"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        when (row.kind) {
-            InboxKind.Attention -> Box(Modifier.clearAndSetSemantics { }) { StatusGlyph(AgentStatus.Blocked, 10.dp, slot = 24.dp) }
-            InboxKind.Working -> Box(Modifier.clearAndSetSemantics { }) { StatusGlyph(AgentStatus.Working, 10.dp, slot = 24.dp) }
-            else -> {}
-        }
-        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(label, style = MaterialTheme.typography.labelLarge, color = labelColor)
         Text(row.count.toString(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
         if (folds) DisclosureArrow(!row.collapsed, 18.dp, MaterialTheme.colorScheme.onSurfaceVariant)

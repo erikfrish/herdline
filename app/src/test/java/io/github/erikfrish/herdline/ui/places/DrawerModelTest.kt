@@ -186,8 +186,9 @@ class DrawerModelTest {
         for (layout in io.github.erikfrish.herdline.data.DrawerLayout.entries) {
             val r = drawerRows(m, emptyList(), h, DrawerFolds(), "", io.github.erikfrish.herdline.data.DrawerView(layout = layout))
             val at = r.hereIndex(h)
-            assertTrue("$layout has the place", at > r.hostIndex("b"))
-            assertEquals(at - 1, r.openIndex("a", h))
+            val crossHost = layout == io.github.erikfrish.herdline.data.DrawerLayout.All || layout == io.github.erikfrish.herdline.data.DrawerLayout.Inbox
+            assertTrue("$layout has the place", if (crossHost) at >= 0 else at > r.hostIndex("b"))
+            assertEquals((at - 1).coerceAtLeast(0), r.openIndex("a", h))
         }
     }
 

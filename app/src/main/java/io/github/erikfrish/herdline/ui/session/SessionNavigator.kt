@@ -19,6 +19,9 @@ import io.github.erikfrish.herdline.ui.places.HostInput
 import io.github.erikfrish.herdline.ui.places.activityKeys
 import io.github.erikfrish.herdline.ui.places.lastActivityOrder
 import io.github.erikfrish.herdline.ui.places.placesModel
+import io.github.erikfrish.herdline.ui.places.entries
+import io.github.erikfrish.herdline.ui.places.ranks
+import io.github.erikfrish.herdline.ui.places.seq
 
 /** What the session's navigation asks of the live link; [connectionLink] is the real one. */
 internal interface SessionLink {
@@ -284,16 +287,36 @@ internal class SessionNavigator(
 }
 
 /**
- * The tabs a swipe walks through, in order. Under the host's Last activity view: the drawer's own order across the
- * host's workspaces (same filter, same ranking), when it lists [current]; else the workspace's tabs in Herdr's order.
+ * The tabs a swipe walks through, in order. Under Inbox or Last activity: matches the drawer's status-grouped order
+ * (Needs you → Working → Idle/Recent, newest first inside each group) when it lists [current]; else the workspace's
+ * tabs in Herdr's order.
  */
 internal fun swipeTabs(view: ShellView, node: Node, settings: Settings, workspace: String?, current: String?): List<Tab> {
     val inWorkspace = workspace?.let(view::tabsOf).orEmpty()
     val drawer = settings.viewFor(node.id)
-    if (drawer.order != DrawerOrder.LastActivity) return inWorkspace
-    val host = placesModel(listOf(HostInput(node, view))).hosts
+    val inbox = drawer.layout == io.github.erikfrish.herdline.data.DrawerLayout.Inbox
+    if (!inbox && drawer.order != DrawerOrder.LastActivity) return inWorkspace
+    val hosts = placesModel(listOf(HostInput(node, view))).hosts
+    val host = hosts.firstOrNull() ?: return inWorkspace
     val byId = view.tabs.associateBy { it.id }
-    val ordered = lastActivityOrder(host.activityKeys(drawer, mapOf(node.id to drawer))).mapNotNull { byId[it.key.substringAfter(':')] }
+    val entries = if (inbox) {
+        val newest = compareByDescending<io.github.erikfrish.herdline.ui.places.TabEntry> { it.tab.updatedMs ?: Long.MIN_VALUE }
+            .thenByDescending { it.tab.seq ?: Long.MIN_VALUE }
+        val all = host.entries(drawer)
+        val attention = all.filter { it.tab.status == io.github.erikfrish.herdline.ui.places.PlaceStatus.NeedsYou || it.tab.status == io.github.erikfrish.herdline.ui.places.PlaceStatus.Error }
+            .sortedWith(compareBy<io.github.erikfrish.herdline.ui.places.TabEntry> { it.tab.status.ordinal }.then(newest))
+        val working = all.filter { it.tab.status == io.github.erikfrish.herdline.ui.places.PlaceStatus.Working }.sortedWith(newest)
+        val settled = all.filter { it.tab.status == io.github.erikfrish.herdline.ui.places.PlaceStatus.Done || it.tab.status == io.github.erikfrish.herdline.ui.places.PlaceStatus.Idle }.sortedWith(newest)
+        attention + working + settled
+    } else {
+        val ranks = lastActivityOrder(hosts.activityKeys(drawer, mapOf(node.id to drawer))).ranks()
+        val all = host.entries(drawer).sortedBy { ranks[it.key] ?: Int.MAX_VALUE }
+        val attention = all.filter { it.tab.status == io.github.erikfrish.herdline.ui.places.PlaceStatus.NeedsYou || it.tab.status == io.github.erikfrish.herdline.ui.places.PlaceStatus.Error }
+        val working = all.filter { it.tab.status == io.github.erikfrish.herdline.ui.places.PlaceStatus.Working }
+        val idle = all.filter { it.tab.status == io.github.erikfrish.herdline.ui.places.PlaceStatus.Done || it.tab.status == io.github.erikfrish.herdline.ui.places.PlaceStatus.Idle }
+        attention + working + idle
+    }
+    val ordered = entries.mapNotNull { byId[it.tab.id] }
     return ordered.takeIf { list -> list.any { it.id == current } } ?: inWorkspace
 }
 

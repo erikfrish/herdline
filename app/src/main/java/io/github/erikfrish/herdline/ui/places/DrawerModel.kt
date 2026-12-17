@@ -16,17 +16,20 @@ data class DrawerFolds(
     val spaces: Set<String> = emptySet(),
     /** Split tabs by `node:tab`; a tab not here is open when it holds the pane on screen or one that needs the user. */
     val tabs: Map<String, Boolean> = emptyMap(),
-    /** Inbox sections opened by hand, by `node:kind` ([DrawerFolds.inboxKey]): Working and Archived start closed, Recent starts cut to [RECENT_LIMIT]. */
+    /** Inbox sections opened by hand, by `scope:kind` ([DrawerFolds.inboxKey]): Archived starts closed, Recent starts cut to [RECENT_LIMIT]. */
     val inboxExpanded: Set<String> = emptySet(),
+    /** Status/Inbox sections collapsed by hand, by `scope:kind` ([DrawerFolds.inboxKey]): Working and Idle start open. */
+    val inboxCollapsed: Set<String> = emptySet(),
 )
 
-/** The parts of an Inbox; Archived also trails the other layouts. */
-enum class InboxKind { Attention, Recent, Working, Archived }
+/** The parts of an Inbox or status-grouped activity list; Archived also trails the other layouts. */
+enum class InboxKind { Attention, Working, Recent, Idle, Archived }
 
 /** How many unpinned sessions Recent lists before "Show more". */
 const val RECENT_LIMIT = 10
 
-fun DrawerFolds.inboxKey(host: PlaceHost, kind: InboxKind) = host.nodeId + ":" + kind.name
+fun DrawerFolds.inboxKey(scopeId: String, kind: InboxKind) = "$scopeId:${kind.name}"
+fun DrawerFolds.inboxKey(host: PlaceHost, kind: InboxKind) = inboxKey(host.nodeId, kind)
 
 /** One line of the drawer, flat so a LazyColumn, a scroll target and a test read the same rows. */
 sealed interface DrawerRow {
@@ -93,14 +96,14 @@ sealed interface DrawerRow {
         override val key get() = "nw:" + host.nodeId
     }
 
-    /** An Inbox section header; [count] sessions under it. Working and Archived fold ([collapsed]); the others are always open. */
-    data class Section(val host: PlaceHost, val kind: InboxKind, val count: Int, val collapsed: Boolean) : DrawerRow {
-        override val key get() = "sec:" + host.nodeId + ":" + kind.name
+    /** A status or Inbox section header; [count] sessions under it. [scopeId] is the host id or `"all"` for cross-host sections. */
+    data class Section(val scopeId: String, val kind: InboxKind, val count: Int, val collapsed: Boolean) : DrawerRow {
+        override val key get() = "sec:$scopeId:${kind.name}"
     }
 
     /** Recent's tail: [count] more sessions than its limit. */
-    data class ShowMore(val host: PlaceHost, val count: Int) : DrawerRow {
-        override val key get() = "more:" + host.nodeId
+    data class ShowMore(val scopeId: String, val count: Int) : DrawerRow {
+        override val key get() = "more:$scopeId"
     }
 
     /** An archived session; a tap or its Unarchive button brings it back. */
@@ -193,8 +196,10 @@ fun drawerRows(
     val default = view
     return buildList {
         val asking = model.asking()
-        // The Inbox's own Needs attention section already lists them.
-        if (asking.isNotEmpty() && default.layout != DrawerLayout.Inbox) {
+        // When the top-level layout already leads with a Needs you / Needs attention status section, avoid duplicating it.
+        val groupedByStatus = default.layout == DrawerLayout.Inbox ||
+            (default.order == DrawerOrder.LastActivity && default.layout != DrawerLayout.Rails)
+        if (asking.isNotEmpty() && !groupedByStatus) {
             add(DrawerRow.NeedsHeader(asking.size))
             asking.forEach { add(DrawerRow.Needs(it)) }
         }
@@ -210,35 +215,79 @@ fun drawerRows(
         fun archived(host: PlaceHost) {
             if (host.archived.isEmpty()) return
             val collapsed = folds.inboxKey(host, InboxKind.Archived) !in folds.inboxExpanded
-            add(DrawerRow.Section(host, InboxKind.Archived, host.archived.size, collapsed))
+            add(DrawerRow.Section(host.nodeId, InboxKind.Archived, host.archived.size, collapsed))
             if (!collapsed) host.archived.forEach { add(DrawerRow.ArchivedTab(host, it, many)) }
         }
-        fun inbox(host: PlaceHost, view: DrawerView) {
-            val pinned = pins[host.nodeId].orEmpty().toSet()
-            val newest = compareByDescending<TabEntry> { it.tab.updatedMs ?: Long.MIN_VALUE }.thenByDescending { it.tab.seq ?: Long.MIN_VALUE }
-            val (held, rest) = host.entries(view).partition { it.tab.key in pinned }
-            val attention = rest.filter { it.tab.status == PlaceStatus.NeedsYou || it.tab.status == PlaceStatus.Error }
-                .sortedWith(compareBy<TabEntry> { it.tab.status.ordinal }.then(newest))
-            val working = rest.filter { it.tab.status == PlaceStatus.Working }.sortedWith(newest)
-            val settled = rest.filter { it.tab.status == PlaceStatus.Done || it.tab.status == PlaceStatus.Idle }.sortedWith(newest)
-            fun rows(entries: List<TabEntry>) = entries.forEach { tabRow(it.host, it.space, it.tab, flat = true, showHost = false) }
-            if (attention.isNotEmpty()) {
-                add(DrawerRow.Section(host, InboxKind.Attention, attention.size, collapsed = false))
-                rows(attention)
+        fun renderStatusGroups(
+            scopeId: String,
+            entries: List<TabEntry>,
+            dense: Boolean,
+            asCards: Boolean,
+            showHost: Boolean,
+            singleHostNamed: Boolean?,
+        ) {
+            val attention = entries.filter { it.tab.status == PlaceStatus.NeedsYou || it.tab.status == PlaceStatus.Error }
+            val working = entries.filter { it.tab.status == PlaceStatus.Working }
+            val idleTabs = entries.filter { it.tab.status == PlaceStatus.Done || it.tab.status == PlaceStatus.Idle }
+            fun emit(list: List<TabEntry>) {
+                if (asCards) {
+                    cards(list, singleHostNamed ?: list.any { it.host.spaces.size > 1 })
+                } else {
+                    list.forEach { e ->
+                        tabRow(e.host, e.space, e.tab, flat = singleHostNamed ?: (e.host.spaces.size > 1), dense = dense, showHost = showHost)
+                    }
+                }
             }
-            if (held.isNotEmpty() || settled.isNotEmpty()) {
-                val all = folds.inboxKey(host, InboxKind.Recent) in folds.inboxExpanded
-                add(DrawerRow.Section(host, InboxKind.Recent, held.size + settled.size, collapsed = false))
-                rows(held.sortedWith(newest))
-                // The tab on screen stays listed even past the cap, so the drawer can open on it.
-                val shown = if (all) settled else settled.filterIndexed { i, e -> i < RECENT_LIMIT || here.holds(host, e.tab) }
-                rows(shown)
-                if (shown.size < settled.size) add(DrawerRow.ShowMore(host, settled.size - shown.size))
+            if (attention.isNotEmpty()) {
+                add(DrawerRow.Section(scopeId, InboxKind.Attention, attention.size, collapsed = false))
+                emit(attention)
             }
             if (working.isNotEmpty()) {
-                val collapsed = folds.inboxKey(host, InboxKind.Working) !in folds.inboxExpanded
-                add(DrawerRow.Section(host, InboxKind.Working, working.size, collapsed))
-                if (!collapsed) rows(working)
+                val collapsed = folds.inboxKey(scopeId, InboxKind.Working) in folds.inboxCollapsed
+                add(DrawerRow.Section(scopeId, InboxKind.Working, working.size, collapsed))
+                if (!collapsed) emit(working)
+            }
+            if (idleTabs.isNotEmpty()) {
+                val collapsed = folds.inboxKey(scopeId, InboxKind.Idle) in folds.inboxCollapsed
+                add(DrawerRow.Section(scopeId, InboxKind.Idle, idleTabs.size, collapsed))
+                if (!collapsed) emit(idleTabs)
+            }
+        }
+        fun renderInbox(scopeId: String, entries: List<TabEntry>, showHost: Boolean, singleHost: PlaceHost?, narrowing: Boolean) {
+            val newest = compareByDescending<TabEntry> { it.tab.updatedMs ?: Long.MIN_VALUE }.thenByDescending { it.tab.seq ?: Long.MIN_VALUE }
+            // Pinned tabs still surface in Attention when they need you or errored; only settled pins lead Recent.
+            val attention = entries.filter { it.tab.status == PlaceStatus.NeedsYou || it.tab.status == PlaceStatus.Error }
+                .sortedWith(compareBy<TabEntry> { it.tab.status.ordinal }.then(newest))
+            val working = entries.filter { it.tab.status == PlaceStatus.Working }.sortedWith(newest)
+            val settledAll = entries.filter { it.tab.status == PlaceStatus.Done || it.tab.status == PlaceStatus.Idle }
+            val (held, settled) = settledAll.partition { e -> e.tab.key in pins[e.host.nodeId].orEmpty() }
+            val sortedSettled = settled.sortedWith(newest)
+            fun emit(list: List<TabEntry>) = list.forEach { e ->
+                tabRow(e.host, e.space, e.tab, flat = e.host.spaces.size > 1, showHost = showHost)
+            }
+            if (attention.isNotEmpty()) {
+                add(DrawerRow.Section(scopeId, InboxKind.Attention, attention.size, collapsed = false))
+                emit(attention)
+            }
+            if (working.isNotEmpty()) {
+                val collapsed = folds.inboxKey(scopeId, InboxKind.Working) in folds.inboxCollapsed
+                add(DrawerRow.Section(scopeId, InboxKind.Working, working.size, collapsed))
+                if (!collapsed) emit(working)
+            }
+            if (held.isNotEmpty() || sortedSettled.isNotEmpty()) {
+                val all = folds.inboxKey(scopeId, InboxKind.Recent) in folds.inboxExpanded
+                add(DrawerRow.Section(scopeId, InboxKind.Recent, held.size + sortedSettled.size, collapsed = false))
+                emit(held.sortedWith(newest))
+                // The tab on screen stays listed even past the cap, so the drawer can open on it.
+                val shown = if (all) sortedSettled else sortedSettled.filterIndexed { i, e -> i < RECENT_LIMIT || here.holds(e.host, e.tab) }
+                emit(shown)
+                if (shown.size < sortedSettled.size) add(DrawerRow.ShowMore(scopeId, sortedSettled.size - shown.size))
+            }
+            if (singleHost != null && !narrowing && singleHost.ops.can("tab.create")) {
+                val targetSpace = singleHost.spaces.firstOrNull { s -> s.tabs.any { t -> here.holds(singleHost, t) } }
+                    ?: singleHost.spaces.firstOrNull { it.focused }
+                    ?: singleHost.spaces.firstOrNull()
+                if (targetSpace != null) add(DrawerRow.NewTab(singleHost, targetSpace))
             }
         }
         fun group(host: PlaceHost, attached: Boolean) {
@@ -255,7 +304,7 @@ fun drawerRows(
             } else if (view.narrowing && host.entries(view).isEmpty()) {
                 add(DrawerRow.NoMatch(host))
             } else if (view.layout == DrawerLayout.Inbox) {
-                inbox(host, view)
+                renderInbox(host.nodeId, host.entries(view), showHost = false, singleHost = host, narrowing = view.narrowing)
             } else if (view.layout == DrawerLayout.Rails || (!activity && view.layout != DrawerLayout.Compact)) {
                 // Grouped by workspace: the tree, the cards or the rails, each workspace with its own header.
                 for (space in host.spaces) {
@@ -277,15 +326,22 @@ fun drawerRows(
                         }
                     }
                 }
-            } else {
-                // One flat run of the host's tabs: no workspace header, so each row names its workspace.
+            } else if (activity) {
+                // Activity order groups tabs by status (Needs you / Working / Idle), ordered by recency inside each group.
                 val entries = host.entries(view).ordered()
-                // One workspace says nothing a prefix could add.
+                renderStatusGroups(
+                    scopeId = host.nodeId,
+                    entries = entries,
+                    dense = view.layout == DrawerLayout.Compact,
+                    asCards = view.layout == DrawerLayout.Cards,
+                    showHost = false,
+                    singleHostNamed = host.spaces.size > 1,
+                )
+            } else {
+                // Compact in Workspace order: one flat run of the host's tabs, naming workspace when there are 2+.
+                val entries = host.entries(view)
                 val named = host.spaces.size > 1
-                when (view.layout) {
-                    DrawerLayout.Cards -> cards(entries, named)
-                    else -> entries.forEach { tabRow(host, it.space, it.tab, flat = named, dense = view.layout == DrawerLayout.Compact) }
-                }
+                entries.forEach { tabRow(host, it.space, it.tab, flat = named, dense = true) }
             }
             archived(host)
             if (!many && attached && !host.offline && host.ops.can("workspace.create")) add(DrawerRow.NewWorkspace(host))
@@ -298,8 +354,12 @@ fun drawerRows(
                 else host.entries(default).let { list -> if (activity) list.sortedBy { ranks[it.key] ?: Int.MAX_VALUE } else list }
             }
             if (entries.isNotEmpty()) {
-                entries.forEach { e ->
-                    tabRow(e.host, e.space, e.tab, flat = e.host.spaces.size > 1, dense = false, showHost = many)
+                if (activity) {
+                    renderStatusGroups("all", entries, dense = false, asCards = false, showHost = many, singleHostNamed = null)
+                } else {
+                    entries.forEach { e ->
+                        tabRow(e.host, e.space, e.tab, flat = e.host.spaces.size > 1, dense = false, showHost = many)
+                    }
                 }
             } else if (hosts.any { (h, a) -> a && h.spaces.isNotEmpty() }) {
                 add(DrawerRow.NoMatch(hosts.first().first))
@@ -308,6 +368,23 @@ fun drawerRows(
             for ((host, attached) in hosts) {
                 if (!attached || host.spaces.isEmpty()) {
                     if (many) add(DrawerRow.Host(host, attached, collapsed = false))
+                    add(DrawerRow.Note(host, attached))
+                }
+                archived(host)
+            }
+        } else if (default.layout == DrawerLayout.Inbox && many && own.isEmpty()) {
+            // Global Inbox across multiple hosts: unified Attention → Working → Recent feed, detached hosts and archives below.
+            val entries = hosts.flatMap { (host, attached) ->
+                if (!attached || host.spaces.isEmpty()) emptyList() else host.entries(default)
+            }
+            if (entries.isNotEmpty()) {
+                renderInbox("all", entries, showHost = true, singleHost = null, narrowing = default.narrowing)
+            } else if (hosts.any { (h, a) -> a && h.spaces.isNotEmpty() }) {
+                add(DrawerRow.NoMatch(hosts.first().first))
+            }
+            for ((host, attached) in hosts) {
+                if (!attached || host.spaces.isEmpty()) {
+                    add(DrawerRow.Host(host, attached, collapsed = false))
                     add(DrawerRow.Note(host, attached))
                 }
                 archived(host)

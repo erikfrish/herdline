@@ -1,6 +1,7 @@
 package io.github.erikfrish.herdline.ui.places
 
 import io.github.erikfrish.herdline.core.Layout
+import io.github.erikfrish.herdline.data.DrawerLayout
 import io.github.erikfrish.herdline.data.DrawerOrder
 import io.github.erikfrish.herdline.data.DrawerShow
 import io.github.erikfrish.herdline.data.DrawerView
@@ -28,7 +29,7 @@ fun Settings.withHostView(nodeId: String, view: DrawerView?) =
 /** What the pill's label names, in order: the layout, then the order and the status choice when they are not the defaults. */
 fun DrawerView.labelParts(): List<Enum<*>> = buildList {
     add(layout)
-    if (order != DrawerOrder.Workspace) add(order)
+    if (layout != DrawerLayout.Inbox && order != DrawerOrder.Workspace) add(order)
     if (show != DrawerShow.All) add(show)
 }
 

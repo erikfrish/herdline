@@ -47,6 +47,25 @@ class SwipeTabsTest {
     }
 
     @Test
+    fun inboxAndActivityGroupByStatusBeforeRecency() {
+        val statusView = view.copy(
+            agents = listOf(
+                Agent("pa", "w1", "a", null, "omp", null, AgentStatus.Working, false, 5L),
+                Agent("pb", "w1", "b", null, "omp", null, AgentStatus.Blocked, false, 3L),
+                Agent("pc", "w2", "c", null, "omp", null, AgentStatus.Idle, false, 9L),
+            ),
+        )
+        assertEquals(
+            listOf("b", "a", "c"),
+            swipeTabs(statusView, node, Settings(drawerOrder = DrawerOrder.LastActivity), "w1", "a").map { it.id },
+        )
+        assertEquals(
+            listOf("b", "a", "c"),
+            swipeTabs(statusView, node, Settings(drawerLayout = io.github.erikfrish.herdline.data.DrawerLayout.Inbox), "w1", "a").map { it.id },
+        )
+    }
+
+    @Test
     fun aStepFollowsTheActivityOrder() {
         val nav = SessionNavigator(object : SessionLink {
             override val view = this@SwipeTabsTest.view

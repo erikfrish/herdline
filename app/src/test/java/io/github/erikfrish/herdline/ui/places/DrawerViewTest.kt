@@ -158,12 +158,19 @@ class DrawerViewTest {
     }
 
     @Test
-    fun activityOrderInTheListKeepsWorkspaceHeadersOnlyWhenGrouped() {
+    fun activityOrderInTheListGroupsByStatusWithRecencyInsideEachGroup() {
         val ranks = lastActivityOrder(mixed.hosts.activityKeys(DrawerView())).ranks()
-        val flat = rows(DrawerView(order = DrawerOrder.LastActivity), ranks).filterIsInstance<DrawerRow.Tab>()
-        assertEquals(listOf("review", "ui", "build", "split", "old", "shell"), flat.map { it.tab.title })
+        val r = rows(DrawerView(order = DrawerOrder.LastActivity), ranks)
+        val sections = r.filterIsInstance<DrawerRow.Section>().map { it.kind to it.count }
+        assertEquals(listOf(InboxKind.Attention to 1, InboxKind.Working to 2, InboxKind.Idle to 3), sections)
+        val flat = r.filterIsInstance<DrawerRow.Tab>()
+        assertEquals(listOf("ui", "build", "split", "review", "old", "shell"), flat.map { it.tab.title })
         assertTrue(flat.all { it.flat })
-        assertTrue(rows(DrawerView(order = DrawerOrder.LastActivity), ranks).none { it is DrawerRow.Space })
+        assertTrue(r.none { it is DrawerRow.Space })
+        assertTrue(r.none { it is DrawerRow.NeedsHeader })
+        // Idle and Working can be collapsed by hand.
+        val folded = drawerRows(mixed, emptyList(), null, DrawerFolds(inboxCollapsed = setOf("a:Idle")), "", DrawerView(order = DrawerOrder.LastActivity), ranks)
+        assertEquals(listOf("ui", "build", "split"), folded.filterIsInstance<DrawerRow.Tab>().map { it.tab.title })
     }
 
     @Test
@@ -337,36 +344,55 @@ class DrawerViewTest {
     }
 
     @Test
-    fun inboxOrdersAttentionRecentWorkingArchived() {
+    fun inboxOrdersAttentionWorkingRecentArchivedWithWorkingOpen() {
         val m = inboxModel(settled = 12, archived = 2)
         val rows = inboxRows(m)
-        val names = rows.filter { it !is DrawerRow.NewWorkspace }.map { it.name() }
+        val names = rows.filter { it !is DrawerRow.NewWorkspace && it !is DrawerRow.NewTab }.map { it.name() }
         assertEquals(
-            listOf("Attention", "ask", "Recent") + (12 downTo 3).map { "s$it" } + listOf("more2", "Working", "Archived"),
+            listOf("Attention", "ask", "Working", "busy", "Recent") + (12 downTo 3).map { "s$it" } + listOf("more2", "Archived"),
             names,
         )
-        assertTrue((rows.first { it is DrawerRow.Section && it.kind == InboxKind.Working } as DrawerRow.Section).collapsed)
+        assertFalse((rows.first { it is DrawerRow.Section && it.kind == InboxKind.Working } as DrawerRow.Section).collapsed)
         assertTrue((rows.first { it is DrawerRow.Section && it.kind == InboxKind.Archived } as DrawerRow.Section).collapsed)
     }
 
     @Test
-    fun inboxSectionsExpandByHand() {
+    fun inboxSectionsExpandAndCollapseByHand() {
         val m = inboxModel(settled = 12, archived = 2)
         val host = m.hosts[0]
-        val folds = DrawerFolds(inboxExpanded = InboxKind.entries.map { DrawerFolds().inboxKey(host, it) }.toSet())
-        val names = inboxRows(m, folds).filter { it !is DrawerRow.NewWorkspace }.map { it.name() }
+        val folds = DrawerFolds(
+            inboxExpanded = setOf(DrawerFolds().inboxKey(host, InboxKind.Recent), DrawerFolds().inboxKey(host, InboxKind.Archived)),
+            inboxCollapsed = setOf(DrawerFolds().inboxKey(host, InboxKind.Working)),
+        )
+        val names = inboxRows(m, folds).filter { it !is DrawerRow.NewWorkspace && it !is DrawerRow.NewTab }.map { it.name() }
         assertEquals(12, names.count { it.startsWith("s") })
         assertFalse(names.any { it.startsWith("more") })
-        assertEquals(listOf("Working", "busy", "Archived", "old2", "old1"), names.takeLast(5))
+        assertFalse("busy" in names)
+        assertEquals(listOf("Archived", "old2", "old1"), names.takeLast(3))
     }
 
     @Test
-    fun inboxRecentListsPinsFirstAndOutsideTheCap() {
+    fun inboxRecentListsPinsFirstAndPinnedAttentionStaysInAttention() {
         val m = inboxModel(settled = 12)
-        val pinned = m.hosts[0].spaces[0].tabs.first { it.title == "s1" }
-        val names = inboxRows(m, pins = mapOf("a" to listOf(pinned.key))).map { it.name() }
+        val pinnedSettled = m.hosts[0].spaces[0].tabs.first { it.title == "s1" }
+        val pinnedAsk = m.hosts[0].spaces[0].tabs.first { it.title == "ask" }
+        val names = inboxRows(m, pins = mapOf("a" to listOf(pinnedSettled.key, pinnedAsk.key))).map { it.name() }
+        assertEquals(listOf("Attention", "ask"), names.take(2))
         assertEquals(listOf("Recent", "s1", "s12"), names.slice(names.indexOf("Recent")..names.indexOf("Recent") + 2))
         assertTrue("more1" in names)
+    }
+
+    @Test
+    fun globalInboxAcrossMultipleHostsUnifiesSectionsAndTagsHost() {
+        val m = model(
+            lab to view("api" to listOf(T("a-ask", listOf(ask), 10), T("a-idle", listOf(idle), 5))),
+            other to view("web" to listOf(T("b-work", listOf(work), 20), T("b-idle", listOf(done), 15))),
+        )
+        val rows = inboxRows(m)
+        assertEquals(listOf(InboxKind.Attention, InboxKind.Working, InboxKind.Recent), rows.filterIsInstance<DrawerRow.Section>().map { it.kind })
+        val tabs = rows.filterIsInstance<DrawerRow.Tab>()
+        assertEquals(listOf("a-ask", "b-work", "b-idle", "a-idle"), tabs.map { it.tab.title })
+        assertTrue(tabs.all { it.showHost })
     }
 
     @Test

@@ -218,9 +218,11 @@ fun ViewSheet(
                 if (host != null && choice == DrawerLayout.All) continue
                 CheckRow(choice.label(), view.layout == choice, "view:layout:${choice.name.lowercase()}") { onChange(view.copy(layout = choice)) }
             }
-            SheetHeading(stringResource(R.string.view_order))
-            CheckRow(stringResource(R.string.view_order_workspace), view.order == DrawerOrder.Workspace, "view:order:workspace") { onChange(view.copy(order = DrawerOrder.Workspace)) }
-            CheckRow(stringResource(R.string.view_order_activity), view.order == DrawerOrder.LastActivity, "view:order:activity") { onChange(view.copy(order = DrawerOrder.LastActivity)) }
+            if (view.layout != DrawerLayout.Inbox) {
+                SheetHeading(stringResource(R.string.view_order))
+                CheckRow(stringResource(R.string.view_order_workspace), view.order == DrawerOrder.Workspace, "view:order:workspace") { onChange(view.copy(order = DrawerOrder.Workspace)) }
+                CheckRow(stringResource(R.string.view_order_activity), view.order == DrawerOrder.LastActivity, "view:order:activity") { onChange(view.copy(order = DrawerOrder.LastActivity)) }
+            }
             SheetHeading(stringResource(R.string.view_show))
             for (choice in DrawerShow.entries) {
                 val label = stringResource(

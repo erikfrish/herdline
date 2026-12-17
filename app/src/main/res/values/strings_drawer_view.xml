@@ -13,6 +13,7 @@
     <string name="inbox_attention">Needs attention</string>
     <string name="inbox_recent">Recent</string>
     <string name="inbox_working">Working</string>
+    <string name="inbox_idle">Idle</string>
     <string name="inbox_archived">Archived</string>
     <string name="inbox_show_more">Show %1$d more</string>
     <string name="inbox_unarchive">Unarchive</string>
