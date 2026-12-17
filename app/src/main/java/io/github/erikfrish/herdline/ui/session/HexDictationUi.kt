@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -95,6 +96,10 @@ internal fun HexDictationBar(
     onModels: () -> Unit,
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Where the text can land: the chat and each open form field. Chips show while more than one is open. */
+    targets: List<HexTarget> = emptyList(),
+    selectedTargetId: String? = null,
+    onSelectTarget: (String) -> Unit = {},
 ) {
     val scheme = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -105,6 +110,8 @@ internal fun HexDictationBar(
         contentColor = scheme.onSurface,
         border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.4f)),
     ) {
+      Column {
+        if (ui.phase != HexPhase.Error) HexTargetRow(targets, selectedTargetId, accent, onSelectTarget)
         Box(Modifier.heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
             when (ui.phase) {
                 HexPhase.Error -> {
@@ -172,6 +179,68 @@ internal fun HexDictationBar(
                 }
             }
         }
+      }
+    }
+}
+
+/**
+ * Where the dictated text will land: a chip per open target while there is a choice (tapping one moves the
+ * destination, also mid-recording), or just "→ name" when the text goes to a form field and nothing else is open.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HexTargetRow(targets: List<HexTarget>, selectedId: String?, accent: Color, onSelect: (String) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val ink = chatColors(accent).accentText
+    if (targets.size > 1) {
+        // The chat first, then the fields in the order they opened.
+        val ordered = targets.sortedBy { it.id != HEX_COMPOSER_TARGET }
+        FlowRow(
+            Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp).testTag("hex:targets"),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ordered.forEach { target ->
+                val on = target.id == selectedId
+                // A 36 dp chip inside a 48 dp touch target.
+                Box(
+                    Modifier
+                        .heightIn(min = 48.dp)
+                        .clickable(role = Role.RadioButton, onClickLabel = stringResource(R.string.hex_dictate_into, target.label)) { onSelect(target.id) }
+                        .semantics { selected = on }
+                        .testTag("hex:target:${target.id}"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        Modifier
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(if (on) accent.copy(alpha = 0.18f) else scheme.surfaceContainerHighest)
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (on) Icon(Icons.Default.Check, null, tint = ink, modifier = Modifier.size(16.dp))
+                        Text(
+                            stringResource(R.string.hex_target_to, target.label),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (on) ink else scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 160.dp),
+                        )
+                    }
+                }
+            }
+        }
+    } else targets.firstOrNull { it.id == selectedId && it.id != HEX_COMPOSER_TARGET }?.let { target ->
+        Text(
+            stringResource(R.string.hex_target_to, target.label),
+            style = MaterialTheme.typography.labelLarge,
+            color = ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp).testTag("hex:target"),
+        )
     }
 }
 

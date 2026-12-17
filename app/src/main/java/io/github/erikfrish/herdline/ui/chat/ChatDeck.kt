@@ -20,14 +20,19 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -107,7 +112,7 @@ internal fun DeckFormCard(
     blocked: String?,
     modifier: Modifier = Modifier,
 ) {
-    DeckFrame(colors, modifier.testTag("chat:deck")) {
+    DeckFrame(modifier.testTag("chat:deck")) {
         Text(stringResource(R.string.form_from_agent), style = ChatType.label.copy(color = colors.muted))
         if (dialog.title.isNotBlank()) {
             Text(dialog.title, style = ChatType.heading2.copy(color = colors.text), modifier = Modifier.semantics { heading() })
@@ -134,7 +139,7 @@ internal fun OmpDeckCard(asked: AskDialog, cards: List<DeckCard>, control: OmpCo
     var uncertain by remember(asked.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
-    DeckFrame(colors, modifier.testTag("ask:deck")) {
+    DeckFrame(modifier.testTag("ask:deck")) {
         Text(stringResource(R.string.form_from_agent), style = ChatType.label.copy(color = colors.muted))
         asked.questions.first().cardIntro.forEach { Text(it, style = ChatType.prose(false).copy(color = colors.text)) }
         ChatDeck(asked.id, cards, colors, sending, failed, blocked = null, enabled = !uncertain, unconfirmed = uncertain) { verdicts, _ ->
@@ -322,9 +327,9 @@ private fun ChatDeck(
                         scaleY = s
                         translationY = (1f - pull) * 10.dp.toPx()
                     }
-                    .clip(ChatShapes.card)
-                    .border(1.dp, colors.outline, ChatShapes.card)
-                    .background(colors.bg),
+                    .clip(ChatShapes.panel)
+                    .border(1.dp, colors.outline.copy(alpha = 0.25f), ChatShapes.panel)
+                    .background(lerp(colors.surf, colors.bg, 0.5f)),
             )
         }
         Box(
@@ -341,8 +346,8 @@ private fun ChatDeck(
                     scaleY = s
                     alpha = fade.value
                 }
-                .clip(ChatShapes.card)
-                .border(if (leaning == null) 1.dp else 2.dp, edge, ChatShapes.card)
+                .clip(ChatShapes.panel)
+                .border(if (leaning == null) 1.dp else 2.dp, if (leaning == null) colors.outline.copy(alpha = 0.35f) else edge, ChatShapes.panel)
                 .background(colors.surf)
                 .semantics {
                     contentDescription = spoken
@@ -441,16 +446,26 @@ private fun ChatDeck(
         modifier = Modifier.fillMaxWidth().clearAndSetSemantics { },
     )
     val canAct = live && !flying
+    DeckProgress(verdicts, cards.size, colors)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ChatSpace.sm)) {
-        ChatButton({ haptics.tick(); decide(Verdict.No) }, colors, Modifier.weight(1f).testTag("deck:no"), ChatButtonKind.Secondary, canAct) { ChatButtonText("← ${card.no}") }
-        ChatButton({ haptics.tick(); decide(Verdict.Skip) }, colors, Modifier.weight(1f).testTag("deck:skip"), ChatButtonKind.Secondary, canAct) { ChatButtonText("↑ $skipLabel") }
-        ChatButton({ haptics.tick(); decide(Verdict.Yes) }, colors, Modifier.weight(1f).testTag("deck:yes"), ChatButtonKind.Primary, canAct) { ChatButtonText("${card.yes} →") }
-    }
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        DeckDots(verdicts, cards.size, colors)
-        ChatButton(::undo, colors, Modifier.align(Alignment.CenterStart).testTag("deck:undo"), ChatButtonKind.Quiet, enabled = !flying && !sending && at > 0) {
-            ChatButtonText("⌫ " + stringResource(R.string.deck_undo))
+        ChatButton({ haptics.tick(); decide(Verdict.No) }, colors, Modifier.weight(1f).heightIn(min = 48.dp).testTag("deck:no"), ChatButtonKind.Secondary, canAct) {
+            Icon(Icons.Default.Close, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(ChatSpace.sm))
+            ChatButtonText(card.no)
         }
+        ChatButton({ haptics.tick(); decide(Verdict.Yes) }, colors, Modifier.weight(1f).heightIn(min = 48.dp).testTag("deck:yes"), ChatButtonKind.Primary, canAct) {
+            Icon(Icons.Default.Check, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(ChatSpace.sm))
+            ChatButtonText(card.yes)
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        ChatButton(::undo, colors, Modifier.heightIn(min = 48.dp).testTag("deck:undo"), ChatButtonKind.Quiet, enabled = !flying && !sending && at > 0) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(ChatSpace.sm))
+            ChatButtonText(stringResource(R.string.deck_undo))
+        }
+        ChatButton({ haptics.tick(); decide(Verdict.Skip) }, colors, Modifier.heightIn(min = 48.dp).testTag("deck:skip"), ChatButtonKind.Quiet, canAct) { ChatButtonText(skipLabel) }
     }
     blocked?.let { Text(it, style = ChatType.meta.copy(color = colors.muted)) }
 }
@@ -462,6 +477,37 @@ private fun sideLabel(card: DeckCard, verdict: Verdict): String = when (verdict)
     Verdict.Skip -> stringResource(R.string.deck_skipped)
 }
 
+/** Most cards that still get a dot each; a longer deck shows a counter over a thin bar. */
+private const val MAX_DOTS = 8
+
+/** Where the deck stands: a dot per card for a short deck, else "3 / 12" over a thin bar. */
+@Composable
+private fun DeckProgress(verdicts: List<Verdict>, cards: Int, colors: ChatColors) {
+    if (cards <= MAX_DOTS) {
+        DeckDots(verdicts, cards, colors)
+        return
+    }
+    val spoken = stringResource(R.string.deck_progress, verdicts.size, cards)
+    Column(
+        Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = spoken }.testTag("deck:dots"),
+        verticalArrangement = Arrangement.spacedBy(ChatSpace.xs),
+    ) {
+        Text(
+            stringResource(R.string.form_count, verdicts.size + 1, cards),
+            style = ChatType.label.copy(color = colors.muted, textAlign = TextAlign.Center),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        LinearProgressIndicator(
+            progress = { verdicts.size.toFloat() / cards },
+            modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
+            color = colors.accentText,
+            trackColor = colors.outline.copy(alpha = 0.25f),
+            gapSize = 0.dp,
+            drawStopIndicator = {},
+        )
+    }
+}
+
 /** One dot per card: answered ones in their side's colour, the current one ringed, the rest faint. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -469,7 +515,7 @@ private fun DeckDots(verdicts: List<Verdict>, cards: Int, colors: ChatColors) {
     val spoken = stringResource(R.string.deck_progress, verdicts.size, cards)
     val motion = motionAllowed()
     FlowRow(
-        Modifier.fillMaxWidth().padding(horizontal = 104.dp).clearAndSetSemantics { contentDescription = spoken }.testTag("deck:dots"),
+        Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = spoken }.testTag("deck:dots"),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -560,17 +606,14 @@ internal fun DeckAnswers(answers: List<ChatFormAnswer>, colors: ChatColors, modi
 }
 
 /**
- * The deck's frame: a [ChatCard] that does not clip, so a swiped card flies over it and its
- * neighbours; only the list's own edges (the top bar, the composer) cut it off.
+ * The deck's frame: no surface or outline of its own, so the swipeable card is the one thing with an edge. It
+ * does not clip: a swiped card flies over it and its neighbours; only the list's own edges (the top bar, the
+ * composer) cut it off.
  */
 @Composable
-private fun DeckFrame(colors: ChatColors, modifier: Modifier, content: @Composable () -> Unit) {
+private fun DeckFrame(modifier: Modifier, content: @Composable () -> Unit) {
     Column(
-        modifier
-            .fillMaxWidth()
-            .border(1.dp, colors.outline, ChatShapes.card)
-            .background(colors.surf, ChatShapes.card)
-            .padding(ChatSpace.card),
+        modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(ChatSpace.sm),
     ) { content() }
 }

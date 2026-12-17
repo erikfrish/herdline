@@ -1189,6 +1189,8 @@ fun SessionScreen(
     // terminal page shows under the composer.
     val chromeColor = if (look?.chat ?: chatMode) MaterialTheme.colorScheme.background else Color(0xff000000 or scheme.background)
 
+    // One dictation for Chat and the composer: form fields in Chat and the composer register as its targets.
+    ProvideHexDictation(connection, accent) {
     BoxWithConstraints(Modifier.fillMaxSize().background(chromeColor)) {
         // Wide windows keep the drawer modal; only the pane toolbar and the centered Chat column change.
         val wide = LocalWindowClass.current == WindowClass.Expanded
@@ -2097,6 +2099,7 @@ fun SessionScreen(
                 }
             }
         }
+    }
     }
 
     if (ready && showGesturesHint) GesturesHint()

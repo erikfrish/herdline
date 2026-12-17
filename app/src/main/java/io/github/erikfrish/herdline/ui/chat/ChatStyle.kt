@@ -141,10 +141,17 @@ object ChatSpace {
     val lg = 16.dp
 
     /** A live card's inner padding. */
-    val card = 12.dp
+    val card = 16.dp
 }
 
-/** Shapes shared by every live card: native cards, asks and forms. */
+/** Shapes shared by the chat's blocks and live cards. */
 object ChatShapes {
+    /** A block inside a message: tool output, a small chip over a card. */
     val card = RoundedCornerShape(8.dp)
+
+    /** A live card itself: native cards, asks, forms and the deck's cards. */
+    val panel = RoundedCornerShape(18.dp)
+
+    /** A field, a command or a table inside a live card. */
+    val field = RoundedCornerShape(12.dp)
 }

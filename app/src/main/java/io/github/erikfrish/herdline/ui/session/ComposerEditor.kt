@@ -1,6 +1,5 @@
 package io.github.erikfrish.herdline.ui.session
 
-import io.github.erikfrish.herdline.core.hex.HexDictationController
 import io.github.erikfrish.herdline.core.hex.HexPhase
 import io.github.erikfrish.herdline.core.hex.insertDictatedText
 import androidx.compose.runtime.setValue
@@ -868,42 +867,11 @@ internal fun Editor(
             askMic.launch(android.Manifest.permission.RECORD_AUDIO)
         }
     }
-    // Hex dictation: the phone records, the host's Hex transcribes, the text lands at the caret.
-    val insertSpoken by rememberUpdatedState<(String) -> Unit> { spoken -> controller.edit(insertDictatedText(controller.value, spoken)) }
-    val hex = remember(connection) { HexDictationController(connection) { insertSpoken(it) } }
-    DisposableEffect(hex) { onDispose { hex.close() } }
-    val hexUi by hex.ui.collectAsState()
-    var hexSheet by remember { mutableStateOf(false) }
-    androidx.lifecycle.compose.LifecycleEventEffect(Lifecycle.Event.ON_STOP) { hex.onBackground() }
-    val askHexMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) hex.start() else hex.onPermissionDenied()
-    }
-    fun startHex() {
-        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            hex.start()
-        } else {
-            askHexMic.launch(android.Manifest.permission.RECORD_AUDIO)
-        }
-    }
-    LaunchedEffect(hexUi.needsSetup) {
-        if (hexUi.needsSetup) {
-            hexSheet = true
-            hex.consumeSetup()
-        }
-    }
-    if (hexSheet) {
-        LaunchedEffect(Unit) { hex.refreshStatus() }
-        HexDictationSheet(
-            hostName = connection.node.name.ifBlank { connection.node.address },
-            ui = hexUi,
-            accent = accent,
-            onInstall = hex::installHex,
-            onSelect = hex::selectModel,
-            onRetryStatus = hex::refreshStatus,
-            onStartDictation = ::startHex,
-            onDismiss = { hexSheet = false },
-        )
-    }
+    // Hex dictation: the phone records and the host's Hex transcribes; the session screen owns the recording and routes the text.
+    // The composer is one target among the open form fields: the caret here takes it unless the user picked another.
+    val hex = LocalHexSession.current
+    val insertSpoken: (String) -> Unit = { spoken -> controller.edit(insertDictatedText(controller.value, spoken)) }
+    rememberHexFieldTarget(HEX_COMPOSER_TARGET, stringResource(R.string.hex_target_chat), insertSpoken)
     val sendTap: () -> Unit = if (face == SlotFace.Steer) controller::steerTap else controller::send
     val slotTap: () -> Unit = {
         val command = if (liveSupported) parseLiveCommand(value.text) else null
@@ -1078,23 +1046,27 @@ internal fun Editor(
             modifier = Modifier.padding(top = 12.dp),
         )
     } else androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth()) {
-        if (hexUi.phase != HexPhase.Idle) {
+        val hexUi = hex?.ui?.value
+        if (hex != null && hexUi != null && hexUi.phase != HexPhase.Idle) {
             HexDictationBar(
                 ui = hexUi,
-                levelsFlow = { hex.levels },
+                levelsFlow = { hex.controller.levels },
                 accent = accent,
-                onCancel = hex::cancel,
-                onDone = hex::finish,
-                onRetry = hex::retry,
-                onModels = { hexSheet = true },
-                onDismissError = hex::clearError,
+                onCancel = hex.controller::cancel,
+                onDone = hex.controller::finish,
+                onRetry = hex.controller::retry,
+                onModels = { hex.sheet = true },
+                onDismissError = hex.controller::clearError,
+                targets = hex.registry.targets,
+                selectedTargetId = hex.selectedTargetId,
+                onSelectTarget = hex::selectTarget,
                 modifier = Modifier.padding(bottom = 8.dp),
             )
         }
         ComposerBand(
         onStartLive = if (liveSupported) ({ startLive(null) }) else null,
-        onDictate = if (sessionReady) ::startHex else null,
-        onHexModels = if (sessionReady) ({ hexSheet = true }) else null,
+        onDictate = if (sessionReady && hex != null) ({ hex.dictateInto(HEX_COMPOSER_TARGET) }) else null,
+        onHexModels = if (sessionReady && hex != null) ({ hex.sheet = true }) else null,
         transformation = pasteVisuals(inlineFiles, numbers, controller.blocks, accent),
         pasteImages = pasteImages,
         blocks = controller.blocks,

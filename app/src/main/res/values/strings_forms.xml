@@ -36,6 +36,8 @@
         <item quantity="one">Check %d field before submitting</item>
         <item quantity="other">Check %d fields before submitting</item>
     </plurals>
+    <!-- A multi-step form's position: %1$d of %2$d. -->
+    <string name="form_step_of">Step %1$d of %2$d</string>
     <string name="form_submit">Submit</string>
     <string name="form_submit_again">Submit again</string>
     <string name="form_sending">Sending answers…</string>

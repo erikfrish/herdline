@@ -24,6 +24,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -62,6 +64,11 @@ import io.github.erikfrish.herdline.ui.chat.ChatButton
 import io.github.erikfrish.herdline.ui.chat.ChatButtonKind
 import io.github.erikfrish.herdline.ui.chat.ChatButtonText
 import io.github.erikfrish.herdline.ui.chat.ChatCard
+import io.github.erikfrish.herdline.ui.chat.ChatColors
+import io.github.erikfrish.herdline.ui.chat.ChatReveal
+import io.github.erikfrish.herdline.ui.chat.ChatShapes
+import io.github.erikfrish.herdline.ui.session.HexFieldMicButton
+import io.github.erikfrish.herdline.ui.session.rememberHexFieldTarget
 import io.github.erikfrish.herdline.ui.chat.ChatPill
 import io.github.erikfrish.herdline.ui.chat.ChatSpace
 import io.github.erikfrish.herdline.ui.chat.ChatStepTabs
@@ -199,7 +206,7 @@ fun OmpAskCard(asked: AskDialog, control: OmpControl, c: TspColors, modifier: Mo
         val q = dialog.questions.getOrNull(at)
         if (q != null) {
             val draft = drafts[q.id] ?: q.initial
-            QuestionView(q, draft, c, showHeader = n == 1) { next ->
+            QuestionView(q, draft, c, showHeader = n == 1, enabled = !sending && !uncertain) { next ->
                 drafts[q.id] = next
                 if (!uncertain) refused = null
                 // One question, one pick: the pick is the answer (an approval still waits for its Submit).
@@ -210,6 +217,7 @@ fun OmpAskCard(asked: AskDialog, control: OmpControl, c: TspColors, modifier: Mo
                 OutlinedTextField(
                     value = draft.note, onValueChange = { drafts[q.id] = draft.copy(note = it) }, modifier = Modifier.fillMaxWidth().semantics { contentDescription = noteLabel }.testTag("ask:note"),
                     placeholder = { Text(stringResource(R.string.ask_note_hint)) }, textStyle = MaterialTheme.typography.bodyMedium, minLines = 2,
+                    readOnly = sending || uncertain, shape = ChatShapes.field, colors = askFieldColors(chat),
                 )
             } else {
                 TextButton({ noteOpen = true }, Modifier.heightIn(min = 48.dp).testTag("ask:note_toggle")) {
@@ -273,7 +281,7 @@ private fun Review(dialog: AskDialog, drafts: Map<String, AskDraft>, c: TspColor
 }
 
 @Composable
-private fun QuestionView(q: AskQuestion, draft: AskDraft, c: TspColors, showHeader: Boolean, change: (AskDraft) -> Unit) {
+private fun QuestionView(q: AskQuestion, draft: AskDraft, c: TspColors, showHeader: Boolean, enabled: Boolean, change: (AskDraft) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(ChatSpace.sm)) {
         Row(horizontalArrangement = Arrangement.spacedBy(ChatSpace.sm + 2.dp), verticalAlignment = Alignment.CenterVertically) {
             if (showHeader) q.header?.let { TspBadgeChip(it, c.accent, Modifier) }
@@ -290,8 +298,18 @@ private fun QuestionView(q: AskQuestion, draft: AskDraft, c: TspColors, showHead
             q.description?.let { Text(it, color = c.muted, style = ChatType.aside, modifier = Modifier.testTag("ask:description")) }
         }
         if (q.isText) {
+            // Spoken text suits free prose, not a secret, a number or an address.
+            val dictatable = enabled && q.text !in setOf("password", "number", "integer", "range", "email", "url")
+            val id = "ask:${q.id}"
+            if (dictatable) rememberHexFieldTarget(id, q.question) { change(draft.copy(text = appended(draft.text, it))) }
             OutlinedTextField(
                 value = draft.text, onValueChange = { change(draft.copy(text = it)) }, modifier = Modifier.fillMaxWidth().semantics { contentDescription = q.question }.testTag("ask:text"),
+                readOnly = !enabled, shape = ChatShapes.field, colors = askFieldColors(c.chat),
+                trailingIcon = if (dictatable) {
+                    { HexFieldMicButton(id, q.question, enabled = true, tint = c.chat.accentText) }
+                } else {
+                    null
+                },
                 singleLine = q.text != "textarea", minLines = if (q.text == "textarea") 3 else 1, textStyle = MaterialTheme.typography.bodyMedium,
                 keyboardOptions = KeyboardOptions(keyboardType = when (q.text) {
                     "number", "integer", "range" -> KeyboardType.Number
@@ -308,26 +326,47 @@ private fun QuestionView(q: AskQuestion, draft: AskDraft, c: TspColors, showHead
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(ChatSpace.xs)) {
             for (o in q.options) {
                 AgentChoiceRow(
-                    AnnotatedString(o.label), o.description?.let { AnnotatedString(it) }, o.label in draft.selected, q.multi, enabled = true, recommended = !destructive && o.label in q.recommended, colors = tone,
+                    AnnotatedString(o.label), o.description?.let { AnnotatedString(it) }, o.label in draft.selected, q.multi, enabled = enabled, recommended = !destructive && o.label in q.recommended, colors = tone,
                 ) { change(OmpAsk.toggle(q, draft, o.label)) }
             }
             if (q.other) {
                 AgentChoiceRow(
-                    AnnotatedString(stringResource(R.string.ask_other)), null, draft.otherOn, q.multi, enabled = true, recommended = false, colors = tone,
+                    AnnotatedString(stringResource(R.string.ask_other)), null, draft.otherOn, q.multi, enabled = enabled, recommended = false, colors = tone,
                 ) { change(OmpAsk.toggleOther(q, draft)) }
             }
         }
         if (q.other) {
-            if (draft.otherOn) {
+            ChatReveal(draft.otherOn) {
                 val otherLabel = stringResource(R.string.ask_type_own)
+                val id = "ask:${q.id}:other"
+                if (enabled) rememberHexFieldTarget(id, q.question + " · " + stringResource(R.string.ask_other)) { change(draft.copy(other = appended(draft.other, it))) }
                 OutlinedTextField(
                     value = draft.other, onValueChange = { change(draft.copy(other = it)) }, modifier = Modifier.fillMaxWidth().semantics { contentDescription = otherLabel },
+                    readOnly = !enabled, shape = ChatShapes.field, colors = askFieldColors(c.chat),
+                    trailingIcon = if (enabled) {
+                        { HexFieldMicButton(id, q.question + " · " + stringResource(R.string.ask_other), enabled = true, tint = c.chat.accentText) }
+                    } else {
+                        null
+                    },
                     singleLine = true, placeholder = { Text(stringResource(R.string.ask_type_own)) }, textStyle = MaterialTheme.typography.bodyMedium,
                 )
             }
         }
     }
 }
+
+/** [spoken] after what is typed, with one space between. */
+private fun appended(typed: String, spoken: String): String = if (typed.isBlank()) spoken else "${typed.trimEnd()} $spoken"
+
+/** The ask's text fields: a soft tint on the card, a hairline that turns to the accent on focus. */
+@Composable
+private fun askFieldColors(c: ChatColors): TextFieldColors = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = c.text, unfocusedTextColor = c.text,
+    focusedContainerColor = c.bg.copy(alpha = 0.85f), unfocusedContainerColor = c.bg.copy(alpha = 0.55f),
+    focusedBorderColor = c.accentText, unfocusedBorderColor = c.outline.copy(alpha = 0.45f),
+    cursorColor = c.accentText,
+    focusedPlaceholderColor = c.muted, unfocusedPlaceholderColor = c.muted,
+)
 
 /** A dialog of one single-choice question that is no approval: a tap on an option answers it. */
 internal fun oneTap(dialog: AskDialog): Boolean =

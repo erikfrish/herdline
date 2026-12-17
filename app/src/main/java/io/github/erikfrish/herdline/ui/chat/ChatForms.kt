@@ -73,6 +73,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -111,6 +112,8 @@ import io.github.erikfrish.herdline.core.choiceValue
 import io.github.erikfrish.herdline.core.formFieldError
 import io.github.erikfrish.herdline.core.formText
 import io.github.erikfrish.herdline.core.textValue
+import io.github.erikfrish.herdline.ui.session.HexFieldMicButton
+import io.github.erikfrish.herdline.ui.session.rememberHexFieldTarget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -530,7 +533,6 @@ private fun ApprovalCard(
                             modifier = Modifier.testTag("chat:approval:$tag"),
                             kind = when (choice) {
                                 ApprovalChoice.Once -> ChatButtonKind.Primary
-                                ApprovalChoice.Deny -> ChatButtonKind.Danger
                                 else -> ChatButtonKind.Secondary
                             },
                             enabled = enabled,
@@ -575,7 +577,7 @@ private fun ApprovalDetails(id: String, details: String, colors: ChatColors) {
             style = ChatType.code.copy(color = colors.text),
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(MaterialTheme.shapes.small)
+                .clip(ChatShapes.field)
                 .background(colors.codeBg)
                 .padding(horizontal = 12.dp, vertical = 8.dp)
                 .testTag("chat:approval:details"),
@@ -856,27 +858,27 @@ private fun FormList(block: FormBlock.ListItems, colors: ChatColors) {
 }
 
 /**
- * A table in a hairline outline. Wider than the card, it scrolls sideways;
- * cells keep one line each so columns stay aligned, and nothing is cut.
+ * A table on a soft rounded block: tonal header rows, light row dividers. Wider than the card, it scrolls
+ * sideways; cells keep one line each so columns stay aligned, and nothing is cut.
  */
 @Composable
 private fun FormTable(block: FormBlock.Table, colors: ChatColors) {
-    val shape = MaterialTheme.shapes.small
     val columns = block.rows.maxOfOrNull { it.size } ?: 0
     if (columns == 0) return
     val count = block.rows.size
-    Box(Modifier.clip(shape).border(1.dp, colors.border, shape).testTag("chat:form:table")) {
+    Box(Modifier.clip(ChatShapes.field).background(colors.bg.copy(alpha = 0.4f)).testTag("chat:form:table")) {
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             for (column in 0 until columns) {
                 Column(Modifier.width(IntrinsicSize.Max)) {
                     for (row in 0 until count) {
                         val cell = block.rows[row].getOrNull(column).orEmpty()
                         val header = row < block.headerRows
-                        val rule = colors.border
+                        val rule = colors.border.copy(alpha = 0.5f)
                         Box(
                             Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 30.dp)
+                                .background(if (header) colors.hover else Color.Transparent)
                                 .drawBehind {
                                     if (row < count - 1) drawLine(rule, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
                                 }
@@ -1054,8 +1056,8 @@ private fun FieldView(
                     field.select -> Select(field, draft, colors, editable, set)
                     else -> Radios(field, draft, colors, editable, set)
                 }
-                if (field.other && draft.otherOn) {
-                    OtherField(draft, colors, editable) { text -> set(draft.copy(otherOn = true, otherText = text)) }
+                ChatReveal(field.other && draft.otherOn) {
+                    OtherField(field, draft, colors, editable) { text -> set(draft.copy(otherOn = true, otherText = text)) }
                 }
                 if (error != null) Text(error, style = ChatType.meta.copy(color = colors.err))
             }
@@ -1126,6 +1128,7 @@ private fun Select(field: FormField.Choice, draft: ChoiceDraft, colors: ChatColo
             placeholder = { Text(stringResource(R.string.form_choose)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
             textStyle = ChatType.body,
+            shape = ChatShapes.field,
             colors = fieldColors(colors),
             // Named by its question: the label above is a separate heading, and an empty field has no text of its own.
             modifier = Modifier
@@ -1164,17 +1167,29 @@ private fun Select(field: FormField.Choice, draft: ChoiceDraft, colors: ChatColo
     }
 }
 
+/** [spoken] after what is typed, with one space between. */
+private fun appended(typed: String, spoken: String): String = if (typed.isBlank()) spoken else "${typed.trimEnd()} $spoken"
+
 @Composable
-private fun OtherField(draft: ChoiceDraft, colors: ChatColors, editable: Boolean, onText: (String) -> Unit) {
+private fun OtherField(field: FormField.Choice, draft: ChoiceDraft, colors: ChatColors, editable: Boolean, onText: (String) -> Unit) {
+    val id = "form:${field.name}:other"
+    val label = fieldName(field) + " · " + stringResource(R.string.form_other)
+    if (editable) rememberHexFieldTarget(id, label) { onText(appended(draft.otherText, it)) }
     OutlinedTextField(
         draft.otherText, onText,
         readOnly = !editable,
         label = { Text(stringResource(R.string.form_other_answer)) },
+        trailingIcon = if (editable) {
+            { HexFieldMicButton(id, label, enabled = true, tint = colors.accentText) }
+        } else {
+            null
+        },
         textStyle = ChatType.body,
+        shape = ChatShapes.field,
         colors = fieldColors(colors),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
         singleLine = true,
-        modifier = Modifier.fillMaxWidth().padding(start = 36.dp).testTag("chat:form:other"),
+        modifier = Modifier.fillMaxWidth().testTag("chat:form:other"),
     )
 }
 
@@ -1191,6 +1206,10 @@ private fun TextInput(field: FormField.Text, text: String, colors: ChatColors, e
     val counter = field.maxLength?.let { stringResource(R.string.form_count, text.length, it) }
     val supporting = listOfNotNull(error, hint, counter).joinToString(" · ").takeIf(String::isNotEmpty)
     val picker = pickerType(field) != null
+    // Spoken text suits free prose, not a secret, a number, an address or a picked date.
+    val dictatable = editable && !picker && !numeric && field.type !in NOT_DICTATED
+    val id = "form:${field.name}"
+    if (dictatable) rememberHexFieldTarget(id, fieldName(field)) { onText(appended(text, it)) }
     OutlinedTextField(
         text, onText,
         readOnly = !editable,
@@ -1204,6 +1223,8 @@ private fun TextInput(field: FormField.Text, text: String, colors: ChatColors, e
         },
         trailingIcon = if (picker) {
             { PickerAction(field, text, editable, onText) }
+        } else if (dictatable) {
+            { HexFieldMicButton(id, fieldName(field), enabled = true, tint = colors.accentText) }
         } else {
             null
         },
@@ -1213,6 +1234,7 @@ private fun TextInput(field: FormField.Text, text: String, colors: ChatColors, e
             null
         },
         textStyle = if (field.multiline) ChatType.prose(false) else ChatType.body,
+        shape = ChatShapes.field,
         colors = fieldColors(colors),
         singleLine = !field.multiline,
         minLines = if (field.multiline) field.rows.coerceAtLeast(2) else 1,
@@ -1237,6 +1259,8 @@ private fun TextInput(field: FormField.Text, text: String, colors: ChatColors, e
     )
 }
 
+private val NOT_DICTATED = setOf("password", "email", "url", "tel")
+
 /** What a field is called to accessibility: its own label, else its name. */
 private fun fieldName(field: FormField): String = formText(field.label).ifBlank { field.name }
 
@@ -1244,8 +1268,10 @@ private fun fieldName(field: FormField): String = formText(field.label).ifBlank 
 private fun fieldColors(colors: ChatColors): TextFieldColors = OutlinedTextFieldDefaults.colors(
     focusedTextColor = colors.text,
     unfocusedTextColor = colors.text,
+    focusedContainerColor = colors.bg.copy(alpha = 0.85f),
+    unfocusedContainerColor = colors.bg.copy(alpha = 0.55f),
     focusedBorderColor = colors.accentText,
-    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+    unfocusedBorderColor = colors.outline.copy(alpha = 0.45f),
     cursorColor = colors.accentText,
     focusedPlaceholderColor = colors.muted,
     unfocusedPlaceholderColor = colors.muted,
@@ -1280,11 +1306,11 @@ internal fun destructiveCommand(command: String): Boolean = DESTRUCTIVE.contains
 internal fun CommandBlock(command: String, colors: ChatColors, modifier: Modifier = Modifier, destructive: Boolean = false) {
     val accent = colors.err
     Box(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(colors.hover)
-            .let { if (destructive) it.drawBehind { drawRect(accent, size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height)) } else it }
+        modifier.fillMaxWidth().clip(ChatShapes.field).background(colors.codeBg)
+            .let { if (destructive) it.background(accent.copy(alpha = 0.08f)).drawBehind { drawRect(accent, size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height)) } else it }
             .horizontalScroll(rememberScrollState())
             .padding(start = if (destructive) 15.dp else 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp).testTag("chat:command"),
     ) {
-        Text(command, color = colors.text, fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 18.sp, softWrap = false)
+        Text(command, style = ChatType.code.copy(color = colors.text), softWrap = false)
     }
 }

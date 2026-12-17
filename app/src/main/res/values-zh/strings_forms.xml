@@ -30,6 +30,7 @@
     <plurals name="form_fix_fields">
         <item quantity="other">提交前请检查 %d 个字段</item>
     </plurals>
+    <string name="form_step_of">第 %1$d 步，共 %2$d 步</string>
     <string name="form_submit">提交</string>
     <string name="form_submit_again">再次提交</string>
     <string name="form_sending">正在发送回答…</string>

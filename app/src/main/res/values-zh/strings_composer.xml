@@ -191,5 +191,8 @@
     <string name="hex_select">选择</string>
     <string name="hex_applying">正在应用…</string>
     <string name="hex_downloading">正在下载…</string>
+    <string name="hex_target_chat">聊天</string>
+    <string name="hex_target_to">→ %1$s</string>
+    <string name="hex_dictate_into">听写到%1$s</string>
     <string name="reason_host_rejected">主机拒绝了这条消息，未发送。</string>
 </resources>
