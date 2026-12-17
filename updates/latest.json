@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10298,
-    "versionName": "0.6.244",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.244/herdline-0.6.244.apk",
-    "sha256": "b264ebf4edfc2be9389cab50311eb6dbdad45434011eaa1a25f342f038a37a38",
-    "size": 58603044,
+    "versionCode": 10299,
+    "versionName": "0.6.245",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.245/herdline-0.6.245.apk",
+    "sha256": "d76d3c4a7573e3b95b3afdb586a05d2d463f12e07c39fb32e26d63a336699d18",
+    "size": 58652196,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Unit-checked and live-verified against OpenCode v2.5.1; installed on phone"
+      "reason": "Unit-tested workspace project icons and OpenCode /api/project metadata; no emulator QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- OpenCode: show the full model catalog (fixed 48 KB truncation that hid providers such as prism-home).\n- OpenCode: closing a tab now archives the session (reversible, never deletes it) and hides archived sessions from the list.\n- OpenCode: image/file attachments and slash commands (/init, /review, /compact, …) now work in Chat.",
-      "zh": "- OpenCode：显示完整模型目录（修复 48 KB 截断导致部分提供方隐藏的问题）。\n- OpenCode：关闭标签页现在会归档会话（可恢复，不删除），列表仅显示未归档会话。\n- OpenCode：聊天现已支持图片/文件附件与斜杠命令（/init、/review、/compact 等）。"
+      "en": "- Workspace project icons in the drawer: OpenCode workspaces now show their project logo or colour tile from `/api/project`, and every workspace gets a clean initial badge.",
+      "zh": "- 侧边栏工作区项目图标：OpenCode 工作区现可显示来自 `/api/project` 的项目图标或配色卡片，所有工作区均带首字母徽章。"
     }
   }
 }
