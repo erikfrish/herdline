@@ -9,6 +9,7 @@
   "thinking": "low",
   "levels": [
     "off",
+    "auto",
     "low",
     "high"
   ],

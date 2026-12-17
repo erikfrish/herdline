@@ -138,6 +138,7 @@ data class TspComposer(
 /** The thinking level as OMP's own status line draws it (pi-tui symbols: `thinking.*`, off is `status.disabled`). */
 fun effortGlyph(level: String?): String = when (level) {
     "off" -> "⦸"
+    "auto" -> "◌"
     "minimal" -> "○"
     "low" -> "◔"
     "medium" -> "◑"

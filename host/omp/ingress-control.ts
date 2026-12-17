@@ -44,6 +44,7 @@ export class Control {
 	#session: LiveSession | undefined;
 	#token: object | undefined;
 	#live: LiveState = IDLE;
+	#autoThinking = false;
 	#sessionId: string | undefined;
 	/** Tokens stopped before or during their start, so a `live_start` arriving after its own `live_stop` starts nothing. */
 	#stopped: string[] = [];
@@ -154,7 +155,9 @@ export class Control {
 					const level = line.level;
 					if (typeof level !== "string" || !this.#levels(ctx).includes(level)) return refuse("bad_level");
 					this.#pi.setThinkingLevel(level as Parameters<ExtensionAPI["setThinkingLevel"]>[0]);
-					return { id, ok: true, thinking: this.#pi.getThinkingLevel() ?? null };
+					this.#autoThinking = level === "auto";
+					const reported = this.#pi.getThinkingLevel() ?? null;
+					return { id, ok: true, thinking: this.#autoThinking ? "auto" : reported };
 				}
 			}
 		} catch (error) {
@@ -243,11 +246,13 @@ export class Control {
 		});
 	}
 
-	/** The thinking levels the current model takes, as OMP reports them: `off` and its efforts. */
+	/** The thinking levels the current model takes, as OMP reports them: `off`, `auto` (when verified) and its efforts. */
 	#levels(ctx: ExtensionContext): string[] {
 		const current = ctx.models.current();
 		const efforts: string[] = current?.reasoning ? (current.thinking?.efforts ?? []) : [];
-		return efforts.length > 0 ? ["off", ...efforts] : [];
+		if (efforts.length === 0) return [];
+		const unverified = (current?.thinking as { unverified?: boolean } | undefined)?.unverified === true;
+		return unverified ? ["off", ...efforts] : ["off", "auto", ...efforts];
 	}
 
 	#models(ctx: ExtensionContext): object {
@@ -264,9 +269,11 @@ export class Control {
 		let items = all.slice(0, MODELS_MAX);
 		// The one in use is always there to pick the list's position by.
 		if (current && !items.some(m => m.provider === current.provider && m.id === current.id)) items = [current, ...items.slice(1)];
+		const reported = typeof this.#pi.getThinkingLevel === "function" ? (this.#pi.getThinkingLevel() ?? null) : null;
+		if (reported === "off") this.#autoThinking = false;
 		return {
 			current: current ? { provider: current.provider, id: current.id, name: current.name } : null,
-			thinking: typeof this.#pi.getThinkingLevel === "function" ? (this.#pi.getThinkingLevel() ?? null) : null,
+			thinking: this.#autoThinking ? "auto" : reported,
 			levels: this.#levels(ctx),
 			items: items.map(describe),
 			total: all.length,

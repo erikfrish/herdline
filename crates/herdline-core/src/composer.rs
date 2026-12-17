@@ -337,6 +337,35 @@ impl Program {
     }
 }
 
+/// Composer check for an endpoint-only backend (OpenCode, T3 Code, Orca) that
+/// has no PTY box: carries `boot`, `pane_exists`, `agent` and `status` so
+/// Kotlin binds drafts and polls the live endpoint instead of treating the
+/// pane as `Offline`, while keeping every PTY gate refused.
+pub fn endpoint_check(
+    boot: Option<String>,
+    pane_exists: bool,
+    agent: Option<String>,
+    status: Option<&'static str>,
+) -> Check {
+    let refused = Gate::from(Err(Refusal::UnsupportedProgram));
+    Check {
+        boot,
+        pane_exists,
+        visible: pane_exists,
+        agent,
+        status,
+        program: Program::OtherAgent,
+        editor: Editor::NotApplicable,
+        editor_span: None,
+        insert: refused.clone(),
+        send: refused.clone(),
+        chat_send: refused.clone(),
+        steer: refused.clone(),
+        chat_steer: refused.clone(),
+        phone: refused,
+    }
+}
+
 /// A delivery as Kotlin asks for it.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Request {

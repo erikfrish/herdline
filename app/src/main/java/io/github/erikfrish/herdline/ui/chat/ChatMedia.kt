@@ -51,9 +51,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
@@ -325,6 +330,11 @@ internal fun ViewerWindow(onClose: () -> Unit, content: @Composable BoxScope.() 
     }
     val alpha = transition.animateFloat(spec, label = "alpha") { if (it) 1f else 0f }
     val scale = transition.animateFloat(spec, label = "scale") { if (it) 1f else VIEWER_FROM_SCALE }
+    val dragY = remember { Animatable(0f) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val density = LocalDensity.current
+    val dismissPx = with(density) { 120.dp.toPx() }
+    val flickPxPerSec = with(density) { 900.dp.toPx() }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         // The window's own animation would run on top of this one, and even with motion off.
         // Dialog shows its window before this content first composes and offers no
@@ -332,21 +342,67 @@ internal fun ViewerWindow(onClose: () -> Unit, content: @Composable BoxScope.() 
         (LocalView.current.parent as? DialogWindowProvider)?.window?.let { window ->
             SideEffect { window.setWindowAnimations(0) }
         }
+        val dragFraction = (kotlin.math.abs(dragY.value) / (dismissPx * 2f)).coerceIn(0f, 1f)
         Box(
             Modifier
                 .fillMaxSize()
-                // Read in the layer: the entrance and exit redraw without recomposing or laying out.
-                .graphicsLayer {
-                    this.alpha = alpha.value
-                    scaleX = scale.value
-                    scaleY = scale.value
+                .background(Color.Black.copy(alpha = alpha.value * (1f - dragFraction * 0.65f)))
+                .pointerInput(dismissPx, flickPxPerSec) {
+                    val tracker = VelocityTracker()
+                    detectVerticalDragGestures(
+                        onDragStart = { tracker.resetTracking() },
+                        onVerticalDrag = { change, amount ->
+                            change.consume()
+                            tracker.addPosition(change.uptimeMillis, change.position)
+                            scope.launch { dragY.snapTo(dragY.value + amount) }
+                        },
+                        onDragEnd = {
+                            val vy = tracker.calculateVelocity().y
+                            if (kotlin.math.abs(dragY.value) >= dismissPx || kotlin.math.abs(vy) >= flickPxPerSec) {
+                                close()
+                            } else {
+                                scope.launch {
+                                    if (motion) dragY.animateTo(0f, tween(160, easing = LinearOutSlowInEasing))
+                                    else dragY.snapTo(0f)
+                                }
+                            }
+                        },
+                        onDragCancel = {
+                            scope.launch {
+                                if (motion) dragY.animateTo(0f, tween(160, easing = LinearOutSlowInEasing))
+                                else dragY.snapTo(0f)
+                            }
+                        },
+                    )
                 }
-                .background(Color.Black)
                 .testTag("chat:image-viewer"),
             contentAlignment = Alignment.Center,
         ) {
-            content()
-            IconButton(onClick = close, modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().displayCutoutPadding().padding(8.dp).testTag("chat:image-viewer:close")) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    // Read in the layer: the entrance, exit and swipe-to-dismiss redraw without recomposing or laying out.
+                    .graphicsLayer {
+                        this.alpha = alpha.value * (1f - dragFraction * 0.25f)
+                        val s = scale.value * (1f - dragFraction * 0.1f)
+                        scaleX = s
+                        scaleY = s
+                        translationY = dragY.value
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                content()
+            }
+            IconButton(
+                onClick = close,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .displayCutoutPadding()
+                    .padding(8.dp)
+                    .graphicsLayer { this.alpha = alpha.value * (1f - dragFraction) }
+                    .testTag("chat:image-viewer:close"),
+            ) {
                 Icon(Icons.Default.Close, stringResource(R.string.chat_image_close), tint = Color.White)
             }
         }

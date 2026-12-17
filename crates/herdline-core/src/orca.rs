@@ -442,8 +442,22 @@ impl Backend for Core {
         self.other_agent(&self.exec().ok_or(Error::NotReady)?, req)
     }
 
-    fn composer_check(&self, _pane: &str, _viewport: Option<&str>) -> Result<String> {
-        Ok(delivery::refused(Refusal::UnsupportedProgram))
+    fn composer_check(&self, pane: &str, _viewport: Option<&str>) -> Result<String> {
+        let snapshot = lock(&self.shared.snapshot);
+        let item = snapshot.chats.iter().find(|c| c.session == pane);
+        let status = item.map(|c| match c.status {
+            "working" | "running" | "busy" => "working",
+            "blocked" | "waiting" => "blocked",
+            "error" => "error",
+            _ => "idle",
+        });
+        let check = crate::composer::endpoint_check(
+            self.shared.boot(),
+            item.is_some(),
+            item.map(|c| c.agent.clone()),
+            status,
+        );
+        Ok(serde_json::to_string(&check)?)
     }
 
     fn composer_deliver(&self, _request: &str) -> Result<String> {

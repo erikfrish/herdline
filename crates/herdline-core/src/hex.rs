@@ -215,10 +215,10 @@ case "$(uname -s)" in
     export PATH="$PATH:$HOME/.local/bin"
     f="$(mktemp)" || exit 1
     trap 'rm -f "$f"' EXIT
-    curl -fsSL https://anoma.ly/hex/install-linux.sh -o "$f" && sh "$f" && hex --version >/dev/null 2>&1 && hex status --json >/dev/null 2>&1 ;;
+    curl -fsSL https://anoma.ly/hex/install-linux.sh -o "$f" && sh "$f" && hex --version >/dev/null 2>&1 && hex status --json >/dev/null 2>&1 && (hex settings set labs.api_processing true >/dev/null 2>&1 || true) ;;
   Darwin)
     command -v brew >/dev/null 2>&1 || exit {NO_BREW}
-    brew install --cask anomalyco/tap/hex && mkdir -p "$HOME/.local/bin" && ln -sf /Applications/Hex.app/Contents/MacOS/hex "$HOME/.local/bin/hex" ;;
+    brew install --cask anomalyco/tap/hex && mkdir -p "$HOME/.local/bin" && ln -sf /Applications/Hex.app/Contents/MacOS/hex "$HOME/.local/bin/hex" && ("$HOME/.local/bin/hex" settings set labs.api_processing true >/dev/null 2>&1 || true) ;;
   *) exit {UNSUPPORTED} ;;
 esac
 "#

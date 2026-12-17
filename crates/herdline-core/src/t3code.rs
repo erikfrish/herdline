@@ -518,8 +518,21 @@ impl Backend for Core {
         Ok(history::page(&history::items(&body), req.read, identity).to_string())
     }
 
-    fn composer_check(&self, _pane: &str, _viewport: Option<&str>) -> Result<String> {
-        Ok(delivery::refused(Refusal::UnsupportedProgram))
+    fn composer_check(&self, pane: &str, _viewport: Option<&str>) -> Result<String> {
+        let item = self.shared.thread(pane);
+        let status = item.as_ref().map(|t| match t.status {
+            "working" | "running" | "busy" => "working",
+            "blocked" | "waiting" => "blocked",
+            "error" => "error",
+            _ => "idle",
+        });
+        let check = crate::composer::endpoint_check(
+            self.shared.boot(),
+            item.is_some(),
+            item.as_ref().map(|_| "codex".to_owned()),
+            status,
+        );
+        Ok(serde_json::to_string(&check)?)
     }
 
     fn composer_deliver(&self, _request: &str) -> Result<String> {

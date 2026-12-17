@@ -398,7 +398,7 @@ describe("control requests", () => {
 			ok: true,
 			current: { provider: "anthropic", id: "opus", name: "Opus" },
 			thinking: "low",
-			levels: ["off", "low", "high"],
+			levels: ["off", "auto", "low", "high"],
 			items: [
 				{ provider: "anthropic", id: "opus", name: "Opus", contextWindow: 200000, reasoning: true, cost: { input: 15, output: 75 } },
 				{ provider: "local", id: "tiny", name: "Tiny", contextWindow: 8000, reasoning: false, cost: null },
@@ -426,6 +426,7 @@ describe("control requests", () => {
 		expect(await s.ask({ op: "set_thinking", level: "ludicrous" })).toEqual({ id: OTHER, ok: false, reason: "bad_level" });
 		// Only what the current model's efforts offer: "medium" was once hardcoded, "off" always goes.
 		expect(await s.ask({ op: "set_thinking", level: "medium" })).toMatchObject({ ok: false, reason: "bad_level" });
+		expect(await s.ask({ op: "set_thinking", level: "auto" })).toEqual({ id: OTHER, ok: true, thinking: "auto" });
 		expect(await s.ask({ op: "set_thinking", level: "off" })).toEqual({ id: OTHER, ok: true, thinking: "off" });
 		// A level OMP adds later is accepted without a change here.
 		s.control.model = { ...s.control.model, thinking: { efforts: ["low", "ultra"] } };

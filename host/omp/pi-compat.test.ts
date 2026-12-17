@@ -170,7 +170,7 @@ test("models, thinking and context come from pi's registry, current model and le
 	});
 	expect(await s.ask({ op: "set_model", provider: "mock", model: "deep" })).toEqual({ id: OTHER, ok: true });
 	// Pi's own rule: minimal is masked out of this model, xhigh is mapped in.
-	expect(await s.ask({ op: "models" })).toMatchObject({ current: { id: "deep" }, levels: ["off", "low", "medium", "high", "xhigh"] });
+	expect(await s.ask({ op: "models" })).toMatchObject({ current: { id: "deep" }, levels: ["off", "auto", "low", "medium", "high", "xhigh"] });
 	expect(await s.ask({ op: "set_thinking", level: "xhigh" })).toMatchObject({ ok: true, thinking: "xhigh" });
 	expect(await s.ask({ op: "set_thinking", level: "minimal" })).toMatchObject({ ok: false, reason: "bad_level" });
 	expect(await s.ask({ op: "context" })).toMatchObject({ ok: true, context: { tokens: 10, contextWindow: 1000 } });
