@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10302,
-    "versionName": "0.6.248",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.248/herdline-0.6.248.apk",
-    "sha256": "3ac8c4b7c43f664f116aa50435bb740ffbca42f60219acc7a85f31546cdd6392",
+    "versionCode": 10303,
+    "versionName": "0.6.249",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.249/herdline-0.6.249.apk",
+    "sha256": "af8ec8ac17c8a5ea81f9642d5e4327c31ac15b4d6d180152267287dda819a7bb",
     "size": 58723204,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Unit-tested and release-built after OpenCode v2.6.0 emulator visual audit"
+      "reason": "Rust + Kotlin unit-tested and signed release built for both ABIs after pre-1.0 code/UX audit"
     },
     "accepted": false,
     "notes": {
-      "en": "- Cleaner OpenCode Inbox rows: stop repeating the session title in the subtitle when it matches the agent label.\n- More room for the model name at 150% font scale: the context meter shows the compact percentage while keeping full details in the tap sheet.\n- Cleaner assistant reply headers: drop the repeated session title next to the agent name.",
-      "zh": "- 优化 OpenCode 收件箱列表：副标题不再重复显示与会话标题相同的名称。\n- 150% 字体下为模型名称留出更多空间：上下文指示器自动切换为紧凑百分比，点击仍可查看完整用量。\n- 精简助手回复标题栏：移除与顶部重复的会话标题。"
+      "en": "- OpenCode: creating a new tab from a workspace now opens the session in that workspace's folder with the chosen title, and blocked sessions roll up to the workspace status.\n- Chat-only backends (OpenCode, T3 Code, Orca): hide non-applicable \"Open Terminal\" fallback buttons on error/blocked/stale banners.\n- Forms & Hex dictation: integer fields now use the numeric keyboard without a mic button, and Hex recording updates its timer at 1 Hz instead of 10 Hz.\n- Live voice: transient SSH reconnects no longer tear down an active voice call.",
+      "zh": "- OpenCode：在工作区内新建标签页现在会正确使用该工作区目录并传递标题；等待确认状态会正确汇总到工作区状态。\n- 纯聊天后端（OpenCode、T3 Code、Orca）：在错误、阻塞和过期提示栏中隐藏不适用的“打开终端”按钮。\n- 表单与 Hex 语音输入：整数字段现在使用数字键盘且不显示麦克风按钮；Hex 录音计时改为每秒更新一次，减少无效重绘。\n- Live 语音：短暂的 SSH 重连不再中断进行中的语音通话。"
     }
   }
 }
