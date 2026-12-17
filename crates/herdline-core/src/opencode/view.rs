@@ -35,7 +35,7 @@ pub(crate) fn capabilities() -> Value {
         "pane.rename": UNSUPPORTED,
         "pane.focus": Value::Null,
         "tab.create": Value::Null,
-        "tab.close": UNSUPPORTED,
+        "tab.close": Value::Null,
         "tab.rename": Value::Null,
         "workspace.create": UNSUPPORTED,
         "workspace.rename": UNSUPPORTED,
@@ -44,7 +44,7 @@ pub(crate) fn capabilities() -> Value {
         "chat.transcript": Value::Null,
         "chat.send": Value::Null,
         "chat.steer": Value::Null,
-        "chat.attachments": UNSUPPORTED,
+        "chat.attachments": Value::Null,
         "notifications": Value::Null,
         "herdr.setup": "core_managed",
     })

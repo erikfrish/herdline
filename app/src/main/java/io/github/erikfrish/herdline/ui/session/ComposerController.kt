@@ -960,8 +960,16 @@ internal class ComposerController(
     }
 
     /** The slash command the field holds, when Chat's composer sends it as one (see [slashRun]); else null. */
-    private fun slashNow(): SlashRun? =
-        if (inputs.reading && draft.instance != null && commandAgent(draft.agent)) slashRun(value.text, connection.control(key.pane).commands.value) else null
+    private fun slashNow(): SlashRun? {
+        if (!inputs.reading || draft.instance == null || !commandAgent(draft.agent)) return null
+        val listed = if (draft.agent.equals("opencode", ignoreCase = true)) {
+            connection.serverControl(key.pane).commands.value
+        } else {
+            connection.control(key.pane).commands.value
+        }
+        val builtins = if (draft.agent.equals("opencode", ignoreCase = true)) emptyList<String>() else io.github.erikfrish.herdline.core.Contracts.OMP_BUILTINS
+        return slashRun(value.text, listed, builtins)
+    }
 
     /**
      * Sends the command [run] through OMP's own submit path ([OmpControl] `run_command`), which settles on its

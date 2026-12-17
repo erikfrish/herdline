@@ -19,7 +19,10 @@ const NO_EFFORT: &str = "default";
 const NAME_MAX: usize = 160;
 const MAX_VARIANTS: usize = 16;
 /// Most bytes of model list one answer carries (the current model leads).
-const MODELS_FIT: usize = 48_000;
+/// Multi-provider setups (e.g. prism-home + openai + google) easily exceed 48 KB
+/// and reach ~400 KB across ~1,800 models; 2 MiB keeps every provider visible.
+const MODELS_FIT: usize = 2 * 1024 * 1024;
+const MAX_COMMANDS: usize = 256;
 
 fn failed(reason: &str) -> Value {
     json!({"ok": false, "reason": reason})
@@ -264,7 +267,46 @@ fn get(exec: &Exec, ep: &client::Endpoint, path: &str) -> Result<Option<Value>> 
     Ok(fetch(exec, ep, path)?.ok())
 }
 
+/// Slash commands from `GET /api/command` plus OpenCode's built-in `compact`.
+fn commands_reply(data: &Value) -> Value {
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for entry in data.as_array().into_iter().flatten() {
+        if out.len() >= MAX_COMMANDS {
+            break;
+        }
+        let Some(name) = entry["name"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && fits(s))
+        else {
+            continue;
+        };
+        if !seen.insert(name.to_owned()) {
+            continue;
+        }
+        let mut item = json!({"name": name, "source": "command"});
+        if let Some(desc) = entry["description"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            item["description"] = json!(clipped(desc));
+        }
+        out.push(item);
+    }
+    if seen.insert("compact".to_owned()) && out.len() < MAX_COMMANDS {
+        out.push(json!({
+            "name": "compact",
+            "description": "Summarize the conversation to free context",
+            "source": "builtin",
+        }));
+    }
+    json!({"ok": true, "commands": out})
+}
+
 /// One control call for session `sid`, as the JSON Kotlin reads.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn run(
     exec: &Exec,
     ep: &client::Endpoint,
@@ -273,14 +315,24 @@ pub(super) fn run(
     provider: Option<&str>,
     model: Option<&str>,
     level: Option<&str>,
+    command_name: Option<&str>,
+    command_args: Option<&str>,
 ) -> Value {
     if !valid_id(sid) {
         return failed("bad_request");
     }
-    let changes = matches!(op, ControlOp::SetModel | ControlOp::SetThinking);
+    let changes = matches!(
+        op,
+        ControlOp::SetModel | ControlOp::SetThinking | ControlOp::RunCommand
+    );
     if !matches!(
         op,
-        ControlOp::Models | ControlOp::Context | ControlOp::SetModel | ControlOp::SetThinking
+        ControlOp::Models
+            | ControlOp::Context
+            | ControlOp::SetModel
+            | ControlOp::SetThinking
+            | ControlOp::Commands
+            | ControlOp::RunCommand
     ) {
         return failed("unsupported");
     }
@@ -296,6 +348,45 @@ pub(super) fn run(
             .filter(|d| !d.is_empty())
             .map(|d| format!("?location%5Bdirectory%5D={}", encode(d)))
             .unwrap_or_default();
+        if op == ControlOp::Commands {
+            let cmds = match get(exec, ep, &format!("/api/command{query}"))? {
+                Some(v) => v["data"].clone(),
+                None => return Ok(failed("unavailable")),
+            };
+            return Ok(commands_reply(&cmds));
+        }
+        if op == ControlOp::RunCommand {
+            let Some(name) = command_name.filter(|s| !s.is_empty() && fits(s)) else {
+                return Ok(failed("invalid"));
+            };
+            let res = if name == "compact" {
+                client::request(
+                    exec,
+                    ep,
+                    "POST",
+                    &format!("/api/session/{sid}/compact"),
+                    Some(&json!({})),
+                )?
+            } else {
+                client::request(
+                    exec,
+                    ep,
+                    "POST",
+                    &format!("/api/session/{sid}/command"),
+                    Some(&json!({
+                        "name": name,
+                        "text": command_args.unwrap_or(""),
+                    })),
+                )?
+            };
+            return Ok(if (200..300).contains(&res.status) {
+                json!({"ok": true})
+            } else if res.status == 404 {
+                failed("instance_changed")
+            } else {
+                failed("unavailable")
+            });
+        }
         let items = match get(exec, ep, &format!("/api/model{query}"))? {
             Some(models) => catalog(&models["data"]),
             None => return Ok(failed("unavailable")),
@@ -480,5 +571,22 @@ mod tests {
     #[test]
     fn directory_is_percent_encoded_for_the_query() {
         assert_eq!(encode("/tmp/a b&c"), "/tmp/a%20b%26c");
+    }
+
+    #[test]
+    fn commands_reply_maps_server_commands_and_adds_compact() {
+        let reply = commands_reply(&json!([
+            {"name": "review", "description": "Review changes"},
+            {"name": "init", "description": ""},
+            {"name": "review", "description": "Duplicate"},
+            {"name": ""},
+        ]));
+        assert_eq!(reply["ok"], true);
+        let cmds = reply["commands"].as_array().unwrap();
+        assert_eq!(cmds.len(), 3);
+        assert_eq!(cmds[0]["name"], "review");
+        assert_eq!(cmds[0]["description"], "Review changes");
+        assert_eq!(cmds[1]["name"], "init");
+        assert_eq!(cmds[2]["name"], "compact");
     }
 }

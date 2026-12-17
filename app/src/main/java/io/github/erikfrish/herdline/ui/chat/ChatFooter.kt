@@ -517,7 +517,8 @@ internal fun ChatSessionFooter(connection: Connection, pane: String, memory: Cha
             )
         }
         if (tspView.available) TspCompletionOver(tspView, tsp, tspColors)
-        if (controlOn) OmpSlashOver(control, tspColors)
+        val slashControl = (barControl as? io.github.erikfrish.herdline.core.ModelControl)
+        if (slashControl != null) OmpSlashOver(slashControl, control, tspColors)
         if (controlOn) {
             val shell by connection.view.collectAsState()
             OmpFileOver(control, connection.hostFiles, shell?.panes?.firstOrNull { it.id == pane }?.cwd, tspColors)

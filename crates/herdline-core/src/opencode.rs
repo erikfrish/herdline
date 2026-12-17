@@ -121,7 +121,13 @@ impl Shared {
 
     fn refresh_now(&self) -> Result<()> {
         let (exec, ep) = self.endpoint()?;
-        let sessions_res = client::request(&exec, &ep, "GET", "/api/session?limit=100", None)?;
+        let sessions_res = client::request(
+            &exec,
+            &ep,
+            "GET",
+            "/api/session?archived=false&limit=60",
+            None,
+        )?;
         if sessions_res.status >= 500 {
             return Err(Error::BadReply);
         }
@@ -367,7 +373,7 @@ impl ChatHost for Core {
                             "queue": true,
                             "abort": true,
                             "dialogs": true,
-                            "files": false,
+                            "files": true,
                             "withdraw": true,
                             "promote": true,
                             "children": true,
@@ -378,13 +384,35 @@ impl ChatHost for Core {
                 }
             }
             ingress::Op::Send => {
-                if !request.attachments.is_empty() {
-                    return Ok(json!({"outcome": "refused", "reason": UNSUPPORTED}).to_string());
+                if let Err(reason) = crate::attach::admit(
+                    &request.attachments,
+                    crate::attach::Bound {
+                        node: &request.node,
+                        session: &request.session,
+                        boot: &request.boot,
+                        pane: &request.pane,
+                        instance: Some(&request.instance),
+                    },
+                ) {
+                    return Ok(json!({"outcome": "refused", "reason": reason}).to_string());
                 }
                 let mut body = json!({
                     "id": inbox_id_for(&request.id),
                     "text": request.text,
                 });
+                if !request.attachments.is_empty() {
+                    let files: Vec<Value> = request
+                        .attachments
+                        .iter()
+                        .map(|a| {
+                            json!({
+                                "uri": format!("file://{}", a.path),
+                                "name": a.name,
+                            })
+                        })
+                        .collect();
+                    body["files"] = Value::Array(files);
+                }
                 match request.deliver_as {
                     Some(ingress::DeliverAs::Steer) => body["delivery"] = json!("steer"),
                     Some(ingress::DeliverAs::Queue) => body["delivery"] = json!("queue"),
@@ -557,6 +585,11 @@ impl Backend for Core {
             name(&request.provider),
             name(&request.model),
             name(&request.level),
+            name(&request.name),
+            request
+                .args
+                .as_deref()
+                .filter(|v| v.len() <= 8192 && !v.contains(char::is_control)),
         );
         Ok(reply.to_string())
     }
@@ -617,7 +650,7 @@ impl Backend for Core {
             });
             return Ok(id);
         }
-        if !matches!(method, "tab.create" | "tab.rename") {
+        if !matches!(method, "tab.create" | "tab.close" | "tab.rename") {
             self.shared.outbox.emit(UiEvent::Rejected {
                 request_id: Some(id.clone()),
                 reason: UNSUPPORTED.to_owned(),
@@ -890,8 +923,8 @@ fn tab_request(
     params: &Value,
 ) -> std::result::Result<Value, String> {
     let fail = |e: Error| e.to_string();
-    // Closing a local tab must never delete a server-side conversation.
-    if !matches!(method, "tab.create" | "tab.rename") {
+    // Closing a tab archives the session (reversible; never DELETE).
+    if !matches!(method, "tab.create" | "tab.close" | "tab.rename") {
         return Err(UNSUPPORTED.to_owned());
     }
     let (exec, ep) = shared.endpoint().map_err(fail)?;
@@ -957,6 +990,17 @@ fn tab_request(
                 "tab": {"tab_id": id},
                 "root_pane": {"pane_id": id, "terminal_id": id},
             }}))
+        }
+        "tab.close" => {
+            let sid = tab()?;
+            call(
+                "PATCH",
+                &format!("/api/session/{sid}"),
+                Some(&json!({"archived": true})),
+            )?;
+            lock(&shared.sessions).retain(|s| s.id != sid);
+            shared.publish_view();
+            Ok(json!({"ok": true}))
         }
         _ => {
             let title = params
@@ -1960,10 +2004,8 @@ mod tests {
             sessions: Mutex::default(),
         };
         // Not connected: refused as not ready, never a silent ok.
-        assert_eq!(
-            tab_request(&shared, "tab.close", &json!({"tab_id": "ses_valid"})),
-            Err(UNSUPPORTED.to_owned())
-        );
+        assert!(tab_request(&shared, "tab.close", &json!({"tab_id": "ses_valid"})).is_err());
+        assert!(tab_request(&shared, "tab.close", &json!({"tab_id": "a/b"})).is_err());
         assert!(tab_request(&shared, "tab.rename", &json!({"tab_id": "x", "label": "y"})).is_err());
     }
 

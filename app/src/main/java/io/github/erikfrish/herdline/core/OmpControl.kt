@@ -154,8 +154,6 @@ class OmpControl(
     // Follow-ups outlive the sheet that started them.
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) : ModelControl(send, scope) {
-    private val _commands = MutableStateFlow<List<OmpCommand>>(emptyList())
-    val commands: StateFlow<List<OmpCommand>> = _commands
 
     private val _dialogs = MutableStateFlow<List<AskDialog>>(emptyList())
     private val _asks = MutableStateFlow<Boolean?>(null)
@@ -200,7 +198,6 @@ class OmpControl(
 
     override fun reset() {
         super.reset()
-        _commands.value = emptyList()
         _dialogs.value = emptyList()
         _asks.value = null
         _askCancel.value = false

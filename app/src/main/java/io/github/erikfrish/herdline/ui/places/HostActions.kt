@@ -13,19 +13,19 @@ enum class Ending { Close, Archive, EndSession }
 
 /**
  * Which structural actions a host offers, from what its backend reported ([capabilities]; null before it has) and,
- * until then, from the backend itself. OpenCode's sessions are never closed from here: it has no such verb, and
- * deleting a conversation is not what a tab's Close means. An action this says no to is not shown.
+ * until then, from the backend itself. On OpenCode and T3 Code closing a tab archives the session (reversible;
+ * never deletes it). An action this says no to is not shown.
  */
 class HostOps(val backend: Backend?, private val capabilities: Capabilities?) {
     fun can(action: String): Boolean {
-        if (backend == Backend.OpenCode && action.endsWith(".close")) return false
+        if (backend == Backend.OpenCode && (action == "workspace.close" || action == "pane.close")) return false
         return capabilities?.supports(action) ?: (backend == Backend.Herdr || backend == Backend.HerdrCore || backend == Backend.Tern)
     }
 
     /** What closing a tab does here, null where it cannot be closed. */
     val tabEnding: Ending?
         get() = if (!can("tab.close")) null else when (backend) {
-            Backend.T3Code -> Ending.Archive
+            Backend.T3Code, Backend.OpenCode -> Ending.Archive
             Backend.Orca -> Ending.EndSession
             else -> Ending.Close
         }

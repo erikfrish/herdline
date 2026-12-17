@@ -654,7 +654,7 @@ private fun ChatContent(
         if (target == null || !linkLive) return@LaunchedEffect
         val server = controlTarget == null
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            if (server) serverControl.refresh() else control.refresh(commands = true)
+            if (server) serverControl.refresh(commands = true) else control.refresh(commands = true)
             while (true) {
                 delay(CONTROL_REFRESH_MS)
                 if (server) serverControl.refresh() else control.refresh()

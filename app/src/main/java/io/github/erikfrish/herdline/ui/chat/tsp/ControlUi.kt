@@ -138,8 +138,8 @@ fun RowScope.ChatReadOnlyBar(entries: List<TranscriptEntry>?, context: OmpContex
 
 /** The slash list over the field while a `/word` is typed. */
 @Composable
-fun OmpSlashOver(control: OmpControl, c: TspColors) {
-    val field = control.field()
+fun OmpSlashOver(control: io.github.erikfrish.herdline.core.ModelControl, fieldControl: OmpControl, c: TspColors) {
+    val field = fieldControl.field()
     val typed by field.typed.collectAsState()
     val commands by control.commands.collectAsState()
     val slash = remember(typed, commands) { slashCompletion(typed, commands) }

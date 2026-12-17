@@ -12,8 +12,8 @@ internal data class SlashRun(val name: String, val args: String) {
     val multiline: Boolean get() = args.any { it.isISOControl() }
 }
 
-/** The programs whose `/word` is a command OMP's own dispatcher runs: OMP and Pi. */
-private val COMMAND_AGENTS = setOf("omp", "pi")
+/** The programs whose `/word` is a command dispatched via the control line: OMP, Pi, and OpenCode. */
+private val COMMAND_AGENTS = setOf("omp", "pi", "opencode")
 
 /** Whether a send from [agent]'s Chat composer may be a slash command at all. */
 internal fun commandAgent(agent: String?): Boolean = agentNamed(agent, COMMAND_AGENTS)

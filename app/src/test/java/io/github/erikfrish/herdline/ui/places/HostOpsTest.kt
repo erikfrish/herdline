@@ -29,9 +29,9 @@ class HostOpsTest {
     }
 
     @Test
-    fun openCodeIsNeverClosedEvenIfAskedFor() {
+    fun openCodeArchivesTabAndNeverClosesWorkspaceOrPane() {
         val ops = HostOps(Backend.OpenCode, caps(Backend.OpenCode, """{"tab.close":null,"workspace.close":null,"pane.close":null}"""))
-        assertNull(ops.tabEnding)
+        assertEquals(Ending.Archive, ops.tabEnding)
         assertFalse(ops.can("workspace.close"))
         assertFalse(ops.can("pane.close"))
     }

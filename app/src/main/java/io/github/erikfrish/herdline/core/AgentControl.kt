@@ -60,6 +60,9 @@ abstract class ModelControl(
     protected val lock = Mutex()
     internal val rejectedPicks = kotlinx.coroutines.flow.MutableSharedFlow<OmpModel>(extraBufferCapacity = 1)
 
+    protected val _commands = MutableStateFlow<List<OmpCommand>>(emptyList())
+    val commands: StateFlow<List<OmpCommand>> = _commands
+
     override val supported: StateFlow<Boolean?> = _supported
     override val models: StateFlow<OmpModels?> = _models
     override val context: StateFlow<OmpContext?> = _context
@@ -71,6 +74,7 @@ abstract class ModelControl(
         _supported.value = null
         _models.value = null
         _context.value = null
+        _commands.value = emptyList()
     }
 
     protected fun <T> take(reply: OmpReply<T>, use: (T) -> Unit) {
@@ -158,6 +162,10 @@ class ServerAgentControl(
             take(models) { _models.value = it }
             if (_supported.value != true) return@withLock
             take(OmpControlJson.context(send("context", emptyMap()))) { _context.value = it }
+            if (commands) {
+                val cmdReply = OmpControlJson.commands(send("commands", emptyMap()))
+                if (cmdReply is OmpReply.Ok) _commands.value = cmdReply.value
+            }
         }
     }
 }
