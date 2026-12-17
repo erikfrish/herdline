@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10304,
-    "versionName": "0.6.250",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.250/herdline-0.6.250.apk",
-    "sha256": "75e0bfe742e15e0fc3b32ba4e3513d6e74ecd7c79982a57edd106f5e9d0dcb20",
-    "size": 58723204,
+    "versionCode": 10305,
+    "versionName": "0.6.251",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.251/herdline-0.6.251.apk",
+    "sha256": "54114e4b5ad2a7417721578853684b88b12b2314c01f5fa1961b2e28a33a8dce",
+    "size": 58755972,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Unit-tested Rust and Kotlin with live OpenCode v2.5.1 API verification; no live-device QA"
+      "reason": "Rust + Kotlin unit tests and live SSH E2E against OpenCode v2.6.1"
     },
     "accepted": false,
     "notes": {
-      "en": "- OpenCode interactive questions and permissions now appear in Chat immediately when the agent waits for input (pending `/api/form` and `/permission` are detected even while `/api/session/active` reports `running`).\n- Chat bottom fade now shows only while scrolled up, with extra spacing above the Working strip so the last row is never dimmed.",
-      "zh": "- OpenCode 的交互式问题与权限卡片现在会在代理等待输入时立即显示在聊天中（即使 `/api/session/active` 仅报告 `running`，也会检测待处理的 `/api/form` 与 `/permission`）。\n- 聊天底部渐变遮罩现在仅在向上滚动时显示，并在运行状态条上方增加了留白，最后一条内容不再发暗。"
+      "en": "- OpenCode interactive forms and permissions now submit cleanly from the phone (fixes the `{\"data\": ...}` envelope mismatch, multi-directory form/permission detection, and `external` link acknowledgement checkboxes).\n- OpenCode inbox withdraw/promote, delivery status checks, accurate `interrupted` stop reporting, running background jobs, and shell command output all match OpenCode v2.6.",
+      "zh": "- 修复 OpenCode 交互表单和权限请求提交（修复 `{\"data\": ...}` 解包、多目录待处理表单/权限检测及 `external` 外链确认勾选框）。\n- 补齐 OpenCode 队列撤回/提升、发送状态检查、停止状态回报、运行中后台任务及 shell 输出显示（匹配 OpenCode v2.6）。"
     }
   }
 }
