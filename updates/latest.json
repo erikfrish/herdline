@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10299,
-    "versionName": "0.6.245",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.245/herdline-0.6.245.apk",
-    "sha256": "d76d3c4a7573e3b95b3afdb586a05d2d463f12e07c39fb32e26d63a336699d18",
-    "size": 58652196,
+    "versionCode": 10300,
+    "versionName": "0.6.246",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.246/herdline-0.6.246.apk",
+    "sha256": "77cf334b863631ad818bc4336495dc449a666b57067e5e916ffd47bc382209da",
+    "size": 58705076,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Unit-tested workspace project icons and OpenCode /api/project metadata; no emulator QA"
+      "reason": "Unit-tested in Rust (30 opencode tests, clippy clean) and Kotlin (Drawer, ShellView, Settings, Places, Steer, Composer, Ingress); no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- Workspace project icons in the drawer: OpenCode workspaces now show their project logo or colour tile from `/api/project`, and every workspace gets a clean initial badge.",
-      "zh": "- 侧边栏工作区项目图标：OpenCode 工作区现可显示来自 `/api/project` 的项目图标或配色卡片，所有工作区均带首字母徽章。"
+      "en": "- OpenCode & Drawer Inbox mode: new Inbox layout (Needs attention, Recent with pins + 10-item cap + Show more, collapsible Working and Archived) plus Archived sessions and Unarchive across layouts.\n- Cleaner OpenCode chat: removed the persistent Steer/Queue instructional banner during generation; compact Queue button beside Steer when drafting; queued messages collapse into a compact bar + scrollable bottom sheet; neutral archive confirmation text; single action for slash commands.\n- Sidebar UX: opening the sidebar by swipe or button dismisses the keyboard; tapping Connect inside the sidebar keeps it open so you can pick a session.",
+      "zh": "- OpenCode 与收件箱视图：新增收件箱布局（需要关注、最近含置顶与 10 条上限/展开、可折叠的进行中与已归档），并支持查看与取消归档 OpenCode 会话。\n- 更清爽的 OpenCode 聊天：生成期间移除常驻的 Steer/Queue 提示条；有草稿时在 Steer 旁显示紧凑的 Queue 按钮；队列消息折叠为单行栏加底部弹窗；归档提示改为通用文案；斜杠命令仅显示单一执行按钮。\n- 侧边栏体验：手势或按钮打开侧边栏时自动收起键盘；在侧边栏内点击连接不再立即关闭侧边栏，方便直接选择会话。"
     }
   }
 }
