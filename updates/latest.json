@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10294,
-    "versionName": "0.6.240",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.240/herdline-0.6.240.apk",
-    "sha256": "f12b06444acc317549a2c55057ef1222579be6398fc50a8aa18909f464de7375",
+    "versionCode": 10295,
+    "versionName": "0.6.241",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.241/herdline-0.6.241.apk",
+    "sha256": "942167ebdfed6245d9dee9ddffadb1c370ac04226f960e4ce3a302e6da27d88e",
     "size": 58487432,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Rust and Kotlin unit tests passed; Hex local API process=global verified against host Hex 3.8.1"
+      "reason": "Unit-tested across Rust, bun, and Kotlin; signed release installed on device"
     },
     "accepted": false,
     "notes": {
-      "en": "- Dedicated Mic button beside Send in the composer: tap for Hex local voice dictation, long-press for OMP Live voice when supported; Send stays plain Send.\n- Phone Hex dictation now uses the host's Global mode (vocabulary, AI rewrite, transformations) via Hex's local API when `labs.api_processing` is enabled, falling back to `hex transcribe`.\n- Prefer `VOICE_RECOGNITION` audio source with `MIC` fallback for clearer phone recordings.",
-      "zh": "- 在输入框发送按钮旁新增独立麦克风按钮：轻点启动主机本地 Hex 语音听写，长按启动 OMP Live 实时语音（如支持）；发送按钮保持纯发送功能。\n- 当主机 Hex 启用 `labs.api_processing` 时，手机听写将通过本地 API 使用主机的全局模式（词表、AI 润色与转换），否则自动回退到 `hex transcribe`。\n- 录音优先使用 `VOICE_RECOGNITION` 音源（不支持时回退 `MIC`）以提升清晰度。"
+      "en": "- Fixed new chats on OpenCode, T3 Code, and Orca showing \"Offline · draft kept\" even when connected.\n- Added `auto` effort level to the OMP model/effort picker.\n- Image gallery now closes with a vertical swipe up or down.\n- Fresh Hex installs enable `labs.api_processing` automatically so desktop Global mode settings apply from the phone.",
+      "zh": "- 修复 OpenCode、T3 Code 和 Orca 新建聊天在已连接状态下显示“离线 · 草稿已保留”的问题。\n- OMP 模型与推理强度选择器新增 `auto` 档位。\n- 图片画廊支持上下滑动关闭。\n- 全新安装 Hex 时自动开启 `labs.api_processing`，手机端默认复用桌面端全局处理设置。"
     }
   }
 }
