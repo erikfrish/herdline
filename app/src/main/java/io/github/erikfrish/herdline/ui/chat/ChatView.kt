@@ -808,10 +808,11 @@ private fun ChatContent(
     val images = remember(identity) {
         identity?.let { id -> ChatImages(kept.media, id) { connection.media(mediaRequest(pane, id, it)) } }
     }
-    // OpenCode, Kilo, and Codex ask through their own server: read while the agent is blocked or working
-    // (a pending question/permission can open mid-turn before the shell view refresh marks it blocked).
+    // OpenCode, Kilo, and Codex ask through their own server: for OpenCode poll regardless of
+    // status because a form/permission can stay open on an idle or running session; for Kilo/Codex
+    // poll when blocked.
     val serverAgent = identity?.agent == "opencode" || identity?.agent == "kilo" || identity?.agent == "codex"
-    val asked = status == AgentStatus.Blocked || (identity?.agent == "opencode" && status == AgentStatus.Working)
+    val asked = status == AgentStatus.Blocked || identity?.agent == "opencode"
     // An OMP read only through the host's probe has no control endpoint: no dialogs to answer, no Stop.
     val readOnlyProbe = identity?.readOnlyProbe == true
     // Claude Code's hook is polled all the time, not only while blocked: every read tells the hook the phone is attached,
@@ -1020,14 +1021,14 @@ private fun ChatContent(
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             // The live state names each child under the tool call that spawned it; only OMP's endpoint has one.
             // It is the pane's shared poll, not a read of this loop's own.
-            if (omp) {
-                launch { hub.hold(target) { _, _ -> if (push && !busy) PUSH_FALLBACK_MS else BUSY_POLL_MS } }
+            if (omp || target.agent == "opencode") {
+                if (omp) launch { hub.hold(target) { _, _ -> if (push && !busy) PUSH_FALLBACK_MS else BUSY_POLL_MS } }
                 launch {
                     hub.reading.collect { r ->
                         val probe = r?.takeIf { it.target.instance == target.instance }?.probe ?: return@collect
-                        ompProbe = probe
+                        if (omp) ompProbe = probe
                         val live = (probe as? IngressProbe.Live)?.state
-                        liveSubagents = live?.subagents.orEmpty()
+                        if (omp) liveSubagents = live?.subagents.orEmpty()
                         liveJobs = live?.jobs.orEmpty()
                     }
                 }

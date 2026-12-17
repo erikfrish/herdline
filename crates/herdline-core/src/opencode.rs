@@ -154,8 +154,9 @@ impl Shared {
             *lock(&self.projects_by_id) = by_id;
             *lock(&self.projects_by_dir) = by_dir;
         }
-        let blocked = pending_blocked_sessions(&exec, &ep, &active_json);
-        let parsed = view::parse_sessions(&sessions_res.json()?, &active_json, &blocked);
+        let sessions_json = sessions_res.json()?;
+        let blocked = pending_blocked_sessions(&exec, &ep, &sessions_json, &active_json);
+        let parsed = view::parse_sessions(&sessions_json, &active_json, &blocked);
         *lock(&self.sessions) = parsed;
         // Best-effort: archived sessions never fail the refresh.
         let mut archived = client::request(
@@ -392,32 +393,23 @@ impl ChatHost for Core {
                     .filter(|r| (200..300).contains(&r.status))
                     .and_then(|r| r.json().ok())
                     .unwrap_or_else(|| json!([]));
-                    json!({"endpoint": "live", "state": session_state(&active, &inbox, sid)})
+                    let jobs = client::request(
+                        exec,
+                        &ep,
+                        "GET",
+                        &format!("/api/experimental/job?sessionID={sid}&status=running"),
+                        None,
+                    )
+                    .ok()
+                    .filter(|r| (200..300).contains(&r.status))
+                    .and_then(|r| r.json().ok())
+                    .unwrap_or_else(|| json!([]));
+                    json!({"endpoint": "live", "state": session_state(&active, &inbox, &jobs, sid)})
                 } else {
                     json!({"endpoint": "absent"})
                 }
             }
-            ingress::Op::Status => {
-                let res = client::request(exec, &ep, "GET", &format!("/api/session/{sid}"), None)?;
-                if (200..300).contains(&res.status) {
-                    json!({
-                        "endpoint": "live",
-                        "capabilities": {
-                            "send": true,
-                            "steer": true,
-                            "queue": true,
-                            "abort": true,
-                            "dialogs": true,
-                            "files": true,
-                            "withdraw": true,
-                            "promote": true,
-                            "children": true,
-                        }
-                    })
-                } else {
-                    json!({"endpoint": "absent"})
-                }
-            }
+            ingress::Op::Status => status_of(exec, &ep, sid, &request.id)?,
             ingress::Op::Send => {
                 if let Err(reason) = crate::attach::admit(
                     &request.attachments,
@@ -476,11 +468,13 @@ impl ChatHost for Core {
                     Some(&json!({})),
                 )?;
                 let _ = self.refresh.try_send(());
-                if (200..300).contains(&res.status) {
-                    json!({"endpoint": "live", "aborted": true})
-                } else {
-                    json!({"endpoint": "live", "aborted": false})
-                }
+                let aborted = (200..300).contains(&res.status)
+                    && res
+                        .json()
+                        .ok()
+                        .and_then(|v| v["interrupted"].as_bool())
+                        .unwrap_or(true);
+                json!({"endpoint": "live", "aborted": aborted})
             }
             ingress::Op::Dialogs => dialogs(exec, &ep, sid)?,
             ingress::Op::DialogSubmit => dialog_answer(exec, &ep, sid, &request, true)?,
@@ -805,8 +799,9 @@ with opener.open(urllib.request.Request(url.rstrip("/") + "/api/event", headers=
 }
 
 /// Whether `sid` is working (any `/api/session/active` entry) or idle, plus
-/// pending queued/steering messages from `/api/session/{sid}/inbox`.
-fn session_state(active: &Value, inbox: &Value, sid: &str) -> Value {
+/// pending queued/steering messages from `/api/session/{sid}/inbox` and
+/// running background jobs from `/api/experimental/job`.
+fn session_state(active: &Value, inbox: &Value, jobs_json: &Value, sid: &str) -> Value {
     let map = active
         .get("data")
         .and_then(Value::as_object)
@@ -849,7 +844,56 @@ fn session_state(active: &Value, inbox: &Value, sid: &str) -> Value {
             }
         }
     }
-    json!({"idle": map.is_none_or(|m| !m.contains_key(sid)), "queued": queued})
+    let job_entries = jobs_json
+        .get("data")
+        .and_then(Value::as_array)
+        .or_else(|| jobs_json.as_array());
+    let mut jobs = Vec::new();
+    if let Some(items) = job_entries {
+        for j in items {
+            if j.get("sessionID").and_then(Value::as_str) != Some(sid) {
+                continue;
+            }
+            let id = str_of(&j["id"]);
+            let kind = str_of(&j["kind"]);
+            let status = str_of(&j["status"]);
+            let Some(start) = j.pointer("/time/created").and_then(Value::as_u64) else {
+                continue;
+            };
+            if id.is_empty() || kind.is_empty() || status != "running" {
+                continue;
+            }
+            let label = match str_of(&j["title"]) {
+                "" => match kind {
+                    "shell" => str_of(&j["command"]),
+                    "subagent" => str_of(&j["description"]),
+                    _ => kind,
+                },
+                t => t,
+            };
+            let caption = match kind {
+                "shell" => Some(str_of(&j["command"])),
+                "subagent" => Some(str_of(&j["agent"])),
+                _ => j.pointer("/progress/message").and_then(Value::as_str),
+            }
+            .filter(|s| !s.is_empty() && *s != label);
+            let mut item = json!({
+                "id": id,
+                "type": kind,
+                "status": "running",
+                "label": clip(label, 120),
+                "startTime": start,
+            });
+            if let Some(c) = caption {
+                item["caption"] = json!(clip(c, 160));
+            }
+            jobs.push(item);
+            if jobs.len() >= 32 {
+                break;
+            }
+        }
+    }
+    json!({"idle": map.is_none_or(|m| !m.contains_key(sid)), "queued": queued, "jobs": jobs})
 }
 
 fn inbox_id_for(request_id: &str) -> Option<String> {
@@ -863,6 +907,40 @@ fn inbox_id_for(request_id: &str) -> Option<String> {
     })
 }
 
+/// Checks whether a sent prompt (`request_id`) reached the session inbox or history.
+fn status_of(exec: &Exec, ep: &client::Endpoint, sid: &str, request_id: &str) -> Result<Value> {
+    let Some(iid) = inbox_id_for(request_id) else {
+        return Ok(json!({"endpoint": "live", "outcome": "refused", "reason": "bad_request"}));
+    };
+    let inbox = client::request(exec, ep, "GET", &format!("/api/session/{sid}/inbox"), None)?;
+    if inbox.status == 404 {
+        return Ok(json!({"endpoint": "absent"}));
+    }
+    if ok(&inbox)
+        && inbox
+            .json()
+            .ok()
+            .and_then(|v| v["data"].as_array().cloned())
+            .is_some_and(|a| a.iter().any(|e| e["id"].as_str() == Some(iid.as_str())))
+    {
+        return Ok(json!({"endpoint": "live", "outcome": "accepted"}));
+    }
+    let msg = client::request(
+        exec,
+        ep,
+        "GET",
+        &format!("/api/session/{sid}/message/{iid}"),
+        None,
+    )?;
+    if ok(&msg) {
+        return Ok(json!({"endpoint": "live", "outcome": "admitted"}));
+    }
+    if msg.status == 404 {
+        return Ok(json!({"endpoint": "live", "outcome": "refused", "reason": "not_found"}));
+    }
+    Ok(json!({"endpoint": "unusable", "reason": "host_rejected"}))
+}
+
 fn withdraw_inbox(
     exec: &Exec,
     ep: &client::Endpoint,
@@ -870,7 +948,7 @@ fn withdraw_inbox(
     request: &ingress::Request,
 ) -> Result<Value> {
     let Some(iid) = inbox_id_for(&request.id) else {
-        return Ok(json!({"endpoint": "live", "outcome": "not_queued"}));
+        return Ok(json!({"endpoint": "live", "withdrawn": false}));
     };
     let res = client::request(
         exec,
@@ -879,12 +957,21 @@ fn withdraw_inbox(
         &format!("/api/session/{sid}/inbox/{iid}"),
         None,
     )?;
-    if (200..300).contains(&res.status) {
-        Ok(json!({"endpoint": "live", "outcome": "withdrawn"}))
+    if ok(&res) {
+        // DELETE is a no-op if already delivered to history: verify it didn't land.
+        let in_hist = client::request(
+            exec,
+            ep,
+            "GET",
+            &format!("/api/session/{sid}/message/{iid}"),
+            None,
+        )
+        .is_ok_and(|r| ok(&r));
+        Ok(json!({"endpoint": "live", "withdrawn": !in_hist}))
     } else if res.status == 404 {
-        Ok(json!({"endpoint": "live", "outcome": "not_queued"}))
+        Ok(json!({"endpoint": "live", "withdrawn": false}))
     } else {
-        Ok(json!({"endpoint": "live", "outcome": "refused", "reason": "host_rejected"}))
+        Ok(json!({"endpoint": "unusable", "reason": "host_rejected"}))
     }
 }
 
@@ -895,7 +982,7 @@ fn promote_inbox(
     request: &ingress::Request,
 ) -> Result<Value> {
     let Some(iid) = inbox_id_for(&request.id) else {
-        return Ok(json!({"endpoint": "live", "outcome": "not_queued"}));
+        return Ok(json!({"endpoint": "live", "promoted": false}));
     };
     let res = client::request(
         exec,
@@ -904,12 +991,21 @@ fn promote_inbox(
         &format!("/api/session/{sid}/inbox/{iid}"),
         Some(&json!({"delivery": "steer"})),
     )?;
-    if (200..300).contains(&res.status) {
-        Ok(json!({"endpoint": "live", "outcome": "promoted"}))
-    } else if res.status == 404 {
-        Ok(json!({"endpoint": "live", "outcome": "not_queued"}))
+    if ok(&res) {
+        Ok(json!({"endpoint": "live", "promoted": true}))
+    } else if res.status == 404 || res.status == 409 {
+        let already = client::request(exec, ep, "GET", &format!("/api/session/{sid}/inbox"), None)
+            .ok()
+            .filter(ok)
+            .and_then(|r| r.json().ok())
+            .and_then(|v| v["data"].as_array().cloned())
+            .is_some_and(|a| {
+                a.iter()
+                    .any(|e| e["id"].as_str() == Some(iid.as_str()) && e["delivery"] == "steer")
+            });
+        Ok(json!({"endpoint": "live", "promoted": already}))
     } else {
-        Ok(json!({"endpoint": "live", "outcome": "refused", "reason": "host_rejected"}))
+        Ok(json!({"endpoint": "unusable", "reason": "host_rejected"}))
     }
 }
 
@@ -1225,11 +1321,12 @@ fn entry(row: &Value, idx: usize) -> Option<Entry> {
                     truncated: false,
                 });
             }
-            if let Some(out) = row
-                .get("output")
+            let out = row
+                .pointer("/output/output")
                 .and_then(Value::as_str)
-                .filter(|t| !t.is_empty())
-            {
+                .or_else(|| row.get("output").and_then(Value::as_str))
+                .filter(|t| !t.is_empty());
+            if let Some(out) = out {
                 blocks.push(Block::Text {
                     text: out.to_owned(),
                     truncated: false,
@@ -1652,6 +1749,16 @@ fn build_form(entry: &Value) -> std::result::Result<Value, (&'static str, String
             }
             kinds.insert(key, "external");
             blocks.push(json!({"kind": "link", "url": url, "label": spans(&json!(name), &field["description"])}));
+            shown.push(json!({
+                "kind": "choice",
+                "name": key,
+                "label": [],
+                "required": true,
+                "multi": true,
+                "other": false,
+                "options": [{"value": "true", "label": [{"text": format!("Done: {name}")}], "checked": false}],
+            }));
+            blocks.push(json!({"kind": "field", "field": {"name": key}}));
             continue;
         }
         if field["hidden"] == true {
@@ -1736,6 +1843,12 @@ fn coerced(field: &Value, value: &Value) -> std::result::Result<Option<Value>, (
             Value::String(s) if s == "false" => Ok(Some(json!(false))),
             _ => Err(()),
         },
+        "external" => match value {
+            Value::Bool(true) => Ok(Some(json!(true))),
+            Value::String(s) if s == "true" => Ok(Some(json!(true))),
+            Value::Array(a) if a.iter().any(|v| v == "true" || v == true) => Ok(Some(json!(true))),
+            _ => Err(()),
+        },
         "multiselect" => {
             let list: Vec<&str> = match value {
                 Value::String(s) => vec![s],
@@ -1759,8 +1872,7 @@ fn coerced(field: &Value, value: &Value) -> std::result::Result<Option<Value>, (
 fn form_answer(detail: &Value, data: &Value) -> std::result::Result<Value, ()> {
     let data = data.as_object().ok_or(())?;
     let fields = detail["fields"].as_array().ok_or(())?;
-    let answerable =
-        |f: &Value| f["type"] != "external" && f["hidden"] != true && f["key"].is_string();
+    let answerable = |f: &Value| f["hidden"] != true && f["key"].is_string();
     if data.keys().any(|k| {
         !fields
             .iter()
@@ -1777,11 +1889,12 @@ fn form_answer(detail: &Value, data: &Value) -> std::result::Result<Value, ()> {
             continue;
         }
         let key = str_of(&field["key"]);
+        let required = field["required"] == true || field["type"] == "external";
         match coerced(field, data.get(key).unwrap_or(&Value::Null))? {
             Some(v) => {
                 answers.insert(key.to_owned(), v);
             }
-            None if field["required"] == true => return Err(()),
+            None if required => return Err(()),
             None => {}
         }
     }
@@ -1818,6 +1931,7 @@ fn ok(res: &client::HttpResponse) -> bool {
 fn pending_blocked_sessions(
     exec: &Exec,
     ep: &client::Endpoint,
+    sessions_json: &Value,
     active_json: &Value,
 ) -> std::collections::HashSet<String> {
     let mut blocked = std::collections::HashSet::new();
@@ -1836,11 +1950,10 @@ fn pending_blocked_sessions(
                 }
             }
         };
-    // Global Form service lists all pending forms across all sessions in one request.
-    if let Ok(forms) = client::request(exec, ep, "GET", "/api/form", None) {
-        collect_ids(&forms, "frm_", &mut blocked);
-    }
-    // Permission service is location-scoped, so query each running session that isn't already marked blocked.
+    // Both `/api/form` and `/api/permission/request` are location-scoped on OpenCode v2.6:
+    // query per session for every active session, and also check each distinct directory
+    // from the session list (capped) so pending forms on non-active sessions in other folders
+    // are still surfaced as blocked.
     let active_ids: Vec<&str> = active_json
         .get("data")
         .and_then(Value::as_object)
@@ -1848,17 +1961,62 @@ fn pending_blocked_sessions(
         .map(|m| m.keys().map(String::as_str).collect())
         .unwrap_or_default();
     for sid in active_ids.into_iter().take(12) {
-        if !valid_id(sid) || blocked.contains(sid) {
+        if !valid_id(sid) {
             continue;
         }
-        if let Ok(perm) = client::request(
-            exec,
-            ep,
-            "GET",
-            &format!("/api/session/{sid}/permission"),
-            None,
-        ) {
+        if let Ok(forms) =
+            client::request(exec, ep, "GET", &format!("/api/session/{sid}/form"), None)
+        {
+            collect_ids(&forms, "frm_", &mut blocked);
+        }
+        if !blocked.contains(sid)
+            && let Ok(perm) = client::request(
+                exec,
+                ep,
+                "GET",
+                &format!("/api/session/{sid}/permission"),
+                None,
+            )
+        {
             collect_ids(&perm, "per", &mut blocked);
+        }
+    }
+    let mut dirs = std::collections::HashSet::new();
+    if let Some(list) = sessions_json
+        .get("data")
+        .and_then(Value::as_array)
+        .or_else(|| sessions_json.as_array())
+    {
+        for s in list {
+            let dir = s
+                .pointer("/location/directory")
+                .or_else(|| s.get("directory"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if !dir.is_empty() && dirs.len() < 12 {
+                dirs.insert(dir.to_owned());
+            }
+        }
+    }
+    if dirs.is_empty() {
+        if let Ok(forms) = client::request(exec, ep, "GET", "/api/form", None) {
+            collect_ids(&forms, "frm_", &mut blocked);
+        }
+    } else {
+        for dir in dirs {
+            let q = format!("?location%5Bdirectory%5D={}", control::encode(&dir));
+            if let Ok(forms) = client::request(exec, ep, "GET", &format!("/api/form{q}"), None) {
+                collect_ids(&forms, "frm_", &mut blocked);
+            }
+            if let Ok(perms) = client::request(
+                exec,
+                ep,
+                "GET",
+                &format!("/api/permission/request{q}"),
+                None,
+            ) {
+                collect_ids(&perms, "per", &mut blocked);
+            }
         }
     }
     blocked
@@ -1928,9 +2086,14 @@ fn dialog_answer(
         return invalid();
     }
     let done = if submit { "submitted" } else { "cancelled" };
+    // Kotlin's ChatFormCard wraps form answers as `{"data": {...}}`; accept both wrapped and flat.
+    let unwrapped = request
+        .answer
+        .as_ref()
+        .map(|a| a.get("data").filter(|d| d.is_object()).unwrap_or(a));
     if id.starts_with("per") {
         let decision = if submit {
-            match request.answer.as_ref().map(|a| &a["decision"]) {
+            match unwrapped.map(|a| &a["decision"]) {
                 Some(d) if DECISIONS.iter().any(|(v, _)| d == v) => d.clone(),
                 _ => return invalid(),
             }
@@ -1972,11 +2135,7 @@ fn dialog_answer(
         if form_dialog(&detail)["submittable"] != true {
             return invalid();
         }
-        let Some(answer) = request
-            .answer
-            .as_ref()
-            .and_then(|a| form_answer(&detail, a).ok())
-        else {
+        let Some(answer) = unwrapped.and_then(|a| form_answer(&detail, a).ok()) else {
             return invalid();
         };
         client::request(
@@ -2118,15 +2277,15 @@ mod tests {
             {"id": "msg_other", "sessionID": "ses_2", "type": "user", "delivery": "queue", "payload": {"text": "ignore"}},
         ]});
         assert_eq!(
-            session_state(&active, &inbox, "ses_1"),
+            session_state(&active, &inbox, &json!([]), "ses_1"),
             json!({"idle": false, "queued": [
                 {"requestId": "abc", "text": "next", "queue": "followUp"},
                 {"requestId": "def", "text": "now", "queue": "steering"},
-            ]})
+            ], "jobs": []})
         );
         assert_eq!(
-            session_state(&active, &json!([]), "ses_2"),
-            json!({"idle": true, "queued": []})
+            session_state(&active, &json!([]), &json!([]), "ses_2"),
+            json!({"idle": true, "queued": [], "jobs": []})
         );
     }
 
@@ -2296,5 +2455,69 @@ mod tests {
         );
         assert_eq!(settled(&json!({"state": {"status": "pending"}})), None);
         assert_eq!(settled(&Value::Null), Some("not_open"));
+    }
+
+    #[test]
+    fn external_form_field_adds_ack_checkbox_and_coerces_to_true() {
+        let f = json!({
+            "id": "frm_ext",
+            "sessionID": "ses_1",
+            "title": "OAuth",
+            "state": {"status": "pending"},
+            "fields": [
+                {"key": "ext1", "type": "external", "title": "Approve in browser", "url": "https://example.com/auth"}
+            ]
+        });
+        let d = form_dialog(&f);
+        assert_eq!(d["submittable"], true);
+        let blocks = d["form"]["sections"][0]["blocks"].as_array().unwrap();
+        assert_eq!(blocks[0]["kind"], "link");
+        assert_eq!(blocks[1]["kind"], "field");
+        assert_eq!(d["form"]["fields"][0]["name"], "ext1");
+        assert_eq!(d["form"]["fields"][0]["required"], true);
+        // Kotlin single-option checkbox submits "true" (or ["true"]).
+        assert_eq!(
+            form_answer(&f, &json!({"ext1": "true"})).unwrap(),
+            json!({"ext1": true})
+        );
+        assert_eq!(
+            form_answer(&f, &json!({"ext1": ["true"]})).unwrap(),
+            json!({"ext1": true})
+        );
+        assert!(form_answer(&f, &json!({})).is_err(), "ack required");
+        assert!(
+            form_answer(&f, &json!({"ext1": false})).is_err(),
+            "must be true"
+        );
+    }
+
+    #[test]
+    fn shell_message_reads_nested_output_object_and_jobs_map_running() {
+        let shell_row = json!({
+            "id": "msg_sh",
+            "type": "shell",
+            "command": "echo hi",
+            "output": {"output": "hi\n", "cursor": 3, "size": 3, "truncated": false},
+            "time": {"created": 100}
+        });
+        let p = page(&[shell_row], transcript::Read::Tail, None);
+        let blocks = p["entries"][0]["blocks"].as_array().unwrap();
+        assert_eq!(blocks[0]["text"], "$ echo hi");
+        assert_eq!(blocks[1]["text"], "hi\n");
+
+        let jobs_json = json!({"data": [
+            {"kind": "shell", "id": "job_1", "sessionID": "ses_1", "status": "running", "title": "Build", "command": "cargo test", "shellID": "sh_1", "time": {"created": 1000}},
+            {"kind": "shell", "id": "job_2", "sessionID": "ses_1", "status": "completed", "command": "ls", "shellID": "sh_2", "time": {"created": 900}},
+            {"kind": "subagent", "id": "job_3", "sessionID": "ses_1", "status": "running", "childSessionID": "ses_c", "agent": "explore", "description": "Scan repo", "time": {"created": 1100}}
+        ]});
+        let st = session_state(&json!({}), &json!([]), &jobs_json, "ses_1");
+        let jobs = st["jobs"].as_array().unwrap();
+        assert_eq!(jobs.len(), 2);
+        assert_eq!(jobs[0]["id"], "job_1");
+        assert_eq!(jobs[0]["label"], "Build");
+        assert_eq!(jobs[0]["caption"], "cargo test");
+        assert_eq!(jobs[1]["id"], "job_3");
+        assert_eq!(jobs[1]["label"], "Scan repo");
+        assert_eq!(jobs[1]["caption"], "explore");
     }
 }
