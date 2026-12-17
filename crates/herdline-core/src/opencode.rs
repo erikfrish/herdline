@@ -82,6 +82,8 @@ struct Shared {
     endpoint: Mutex<Option<client::Endpoint>>,
     focus: Mutex<view::Focus>,
     sessions: Mutex<Vec<view::SessionItem>>,
+    projects_by_id: Mutex<std::collections::BTreeMap<String, view::ProjectMeta>>,
+    projects_by_dir: Mutex<std::collections::BTreeMap<String, view::ProjectMeta>>,
 }
 
 impl Shared {
@@ -113,8 +115,10 @@ impl Shared {
     fn publish_view(&self) {
         let Some(boot) = self.boot() else { return };
         let sessions = lock(&self.sessions).clone();
+        let by_id = lock(&self.projects_by_id).clone();
+        let by_dir = lock(&self.projects_by_dir).clone();
         let mut focus = lock(&self.focus);
-        let rendered = view::render(&boot, &sessions, &mut focus);
+        let rendered = view::render(&boot, &sessions, &by_id, &by_dir, &mut focus);
         drop(focus);
         self.outbox.publish_view(rendered);
     }
@@ -140,6 +144,14 @@ impl Shared {
         } else {
             json!({})
         };
+        if let Ok(proj_res) = client::request(&exec, &ep, "GET", "/api/project", None)
+            && (200..300).contains(&proj_res.status)
+            && let Ok(proj_json) = proj_res.json()
+        {
+            let (by_id, by_dir) = view::parse_projects(&proj_json);
+            *lock(&self.projects_by_id) = by_id;
+            *lock(&self.projects_by_dir) = by_dir;
+        }
         let parsed = view::parse_sessions(&sessions_res.json()?, &active_json);
         *lock(&self.sessions) = parsed;
         self.publish_view();
@@ -166,6 +178,8 @@ impl Core {
             endpoint: Mutex::new(None),
             focus: Mutex::new(view::Focus::default()),
             sessions: Mutex::new(Vec::new()),
+            projects_by_id: Mutex::default(),
+            projects_by_dir: Mutex::default(),
         });
 
         let pump_shared = Arc::clone(&shared);
@@ -978,6 +992,12 @@ fn tab_request(
                         0,
                         view::SessionItem {
                             id: id.to_owned(),
+                            project_id: created
+                                .pointer("/data/projectID")
+                                .or_else(|| created.get("projectID"))
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
                             title,
                             directory,
                             status: "idle".to_owned(),
@@ -2002,6 +2022,8 @@ mod tests {
             endpoint: Mutex::new(None),
             focus: Mutex::default(),
             sessions: Mutex::default(),
+            projects_by_id: Mutex::default(),
+            projects_by_dir: Mutex::default(),
         };
         // Not connected: refused as not ready, never a silent ok.
         assert!(tab_request(&shared, "tab.close", &json!({"tab_id": "ses_valid"})).is_err());

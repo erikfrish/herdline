@@ -10,10 +10,90 @@ const UNSUPPORTED: &str = "unsupported_backend";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SessionItem {
     pub(crate) id: String,
+    pub(crate) project_id: String,
     pub(crate) title: String,
     pub(crate) directory: String,
     pub(crate) status: String,
     pub(crate) updated_ms: u64,
+}
+
+/// Project metadata from `GET /api/project` (`icon.{override,color,url}`, `name`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct ProjectMeta {
+    pub(crate) name: Option<String>,
+    pub(crate) color: Option<String>,
+    /// Data URI (`data:image/...`) or built-in marker when `override`/`url` is an inline image.
+    pub(crate) icon: Option<String>,
+}
+
+const MAX_INLINE_ICON_BYTES: usize = 64 * 1024;
+
+/// Parse `GET /api/project` into lookup maps keyed by project id and normalized directory.
+pub(crate) fn parse_projects(
+    projects_json: &Value,
+) -> (BTreeMap<String, ProjectMeta>, BTreeMap<String, ProjectMeta>) {
+    let mut by_id = BTreeMap::new();
+    let mut by_dir = BTreeMap::new();
+    let list = projects_json
+        .get("data")
+        .and_then(Value::as_array)
+        .or_else(|| projects_json.as_array());
+    let Some(list) = list else {
+        return (by_id, by_dir);
+    };
+    for item in list {
+        let icon_obj = item.get("icon").and_then(Value::as_object);
+        let override_src = icon_obj
+            .and_then(|o| o.get("override"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let color = icon_obj
+            .and_then(|o| o.get("color"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        let url_src = icon_obj
+            .and_then(|o| o.get("url"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        // Precedence matching opencode-android ProjectMark.avatarSource:
+        // 1. override, 2. color tile (suppresses url), 3. url. Only inline data:image/ URIs are forwarded.
+        let chosen = override_src.or_else(|| if color.is_some() { None } else { url_src });
+        let icon = chosen
+            .filter(|s| s.len() <= MAX_INLINE_ICON_BYTES && s.to_ascii_lowercase().starts_with("data:image/"))
+            .map(str::to_owned);
+        let name = item
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        if name.is_none() && color.is_none() && icon.is_none() {
+            continue;
+        }
+        let meta = ProjectMeta { name, color, icon };
+        if let Some(id) = item
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty() && *s != "global")
+        {
+            by_id.entry(id.to_owned()).or_insert_with(|| meta.clone());
+        }
+        for key in ["directory", "worktree"] {
+            if let Some(dir) = item
+                .get(key)
+                .and_then(Value::as_str)
+                .map(|s| s.trim_end_matches('/'))
+                .filter(|s| !s.is_empty())
+            {
+                by_dir.entry(dir.to_owned()).or_insert_with(|| meta.clone());
+            }
+        }
+    }
+    (by_id, by_dir)
 }
 
 /// Phone-local focus for OpenCode sessions.
@@ -86,6 +166,12 @@ pub(crate) fn parse_sessions(sessions_json: &Value, active_json: &Value) -> Vec<
             .filter(|s| !s.is_empty())
             .unwrap_or("OpenCode")
             .to_owned();
+        let project_id = item
+            .get("projectID")
+            .and_then(Value::as_str)
+            .or_else(|| item.pointer("/location/projectID").and_then(Value::as_str))
+            .unwrap_or("")
+            .to_owned();
         let directory = item
             .pointer("/location/directory")
             .and_then(Value::as_str)
@@ -107,6 +193,7 @@ pub(crate) fn parse_sessions(sessions_json: &Value, active_json: &Value) -> Vec<
         .to_owned();
         out.push(SessionItem {
             id: id.to_owned(),
+            project_id,
             title,
             directory,
             status,
@@ -122,7 +209,13 @@ pub(crate) fn parse_sessions(sessions_json: &Value, active_json: &Value) -> Vec<
 }
 
 /// Build Herdline's `ShellView` JSON from `sessions` and phone-local `focus`.
-pub(crate) fn render(boot: &str, sessions: &[SessionItem], focus: &mut Focus) -> String {
+pub(crate) fn render(
+    boot: &str,
+    sessions: &[SessionItem],
+    projects_by_id: &BTreeMap<String, ProjectMeta>,
+    projects_by_dir: &BTreeMap<String, ProjectMeta>,
+    focus: &mut Focus,
+) -> String {
     let ids: HashSet<&str> = sessions.iter().map(|s| s.id.as_str()).collect();
     if focus.pane.as_deref().is_none_or(|p| !ids.contains(p)) {
         focus.pane = sessions.first().map(|s| s.id.clone());
@@ -148,11 +241,23 @@ pub(crate) fn render(boot: &str, sessions: &[SessionItem], focus: &mut Focus) ->
 
     for (w_idx, (dir, items)) in by_dir.into_iter().enumerate() {
         let ws_id = format!("ws:{dir}");
-        let label = dir
-            .rsplit('/')
-            .find(|part| !part.is_empty())
-            .unwrap_or("OpenCode")
-            .to_owned();
+        let norm_dir = dir.trim_end_matches('/');
+        let meta = items
+            .iter()
+            .find_map(|s| {
+                (!s.project_id.is_empty() && s.project_id != "global")
+                    .then(|| projects_by_id.get(&s.project_id))
+                    .flatten()
+            })
+            .or_else(|| projects_by_dir.get(norm_dir));
+        let label = meta
+            .and_then(|m| m.name.clone())
+            .unwrap_or_else(|| {
+                dir.rsplit('/')
+                    .find(|part| !part.is_empty())
+                    .unwrap_or("OpenCode")
+                    .to_owned()
+            });
         let mut ws_focused = false;
         let mut ws_active_tab: Option<String> = None;
         let mut ws_status = "idle";
@@ -215,6 +320,8 @@ pub(crate) fn render(boot: &str, sessions: &[SessionItem], focus: &mut Focus) ->
             "active_tab": active_tab,
             "focused": ws_focused,
             "status": ws_status,
+            "color": meta.and_then(|m| m.color.clone()),
+            "icon": meta.and_then(|m| m.icon.clone()),
         }));
     }
 
@@ -255,7 +362,20 @@ mod tests {
         assert_eq!(items[1].status, "idle");
 
         let mut focus = Focus::default();
-        let raw = render("oc-42", &items, &mut focus);
+        let projects = json!([
+            {
+                "id": "proj_a",
+                "worktree": "/work/a",
+                "icon": {"url": "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4="}
+            },
+            {
+                "id": "proj_b",
+                "worktree": "/work/b",
+                "icon": {"color": "cyan", "url": "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4="}
+            }
+        ]);
+        let (by_id, by_dir) = parse_projects(&projects);
+        let raw = render("oc-42", &items, &by_id, &by_dir, &mut focus);
         let v: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(v["focused_pane"], "ses_2");
         assert_eq!(v["focused_tab"], "ses_2");
@@ -266,6 +386,10 @@ mod tests {
         assert_eq!(v["panes"][0]["tab"], "ses_1");
         assert_eq!(v["agents"][0]["pane"], "ses_1");
         assert_eq!(v["workspaces"].as_array().unwrap().len(), 2);
+        assert_eq!(v["workspaces"][0]["icon"], "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=");
+        assert_eq!(v["workspaces"][0]["color"], Value::Null);
+        assert_eq!(v["workspaces"][1]["color"], "cyan");
+        assert_eq!(v["workspaces"][1]["icon"], Value::Null);
         assert_eq!(v["panes"].as_array().unwrap().len(), 2);
     }
 

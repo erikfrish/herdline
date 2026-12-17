@@ -627,6 +627,7 @@ private fun SpaceHeader(row: DrawerRow.Space, showHost: Boolean, actions: Drawer
     ) {
         val tint = rememberPlaceColor(space.color)
         val pill = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+        WorkspaceBadge(label = space.label, icon = space.icon, tint = tint)
         Text(
             elidePlace(space.label), style = MaterialTheme.typography.labelLarge, color = tint ?: MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1, overflow = TextOverflow.StartEllipsis,

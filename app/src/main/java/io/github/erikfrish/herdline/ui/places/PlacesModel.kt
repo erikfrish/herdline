@@ -83,6 +83,7 @@ data class PlaceSpace(
     val tabs: List<PlaceTab>,
     val focused: Boolean,
     val color: String? = null,
+    val icon: String? = null,
 )
 
 data class PlaceHost(
@@ -178,7 +179,7 @@ fun placesModel(inputs: List<HostInput>): PlacesModel {
                 }
                 PlaceTab(tab.id, tabTitle, tab.number, tab.label, panes.map { it.status }.worst(), panes, tab.focused, tab.zoomed, tab.layout, tab.color)
             }
-            PlaceSpace(ws.id, ws.label, ws.number, ws.branch, tabs.map { it.status }.worst(), tabs, ws.focused, ws.color)
+            PlaceSpace(ws.id, ws.label, ws.number, ws.branch, tabs.map { it.status }.worst(), tabs, ws.focused, ws.color, ws.icon)
         }
         PlaceHost(
             node = input.node,

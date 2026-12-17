@@ -42,6 +42,7 @@ data class Workspace(
     val focused: Boolean,
     val status: AgentStatus,
     val color: String? = null,
+    val icon: String? = null,
 )
 
 data class Tab(
@@ -224,6 +225,7 @@ data class ShellView(
                         focused = optBoolean("focused"),
                         status = AgentStatus.parse(optString("status")),
                         color = optString("color").takeIf { it.isNotBlank() },
+                        icon = optString("icon").takeIf { it.isNotBlank() },
                     )
                 },
                 tabs = o.list("tabs") {
