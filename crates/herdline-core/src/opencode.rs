@@ -154,7 +154,8 @@ impl Shared {
             *lock(&self.projects_by_id) = by_id;
             *lock(&self.projects_by_dir) = by_dir;
         }
-        let parsed = view::parse_sessions(&sessions_res.json()?, &active_json);
+        let blocked = pending_blocked_sessions(&exec, &ep, &active_json);
+        let parsed = view::parse_sessions(&sessions_res.json()?, &active_json, &blocked);
         *lock(&self.sessions) = parsed;
         // Best-effort: archived sessions never fail the refresh.
         let mut archived = client::request(
@@ -167,7 +168,7 @@ impl Shared {
         .ok()
         .filter(|r| (200..300).contains(&r.status))
         .and_then(|r| r.json().ok())
-        .map(|j| view::parse_sessions(&j, &json!({})))
+        .map(|j| view::parse_sessions(&j, &json!({}), &std::collections::HashSet::new()))
         .unwrap_or_default();
         for s in &mut archived {
             s.archived = true;
@@ -1811,6 +1812,58 @@ fn ok(res: &client::HttpResponse) -> bool {
     (200..300).contains(&res.status)
 }
 
+/// Session IDs currently waiting on a pending form (`question`) or permission request.
+/// OpenCode v2's `/api/session/active` only reports `{"type":"running"}` while a tool waits
+/// on user input, so we check `/api/form` + active sessions' `/permission` endpoints.
+fn pending_blocked_sessions(
+    exec: &Exec,
+    ep: &client::Endpoint,
+    active_json: &Value,
+) -> std::collections::HashSet<String> {
+    let mut blocked = std::collections::HashSet::new();
+    let collect_ids =
+        |res: &client::HttpResponse, prefix: &str, out: &mut std::collections::HashSet<String>| {
+            if !ok(res) {
+                return;
+            }
+            let body = res.json().unwrap_or(Value::Null);
+            if let Some(items) = body["data"].as_array() {
+                for e in items {
+                    let sid = str_of(&e["sessionID"]);
+                    if !sid.is_empty() && str_of(&e["id"]).starts_with(prefix) {
+                        out.insert(sid.to_owned());
+                    }
+                }
+            }
+        };
+    // Global Form service lists all pending forms across all sessions in one request.
+    if let Ok(forms) = client::request(exec, ep, "GET", "/api/form", None) {
+        collect_ids(&forms, "frm_", &mut blocked);
+    }
+    // Permission service is location-scoped, so query each running session that isn't already marked blocked.
+    let active_ids: Vec<&str> = active_json
+        .get("data")
+        .and_then(Value::as_object)
+        .or_else(|| active_json.as_object())
+        .map(|m| m.keys().map(String::as_str).collect())
+        .unwrap_or_default();
+    for sid in active_ids.into_iter().take(12) {
+        if !valid_id(sid) || blocked.contains(sid) {
+            continue;
+        }
+        if let Ok(perm) = client::request(
+            exec,
+            ep,
+            "GET",
+            &format!("/api/session/{sid}/permission"),
+            None,
+        ) {
+            collect_ids(&perm, "per", &mut blocked);
+        }
+    }
+    blocked
+}
+
 fn list_of(res: &client::HttpResponse, prefix: &str, sid: &str) -> Vec<Value> {
     if !ok(res) {
         return Vec::new();
@@ -2189,6 +2242,44 @@ mod tests {
         assert!(
             form_answer(&f, &json!({"name": "x", "n": 1.5})).is_err(),
             "integer"
+        );
+    }
+
+    #[test]
+    fn question_tool_form_maps_to_choice_with_custom_other() {
+        // Exact shape produced by OpenCode v2.5 QuestionTool (`Ka` in opencode.tool.question).
+        let q = json!({
+            "id": "frm_q1",
+            "sessionID": "ses_1",
+            "title": "Questions",
+            "state": {"status": "pending"},
+            "fields": [{
+                "key": "q0",
+                "title": "Группировка в OpenCode",
+                "description": "Как лучше организовать группы?",
+                "type": "string",
+                "custom": true,
+                "options": [
+                    {"value": "Проекты + группировка (Recommended)", "label": "Проекты + группировка (Recommended)", "description": "Включить группировку"},
+                    {"value": "Только иконки проектов", "label": "Только иконки проектов", "description": "Плоский список"}
+                ]
+            }]
+        });
+        let d = form_dialog(&q);
+        assert_eq!(d["kind"], "form");
+        assert_eq!(d["submittable"], true);
+        let field = &d["form"]["fields"][0];
+        assert_eq!(field["kind"], "choice");
+        assert_eq!(field["other"], true);
+        assert_eq!(field["options"].as_array().unwrap().len(), 2);
+        // Submitting both a preset option and a custom answer succeeds.
+        assert_eq!(
+            form_answer(&q, &json!({"q0": "Только иконки проектов"})).unwrap(),
+            json!({"q0": "Только иконки проектов"})
+        );
+        assert_eq!(
+            form_answer(&q, &json!({"q0": "Своя схема"})).unwrap(),
+            json!({"q0": "Своя схема"})
         );
     }
 

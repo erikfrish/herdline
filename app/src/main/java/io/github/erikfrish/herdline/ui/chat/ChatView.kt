@@ -808,9 +808,10 @@ private fun ChatContent(
     val images = remember(identity) {
         identity?.let { id -> ChatImages(kept.media, id) { connection.media(mediaRequest(pane, id, it)) } }
     }
-    // OpenCode and Kilo ask through their own server: read it only while the agent waits on the user.
+    // OpenCode, Kilo, and Codex ask through their own server: read while the agent is blocked or working
+    // (a pending question/permission can open mid-turn before the shell view refresh marks it blocked).
     val serverAgent = identity?.agent == "opencode" || identity?.agent == "kilo" || identity?.agent == "codex"
-    val asked = status == AgentStatus.Blocked
+    val asked = status == AgentStatus.Blocked || (identity?.agent == "opencode" && status == AgentStatus.Working)
     // An OMP read only through the host's probe has no control endpoint: no dialogs to answer, no Stop.
     val readOnlyProbe = identity?.readOnlyProbe == true
     // Claude Code's hook is polled all the time, not only while blocked: every read tells the hook the phone is attached,
@@ -1484,7 +1485,8 @@ private fun ChatContent(
                             // A question card open: 8 dp between it and the composer.
                             footerByEditor && (askDialogs.isNotEmpty() || dialogs.isNotEmpty()) -> 8.dp
                             footerByEditor && kept.liveLines.isNotEmpty() -> 12.dp
-                            footerByEditor -> 0.dp
+                            footerByEditor && footerWorking != null -> 14.dp
+                            footerByEditor -> 8.dp
                             else -> 12.dp
                         },
                     ),
@@ -1654,7 +1656,7 @@ private fun ChatContent(
                     scope.launch { list.scrollToItem(header + index) }
                 }
             }
-            if (phase == ChatPhase.List && !dense) {
+            if (phase == ChatPhase.List && !dense && list.canScrollForward) {
                 Box(
                     Modifier
                         .align(Alignment.BottomCenter)

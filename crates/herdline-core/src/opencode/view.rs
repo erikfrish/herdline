@@ -136,8 +136,13 @@ pub(crate) fn capabilities() -> Value {
     })
 }
 
-/// Extract top-level sessions from `GET /api/session` + `GET /api/session/active`.
-pub(crate) fn parse_sessions(sessions_json: &Value, active_json: &Value) -> Vec<SessionItem> {
+/// Extract top-level sessions from `GET /api/session` + `GET /api/session/active`
+/// + the set of session IDs currently waiting on a pending form or permission.
+pub(crate) fn parse_sessions(
+    sessions_json: &Value,
+    active_json: &Value,
+    blocked_ids: &HashSet<String>,
+) -> Vec<SessionItem> {
     let active_map = active_json
         .get("data")
         .and_then(Value::as_object)
@@ -193,12 +198,16 @@ pub(crate) fn parse_sessions(sessions_json: &Value, active_json: &Value) -> Vec<
             .pointer("/time/archived")
             .and_then(Value::as_u64)
             .unwrap_or(updated_ms);
-        let status = match active_map.and_then(|m| m.get(id)) {
-            Some(entry) => match entry.get("type").and_then(Value::as_str) {
-                Some("permission" | "form" | "blocked") => "blocked",
-                _ => "working",
-            },
-            None => "idle",
+        let status = if blocked_ids.contains(id) {
+            "blocked"
+        } else {
+            match active_map.and_then(|m| m.get(id)) {
+                Some(entry) => match entry.get("type").and_then(Value::as_str) {
+                    Some("permission" | "form" | "blocked") => "blocked",
+                    _ => "working",
+                },
+                None => "idle",
+            }
         }
         .to_owned();
         out.push(SessionItem {
@@ -400,7 +409,7 @@ mod tests {
             ]
         });
         let active = json!({"data": {"ses_2": {"type": "running"}}});
-        let items = parse_sessions(&sessions, &active);
+        let items = parse_sessions(&sessions, &active, &HashSet::new());
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].id, "ses_2");
         assert_eq!(items[0].status, "working");
@@ -408,7 +417,7 @@ mod tests {
         assert_eq!(items[1].status, "idle");
         let blocked_active =
             json!({"data": {"ses_1": {"type": "permission"}, "ses_2": {"type": "running"}}});
-        let blocked_items = parse_sessions(&sessions, &blocked_active);
+        let blocked_items = parse_sessions(&sessions, &blocked_active, &HashSet::new());
         let mut focus_b = Focus::default();
         let raw_b = render(
             "oc-42",
@@ -469,6 +478,7 @@ mod tests {
         let active = parse_sessions(
             &json!([{"id": "ses_1", "projectID": "p", "location": {"directory": "/w"}, "time": {"updated": 5}}]),
             &json!({}),
+            &HashSet::new(),
         );
         let mut gone = parse_sessions(
             &json!([
@@ -476,6 +486,7 @@ mod tests {
                 {"id": "ses_nt", "location": {"directory": "/w"}, "time": {"updated": 4}},
             ]),
             &json!({}),
+            &HashSet::new(),
         );
         for s in &mut gone {
             s.archived = true;
@@ -500,6 +511,20 @@ mod tests {
         assert_eq!(old["color"], "cyan");
         assert_eq!(old["workspace_label"], "Proj");
         assert_eq!(old["archived_ms"], 9);
+    }
+
+    #[test]
+    fn pending_form_or_permission_marks_running_session_blocked() {
+        let sessions = json!([
+            {"id": "ses_1", "title": "Ask", "location": {"directory": "/work/a"}, "time": {"updated": 200}},
+            {"id": "ses_2", "title": "Run", "location": {"directory": "/work/a"}, "time": {"updated": 100}},
+        ]);
+        // OpenCode v2.5 /api/session/active reports only {"type":"running"} even while a question form waits.
+        let active = json!({"data": {"ses_1": {"type": "running"}, "ses_2": {"type": "running"}}});
+        let blocked: HashSet<String> = ["ses_1".to_owned()].into_iter().collect();
+        let items = parse_sessions(&sessions, &active, &blocked);
+        assert_eq!(items[0].status, "blocked");
+        assert_eq!(items[1].status, "working");
     }
 
     #[test]
