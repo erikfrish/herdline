@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10301,
-    "versionName": "0.6.247",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.247/herdline-0.6.247.apk",
-    "sha256": "9e3aee846b07c712ea75caedecfd2fee679daea84e63d1abef897741c5d593a8",
+    "versionCode": 10302,
+    "versionName": "0.6.248",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.248/herdline-0.6.248.apk",
+    "sha256": "3ac8c4b7c43f664f116aa50435bb740ffbca42f60219acc7a85f31546cdd6392",
     "size": 58723204,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Unit-tested in Kotlin (Hex, HexTarget, ChatForms, InteractiveInputs, OmpAsk, BoolDeck, Composer) and androidTest Kotlin compiled cleanly; no emulator or live-host QA"
+      "reason": "Unit-tested and release-built after OpenCode v2.6.0 emulator visual audit"
     },
     "accepted": false,
     "notes": {
-      "en": "- Hex dictation target picker: dictate directly into interactive form text and \"Other\" fields via their inline mic button, or switch the destination (Chat vs open form fields) live inside the dictation bar while recording or transcribing.\n- Redesigned interactive forms, approvals and BoolDeck: softer 18dp Material 3 tonal cards, tonal choice rows with borderless Recommended badge, unified 12dp text fields with full-width animated \"Other\" input, multi-step progress bar, non-clipping 2-line action buttons, and a cleaner BoolDeck with vector icons.",
-      "zh": "- Hex 语音听写目标切换：可通过表单文本与「其他」输入框内的麦克风直接听写，或在录音/转写过程中直接在听写栏切换输出目标（聊天输入框或当前打开的表单字段）。\n- 交互式表单、审批与 BoolDeck 卡片改版：18dp 柔和色调卡片、圆角选项行与无边框推荐标签、统一 12dp 文本输入与全宽展开的「其他」输入框、多步骤进度条、支持换行的操作按钮以及使用矢量图标的简洁 BoolDeck。"
+      "en": "- Cleaner OpenCode Inbox rows: stop repeating the session title in the subtitle when it matches the agent label.\n- More room for the model name at 150% font scale: the context meter shows the compact percentage while keeping full details in the tap sheet.\n- Cleaner assistant reply headers: drop the repeated session title next to the agent name.",
+      "zh": "- 优化 OpenCode 收件箱列表：副标题不再重复显示与会话标题相同的名称。\n- 150% 字体下为模型名称留出更多空间：上下文指示器自动切换为紧凑百分比，点击仍可查看完整用量。\n- 精简助手回复标题栏：移除与顶部重复的会话标题。"
     }
   }
 }
