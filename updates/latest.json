@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10293,
-    "versionName": "0.6.239",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.239/herdline-0.6.239.apk",
-    "sha256": "eae6f196d51241e64d54c8910e647026ebce352a607b2e01f9750315c9943dd0",
+    "versionCode": 10294,
+    "versionName": "0.6.240",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.240/herdline-0.6.240.apk",
+    "sha256": "f12b06444acc317549a2c55057ef1222579be6398fc50a8aa18909f464de7375",
     "size": 58487432,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-verified UI screenshots (light/dark, 100%/150%) + Rust and Kotlin unit tests; no live-host QA"
+      "reason": "Rust and Kotlin unit tests passed; Hex local API process=global verified against host Hex 3.8.1"
     },
     "accepted": false,
     "notes": {
-      "en": "- Hex voice dictation redesigned to match Live voice: live scrolling waveform, tabular timer, clear phase labels, and persistent error bar with Retry / Models / Open settings instead of auto-dismissing.\n- Dictation checks Hex availability before recording, retains recorded audio for Retry on failure, cancels cleanly on backgrounding, and installs Hex via a verified temp script.\n- Improved Speech model & installation sheets with host context, transparent install command, post-install Start dictation button, and clear Active / Select / Download states.",
-      "zh": "- 重构 Hex 语音听写界面，统一至实时语音风格：滚动波形、等宽计时、明确阶段提示，错误栏保留并提供重试 / 模型 / 打开设置操作。\n- 录音前先检查主机 Hex 状态，失败时保留音频以便直接重试，切至后台自动取消，Linux 安装改用临时脚本并校验结果。\n- 优化语音模型与安装弹窗：显示目标主机、透明展示安装命令、安装完成后可直接开始听写，并清晰区分当前使用 / 选择 / 下载状态。"
+      "en": "- Dedicated Mic button beside Send in the composer: tap for Hex local voice dictation, long-press for OMP Live voice when supported; Send stays plain Send.\n- Phone Hex dictation now uses the host's Global mode (vocabulary, AI rewrite, transformations) via Hex's local API when `labs.api_processing` is enabled, falling back to `hex transcribe`.\n- Prefer `VOICE_RECOGNITION` audio source with `MIC` fallback for clearer phone recordings.",
+      "zh": "- 在输入框发送按钮旁新增独立麦克风按钮：轻点启动主机本地 Hex 语音听写，长按启动 OMP Live 实时语音（如支持）；发送按钮保持纯发送功能。\n- 当主机 Hex 启用 `labs.api_processing` 时，手机听写将通过本地 API 使用主机的全局模式（词表、AI 润色与转换），否则自动回退到 `hex transcribe`。\n- 录音优先使用 `VOICE_RECOGNITION` 音源（不支持时回退 `MIC`）以提升清晰度。"
     }
   }
 }
