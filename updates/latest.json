@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10305,
-    "versionName": "0.6.251",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.251/herdline-0.6.251.apk",
-    "sha256": "54114e4b5ad2a7417721578853684b88b12b2314c01f5fa1961b2e28a33a8dce",
-    "size": 58755972,
+    "versionCode": 10306,
+    "versionName": "0.6.252",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.252/herdline-0.6.252.apk",
+    "sha256": "433ecedc804a6184f5665779e6881f482c3a243d2093e668f42c893cf19a8cc2",
+    "size": 58774676,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Rust + Kotlin unit tests and live SSH E2E against OpenCode v2.6.1"
+      "reason": "Rust + Kotlin unit tests and signed release build verified; no live-host QA"
     },
     "accepted": false,
     "notes": {
-      "en": "- OpenCode interactive forms and permissions now submit cleanly from the phone (fixes the `{\"data\": ...}` envelope mismatch, multi-directory form/permission detection, and `external` link acknowledgement checkboxes).\n- OpenCode inbox withdraw/promote, delivery status checks, accurate `interrupted` stop reporting, running background jobs, and shell command output all match OpenCode v2.6.",
-      "zh": "- 修复 OpenCode 交互表单和权限请求提交（修复 `{\"data\": ...}` 解包、多目录待处理表单/权限检测及 `external` 外链确认勾选框）。\n- 补齐 OpenCode 队列撤回/提升、发送状态检查、停止状态回报、运行中后台任务及 shell 输出显示（匹配 OpenCode v2.6）。"
+      "en": "- OpenCode: rename project groups (PATCH /api/project), fork sessions, and permanently delete sessions (with confirmation) from the sidebar context menu.\n- Horizontal scrolling inside code blocks, diffs, and tables now takes priority over the left-side sidebar swipe gesture.",
+      "zh": "- OpenCode：支持在侧边栏菜单中重命名项目分组、分支会话（Fork）以及永久删除会话（带确认）。\n- 代码块、差异和表格内的水平滚动现在优先于左侧边栏滑动手势。"
     }
   }
 }
