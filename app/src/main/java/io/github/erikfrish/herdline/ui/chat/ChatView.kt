@@ -164,7 +164,7 @@ fun ChatView(
     connection: Connection,
     pane: String,
     accent: Color,
-    onTerminal: () -> Unit,
+    onTerminal: (() -> Unit)?,
     modifier: Modifier = Modifier,
     tabTitle: String? = null,
     dense: Boolean = false,
@@ -533,7 +533,7 @@ private fun ChatContent(
     pane: String,
     kept: ChatKept,
     accent: Color,
-    onTerminal: () -> Unit,
+    onTerminal: (() -> Unit)?,
     modifier: Modifier,
     tabTitle: String?,
     dense: Boolean,
@@ -1454,7 +1454,9 @@ private fun ChatContent(
                         if (refused == null) {
                             GlassButton(stringResource(R.string.outage_retry), onClick = { wake.trySend(Unit) }, primary = true, accent = accent, modifier = Modifier.testTag("chat:retry"))
                         }
-                        GlassButton(stringResource(R.string.chat_open_terminal), onClick = onTerminal, accent = accent)
+                        if (onTerminal != null) {
+                            GlassButton(stringResource(R.string.chat_open_terminal), onClick = onTerminal, accent = accent)
+                        }
                     }
                 }
                 ChatPhase.Loading -> ChatSkeleton(colors, motion, Modifier.align(Alignment.BottomCenter))

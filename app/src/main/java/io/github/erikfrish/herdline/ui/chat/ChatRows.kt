@@ -1587,7 +1587,7 @@ internal fun stopRefusalRes(reason: String): Int =
 
 /** A blocked agent without a usable structured dialog snapshot: keep the terminal route explicit. */
 @Composable
-internal fun NeedsInputRow(asking: TranscriptBlock.ToolCall?, colors: ChatColors, onTerminal: () -> Unit, problem: String?, answerReason: String? = null) {
+internal fun NeedsInputRow(asking: TranscriptBlock.ToolCall?, colors: ChatColors, onTerminal: (() -> Unit)?, problem: String?, answerReason: String? = null) {
     StateRow(colors.blocked, colors.blocked, colors.warnBg, "chat:blocked") {
         Text(stringResource(R.string.chat_blocked_title), style = ChatType.button.copy(color = colors.blocked))
         Text(
@@ -1597,14 +1597,16 @@ internal fun NeedsInputRow(asking: TranscriptBlock.ToolCall?, colors: ChatColors
         if (!problem.isNullOrBlank()) Text(problem, style = ChatType.meta.copy(color = colors.muted))
         // No answer from Chat for this program: why, before the way that works (§3.5).
         answerReason?.let { Text(it, style = ChatType.meta.copy(color = colors.muted)) }
-        FilledTonalButton(onClick = onTerminal, modifier = Modifier.heightIn(min = 48.dp).testTag("chat:answer_in_terminal")) {
-            Text(stringResource(R.string.chat_answer_in_terminal))
+        if (onTerminal != null) {
+            FilledTonalButton(onClick = onTerminal, modifier = Modifier.heightIn(min = 48.dp).testTag("chat:answer_in_terminal")) {
+                Text(stringResource(R.string.chat_answer_in_terminal))
+            }
         }
     }
 }
 
 @Composable
-internal fun ErrorRow(tool: ChatItem.Tool, colors: ChatColors, onTerminal: () -> Unit) {
+internal fun ErrorRow(tool: ChatItem.Tool, colors: ChatColors, onTerminal: (() -> Unit)?) {
     StateRow(colors.err, colors.err, colors.errBg, "chat:error") {
         Text(stringResource(R.string.chat_error_title), style = ChatType.button.copy(color = colors.err))
         val reason = tool.result?.text?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()
@@ -1614,7 +1616,9 @@ internal fun ErrorRow(tool: ChatItem.Tool, colors: ChatColors, onTerminal: () ->
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        GlassButton(stringResource(R.string.chat_open_terminal), onClick = onTerminal, accent = colors.err)
+        if (onTerminal != null) {
+            GlassButton(stringResource(R.string.chat_open_terminal), onClick = onTerminal, accent = colors.err)
+        }
     }
 }
 

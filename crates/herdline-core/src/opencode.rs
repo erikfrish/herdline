@@ -953,6 +953,33 @@ fn children(exec: &Exec, ep: &client::Endpoint, sid: &str) -> Result<Value> {
     Ok(json!({"endpoint": "live", "children": out, "more": more}))
 }
 
+fn create_body(params: &Value) -> Value {
+    let cwd = params
+        .get("cwd")
+        .and_then(Value::as_str)
+        .filter(|d| !d.is_empty())
+        .or_else(|| {
+            params
+                .get("workspace_id")
+                .and_then(Value::as_str)
+                .and_then(|ws| ws.strip_prefix("ws:"))
+                .filter(|d| !d.is_empty() && *d != "default")
+        });
+    let mut body = json!({});
+    if let Some(dir) = cwd {
+        body["location"] = json!({"directory": dir});
+    }
+    if let Some(label) = params
+        .get("label")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+    {
+        body["title"] = json!(label);
+    }
+    body
+}
+
 /// Run one tab request against the server; the error is the reason text.
 fn tab_request(
     shared: &Shared,
@@ -985,11 +1012,8 @@ fn tab_request(
     };
     match method {
         "tab.create" => {
-            let body = params
-                .get("cwd")
-                .and_then(Value::as_str)
-                .map(|dir| json!({"location": {"directory": dir}}))
-                .unwrap_or_else(|| json!({}));
+            let body = create_body(params);
+            let cwd = body.pointer("/location/directory").and_then(Value::as_str);
             let res = call("POST", "/api/session", Some(&body))?;
             let created = res.json().map_err(fail)?;
             let id = created
@@ -1002,16 +1026,19 @@ fn tab_request(
                 let mut sessions = lock(&shared.sessions);
                 if !sessions.iter().any(|s| s.id == id) {
                     let directory = created
-                        .pointer("/data/directory")
+                        .pointer("/data/location/directory")
+                        .or_else(|| created.pointer("/data/directory"))
+                        .or_else(|| created.pointer("/location/directory"))
                         .or_else(|| created.get("directory"))
                         .and_then(Value::as_str)
-                        .or_else(|| params.get("cwd").and_then(Value::as_str))
+                        .or(cwd)
                         .unwrap_or("")
                         .to_owned();
                     let title = created
                         .pointer("/data/title")
                         .or_else(|| created.get("title"))
                         .and_then(Value::as_str)
+                        .or_else(|| body.get("title").and_then(Value::as_str))
                         .unwrap_or("")
                         .to_owned();
                     sessions.insert(
@@ -2047,6 +2074,22 @@ mod tests {
         assert_eq!(
             session_state(&active, &json!([]), "ses_2"),
             json!({"idle": true, "queued": []})
+        );
+    }
+
+    #[test]
+    fn tab_create_extracts_directory_from_workspace_id_and_label() {
+        assert_eq!(
+            create_body(&json!({"workspace_id": "ws:/home/u/repo", "label": "Fix bug"})),
+            json!({"location": {"directory": "/home/u/repo"}, "title": "Fix bug"})
+        );
+        assert_eq!(
+            create_body(&json!({"workspace_id": "ws:default", "label": "  "})),
+            json!({})
+        );
+        assert_eq!(
+            create_body(&json!({"cwd": "/opt/app", "workspace_id": "ws:/other"})),
+            json!({"location": {"directory": "/opt/app"}})
         );
     }
 

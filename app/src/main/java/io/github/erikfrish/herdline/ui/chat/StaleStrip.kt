@@ -66,7 +66,7 @@ internal fun StaleStrip(
     lasting: Boolean,
     dense: Boolean,
     onRetry: () -> Unit,
-    onTerminal: () -> Unit,
+    onTerminal: (() -> Unit)?,
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
     tag: String = "chat:offline",
@@ -103,7 +103,7 @@ internal fun StaleStrip(
                     Text(stringResource(R.string.outage_retry))
                 }
             }
-            if (shape.terminal) {
+            if (shape.terminal && onTerminal != null) {
                 TextButton(onClick = onTerminal, modifier = Modifier.heightIn(min = 48.dp).testTag("$tag:terminal")) {
                     Text(stringResource(R.string.chat_open_terminal))
                 }

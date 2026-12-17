@@ -280,9 +280,11 @@ pub(crate) fn render(
                 focused_workspace = Some(ws_id.clone());
                 focused_tab = Some(s.id.clone());
             }
-            if s.status == "working" {
-                ws_status = "working";
-            }
+            ws_status = match (ws_status, s.status.as_str()) {
+                ("blocked", _) | (_, "blocked") => "blocked",
+                ("working", _) | (_, "working") => "working",
+                _ => "idle",
+            };
             tabs.push(json!({
                 "id": s.id,
                 "workspace": ws_id,
@@ -404,6 +406,26 @@ mod tests {
         assert_eq!(items[0].status, "working");
         assert_eq!(items[1].id, "ses_1");
         assert_eq!(items[1].status, "idle");
+        let blocked_active =
+            json!({"data": {"ses_1": {"type": "permission"}, "ses_2": {"type": "running"}}});
+        let blocked_items = parse_sessions(&sessions, &blocked_active);
+        let mut focus_b = Focus::default();
+        let raw_b = render(
+            "oc-42",
+            &blocked_items,
+            &[],
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            &mut focus_b,
+        );
+        let vb: Value = serde_json::from_str(&raw_b).unwrap();
+        let ws_a = vb["workspaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["id"] == "ws:/work/a")
+            .unwrap();
+        assert_eq!(ws_a["status"], "blocked");
 
         let mut focus = Focus::default();
         let projects = json!([

@@ -297,11 +297,15 @@ class HexDictationController(
         _ui.update { it.copy(phase = HexPhase.Recording, elapsedSec = 0, level = 0f) }
         timer = scope.launch {
             var ms = 0L
+            var lastSec = 0
             while (true) {
                 delay(TICK_MS)
                 ms += TICK_MS
                 val sec = (ms / 1000).toInt()
-                _ui.update { it.copy(elapsedSec = sec, level = r.level.value) }
+                if (sec != lastSec) {
+                    lastSec = sec
+                    _ui.update { it.copy(elapsedSec = sec) }
+                }
                 if (sec >= MAX_SECONDS) {
                     finish()
                     break

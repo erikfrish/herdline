@@ -1195,7 +1195,7 @@ private fun OtherField(field: FormField.Choice, draft: ChoiceDraft, colors: Chat
 
 @Composable
 private fun TextInput(field: FormField.Text, text: String, colors: ChatColors, editable: Boolean, error: String?, onText: (String) -> Unit) {
-    val numeric = field.type == "number" || field.type == "range"
+    val numeric = field.type == "number" || field.type == "range" || field.type == "integer"
     val hint = when {
         !numeric -> null
         field.min != null && field.max != null -> stringResource(R.string.form_between, plainNumber(field.min), plainNumber(field.max))
@@ -1240,6 +1240,7 @@ private fun TextInput(field: FormField.Text, text: String, colors: ChatColors, e
         minLines = if (field.multiline) field.rows.coerceAtLeast(2) else 1,
         keyboardOptions = KeyboardOptions(
             keyboardType = when {
+                field.type == "integer" -> KeyboardType.Number
                 numeric -> KeyboardType.Decimal
                 field.type == "email" -> KeyboardType.Email
                 field.type == "url" -> KeyboardType.Uri

@@ -1713,7 +1713,7 @@ fun SessionScreen(
                                     connection,
                                     shown,
                                     accent,
-                                    onTerminal = { openTerminal() },
+                                    onTerminal = if (noTerminal) null else ({ openTerminal() }),
                                     // While it fades out it is a picture of the old view: TalkBack reaches
                                     // Terminal beneath at once, but a tap in the 100 ms fade-out is dropped
                                     // here and never reaches Terminal (a logged limit, review M2a SHOULD 1).
