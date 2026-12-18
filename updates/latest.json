@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10309,
-    "versionName": "0.6.255",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.255/herdline-0.6.255.apk",
-    "sha256": "862834281b7348cc74d7fd3c749bec88c99a036b99586048db51b70be461f554",
+    "versionCode": 10310,
+    "versionName": "0.6.256",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.256/herdline-0.6.256.apk",
+    "sha256": "ee39b7cdff9ba1595d35ae87ca3f397a4d1971dd7333bb640b80ac5abb3f4c62",
     "size": 58828660,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Unit-tested ui.places (DrawerModelTest, DrawerViewTest) + SwipeTabsTest"
+      "reason": "Unit-tested ui.places"
     },
     "accepted": false,
     "notes": {
-      "en": "- Last activity view now groups tabs into Needs you, Working, and Idle sections with colored headers, counts, and collapsible Working/Idle groups (matching desktop Herdr).\n- Inbox view fixes: Working moved above Recent (open by default), pinned tabs surface in Needs you when blocked/errored, New tab row restored, cross-host unified Inbox when selected globally, Order hidden under Inbox, and tab swipe/strip order synced with status groups.",
-      "zh": "- 按最近活动排序现按状态分为「需要你 / 进行中 / 空闲」分组（带彩色标题、计数，进行中与空闲可折叠），与桌面 Herdr 一致。\n- 收件箱视图修复：将「进行中」移至「最近」上方并默认展开；置顶标签需要关注/出错时仍显示在顶部；恢复新建标签行；全局收件箱跨主机统一聚合；收件箱下隐藏无效排序项；滑动切标签与顶部标签栏顺序与状态分组同步。"
+      "en": "- Fixed tab row alignment in the sidebar: idle agent rows in Inbox/List no longer reserve an empty 24dp leading gap, and the workspace color dot sits consistently on the subtitle line across all layouts.",
+      "zh": "- 修复侧边栏标签行对齐问题：收件箱/列表中的空闲代理不再多出 24dp 左侧空白，工作区色点在所有布局中统一位于副标题行。"
     }
   }
 }
