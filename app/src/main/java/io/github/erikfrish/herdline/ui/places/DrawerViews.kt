@@ -357,10 +357,12 @@ private fun TabCard(entry: TabEntry, here: Here?, workspace: Boolean, showHost: 
         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
                 if (workspace) {
-                    Text(workspacePrefix(space), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (placeTint != null) PlaceDot(placeTint)
+                        Text(workspacePrefix(space), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (placeTint != null) PlaceDot(placeTint)
                     if (tab.status != PlaceStatus.Idle || host.offline) StatusGlyph(status, 8.dp, slot = 14.dp, offline = host.offline)
                     Text(
                         tab.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
@@ -369,7 +371,10 @@ private fun TabCard(entry: TabEntry, here: Here?, workspace: Boolean, showHost: 
                     )
                     if (pinned) Icon(Icons.Default.Star, stringResource(R.string.pinned), Modifier.size(12.dp), tint = scheme.primary)
                 }
-                Text(detail, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!workspace && placeTint != null) PlaceDot(placeTint)
+                    Text(detail, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
             Box {
                 IconButton(onClick = { open = true }, modifier = Modifier.testTag("tab-row:${tab.id}:menu")) {
@@ -442,14 +447,17 @@ private fun TabChip(entry: TabEntry, current: Boolean, showHost: Boolean, pinned
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        TabGlyph(tab.status.toAgent(), tab.isAgentTab, host.offline)
-        if (placeTint != null) PlaceDot(placeTint)
+        val hasGlyph = host.offline || tab.status != PlaceStatus.Idle || !tab.isAgentTab
+        if (hasGlyph) TabGlyph(tab.status.toAgent(), tab.isAgentTab, host.offline)
         Column(Modifier.weight(1f, fill = false).padding(vertical = 6.dp)) {
             Text(
                 tab.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
                 color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (placeTint != null) PlaceDot(placeTint)
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         if (pinned) Icon(Icons.Default.Star, stringResource(R.string.pinned), Modifier.size(12.dp), tint = scheme.primary)
         Box {

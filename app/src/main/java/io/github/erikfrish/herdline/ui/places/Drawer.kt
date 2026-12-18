@@ -229,7 +229,7 @@ fun DrawerContent(
                 val glides = if (motion) Modifier.animateItem(fadeInSpec = enter(), placementSpec = glide(), fadeOutSpec = null) else Modifier
                 Box(glides.padding(horizontal = 8.dp)) {
                     when (row) {
-                        is DrawerRow.NeedsHeader -> SectionLabel(stringResource(R.string.drawer_needs_you) + " · " + row.count, AgentStatus.Blocked)
+                        is DrawerRow.NeedsHeader -> SectionLabel(stringResource(R.string.drawer_needs_you), row.count, AgentStatus.Blocked)
                         is DrawerRow.Needs -> LeafRow(row.leaf, here, showHost, questions[row.leaf.eventKey], null, actions, pins, "needs", ringOn = openSeq)
                         is DrawerRow.Section -> InboxHeader(row) {
                             val k = folds.inboxKey(row.scopeId, row.kind)
@@ -240,7 +240,7 @@ fun DrawerContent(
                             }
                         }
                         is DrawerRow.ShowMore -> ActionRow(
-                            stringResource(R.string.inbox_show_more, row.count), Icons.Default.Add, 0.dp, "drawer:more:${row.scopeId}",
+                            stringResource(R.string.inbox_show_more, row.count), Icons.Default.Add, 8.dp, "drawer:more:${row.scopeId}",
                         ) { folds = folds.copy(inboxExpanded = folds.inboxExpanded + folds.inboxKey(row.scopeId, InboxKind.Recent)) }
                         is DrawerRow.ArchivedTab -> ArchivedItem(row, actions)
                         is DrawerRow.Found -> LeafRow(row.leaf, here, showHost, null, query, actions, pins, "jump")
@@ -262,7 +262,7 @@ fun DrawerContent(
                             val programs = row.host.ops.can("agent.start")
                             val quick = if (programs) stringResource(R.string.new_tab_quick, io.github.erikfrish.herdline.ui.session.quickTabProgram(row.host.nodeId)) else null
                             ActionRow(
-                                stringResource(R.string.new_tab), Icons.Default.Add, 28.dp, "drawer:new-tab:${row.space.id}",
+                                stringResource(R.string.new_tab), Icons.Default.Add, 8.dp, "drawer:new-tab:${row.space.id}",
                                 longLabel = quick,
                                 onLong = if (programs) { { actions.prompt(row.host.nodeId, Prompt.NewTab(row.space.id, quick = true)) } } else null,
                             ) {
@@ -340,14 +340,14 @@ private fun Muted(text: String) {
 }
 
 @Composable
-private fun SectionLabel(text: String, status: AgentStatus) {
+private fun SectionLabel(label: String, count: Int, status: AgentStatus) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(start = 12.dp, end = 8.dp, top = 8.dp).semantics { heading() },
+        Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 12.dp, end = 8.dp, top = 4.dp).semantics { heading() },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(Modifier.clearAndSetSemantics { }) { StatusGlyph(status, 10.dp, slot = 24.dp) }
-        Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(label, style = MaterialTheme.typography.labelLarge, color = status.color())
+        Text(count.toString(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -531,7 +531,7 @@ private fun LeafRow(
         title = leaf.title,
         detail = detail,
         selected = here?.nodeId == leaf.nodeId && here.paneId == leaf.pane.id,
-        indent = 0.dp,
+        indent = 8.dp,
         tag = "$tagPrefix:${leaf.pane.id}",
         onClick = { actions.openPane(leaf.nodeId, leaf.pane.id, key) },
         place = leaf.nodeId to leaf.pane.id,
@@ -689,7 +689,7 @@ private fun TabItem(row: DrawerRow.Tab, showHost: Boolean, pins: List<String>, a
         detail = detail,
         dense = row.dense,
         selected = row.current,
-        indent = if (row.showHost) 0.dp else 8.dp,
+        indent = 8.dp,
         tag = "tab-row:${tab.id}",
         onClick = { if (split) toggle() else entry?.let { actions.openPane(host.nodeId, it.id, tab.key) } },
         picks = !split,
