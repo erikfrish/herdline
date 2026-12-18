@@ -462,7 +462,7 @@ private fun Line(
         leading?.invoke()
         Column(Modifier.weight(1f).padding(vertical = if (dense) 3.dp else 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (!dense && placeTint != null) PlaceDot(placeTint)
+                if (detail == null && placeTint != null) PlaceDot(placeTint)
                 Text(
                     title,
                     style = titleStyle,
@@ -475,7 +475,7 @@ private fun Line(
             }
             if (detail != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (dense && placeTint != null) PlaceDot(placeTint)
+                    if (placeTint != null) PlaceDot(placeTint)
                     Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -496,15 +496,15 @@ private fun Glyph(status: AgentStatus, offline: Boolean = false, show: Boolean =
     if (show) StatusGlyph(status, 10.dp, slot = 24.dp, offline = offline, ringOn = ringOn) else Box(Modifier.size(24.dp))
 }
 
-/** A tab's glyph: its panes' worst state; a shell tab with nothing to report gets a neutral terminal mark, an idle agent an empty slot. */
+/** A tab's glyph: its panes' worst state; a shell tab with nothing to report gets a neutral terminal mark, an idle agent omits the empty slot. */
 @Composable
 internal fun TabGlyph(status: AgentStatus, agentTab: Boolean, offline: Boolean) {
     when {
         offline || status != AgentStatus.Idle -> StatusGlyph(status, 10.dp, slot = 24.dp, offline = offline)
-        agentTab -> Box(Modifier.size(24.dp))
-        else -> Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+        !agentTab -> Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
             Icon(TerminalIcon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
         }
+        else -> Unit
     }
 }
 
@@ -694,7 +694,7 @@ private fun TabItem(row: DrawerRow.Tab, showHost: Boolean, pins: List<String>, a
         onClick = { if (split) toggle() else entry?.let { actions.openPane(host.nodeId, it.id, tab.key) } },
         picks = !split,
         place = if (split) null else entry?.let { host.nodeId to it.id },
-        leading = if (row.dense) null else ({ TabGlyph(status, agentTab, host.offline) }),
+        leading = if (row.dense || (!host.offline && status == AgentStatus.Idle && agentTab)) null else ({ TabGlyph(status, agentTab, host.offline) }),
         pinned = pinned,
         menuLabel = stringResource(R.string.tab_actions, tab.title),
         trailing = if (split) {
