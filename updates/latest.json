@@ -4,20 +4,21 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10318,
-    "versionName": "0.6.264",
+    "versionCode": 10319,
+    "versionName": "0.6.265",
     "minSdk": 29,
-    "apkUrl": "https://github.com/erikfrish/herdline/releases/download/v0.6.264/herdline-0.6.264.apk",
-    "sha256": "393f270dd04bde9bdc91ea31a464e6adfad43130a849afaa4558d55489f6e241",
+    "apkUrl": "https://github.com/erikfrish/herdline/releases/download/v0.6.265/herdline-0.6.265.apk",
+    "sha256": "d2b0a1f36b3acf4fa1c728c4283a61be8b300b9b7bd9c2fc99725c6d6bc61652",
     "sizeBytes": 59108124,
-    "publishedAt": "2026-12-21T17:49:33Z",
+    "publishedAt": "2026-12-21T23:47:56Z",
     "notes": {
       "en": "XDG + legacy OMP session support, dedicated subagent view with sticky header & Back-to-close, workspace color picker for herdr-core and OpenCode.",
-      "zh": "支持 XDG 和旧版 OMP 会话、带固定顶栏和返回关闭的独立子代理视图、以及 herdr-core 与 OpenCode 的工作区颜色选择器。"
+      "zh": "\u652f\u6301 XDG \u548c\u65e7\u7248 OMP \u4f1a\u8bdd\u3001\u5e26\u56fa\u5b9a\u9876\u680f\u548c\u8fd4\u56de\u5173\u95ed\u7684\u72ec\u7acb\u5b50\u4ee3\u7406\u89c6\u56fe\u3001\u4ee5\u53ca herdr-core \u4e0e OpenCode \u7684\u5de5\u4f5c\u533a\u989c\u8272\u9009\u62e9\u5668\u3002"
     },
     "qa": {
       "state": "not_tested",
-      "reason": "Verified with Rust + Kotlin unit tests and live host resolve_session check; no emulator/live-host full QA pass."
-    }
+      "reason": "Emulator-checked against a sandboxed herdr-core and a mock agent; no live-host QA"
+    },
+    "size": 59108124
   }
 }
