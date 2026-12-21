@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10311,
-    "versionName": "0.6.257",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.257/herdline-0.6.257.apk",
-    "sha256": "63c614fb93d44513fa45a1f8a08f4b09a8111ac8e8b26627294a0efafbd99ad6",
-    "size": 58828660,
+    "versionCode": 10312,
+    "versionName": "0.6.258",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.258/herdline-0.6.258.apk",
+    "sha256": "125fe27125c2185f2e2038895c17fe73c5fe4d2ddebda1f96572e30007203849",
+    "size": 58863308,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Unit-tested ui.places"
+      "reason": "Unit-tested across Rust (tern 97/97 + clippy) and Kotlin (893 tests / 132 suites + androidTest compile)"
     },
     "accepted": false,
     "notes": {
-      "en": "- Unified sidebar alignment across all layouts (List, Compact, Inbox, All, Cards, Rails): consistent 8dp row indent, workspace color dot always on the workspace/detail line, no empty leading space on idle Rails chips, and Needs you header matches status section headers.",
-      "zh": "- 统一所有侧边栏布局（列表、紧凑、收件箱、全部、卡片、横轨）的对齐方式：行缩进统一为 8dp、工作区色点统一位于工作区/副标题行、横轨空闲卡片不再留空占位、需要你标题样式与状态分组标题一致。"
+      "en": "- Enhanced chat diffs: word-level inline emphasis, syntax highlighting inside diffs, enclosing @@ function headers, and pinned line-number gutters.\n- Structured Thought Rail with collapsed repeat steps, plus aggregate +N -N badge on folded Work runs that opens a frozen multi-file patch review.\n- Composer top 2dp context usage hairline and animated Working comet.\n- Android 16 Live Updates / Now Bar upgraded to NotificationCompat.ProgressStyle segments on a silent default-importance channel.\n- Terminal extra keys: swipe up on arrow keys for Home/End/PgUp/PgDn, quick Ctrl chord strip (^C/^D/^Z/^R/^L/^A/^E), and grapheme-safe IME editing.\n- Tern backend: flicker-free delta-replay reconnect using SyncCursor (epoch/seq) and retained pane mirrors.",
+      "zh": "- 增强聊天 Diff：词级行内高亮、代码语法着色、@@ 函数上下文与固定行号栏。\n- 结构化思考轨道（自动折叠重复步骤），并在折叠的工作块上显示汇总 +N -N 徽章，点击打开多文件只读补丁评审。\n- 输入栏顶部新增 2dp 上下文占用细线与工作中彗星动效。\n- Android 16 实时更新 / Now Bar 升级为 ProgressStyle 分段进度条与静音默认优先级通道。\n- 终端扩展键：方向键上滑触发 Home/End/PgUp/PgDn，Ctrl 激活时显示快捷组合键条（^C/^D/^Z/^R/^L/^A/^E），并升级字素簇安全 IME 编辑。\n- Tern 后端：支持基于 SyncCursor（epoch/seq）的增量回放重连，保留终端缓冲消除闪烁。"
     }
   }
 }
