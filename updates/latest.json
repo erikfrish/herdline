@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10317,
-    "versionName": "0.6.263",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.263/herdline-0.6.263.apk",
-    "sha256": "fe5e0475bc8898c146dfebcfed053c11adfe10367d869cc22598e12e730d4216",
-    "size": 59089972,
+    "versionCode": 10318,
+    "versionName": "0.6.264",
     "minSdk": 29,
+    "apkUrl": "https://github.com/erikfrish/herdline/releases/download/v0.6.264/herdline-0.6.264.apk",
+    "sha256": "393f270dd04bde9bdc91ea31a464e6adfad43130a849afaa4558d55489f6e241",
+    "sizeBytes": 59108124,
+    "publishedAt": "2026-12-21T17:49:33Z",
+    "notes": {
+      "en": "XDG + legacy OMP session support, dedicated subagent view with sticky header & Back-to-close, workspace color picker for herdr-core and OpenCode.",
+      "zh": "支持 XDG 和旧版 OMP 会话、带固定顶栏和返回关闭的独立子代理视图、以及 herdr-core 与 OpenCode 的工作区颜色选择器。"
+    },
     "qa": {
       "state": "not_tested",
-      "reason": "Full unit suite 1460/1460 PASS (theme contrast, Markdown directives, gestures, settings)"
-    },
-    "accepted": false,
-    "notes": {
-      "en": "- Carbon-grey & warm-orange default Herdline theme (dark, light, OLED, high contrast, terminal schemes).\n- Aligned sidebar rows with trailing status glyphs (no staircase indentation).\n- Structured Markdown directives in chat: steps/timeline, stats/metrics, collapsible trees, cards, tabs, columns, details/folds, callouts, GitHub alerts, and [INFERENCE] pills.\n- Streamlined gestures & first run: no gestures popup, Back-to-pick-tab startup prompt, full-screen tab swipe when enabled, Back opens sidebar, legacy vertical header swipes off.",
-      "zh": "- 默认炭灰与暖橙 Herdline 主题（深色、浅色、OLED、高对比度与终端配色）。\n- 侧边栏状态图标移至右侧，消除标签标题错位。\n- 聊天支持结构化 Markdown 区块：steps、stats、可折叠 tree、cards、tabs、columns、details、callouts、GitHub 提示与 [INFERENCE] 标签。\n- 精简手势与首次启动：移除手势弹窗，空启动页提示返回选择标签页，启用后全屏滑动切换标签页，返回键打开侧边栏，默认关闭标题栏上下滑动。"
+      "reason": "Verified with Rust + Kotlin unit tests and live host resolve_session check; no emulator/live-host full QA pass."
     }
   }
 }
