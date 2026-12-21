@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.LocaleList
 import io.github.erikfrish.herdline.core.Connection
 import io.github.erikfrish.herdline.data.AppLanguages
+import io.github.erikfrish.herdline.data.HostDiscoveryPrefs
 import io.github.erikfrish.herdline.data.Keychain
 import io.github.erikfrish.herdline.data.Node
 import io.github.erikfrish.herdline.data.NodeStore
@@ -49,6 +50,8 @@ class HerdlineApp : Application() {
     lateinit var updates: UpdateChecker
         private set
     lateinit var targets: TargetStore
+        private set
+    lateinit var hostDiscovery: HostDiscoveryPrefs
         private set
 
     /** The last history page per pane, for Chat's first frame (B1). */
@@ -111,6 +114,7 @@ class HerdlineApp : Application() {
         fonts = FontManager(this)
         updates = UpdateChecker(this)
         targets = TargetStore(this)
+        hostDiscovery = HostDiscoveryPrefs(getSharedPreferences("host_discovery", Context.MODE_PRIVATE))
         pages = PageCache(java.io.File(noBackupFilesDir, "chat"))
         notifications = AgentNotifications(this)
         connectionManager = ConnectionManager(this, scope, nodes, keychain, settings, notifications) { node, dark ->

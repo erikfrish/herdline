@@ -1,0 +1,9 @@
+<resources>
+    <string name="discover_title">%1$s 上的其他可用后端</string>
+    <string name="discover_subtitle">使用相同的登录信息添加在这台 SSH 主机上发现的其他后端。跳过的后端将不再提示添加。</string>
+    <string name="discover_running">运行中</string>
+    <string name="discover_installed">已安装</string>
+    <string name="discover_connect">立即连接正在运行的后端</string>
+    <string name="discover_add">添加所选后端 (%1$d)</string>
+    <string name="discover_skip">暂不添加</string>
+</resources>

@@ -1229,6 +1229,10 @@ impl Session {
         self.conn()?.gemini_chat_integration(action)
     }
 
+    pub fn probe_backends(&self) -> Result<String> {
+        self.conn()?.probe_backends()
+    }
+
     pub fn hex_status(&self) -> Result<String> {
         self.conn()?.hex_status()
     }

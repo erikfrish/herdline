@@ -22,6 +22,7 @@ pub mod herdr_setup;
 pub mod hex;
 mod hold;
 mod host_assets;
+pub(crate) mod host_backends;
 mod ingress;
 pub mod input;
 pub mod keys;

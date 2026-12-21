@@ -89,6 +89,12 @@ import io.github.erikfrish.herdline.data.IconVariants
 import io.github.erikfrish.herdline.data.drawableRes
 import io.github.erikfrish.herdline.data.Density as UiDensity
 import io.github.erikfrish.herdline.ui.components.PasswordsDialog
+import io.github.erikfrish.herdline.data.DiscoveredBackend
+import io.github.erikfrish.herdline.data.cloneNodeForBackend
+import io.github.erikfrish.herdline.data.hostKey
+import io.github.erikfrish.herdline.data.missingHostBackends
+import io.github.erikfrish.herdline.data.parseDiscoveredBackends
+import io.github.erikfrish.herdline.ui.nodes.HostBackendsSheet
 import io.github.erikfrish.herdline.ui.nodes.ImportConfigScreen
 import io.github.erikfrish.herdline.ui.nodes.NodeEditor
 import io.github.erikfrish.herdline.ui.nodes.NodesNavigation
@@ -403,6 +409,8 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
     var drawerSeq by rememberSaveable { mutableIntStateOf(0) }
     var drawerHost by rememberSaveable { mutableStateOf<String?>(null) }
     var promptFor by remember { mutableStateOf<Pair<String, Prompt>?>(null) }
+    var discoveredOffer by remember { mutableStateOf<Pair<Node, List<DiscoveredBackend>>?>(null) }
+    val probedHosts = remember(app) { mutableSetOf<String>() }
     val snackbar = remember { SnackbarHostState() }
     var request by remember { mutableStateOf<PaneRequest?>(null) }
     var requests by remember { mutableIntStateOf(0) }
@@ -552,6 +560,28 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
     LaunchedEffect(nodes) {
         val ids = nodes.mapTo(HashSet()) { it.id }
         withContext(Dispatchers.Default) { retireStaleShortcuts(app, ids) }
+    }
+    // Once any host connects, probe once per SSH machine for other installed/running backends and offer to add them.
+    LaunchedEffect(connections) {
+        for ((_, conn) in connections) {
+            launch {
+                conn.state.collect { st ->
+                    if (st !is Connection.State.Connected) return@collect
+                    val key = hostKey(conn.node)
+                    if (!probedHosts.add(key)) return@collect
+                    val raw = conn.probeBackends()
+                    val missing = missingHostBackends(
+                        source = conn.node,
+                        existing = app.nodes.nodes.value,
+                        discovered = parseDiscoveredBackends(raw),
+                        dismissed = app.hostDiscovery.dismissed(),
+                    )
+                    if (missing.isNotEmpty() && discoveredOffer == null) {
+                        discoveredOffer = conn.node to missing
+                    }
+                }
+            }
+        }
     }
 
     fun selectHost(node: Node) {
@@ -836,6 +866,43 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
     }
 
     PromptHost(app, promptFor, snackbar, onDone = { promptFor = null }, onOpen = { node, pane -> openPane(node, pane) })
+    discoveredOffer?.let { (source, offered) ->
+        HostBackendsSheet(
+            source = source,
+            offered = offered,
+            onAdd = { selected, connectRunning ->
+                discoveredOffer = null
+                val picked = selected.mapTo(HashSet()) { it.backend }
+                val skipped = offered.map { it.backend }.filter { it !in picked }
+                app.hostDiscovery.dismiss(hostKey(source), skipped)
+                val created = mutableListOf<Pair<Node, Boolean>>()
+                val pool = app.nodes.nodes.value.toMutableList()
+                for (item in selected) {
+                    val clone = cloneNodeForBackend(source, item.backend, pool)
+                    pool += clone
+                    created += clone to item.running
+                }
+                app.nodes.upsertAll(created.map { it.first })
+                scope.launch(Dispatchers.IO) {
+                    val savedPw = app.keychain.password(source.id)
+                    if (savedPw != null) {
+                        created.forEach { (node, _) -> app.keychain.savePassword(node.id, savedPw) }
+                    }
+                    if (connectRunning) {
+                        withContext(Dispatchers.Main) {
+                            created.filter { it.second }.forEach { (node, _) ->
+                                if (app.passwordsToAsk(node).isEmpty()) app.connect(node, emptyMap(), dark)
+                            }
+                        }
+                    }
+                }
+            },
+            onSkip = { all ->
+                discoveredOffer = null
+                app.hostDiscovery.dismiss(hostKey(source), all.map { it.backend })
+            },
+        )
+    }
     askPasswords?.let { nodeId ->
         val node = app.nodes.get(nodeId)
         val hops = node?.let(app::passwordsToAsk)
@@ -869,7 +936,7 @@ private fun IdleSession(node: Node?, needsYou: () -> Int, connecting: Boolean, l
     val page = if (terminalLook) androidx.compose.ui.graphics.Color(0xff000000 or settings.terminalScheme(dark).background) else MaterialTheme.colorScheme.background
     Column(Modifier.fillMaxSize().background(page)) {
         Row(
-            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).statusBarsPadding().heightIn(min = 56.dp).padding(horizontal = 6.dp),
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).statusBarsPadding().heightIn(min = 48.dp).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             MenuButton(needsYou(), onMenu, if (connecting) Connection.State.Connecting else null)

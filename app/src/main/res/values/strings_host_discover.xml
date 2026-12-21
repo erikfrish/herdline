@@ -1,0 +1,9 @@
+<resources>
+    <string name="discover_title">Also available on %1$s</string>
+    <string name="discover_subtitle">Add other backends found on this SSH host using the same sign-in details. We won’t suggest skipped backends again.</string>
+    <string name="discover_running">Running</string>
+    <string name="discover_installed">Installed</string>
+    <string name="discover_connect">Connect to running backends now</string>
+    <string name="discover_add">Add selected (%1$d)</string>
+    <string name="discover_skip">Not now</string>
+</resources>

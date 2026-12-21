@@ -235,6 +235,14 @@ class Connection internal constructor(
             HEX_UNAVAILABLE
         }
     }
+    suspend fun probeBackends(): String = withContext(io) {
+        val session = live().takeIf { it != 0L } ?: return@withContext """{"backends":[]}"""
+        try {
+            link.probeBackends(session)
+        } catch (_: IOException) {
+            """{"backends":[]}"""
+        }
+    }
     suspend fun hexStatus(): String = hex { link.hexStatus(it) }
     suspend fun hexUseModel(model: String): String = hex { link.hexUseModel(it, model) }
     suspend fun hexInstallModel(model: String): String = hex { link.hexInstallModel(it, model) }

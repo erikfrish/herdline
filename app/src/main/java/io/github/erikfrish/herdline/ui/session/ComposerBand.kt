@@ -29,12 +29,7 @@ import android.content.ClipboardManager
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -61,6 +56,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
@@ -90,7 +86,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -109,6 +105,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalWindowInfo
+import kotlin.math.roundToInt
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -218,6 +218,39 @@ private fun Modifier.composerHairline(contextFraction: Float?, working: Boolean,
                 drawRect(colors.working, size = edge, alpha = 0.32f)
             }
         }
+    }
+}
+
+internal fun shouldClearFocusOnImeClose(
+    previousTarget: Int,
+    target: Int,
+    peak: Int,
+    bottom: Int,
+): Boolean = (previousTarget > 0 && target == 0) ||
+    (peak > 0 && bottom == 0) ||
+    // A smaller positive destination is a keyboard resize, not a dismissal.
+    ((target == 0 || target >= peak) && peak - bottom > 1)
+
+private val BandOpenEasing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
+private val BandCloseEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
+// Measure controls at full size throughout. Only the space reserved for them changes;
+// the glyphs stay centred in that space rather than getting squeezed by Row.
+private fun Modifier.actionReveal(fraction: Float, active: Boolean, vertical: Boolean = false): Modifier {
+    val interaction = if (active) Modifier else Modifier.clearAndSetSemantics {}.pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+        }
+    }
+    return then(interaction).graphicsLayer {
+        clip = true
+        // The two slots have complementary fractions. Never show both copies of + and mic.
+        alpha = ((fraction - 0.5f) * 3f).coerceIn(0f, 1f)
+    }.layout { measurable, constraints ->
+        val child = measurable.measure(constraints)
+        val width = if (vertical) child.width else (child.width * fraction).roundToInt()
+        val height = if (vertical) (child.height * fraction).roundToInt() else child.height
+        layout(width, height) { child.placeRelative((width - child.width) / 2, (height - child.height) / 2) }
     }
 }
 
@@ -388,7 +421,7 @@ internal fun ComposerBand(
     }
     val sendPress = remember { MutableInteractionSource() }
     val micPress = remember { MutableInteractionSource() }
-    val voiceSlot: @Composable () -> Unit = {
+    val voiceSlot: @Composable (Boolean) -> Unit = { active ->
         if (voiceButtonShown(onDictate != null, onStartLive != null, locked, inFlight)) {
             val tapAction = onDictate ?: onStartLive
             val longAction = if (onDictate != null) onStartLive else null
@@ -400,6 +433,7 @@ internal fun ComposerBand(
                     .clip(CircleShape)
                     .pressScale(micPress, Press.Icon)
                     .combinedClickable(
+                        enabled = active,
                         onClickLabel = tapLabel,
                         onLongClickLabel = longLabel,
                         role = Role.Button,
@@ -408,7 +442,7 @@ internal fun ComposerBand(
                         hapticFeedbackEnabled = false,
                         onLongClick = if (longAction != null) ({ haptics.hold(); longAction() }) else null,
                     ) { tapAction?.invoke() }
-                    .testTag("composer:mic"),
+                    .then(if (active) Modifier.testTag("composer:mic") else Modifier),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(MicGlyph, tapLabel, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
@@ -416,9 +450,9 @@ internal fun ComposerBand(
         }
     }
     val canStop = onStop != null || stopping || stopHeld
-    val sendSlot: @Composable () -> Unit = {
+    val sendSlot: @Composable (Boolean, Boolean) -> Unit = { active, stopOnly ->
       Row(verticalAlignment = Alignment.CenterVertically) {
-        if (onQueue != null && hasText && !stopHeld) {
+        if (!stopOnly && onQueue != null && hasText && !stopHeld) {
             val queueLabel = stringResource(R.string.composer_queue)
             TextButton(
                 onClick = onQueue,
@@ -427,7 +461,7 @@ internal fun ComposerBand(
             ) { Text(queueLabel, maxLines = 1) }
         }
         AnimatedContent(
-            targetState = primaryAction(face, canStop = canStop, hasText = hasText && !stopHeld),
+            targetState = primaryAction(face, canStop = canStop, hasText = !stopOnly && hasText && !stopHeld),
             transitionSpec = {
                 if (motion) (scaleIn(glide(), initialScale = 0.6f) + fadeIn(tween(120))) togetherWith (scaleOut(tween(100), targetScale = 0.6f) + fadeOut(tween(100)))
                 else fadeIn(tween(0)) togetherWith fadeOut(tween(0))
@@ -435,7 +469,7 @@ internal fun ComposerBand(
             label = "sendOrStop",
         ) { action ->
             when (action) {
-                PrimaryAction.Stop -> StopButton(stopping = stopping, closing = stopClosing, shakes = stopShakes, enabled = onStop != null && !stopping && !stopHeld) {
+                PrimaryAction.Stop -> StopButton(stopping = stopping, closing = stopClosing, shakes = stopShakes, active = active, enabled = active && onStop != null && !stopping && !stopHeld) {
                     tick()
                     stopMine = true
                     onStop?.invoke()
@@ -472,21 +506,41 @@ internal fun ComposerBand(
     }
     var focused by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
+    val density = LocalDensity.current
     @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-    val imeVisible = WindowInsets.isImeVisible
-    var imeWasVisible by remember { mutableStateOf(false) }
-    // Dismissing the soft keyboard on Android does not clear Compose focus; clear it on close so the band collapses back.
-    LaunchedEffect(imeVisible) {
-        if (imeWasVisible && !imeVisible && focused) {
-            focusManager.clearFocus()
+    val imeTarget = WindowInsets.imeAnimationTarget
+    val ime = WindowInsets.ime
+    val window = LocalWindowInfo.current
+    var imeClosing by remember(focused, menu, cardOpen, window, density, imeTarget, ime) { mutableStateOf(false) }
+    // A picker owns a separate window. Forget the old peak while it (or the + menu)
+    // owns input; its keyboard disappearing isn't a dismissal of this field's IME.
+    LaunchedEffect(focused, menu, cardOpen, window, density, imeTarget, ime) {
+        if (!focused || menu || cardOpen) return@LaunchedEffect
+        var previousTarget = 0
+        var peak = 0
+        snapshotFlow {
+            if (window.isWindowFocused) imeTarget.getBottom(density) to ime.getBottom(density) else null
+        }.collect { insets ->
+            if (insets == null) {
+                imeClosing = false
+                previousTarget = 0
+                peak = 0
+            } else {
+                val (target, bottom) = insets
+                // Collapse immediately, but keep the input connection until the IME is offscreen.
+                // Dropping it mid-slide can switch the keyboard to a taller default layout.
+                imeClosing = (imeClosing && target == 0) || shouldClearFocusOnImeClose(previousTarget, target, peak, bottom)
+                if (imeClosing && bottom == 0) focusManager.clearFocus()
+                previousTarget = target
+                peak = if (bottom == target) bottom else maxOf(peak, bottom)
+            }
         }
-        imeWasVisible = imeVisible
     }
     val collapsed = composerCollapsed(
         twoRow = fit.twoRow,
         hasTspBar = tspBar != null,
         namesPane = namesPane,
-        focused = focused,
+        focused = focused && !imeClosing,
         text = value.text,
         hasAttachments = attachments != null || attachmentsLine != null,
         hasNotice = noticeLine != null || inlineNotice != null || noticeActions.isNotEmpty(),
@@ -496,6 +550,14 @@ internal fun ComposerBand(
         menu = menu,
         cardOpen = cardOpen,
     )
+    val hasToolbar = fit.twoRow || tspBar != null
+    val target = if (collapsed) 0f else 1f
+    val expansion = if (motion) animateFloatAsState(
+        target,
+        if (collapsed) tween(220, easing = BandCloseEasing) else tween(300, easing = BandOpenEasing),
+        label = "composerExpansion",
+    ).value else target
+    val inline = 1f - expansion
     val bandModifier = Modifier
         .fillMaxWidth()
         .clip(shape)
@@ -510,23 +572,22 @@ internal fun ComposerBand(
         )
         .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f), shape)
         .composerHairline(contextFraction, working, accent, motion)
-        .then(if (motion) Modifier.animateContentSize(glide()) else Modifier)
-        .heightIn(min = if (collapsed) 48.dp else fit.bandMin.dp, max = if (tspBar == null && !fit.twoRow) fit.bandMax.dp else androidx.compose.ui.unit.Dp.Infinity)
+        .heightIn(min = 48.dp + (fit.bandMin - 48).dp * expansion, max = if (hasToolbar) androidx.compose.ui.unit.Dp.Infinity else fit.bandMax.dp)
         .padding(start = 4.dp, end = 4.dp, top = fit.bandTop.dp, bottom = fit.band.dp)
-    val plus: @Composable () -> Unit = {
+    val plus: @Composable (Boolean) -> Unit = { active ->
         Box {
             val plusPress = remember { MutableInteractionSource() }
             Box(
                 Modifier
                     .size(48.dp)
                     .pressScale(plusPress, Press.Icon)
-                    .clickable(role = Role.Button, interactionSource = plusPress, indication = LocalIndication.current, onClick = { onMenu(true) })
-                    .testTag("composer:plus"),
+                    .clickable(enabled = active, role = Role.Button, interactionSource = plusPress, indication = LocalIndication.current, onClick = { onMenu(true) })
+                    .then(if (active) Modifier.testTag("composer:plus") else Modifier),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Default.Add, stringResource(R.string.composer_menu), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            GlassMenu(expanded = menu, onDismissRequest = { onMenu(false) }) {
+            GlassMenu(expanded = active && menu, onDismissRequest = { onMenu(false) }) {
                 // UR3's pickers lead the menu, also while they can't be used:
                 // then each names why instead of its help.
                 val attachItem = @Composable { title: Int, help: Int, tag: String, onClick: () -> Unit ->
@@ -636,7 +697,8 @@ internal fun ComposerBand(
     }
     val fieldRow: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
         // The compact and side fits keep the + before the field; the two-row band has it in its second row.
-        if (!fit.twoRow || collapsed) plus()
+        if (!fit.twoRow) plus(true)
+        else if (inline > 0f) Box(Modifier.actionReveal(inline, collapsed)) { plus(collapsed) }
         // The field's inner width, which the To-line is fitted to by display columns (U1-1).
         var fieldPx by remember { mutableIntStateOf(0) }
         // No keyboard to type with, no caret: an unspecified brush also stops its blink and every
@@ -644,7 +706,7 @@ internal fun ComposerBand(
         val configuration = androidx.compose.ui.platform.LocalConfiguration.current
         val hardKeyboard = configuration.hardKeyboardHidden == android.content.res.Configuration.HARDKEYBOARDHIDDEN_NO
         @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-        val imeShown = androidx.compose.foundation.layout.WindowInsets.isImeVisible
+        val imeShown = WindowInsets.isImeVisible
         ImageKeyboard(pasteImages) {
         BasicTextField(
             value = value,
@@ -672,7 +734,7 @@ internal fun ComposerBand(
                     onFieldFocus(it)
                 }
                 .fieldState(locked, inFlight, lockedDescription, sendingDescription, hint)
-                .onSizeChanged { fieldPx = it.width }
+                .onSizeChanged { if (namesPane) fieldPx = it.width }
                 .imagePasteMenu(pasteImages)
                 .testTag("composer:field"),
             decorationBox = { inner ->
@@ -808,9 +870,14 @@ internal fun ComposerBand(
                     .then(a.tag?.let { Modifier.testTag(it) } ?: Modifier),
             ) { Text(a.label, maxLines = 1) }
         }
-        if (collapsed || (tspBar == null && !fit.twoRow)) {
-            voiceSlot()
-            if (!collapsed || canStop) sendSlot()
+        if (!hasToolbar) {
+            voiceSlot(true)
+            sendSlot(true, false)
+        } else if (inline > 0f) {
+            Row(Modifier.actionReveal(inline, collapsed)) {
+                voiceSlot(collapsed)
+                if (canStop) sendSlot(collapsed, true)
+            }
         }
     }
     Column(bandModifier) {
@@ -820,27 +887,26 @@ internal fun ComposerBand(
         }
         // Only the actions move: keep the field and its input connection at one site.
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = if (fit.twoRow && !collapsed) 10.dp else 0.dp).weight(1f, fill = false),
+            Modifier.fillMaxWidth().padding(horizontal = if (fit.twoRow) 10.dp * expansion else 0.dp).weight(1f, fill = false),
             verticalAlignment = if (fit.twoRow) Alignment.CenterVertically else Alignment.Bottom,
             content = fieldRow,
         )
-        AnimatedVisibility(
-            visible = !collapsed && (fit.twoRow || tspBar != null),
-            enter = if (motion) expandVertically(glide()) + fadeIn() else EnterTransition.None,
-            exit = if (motion) shrinkVertically(glide()) + fadeOut() else ExitTransition.None,
-        ) {
+        if (hasToolbar && (!collapsed || expansion > 0f)) {
             Row(
-                Modifier.fillMaxWidth().height(ComposerFit.ROW_TARGET.dp).padding(start = if (fit.twoRow) 0.dp else 12.dp),
+                Modifier.fillMaxWidth().actionReveal(expansion, !collapsed, vertical = true)
+                    .height(ComposerFit.ROW_TARGET.dp).padding(start = if (fit.twoRow) 0.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    if (fit.twoRow && !collapsed) plus()
+                    if (fit.twoRow) plus(!collapsed)
                     tspBar?.invoke(this)
                 }
-                if (!collapsed) {
-                    voiceSlot()
-                    sendSlot()
-                }
+                voiceSlot(!collapsed)
+                // Fit the circular face into the revealing row without shifting its centre.
+                Box(Modifier.graphicsLayer {
+                    scaleX = expansion
+                    scaleY = expansion
+                }) { sendSlot(!collapsed, false) }
             }
         }
     }
@@ -1081,7 +1147,7 @@ private fun SendButton(enabled: Boolean, accent: Color, hint: String?, face: Slo
  * that took closes the ring ([closing]); each of [shakes] shakes the square: the stop did not take.
  */
 @Composable
-private fun StopButton(stopping: Boolean, closing: Boolean, shakes: Int, enabled: Boolean, onStop: () -> Unit) {
+private fun StopButton(stopping: Boolean, closing: Boolean, shakes: Int, active: Boolean, enabled: Boolean, onStop: () -> Unit) {
     val allowed = motionAllowed()
     val press = remember { MutableInteractionSource() }
     // A fast Stop never flashes a ring: it shows only once the call has been out a moment, and closes only if shown.
@@ -1121,7 +1187,7 @@ private fun StopButton(stopping: Boolean, closing: Boolean, shakes: Int, enabled
             .widthIn(min = 48.dp)
             .clickable(enabled = enabled, onClickLabel = stringResource(R.string.chat_stop_run), role = Role.Button, interactionSource = press, indication = LocalIndication.current, onClick = onStop)
             .semantics { contentDescription = stopLabel }
-            .testTag("composer:stop"),
+            .then(if (active) Modifier.testTag("composer:stop") else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         Box(

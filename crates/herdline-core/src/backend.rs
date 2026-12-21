@@ -20,7 +20,7 @@ use crate::{
     chat::{self, ChatHost},
     composer::{self, Refusal, Registry},
     herdr_core::{claude_hook, gemini_launcher, omp_discovery},
-    hex, hold,
+    hex, hold, host_backends,
     input::{self, Modifiers, Touch},
     render::RenderFrame,
     session::UiEvent,
@@ -276,6 +276,12 @@ pub(crate) trait Backend: ChatHost + std::fmt::Debug + Send + Sync {
     /// See [`gemini_launcher`]. Blocks on the host.
     fn gemini_chat_integration(&self, action: &str) -> Result<String> {
         gemini_launcher::run(&self.watch_exec()?, gemini_launcher::Action::parse(action)?)
+    }
+
+    /// Probes which Herdline-supported backends are installed or running on the
+    /// connected host. Blocks on the host.
+    fn probe_backends(&self) -> Result<String> {
+        host_backends::probe(&self.watch_exec()?)
     }
 
     /// See [`hex`]. Blocks on the host.

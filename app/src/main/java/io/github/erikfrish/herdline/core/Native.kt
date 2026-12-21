@@ -243,6 +243,9 @@ object Native {
     external fun attachmentDiscard(id: Long, attachmentJson: String)
 
     /** Hex dictation on the host: its install state, version and models, as JSON; blocks. */
+    /** Probes which supported backends are installed or running on this host. Blocks. */
+    external fun probeBackends(id: Long): String
+
     external fun hexStatus(id: Long): String
 
     /** Switches the host's Hex to an installed [model]; blocks. */

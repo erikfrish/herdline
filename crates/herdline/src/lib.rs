@@ -957,6 +957,20 @@ pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_claudeChatI
     .resolve::<ThrowIo>()
 }
 
+/// Probes which supported backends are installed or running on the connected host.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_probeBackends<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+) -> JString<'local> {
+    env.with_env(|env| -> Result<_> {
+        let reply = session(id)?.probe_backends()?;
+        Ok(env.new_string(reply)?)
+    })
+    .resolve::<ThrowIo>()
+}
+
 /// Hex's state and models on the host. One JSON line. Blocks on the host.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_hexStatus<'local>(
