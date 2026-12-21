@@ -1,0 +1,4 @@
+<resources>
+    <string name="extra_key_send_alternate">Send %1$s</string>
+    <string name="extra_key_ctrl_chord">Control + %1$s</string>
+</resources>

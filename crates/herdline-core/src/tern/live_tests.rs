@@ -5,7 +5,7 @@
 use super::{
     live::{COOLDOWN, GIVE_UP, HELD_COOLDOWN, Live, RESUBSCRIBE, RESUBSCRIBES, Scroll, history},
     snapshot,
-    stream::{self, Event, PaneStream, Size, Wire},
+    stream::{self, Event, PaneStream, Size, SyncCursor, Wire},
     wire::{self, In},
 };
 use crate::{render::RenderFrame, screen::Reader, theme::Theme};
@@ -153,6 +153,7 @@ fn recorded_daemon_messages_decode() {
         In::Status {
             pane: 3,
             refused: false,
+            replayed: false,
             floor: 3,
             lines: 0,
             epoch: 0,
@@ -193,6 +194,7 @@ fn recorded_daemon_messages_decode() {
         In::Status {
             pane: 3,
             refused: true,
+            replayed: false,
             floor: 0,
             lines: 0,
             epoch: 0,
@@ -438,6 +440,7 @@ fn live(imposed: Option<Size>) -> (PaneStream, Vec<u8>) {
             In::Status {
                 pane: PANE,
                 refused: false,
+                replayed: false,
                 floor: 0,
                 lines: 0,
                 epoch: 0,
@@ -524,6 +527,7 @@ fn output_the_snapshot_already_holds_is_acknowledged_and_dropped() {
             In::Status {
                 pane: PANE,
                 refused: false,
+                replayed: false,
                 floor: 5,
                 lines: 0,
                 epoch: 0,
@@ -586,6 +590,7 @@ fn a_snapshot_on_a_live_pane_replaces_the_screen() {
             In::Status {
                 pane: PANE,
                 refused: false,
+                replayed: false,
                 floor: 1,
                 lines: 0,
                 epoch: 0,
@@ -610,6 +615,7 @@ fn a_refused_pane_is_reported_and_not_live() {
             In::Status {
                 pane: PANE,
                 refused: true,
+                replayed: false,
                 floor: 0,
                 lines: 0,
                 epoch: 0,
@@ -1190,6 +1196,7 @@ fn the_status_tells_how_many_lines_of_history_the_pane_holds() {
     let status = In::Status {
         pane: PANE,
         refused: false,
+        replayed: false,
         floor: 0,
         lines: 477,
         epoch: 2,
@@ -1604,4 +1611,126 @@ fn surfaces_in_a_panes_output_are_reported_once() {
     live.handle(output(2, b"\x1b_tsp;q;{}\x1b\\"), &Theme::DARK, now);
     assert_eq!(live.surfaced(), [pane_id()]);
     assert!(live.surfaced().is_empty(), "reported once");
+}
+
+#[test]
+fn subscribe_since_encodes_optional_have_including_zero() {
+    let mut out = Vec::new();
+    wire::subscribe_since(&mut out, 3, TOKEN, Some(0));
+    let envelope = wire::Fields::parse(&out[4..]).unwrap();
+    let sync = envelope.message(59).unwrap().unwrap();
+    assert_eq!(sync.num(1), Some(3));
+    assert_eq!(sync.num(2), Some(TOKEN));
+    assert_eq!(sync.num(3), Some(0));
+
+    out.clear();
+    wire::subscribe_since(&mut out, 3, TOKEN, Some(42));
+    let envelope = wire::Fields::parse(&out[4..]).unwrap();
+    let sync = envelope.message(59).unwrap().unwrap();
+    assert_eq!(sync.num(3), Some(42));
+}
+
+#[test]
+fn resume_replays_missed_deltas_without_snapshot_when_epoch_matches() {
+    let cursor = SyncCursor {
+        token: TOKEN,
+        seq: 5,
+        shown: (80, 24),
+    };
+    let mut machine = PaneStream::resume(PANE, None, cursor);
+    let mut out = Vec::new();
+    machine.on(In::Welcome { level: 67 }, &mut out).unwrap();
+    machine.on(In::Token(TOKEN), &mut out).unwrap();
+    // Sent Subscribe with have = 5.
+    let mut pos = 0;
+    let mut saw_have = None;
+    while pos + 4 <= out.len() {
+        let len = u32::from_le_bytes(out[pos..pos + 4].try_into().unwrap()) as usize;
+        let env = wire::Fields::parse(&out[pos + 4..pos + 4 + len]).unwrap();
+        if let Some(sync) = env.message(59).unwrap() {
+            saw_have = sync.num(3);
+        }
+        pos += 4 + len;
+    }
+    assert_eq!(saw_have, Some(5));
+    out.clear();
+
+    // Daemon replays seq 6 and 7 before Synced(replayed=true, floor=7).
+    assert_eq!(machine.on(output(6, b"hi "), &mut out).unwrap(), Event::Bytes(b"hi "));
+    assert_eq!(machine.on(output(7, b"there"), &mut out).unwrap(), Event::Bytes(b"there"));
+    assert!(!machine.live());
+    assert_eq!(
+        machine
+            .on(
+                In::Status {
+                    pane: PANE,
+                    refused: false,
+                    replayed: true,
+                    floor: 7,
+                    lines: 0,
+                    epoch: 0,
+                },
+                &mut out,
+            )
+            .unwrap(),
+        Event::Nothing
+    );
+    assert!(machine.live());
+    assert_eq!(machine.cursor(), Some(SyncCursor { token: TOKEN, seq: 7, shown: (80, 24) }));
+    // Subsequent live output flows seamlessly.
+    assert_eq!(machine.on(output(8, b"!"), &mut out).unwrap(), Event::Bytes(b"!"));
+}
+
+#[test]
+fn resume_falls_back_to_snapshot_when_daemon_epoch_changes_or_evicts_replay() {
+    let cursor = SyncCursor {
+        token: TOKEN,
+        seq: 5,
+        shown: (80, 24),
+    };
+    // Different daemon epoch -> omits have and expects a fresh snapshot.
+    let mut machine = PaneStream::resume(PANE, None, cursor);
+    let mut out = Vec::new();
+    machine.on(In::Welcome { level: 67 }, &mut out).unwrap();
+    machine.on(In::Token(TOKEN + 1), &mut out).unwrap();
+    let mut pos = 0;
+    let mut saw_have = Some(999);
+    while pos + 4 <= out.len() {
+        let len = u32::from_le_bytes(out[pos..pos + 4].try_into().unwrap()) as usize;
+        let env = wire::Fields::parse(&out[pos + 4..pos + 4 + len]).unwrap();
+        if let Some(sync) = env.message(59).unwrap() {
+            saw_have = sync.num(3);
+        }
+        pos += 4 + len;
+    }
+    assert_eq!(saw_have, None);
+
+    // Same daemon epoch, but daemon evicted history and sends Snapshot + Status(replayed=false).
+    let mut machine = PaneStream::resume(PANE, None, cursor);
+    out.clear();
+    machine.on(In::Welcome { level: 67 }, &mut out).unwrap();
+    machine.on(In::Token(TOKEN), &mut out).unwrap();
+    let body = snapshot_body();
+    assert!(matches!(
+        machine.on(In::Snapshot { pane: PANE, body: &body }, &mut out).unwrap(),
+        Event::Reset(_)
+    ));
+    assert!(matches!(
+        machine
+            .on(
+                In::Status {
+                    pane: PANE,
+                    refused: false,
+                    replayed: false,
+                    floor: 12,
+                    lines: 0,
+                    epoch: 0,
+                },
+                &mut out,
+            )
+            .unwrap(),
+        Event::Lines { .. }
+    ));
+    assert!(machine.live());
+    assert_eq!(machine.cursor().map(|c| c.seq), Some(12));
 }

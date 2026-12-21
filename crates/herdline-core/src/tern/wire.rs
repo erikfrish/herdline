@@ -62,6 +62,12 @@ fn put_num(buf: &mut Vec<u8>, field: u32, value: u64) {
     }
 }
 
+/// An explicit proto3 optional varint field (present even when zero).
+fn put_opt_num(buf: &mut Vec<u8>, field: u32, value: u64) {
+    put_varint(buf, u64::from(field) << 3);
+    put_varint(buf, value);
+}
+
 fn put_bytes(buf: &mut Vec<u8>, field: u32, bytes: &[u8]) {
     put_varint(buf, u64::from(field) << 3 | 2);
     put_varint(buf, bytes.len() as u64);
@@ -222,11 +228,20 @@ pub(super) fn hello(buf: &mut Vec<u8>) {
 }
 
 /// Ask for a pane's snapshot and live output; `token` is the daemon's
-/// instance token, which it does not check but a client echoes.
+/// instance token (run epoch).
 pub(super) fn subscribe(buf: &mut Vec<u8>, pane: u64, token: u64) {
+    subscribe_since(buf, pane, token, None);
+}
+
+/// Ask for a pane's delta replay since `have` (when the daemon still holds
+/// every frame after `have` for run `token`), falling back to a snapshot.
+pub(super) fn subscribe_since(buf: &mut Vec<u8>, pane: u64, token: u64, have: Option<u64>) {
     frame(buf, to::SUBSCRIBE, |m| {
         put_num(m, 1, pane);
         put_num(m, 2, token);
+        if let Some(seq) = have {
+            put_opt_num(m, 3, seq);
+        }
     });
 }
 
@@ -347,7 +362,9 @@ pub(super) enum In<'a> {
         pane: u64,
         /// Another window holds the pane, or there is no such pane: no stream follows.
         refused: bool,
-        /// The last output sequence the snapshot already contains.
+        /// True when the daemon replayed missed output frames instead of sending a snapshot.
+        replayed: bool,
+        /// The last output sequence the snapshot or replay covers.
         floor: u64,
         /// Lines of scrollback the pane holds.
         lines: u64,
@@ -396,6 +413,7 @@ pub(super) fn decode(frame: &[u8]) -> Result<In<'_>> {
         from::STATUS => In::Status {
             pane: m.num(1).unwrap_or(0),
             refused: m.num(5) == Some(1),
+            replayed: m.num(4) == Some(1),
             floor: m.num(2).unwrap_or(0),
             lines: m.num(3).unwrap_or(0),
             epoch: m.num(6).unwrap_or(0),

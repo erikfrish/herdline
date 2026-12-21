@@ -1089,6 +1089,8 @@ internal fun Editor(
         toPane = if (mismatched) key.pane else viewed,
         sendHint = slotHint,
         agentStatus = check?.status,
+        contextFraction = contextHairlineFraction((barControl ?: control)?.context?.collectAsState()?.value),
+        working = check?.status == AgentStatus.Working || tspView.status == "working",
         readOnly = fieldHeld || !sessionReady,
         fieldCanFocus = sessionReady,
         menu = menu,

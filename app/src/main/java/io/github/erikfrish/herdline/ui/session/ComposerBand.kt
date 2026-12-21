@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -14,9 +15,11 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import io.github.erikfrish.herdline.ui.components.Haptic
 import io.github.erikfrish.herdline.ui.components.Press
 import io.github.erikfrish.herdline.ui.components.pressScale
@@ -91,6 +94,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -127,6 +131,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.AgentStatus
+import io.github.erikfrish.herdline.core.OmpContext
 import io.github.erikfrish.herdline.core.REASON_UNSUPPORTED
 import io.github.erikfrish.herdline.core.REASON_UNUSABLE
 import io.github.erikfrish.herdline.core.RenderFrame
@@ -146,6 +151,68 @@ import io.github.erikfrish.herdline.ui.glass.GlassMenu
 import io.github.erikfrish.herdline.ui.places.hostLabels
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+
+internal fun contextHairlineFraction(context: OmpContext?): Float? {
+    context ?: return null
+    val fraction = context.percent?.div(100.0) ?: run {
+        val tokens = context.tokens ?: return null
+        val window = context.contextWindow?.takeIf { it > 0 } ?: return null
+        tokens.toDouble() / window
+    }
+    return fraction.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)?.toFloat()
+}
+
+internal enum class HairlineTone { Accent, Warning, Error }
+
+internal fun contextHairlineTone(fraction: Float): HairlineTone = when {
+    fraction >= 0.88f -> HairlineTone.Error
+    fraction >= 0.70f -> HairlineTone.Warning
+    else -> HairlineTone.Accent
+}
+
+@Composable
+private fun Modifier.composerHairline(contextFraction: Float?, working: Boolean, accent: Color, motion: Boolean): Modifier {
+    val fraction = contextFraction?.coerceIn(0f, 1f)
+    if (fraction == null && !working) return this
+    val colors = chatColors(accent)
+    val track = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+    val fill = when (contextHairlineTone(fraction ?: 0f)) {
+        HairlineTone.Accent -> accent
+        HairlineTone.Warning -> colors.blocked
+        HairlineTone.Error -> colors.err
+    }
+    val progress = fraction?.let { animateFloatAsState(it, motionSpec(motion, glide()), label = "context usage") }
+    val sweep = if (working && motion) {
+        rememberInfiniteTransition(label = "working").animateFloat(
+            initialValue = -0.28f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(1600, easing = LinearEasing)),
+            label = "comet",
+        )
+    } else null
+    val comet = if (sweep != null) remember(colors.working) {
+        val clear = colors.working.copy(alpha = 0f)
+        Brush.horizontalGradient(listOf(clear, colors.working.copy(alpha = 0.8f), clear))
+    } else null
+    return drawWithContent {
+        drawContent()
+        // The outer clip and border remain intact; animate only the drawing, not the field.
+        translate(top = 1.dp.toPx()) {
+            val edge = Size(size.width, 2.dp.toPx())
+            if (progress != null) {
+                drawRect(track, size = edge)
+                drawRect(fill, size = edge.copy(width = edge.width * progress.value.coerceIn(0f, 1f)), alpha = 0.68f)
+            }
+            if (sweep != null && comet != null) {
+                translate(left = sweep.value * edge.width) {
+                    drawRect(comet, size = edge.copy(width = edge.width * 0.28f))
+                }
+            } else if (working) {
+                drawRect(colors.working, size = edge, alpha = 0.32f)
+            }
+        }
+    }
+}
 
 /**
  * The inline band: + menu · field · Send. The field is one line when empty
@@ -241,6 +308,8 @@ internal fun ComposerBand(
     pasteImages: PasteImages? = null,
     blocks: List<PasteBlock> = emptyList(),
     onToggleBlock: ((Int) -> Unit)? = null,
+    contextFraction: Float? = null,
+    working: Boolean = false,
 ) {
     val requester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -393,6 +462,7 @@ internal fun ComposerBand(
             },
         )
         .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f), shape)
+        .composerHairline(contextFraction, working, accent, motion)
         .padding(start = 4.dp, end = 4.dp, top = fit.bandTop.dp, bottom = fit.band.dp)
     val plus: @Composable () -> Unit = {
         Box {

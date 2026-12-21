@@ -2,6 +2,8 @@ package io.github.erikfrish.herdline.service
 
 import android.app.Notification
 import android.content.Context
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import io.github.erikfrish.herdline.R
 
@@ -53,13 +55,65 @@ internal class AgentSummaryNotification(context: Context, summary: AgentSummary)
         }.joinToString(" · ")
     }
 
-    fun build(builder: NotificationCompat.Builder): Notification = builder
-        .setSmallIcon(glyph.icon)
-        .setContentTitle(title)
-        .setContentText(detail)
-        .setShortCriticalText(chip)
-        .setTicker("$title, $detail")
-        .setColor(glyph.color)
-        .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
-        .build()
+    private val segments: List<ProgressSegment> = summaryProgressSegments(summary)
+    private val useProgressStyle: Boolean = summary.available && (summary.working > 0 || summary.waiting > 0)
+    private val indeterminateProgress: Boolean = summary.working > 0
+
+    fun build(builder: NotificationCompat.Builder): Notification {
+        builder
+            .setSmallIcon(glyph.icon)
+            .setContentTitle(title)
+            .setContentText(detail)
+            .setShortCriticalText(chip)
+            .setTicker("$title, $detail")
+            .setColor(glyph.color)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA && useProgressStyle) {
+            val style = PromotedProgress.build(segments, indeterminate = indeterminateProgress)
+            builder.setStyle(style)
+            // Keep EXTRA_BIG_TEXT populated for callers/tests inspecting the expanded copy.
+            builder.extras.putCharSequence(Notification.EXTRA_BIG_TEXT, detail)
+        } else {
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(detail))
+        }
+        return builder.build()
+    }
+}
+
+/** One proportional color segment in the Android 16 Live Update progress bar. */
+internal data class ProgressSegment(val length: Int, val color: Int)
+
+/** Proportional segments for waiting, working, and resting agents, normalized to 100. */
+internal fun summaryProgressSegments(summary: AgentSummary): List<ProgressSegment> {
+    val total = summary.waiting + summary.working + summary.atRest
+    if (total <= 0) return emptyList()
+    val out = ArrayList<ProgressSegment>(3)
+    fun push(count: Int, color: Int) {
+        if (count <= 0) return
+        val len = ((count.toLong() * 100L) / total.toLong()).toInt().coerceAtLeast(1)
+        out.add(ProgressSegment(len, color))
+    }
+    push(summary.waiting, LiveGlyph.NeedsInput.color)
+    push(summary.working, LiveGlyph.Working.color)
+    push(summary.atRest, LiveGlyph.Done.color)
+    return out
+}
+
+@RequiresApi(Build.VERSION_CODES.BAKLAVA)
+private object PromotedProgress {
+    fun build(segments: List<ProgressSegment>, indeterminate: Boolean): NotificationCompat.ProgressStyle {
+        val style = NotificationCompat.ProgressStyle()
+        if (segments.isEmpty()) {
+            style.setProgressIndeterminate(true)
+        } else {
+            for (seg in segments) {
+                style.addProgressSegment(NotificationCompat.ProgressStyle.Segment(seg.length).setColor(seg.color))
+            }
+            if (indeterminate) {
+                style.setProgressIndeterminate(true)
+            } else {
+                style.setProgress(segments.first().length)
+            }
+        }
+        return style
+    }
 }

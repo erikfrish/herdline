@@ -11,6 +11,8 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -48,6 +50,9 @@ import io.github.erikfrish.herdline.ui.components.Haptic
 import io.github.erikfrish.herdline.ui.components.Press
 import io.github.erikfrish.herdline.ui.components.pressScale
 import io.github.erikfrish.herdline.ui.components.rememberHaptics
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -77,6 +82,7 @@ import io.github.erikfrish.herdline.ui.theme.HerdlineShapes
 import io.github.erikfrish.herdline.data.DEFAULT_EXTRA_KEY_IDS
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.min
 
@@ -121,6 +127,22 @@ val AllExtraKeys: Map<String, ExtraKey> = linkedMapOf(
     "image" to ExtraKey.Attach("Image"),
     "keyboard" to ExtraKey.Keyboard("⌨"),
 )
+
+private fun swipeKey(keyCode: Int): ExtraKey.Key? {
+    val id = when (keyCode) {
+        KeyEvent.KEYCODE_DPAD_LEFT -> "home"
+        KeyEvent.KEYCODE_DPAD_RIGHT -> "end"
+        KeyEvent.KEYCODE_DPAD_UP -> "pgup"
+        KeyEvent.KEYCODE_DPAD_DOWN -> "pgdn"
+        else -> return null
+    }
+    return AllExtraKeys.getValue(id) as ExtraKey.Key
+}
+
+internal fun swipeUpKeyCode(keyCode: Int): Int? = swipeKey(keyCode)?.keyCode
+internal fun swipeUpLabel(keyCode: Int): String? = swipeKey(keyCode)?.label
+
+internal val CtrlQuickKeys = "cdzrlae".map { ExtraKey.Text("^${it.uppercaseChar()}", it.toString()) }
 
 /** The keys for saved [ids], in their order; unknown IDs from older builds are skipped. */
 fun extraKeysFrom(ids: List<String>): List<ExtraKey> = ids.mapNotNull(AllExtraKeys::get)
@@ -387,17 +409,24 @@ fun ExtraKeysRow(
             val capWidthPx = with(density) { layout.width.dp.toPx() }
             val capHeightPx = with(density) { CapHeight.toPx() }
             val inset = with(density) { 1.dp.toPx() }
-            shortGroups(pages.flatten().flatten().map { it.label }) { full ->
+            val labels = buildSet {
+                for (page in pages) for (line in page) for (key in line) {
+                    add(key.label)
+                    if (key is ExtraKey.Key && key.repeats) swipeUpLabel(key.keyCode)?.let { add(it) }
+                }
+            }
+            shortGroups(labels) { full ->
                 val size = measurer.measure(full, style, softWrap = false, maxLines = 1, density = density).size
                 fitsFull(size.width.toFloat(), size.height.toFloat(), capWidthPx, capHeightPx, inset)
             }
         }
-        val shown: (ExtraKey) -> String = { key -> labelFor(key.label, short) { glyphs.hasGlyph(it) } }
+        val shown: (String) -> String = { label -> labelFor(label, short) { glyphs.hasGlyph(it) } }
         val paged = pages.size > 1
         val pageCap = paged && capSlot
         val moreLabel = stringResource(if (pager.currentPage == pages.size - 1) R.string.extra_keys_main else R.string.extra_keys_more)
         val pageState = stringResource(R.string.extra_keys_page, pager.currentPage + 1, pages.size)
         Column(Modifier.fillMaxWidth().semantics { isTraversalGroup = true }) {
+            if (latched and KeyEvent.META_CTRL_ON != 0) CtrlQuickStrip(onText)
             HorizontalPager(
                 state = pager,
                 modifier = Modifier.fillMaxWidth().padding(top = if (compact) 2.dp else 4.dp).height(rowHeight * pages.maxOf { it.size }),
@@ -413,7 +442,7 @@ fun ExtraKeysRow(
                                 for (key in line) {
                                     KeyCap(
                                         key = key,
-                                        shown = shown(key),
+                                        shown = shown,
                                         latched = latched,
                                         locked = locked,
                                         // On a page that swipes, a first send waits for the release or the hold, so a swipe only pages.
@@ -467,6 +496,36 @@ fun ExtraKeysRow(
     }
 }
 
+@Composable
+private fun CtrlQuickStrip(onText: (String) -> Unit) {
+    val haptics = rememberHaptics()
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = OUTER_MARGIN_DP.dp),
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        for (key in CtrlQuickKeys) {
+            val spoken = stringResource(R.string.extra_key_ctrl_chord, key.text.uppercase())
+            Box(
+                Modifier.widthIn(min = 48.dp).height(48.dp)
+                    .semantics { contentDescription = spoken }
+                    .clickable(role = Role.Button) {
+                        haptics.tick()
+                        // TerminalView.sendText applies the latch and consumes only unlocked modifiers.
+                        onText(key.text)
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    key.label, style = KeyLabelStyle, color = colors.onSecondaryContainer, maxLines = 1,
+                    modifier = Modifier.background(colors.secondaryContainer, CircleShape)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                )
+            }
+        }
+    }
+}
+
 /** The page switch of a one-line panel: a cap that says which page is up and shows the next on a tap. */
 @Composable
 private fun RowScope.PageCap(label: String, description: String, action: String, rowHeight: Dp, onClick: () -> Unit) {
@@ -493,7 +552,7 @@ private fun RowScope.PageCap(label: String, description: String, action: String,
 @Composable
 private fun RowScope.KeyCap(
     key: ExtraKey,
-    shown: String,
+    shown: (String) -> String,
     latched: Int,
     locked: Int,
     pages: Boolean,
@@ -537,6 +596,10 @@ private fun RowScope.KeyCap(
         is ExtraKey.Keyboard -> stringResource(if (keyboardShown) R.string.extra_key_hide_keyboard else R.string.extra_key_show_keyboard)
         else -> SpokenNames[key.label]?.let { stringResource(it) } ?: key.label
     }
+    val alternate = if (key is ExtraKey.Key && key.repeats) swipeUpKeyCode(key.keyCode) else null
+    val alternateLabel = if (key is ExtraKey.Key && key.repeats) swipeUpLabel(key.keyCode) else null
+    val swipeAction = alternateLabel?.let { stringResource(R.string.extra_key_send_alternate, it) }
+    var swiped by remember(key) { mutableStateOf(false) }
     val latchDot = colors.primary
     val hit = Modifier
         .weight(1f)
@@ -558,6 +621,13 @@ private fun RowScope.KeyCap(
                 )
             } else {
                 role = Role.Button
+                if (alternate != null && swipeAction != null) {
+                    customActions = listOf(CustomAccessibilityAction(swipeAction) {
+                        haptics.hold()
+                        onKey(alternate, false)
+                        true
+                    })
+                }
             }
             onClick {
                 when (key) {
@@ -575,12 +645,12 @@ private fun RowScope.KeyCap(
         is ExtraKey.Key -> if (key.repeats) {
             hit.pointerInput(key, pages) {
                 awaitEachGesture {
-                    awaitFirstDown()
+                    val start = awaitFirstDown()
                     down = true
                     try {
-                        // On a page that swipes, the first send (and its buzz) waits
-                        // for the release or the hold, so a swipe only pages.
-                        if (!pages) {
+                        // Even on a single page an arrow may turn into a navigation key.
+                        val deferred = pages || alternate != null
+                        if (!deferred) {
                             haptics.tick()
                             onKey(key.keyCode, false)
                         }
@@ -588,7 +658,7 @@ private fun RowScope.KeyCap(
                         val repeat = scope.launch {
                             delay(400)
                             held = true
-                            if (pages) {
+                            if (deferred) {
                                 haptics.tick()
                                 onKey(key.keyCode, false)
                                 delay(60)
@@ -598,18 +668,25 @@ private fun RowScope.KeyCap(
                                 delay(60)
                             }
                         }
-                        val up = try {
-                            waitForUpOrCancellation()
+                        val tapped = try {
+                            if (alternate == null) waitForUpOrCancellation() != null
+                            else awaitArrowTap(start) {
+                                repeat.cancel()
+                                swiped = true
+                                haptics.hold()
+                                onKey(alternate, false)
+                            }
                         } finally {
                             // Up, a swipe stealing the gesture, or this cap
                             // leaving composition: the held job never outlives the hold.
                             repeat.cancel()
                         }
-                        if (pages && !held && up != null) {
+                        if (deferred && !held && tapped) {
                             haptics.tick()
                             onKey(key.keyCode, false)
                         }
                     } finally {
+                        swiped = false
                         down = false
                     }
                 }
@@ -656,10 +733,10 @@ private fun RowScope.KeyCap(
                 else -> KeyIcons[key.label]
             }
             // The measured form ([labelFor]) in the measured style; the clip is only a guard.
-            if (icon != null) {
+            if (icon != null && !swiped) {
                 Icon(painterResource(icon), contentDescription = null, tint = ink, modifier = Modifier.size(20.dp))
             } else Text(
-                shown,
+                shown(if (swiped && alternateLabel != null) alternateLabel else key.label),
                 style = KeyLabelStyle,
                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                 color = ink,
@@ -667,6 +744,35 @@ private fun RowScope.KeyCap(
                 softWrap = false,
                 overflow = TextOverflow.Clip,
             )
+        }
+    }
+}
+
+/** Follow the original finger past the cap's top edge; sideways drags still belong to the pager. */
+private suspend fun AwaitPointerEventScope.awaitArrowTap(start: PointerInputChange, onSwipe: () -> Unit): Boolean {
+    val threshold = 24.dp.toPx()
+    var fired = false
+    while (true) {
+        val change = awaitPointerEvent().changes.firstOrNull { it.id == start.id } ?: return false
+        if (change.isConsumed) return false
+        val delta = change.position - start.position
+        val upward = -delta.y > abs(delta.x) * 1.3f
+        if (!fired && upward && -delta.y > threshold) {
+            fired = true
+            onSwipe()
+        }
+        if (fired || (upward && -delta.y > viewConfiguration.touchSlop)) {
+            change.consume()
+        } else {
+            val position = change.position
+            if (position.x !in 0f..size.width.toFloat() || position.y > size.height || (position.y < 0 && !upward)) {
+                return false
+            }
+        }
+        if (!change.pressed) return !fired
+        if (!change.isConsumed) {
+            awaitPointerEvent(PointerEventPass.Final)
+            if (change.isConsumed) return false
         }
     }
 }

@@ -6,6 +6,8 @@ import android.text.SpannableStringBuilder
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.BaseInputConnection
+import java.text.BreakIterator
+import java.util.regex.Pattern
 
 /** What turns the pane's copy of a line into the keyboard's: erase this many characters from its end, then type this. */
 data class LineEdit(val erase: Int, val type: String) {
@@ -16,16 +18,60 @@ data class LineEdit(val erase: Int, val type: String) {
  * The edit from [sent], what the pane was given of the line, to [target],
  * what the keyboard now holds. Everything after the first difference is
  * retyped, so a correction of an earlier word replaces exactly that word and
- * what follows it, wherever the keyboard's cursor is. Erasing counts code
- * points, as a terminal line editor's Backspace does.
+ * what follows it, wherever the keyboard's cursor is. A Backspace erases
+ * one grapheme, including any combining marks or joined emoji.
  */
 fun lineEdit(sent: String, target: String): LineEdit {
     var common = 0
     val limit = minOf(sent.length, target.length)
     while (common < limit && sent[common] == target[common]) common++
-    // Never split a surrogate pair: retype the whole character.
-    if (common > 0 && Character.isHighSurrogate(sent[common - 1])) common--
-    return LineEdit(sent.codePointCount(common, sent.length), target.substring(common))
+    if (common == sent.length && common == target.length) return LineEdit(0, "")
+    if (common == sent.length && (common == 0 ||
+            (sent[common - 1] in ' '..'~' && target[common] in ' '..'~'))) {
+        return LineEdit(0, target.substring(common))
+    }
+
+    // Adding a mark can extend the last shared character in the target alone.
+    // Snap to its start before counting the old suffix, not just to a code point.
+    val iterator = BreakIterator.getCharacterInstance()
+    if (common > 0 && common < target.length) {
+        var boundary = 0
+        iterator.forEachClusterEnd(target) { end ->
+            if (end > common) return@forEachClusterEnd false
+            boundary = end
+            end < common
+        }
+        common = boundary
+    }
+    var erase = 0
+    var keep = 0
+    iterator.forEachClusterEnd(sent) { end ->
+        if (end <= common) keep = end else erase++
+        true
+    }
+    return LineEdit(erase, target.substring(keep))
+}
+
+// Android's ICU understands extended graphemes. On older desktop JDKs (including
+// JDK 17), only the regex engine groups ZWJ sequences and regional indicator pairs.
+private val legacyGraphemePattern: Pattern? = BreakIterator.getCharacterInstance().run {
+    val joined = "\uD83D\uDC69\u200D\uD83D\uDCBB"
+    setText(joined)
+    if (next() == joined.length) null else Pattern.compile("\\X")
+}
+
+private inline fun BreakIterator.forEachClusterEnd(text: String, visit: (Int) -> Boolean) {
+    val legacy = legacyGraphemePattern
+    if (legacy != null) {
+        val matcher = legacy.matcher(text)
+        while (matcher.find() && visit(matcher.end())) Unit
+    } else {
+        setText(text)
+        while (true) {
+            val end = next()
+            if (end == BreakIterator.DONE || !visit(end)) break
+        }
+    }
 }
 
 /**

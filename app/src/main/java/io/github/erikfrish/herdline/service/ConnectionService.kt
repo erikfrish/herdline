@@ -412,6 +412,8 @@ class ConnectionService : Service() {
         fun face() = NotificationCompat.Builder(this, if (promote) AgentNotifications.CHANNEL_LIVE else AgentNotifications.CHANNEL_QUIET)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setGroup(AgentNotifications.GROUP_LIVE)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY)
             .setContentIntent(open)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

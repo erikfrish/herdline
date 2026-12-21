@@ -23,5 +23,20 @@ class LineEditTest {
         // "👍" is one character in two UTF-16 units; "👎" shares its high surrogate.
         assertEquals(LineEdit(1, "👎"), lineEdit("ok 👍", "ok 👎"))
         assertEquals(LineEdit(2, "é"), lineEdit("caf👍e", "café"))
+        assertEquals(LineEdit(1, "!"), lineEdit("👍👍", "👍!"))
+    }
+
+    @Test
+    fun addingOrRemovingAnAccentReplacesItsBaseToo() {
+        assertEquals(LineEdit(1, "e\u0301"), lineEdit("cafe", "cafe\u0301"))
+        assertEquals(LineEdit(1, "e"), lineEdit("cafe\u0301", "cafe"))
+        assertEquals(LineEdit(2, "e\u0300!"), lineEdit("cafe\u0301!", "cafe\u0300!"))
+    }
+
+    @Test
+    fun replacingOnePartOfAJoinedEmojiOrFlagRetypesTheEntireCluster() {
+        assertEquals(LineEdit(1, "👩‍🔬"), lineEdit("go 👩‍💻", "go 👩‍🔬"))
+        assertEquals(LineEdit(1, "🇨🇦"), lineEdit("go 🇨🇳", "go 🇨🇦"))
+        assertEquals(LineEdit(3, ""), lineEdit("go 👩🏽‍💻🇨🇳e\u0301", "go "))
     }
 }

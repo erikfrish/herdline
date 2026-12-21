@@ -705,8 +705,10 @@ internal fun ChatRow(
         }
         is ChatItem.Thinking -> {
             val count = remember(item.text) { item.text.trimEnd().lines().size }
-            Aside(pluralStringResource(R.plurals.chat_thought_lines, count, count), null, colors, open, toggle, italic = true, ink = thinkingInk(colors), bar = thinkingInk(colors)) {
-                Text(item.text, style = ChatType.aside.copy(color = colors.muted), modifier = Modifier.widthIn(max = LocalProseMaxWidth.current))
+            val steps = remember(item.text) { thoughtSteps(item.text) }
+            val hint = steps.lastOrNull()?.let { if (it.count > 1) "${it.title} ×${it.count}" else it.title }
+            Aside(pluralStringResource(R.plurals.chat_thought_lines, count, count), hint, colors, open, toggle, italic = true, ink = thinkingInk(colors), bar = thinkingInk(colors)) {
+                ThoughtRail(item.text, steps, colors)
             }
         }
         is ChatItem.Tool -> ToolRow(item, colors, expanded)
@@ -1280,15 +1282,17 @@ internal fun ToolGroupRow(group: ChatLine.ToolGroup, colors: ChatColors, expande
     val counts = pluralStringResource(R.plurals.chat_tool_group, tools.size, tools.size) + " · " + names
     Column(Modifier.fillMaxWidth().chatResize().testTag("chat:tools")) {
         if (start == null) {
-            RunRow(open = false, colors, onClick = { expanded[group.key] = true }) {
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        RunKindIcons(tools, colors)
-                        Text(counts, style = ChatType.toolArg.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        RunBadges(group, colors)
-                    }
-                    tools.lastOrNull()?.let { last ->
-                        Text(last.stepLine(), style = ChatType.meta.copy(color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            WorkHeader(group, colors) {
+                RunRow(open = false, colors, onClick = { expanded[group.key] = true }) {
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            RunKindIcons(tools, colors)
+                            Text(counts, style = ChatType.toolArg.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            RunBadges(group, colors)
+                        }
+                        tools.lastOrNull()?.let { last ->
+                            Text(last.stepLine(), style = ChatType.meta.copy(color = colors.dim), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }
@@ -1378,28 +1382,30 @@ private fun WorkedRun(group: ChatLine.ToolGroup, answer: ChatItem.Assistant, ope
     val state = stringResource(if (open) R.string.chat_state_expanded else R.string.chat_state_collapsed)
     val rule = colors.rule
     Column(Modifier.fillMaxWidth().chatResize().testTag("chat:worked")) {
-        RunRow(
-            open,
-            colors,
-            onClick = {
-                expanded[group.key] = !open
-                expanded.remove("held:" + group.key)
-            },
-            spoken = spoken,
-            state = state,
-        ) {
-            Column(Modifier.weight(1f).padding(vertical = 2.dp)) {
-                Text(title.joinToString(" · "), style = ChatType.fold.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    RunKindIcons(group.tools, colors)
-                    RunBadges(group, colors)
-                    Text(
-                        fold.names.joinToString(", "),
-                        style = ChatType.toolArg.copy(color = colors.dim),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
+        WorkHeader(group, colors) {
+            RunRow(
+                open,
+                colors,
+                onClick = {
+                    expanded[group.key] = !open
+                    expanded.remove("held:" + group.key)
+                },
+                spoken = spoken,
+                state = state,
+            ) {
+                Column(Modifier.weight(1f).padding(vertical = 2.dp)) {
+                    Text(title.joinToString(" · "), style = ChatType.fold.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        RunKindIcons(group.tools, colors)
+                        RunBadges(group, colors)
+                        Text(
+                            fold.names.joinToString(", "),
+                            style = ChatType.toolArg.copy(color = colors.dim),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    }
                 }
             }
         }

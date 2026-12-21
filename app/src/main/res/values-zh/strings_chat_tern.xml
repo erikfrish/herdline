@@ -1,0 +1,4 @@
+<resources>
+    <string name="chat_patch_review">查看更改</string>
+    <string name="chat_patch_action">查看更改：新增 %1$d 行，删除 %2$d 行</string>
+</resources>

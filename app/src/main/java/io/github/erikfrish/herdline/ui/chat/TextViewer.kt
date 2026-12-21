@@ -127,13 +127,8 @@ internal fun CodeViewer(code: String, language: String, colors: ChatColors, onDi
 /** A big unified diff full screen, rows tinted as in the chat. */
 @Composable
 internal fun DiffViewer(text: String, colors: ChatColors, onDismiss: () -> Unit) {
-    val lines = remember(text, colors) {
-        text.trimEnd('\n').lines().map { line ->
-            val (ink, wash) = diffLineColors(line, colors)
-            ViewerLine(AnnotatedString(line, SpanStyle(color = ink)), wash)
-        }
-    }
-    TextViewer("diff", lines, text.trimEnd('\n'), DIFF_STYLE, colors, onDismiss)
+    val diff = rememberDiffLines(text, colors)
+    TextViewer("diff", diff.body, text.trimEnd('\n'), DIFF_STYLE, colors, onDismiss, diff.gutters)
 }
 
 /**
@@ -188,7 +183,10 @@ private fun ViewerAction(label: String, color: Color, tag: String, onTransfer: (
  * hits, scrolling each into view. It is a window over the chat, so closing it leaves the chat where it was.
  */
 @Composable
-private fun TextViewer(title: String, lines: List<ViewerLine>, copyText: String, style: TextStyle, colors: ChatColors, onDismiss: () -> Unit) {
+private fun TextViewer(
+    title: String, lines: List<ViewerLine>, copyText: String, style: TextStyle, colors: ChatColors,
+    onDismiss: () -> Unit, diffGutters: List<AnnotatedString>? = null,
+) {
     val context = LocalContext.current
     val tick = rememberTick()
     var copied by remember { mutableIntStateOf(0) }
@@ -273,10 +271,12 @@ private fun TextViewer(title: String, lines: List<ViewerLine>, copyText: String,
                 }
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val viewport = with(density) { maxWidth.toPx() }
+                val gutterPx = (diffGutters?.firstOrNull()?.length ?: 0) * charPx
+                val width = with(density) { maxWidth.toPx() }
+                val viewport = (width - gutterPx).coerceAtLeast(1f)
                 val chars = remember(plain) { plain.maxOfOrNull { line -> line.length + 3 * line.count { it == '\t' } } ?: 0 }
                 val pad = with(density) { 24.dp.toPx() }
-                val content = max((chars * charPx + pad).coerceAtMost(MAX_VIEWER_WIDTH_PX.toFloat()), viewport)
+                val content = max((chars * charPx + pad + gutterPx).coerceAtMost(MAX_VIEWER_WIDTH_PX.toFloat()), width)
                 LaunchedEffect(matches, at, wrap) {
                     val m = hot ?: return@LaunchedEffect
                     list.animateScrollToItem((m.line - 2).coerceAtLeast(0))
@@ -303,7 +303,9 @@ private fun TextViewer(title: String, lines: List<ViewerLine>, copyText: String,
                                         for (s in starts) addStyle(SpanStyle(background = hit.copy(alpha = if (s == activeStart) 0.6f else 0.28f)), s, s + query.length)
                                     }
                                 }
-                                Text(
+                                if (diffGutters != null) {
+                                    DiffLine(diffGutters[index], shown, line.tint, colors.codeBg, if (wrap) null else across, wrap)
+                                } else Text(
                                     shown,
                                     Modifier.fillMaxWidth().background(line.tint).padding(horizontal = 12.dp),
                                     style = style.copy(color = colors.text),

@@ -80,7 +80,8 @@ class AgentNotifications(private val context: Context) {
         const val CHANNEL_ATTENTION = "agent_attention"
         const val CHANNEL_DONE = "agent_done"
         const val CHANNEL_CONNECTION = "connection_status"
-        const val CHANNEL_LIVE = "live_card"
+        const val CHANNEL_LIVE = "live_update"
+        const val GROUP_LIVE = "herdline_live_update"
 
         /**
          * The foreground card while it has nothing to promote: plain Attached
@@ -90,7 +91,7 @@ class AgentNotifications(private val context: Context) {
         const val CHANNEL_QUIET = "attached_quiet"
 
         /** Channel IDs of earlier versions, removed on upgrade. */
-        private val OBSOLETE_CHANNELS = listOf("agents", "connection")
+        private val OBSOLETE_CHANNELS = listOf("agents", "connection", "live_card")
 
         /** ID shared by every per-(node, pane) agent notification; the tag tells them apart. */
         private const val AGENT_ID = 2
@@ -169,7 +170,13 @@ class AgentNotifications(private val context: Context) {
                 NotificationChannel(CHANNEL_ATTENTION, texts.getString(R.string.channel_attention), NotificationManager.IMPORTANCE_HIGH),
                 NotificationChannel(CHANNEL_DONE, texts.getString(R.string.channel_done), NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(CHANNEL_CONNECTION, texts.getString(R.string.channel_connection), NotificationManager.IMPORTANCE_LOW).apply { description = texts.getString(R.string.attached_detail) },
-                NotificationChannel(CHANNEL_LIVE, texts.getString(R.string.channel_live), NotificationManager.IMPORTANCE_LOW),
+                // Android 16 promoted Live Updates / Now Bar require IMPORTANCE_DEFAULT or higher;
+                // silence sound/vibration on the channel and post with GROUP_ALERT_SUMMARY.
+                NotificationChannel(CHANNEL_LIVE, texts.getString(R.string.channel_live), NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    setSound(null, null)
+                    enableVibration(false)
+                    setShowBadge(false)
+                },
                 NotificationChannel(CHANNEL_QUIET, texts.getString(R.string.channel_quiet), NotificationManager.IMPORTANCE_MIN),
             ),
         )

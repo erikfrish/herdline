@@ -7,7 +7,7 @@
 use super::{
     Runner,
     snapshot::{self, Run},
-    stream::{self, Event, PaneStream, Size, Wire},
+    stream::{self, Event, PaneStream, Size, SyncCursor, Wire},
     wire,
 };
 use crate::{render::RenderFrame, screen::Reader, theme::Theme};
@@ -237,6 +237,18 @@ impl TestPane {
     }
 }
 
+/// A pane mirror kept after a connection drops so reconnect can ask for delta replay.
+struct RetainedPane {
+    cursor: SyncCursor,
+    terminal: Terminal<'static, 'static>,
+    apc: ApcFilter,
+    mouse: bool,
+    alternate: bool,
+}
+
+/// Maximum retained pane mirrors kept for reconnect replay.
+const RETAINED_MAX: usize = 8;
+
 /// A connection that ended, and why.
 pub(super) struct Lost {
     pub pane: String,
@@ -249,6 +261,8 @@ pub(super) struct Live {
     tx: Sender<Wire>,
     rx: Receiver<Wire>,
     panes: HashMap<String, LivePane>,
+    /// Recently disconnected pane mirrors eligible for delta replay on reconnect.
+    retained: HashMap<String, RetainedPane>,
     next: u64,
     /// Failed connections since a snapshot last arrived.
     failures: u32,
@@ -269,6 +283,7 @@ impl Live {
             tx,
             rx,
             panes: HashMap::new(),
+            retained: HashMap::new(),
             next: 1,
             failures: 0,
             off: false,
@@ -355,7 +370,23 @@ impl Live {
             self.originals.entry(id.clone()).or_insert(*current);
             let conn = self.next;
             self.next += 1;
-            let stream = PaneStream::new(number, Some(size));
+            let retained = self.retained.remove(id);
+            let (stream, terminal, apc, mouse, alternate) = match retained {
+                Some(held) => (
+                    PaneStream::resume(number, Some(size), held.cursor),
+                    Some(held.terminal),
+                    held.apc,
+                    held.mouse,
+                    held.alternate,
+                ),
+                None => (
+                    PaneStream::new(number, Some(size)),
+                    None,
+                    ApcFilter::default(),
+                    false,
+                    false,
+                ),
+            };
             stream::open(
                 self.runner.clone(),
                 self.path.clone(),
@@ -370,14 +401,36 @@ impl Live {
                     conn,
                     stream,
                     writer: None,
-                    terminal: None,
+                    terminal,
                     dirty: false,
                     asked: now,
                     asks: 0,
-                    mouse: false,
-                    alternate: false,
+                    mouse,
+                    alternate,
                     scroll: None,
-                    apc: ApcFilter::default(),
+                    apc,
+                },
+            );
+        }
+    }
+
+    /// Save `live`'s terminal and cursor if it reached Live at a known screen, so a reconnect can replay deltas.
+    fn retain(&mut self, id: &str, live: LivePane) {
+        if let (Some(cursor), Some(terminal)) = (live.stream.cursor(), live.terminal) {
+            if self.retained.len() >= RETAINED_MAX
+                && !self.retained.contains_key(id)
+                && let Some(victim) = self.retained.keys().next().cloned()
+            {
+                self.retained.remove(&victim);
+            }
+            self.retained.insert(
+                id.to_owned(),
+                RetainedPane {
+                    cursor,
+                    terminal,
+                    apc: live.apc,
+                    mouse: live.mouse,
+                    alternate: live.alternate,
                 },
             );
         }
@@ -389,7 +442,7 @@ impl Live {
             return;
         };
         let original = self.originals.remove(id);
-        if let (true, false, Some((cols, rows))) =
+        let restored_size = if let (true, false, Some((cols, rows))) =
             (live.stream.imposed(), live.stream.followed(), original)
         {
             let mut out = Vec::new();
@@ -397,9 +450,16 @@ impl Live {
             wire::resize(&mut out, live.id, cols, rows, cell);
             wire::active(&mut out);
             live.send(&out);
-        }
+            true
+        } else {
+            false
+        };
         if let Some(writer) = &live.writer {
             let _ = writer.shutdown(std::net::Shutdown::Both);
+        }
+        // Only retain for delta replay when we didn't just ask the daemon to resize it away.
+        if !restored_size {
+            self.retain(id, live);
         }
     }
 
@@ -445,10 +505,13 @@ impl Live {
     }
 
     fn lose(&mut self, id: &str, why: String, now: Instant) -> Lost {
-        if let Some(live) = self.panes.remove(id)
-            && let Some(writer) = live.writer
-        {
-            let _ = writer.shutdown(std::net::Shutdown::Both);
+        if let Some(mut live) = self.panes.remove(id) {
+            if let Some(writer) = live.writer.take() {
+                let _ = writer.shutdown(std::net::Shutdown::Both);
+            }
+            if why != HELD {
+                self.retain(id, live);
+            }
         }
         self.originals.remove(id);
         if why == HELD {

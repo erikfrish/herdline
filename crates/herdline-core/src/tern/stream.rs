@@ -76,6 +76,17 @@ pub(super) enum Event<'a> {
     },
 }
 
+/// Durable cursor of a pane mirror for flicker-free delta replay on reconnect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct SyncCursor {
+    /// Daemon run epoch (`In::Token`).
+    pub token: u64,
+    /// Last applied output sequence (`next - 1`).
+    pub seq: u64,
+    /// Terminal dimensions of the retained screen.
+    pub shown: (u16, u16),
+}
+
 /// The conversation on one connection for one pane.
 #[derive(Debug)]
 pub(super) struct PaneStream {
@@ -95,6 +106,10 @@ pub(super) struct PaneStream {
     followed: bool,
     /// A subscribe is out and its snapshot has not arrived.
     awaiting: bool,
+    /// Prior cursor offered on reconnect for delta replay.
+    resume: Option<SyncCursor>,
+    /// True after sending `Sync { have: Some(..) }` while waiting for replay frames or fallback snapshot.
+    resuming: bool,
 }
 
 impl PaneStream {
@@ -109,7 +124,40 @@ impl PaneStream {
             token: 0,
             followed: false,
             awaiting: false,
+            resume: None,
+            resuming: false,
         }
+    }
+
+    /// Reconnect with a retained screen at `cursor`: asks the daemon to replay
+    /// only missed output frames when the daemon run epoch and size still match.
+    pub(super) fn resume(pane: u64, imposed: Option<Size>, cursor: SyncCursor) -> Self {
+        Self {
+            pane,
+            phase: Phase::Welcome,
+            imposed,
+            shown: Some(cursor.shown),
+            floor: cursor.seq,
+            next: cursor.seq.saturating_add(1),
+            token: 0,
+            followed: false,
+            awaiting: false,
+            resume: Some(cursor),
+            resuming: false,
+        }
+    }
+
+    /// Current sync cursor when the stream has reached Live with a known screen.
+    pub(super) fn cursor(&self) -> Option<SyncCursor> {
+        if self.phase != Phase::Live || self.token == 0 {
+            return None;
+        }
+        let shown = self.shown?;
+        Some(SyncCursor {
+            token: self.token,
+            seq: self.next.saturating_sub(1),
+            shown,
+        })
     }
 
     /// The first bytes to send on a new connection.
@@ -167,11 +215,14 @@ impl PaneStream {
     /// counts a chunk of ours as unacknowledged.
     pub(super) fn retry(&mut self, out: &mut Vec<u8>) {
         if self.awaiting {
-            wire::subscribe(out, self.pane, self.token);
+            let have = self.resuming.then(|| self.next.saturating_sub(1));
+            wire::subscribe_since(out, self.pane, self.token, have);
         }
     }
 
     fn resubscribe(&mut self, out: &mut Vec<u8>) {
+        self.resuming = false;
+        self.resume = None;
         self.awaiting = true;
         wire::subscribe(out, self.pane, self.token);
     }
@@ -195,7 +246,20 @@ impl PaneStream {
                 if let Some(size) = self.imposed {
                     impose(out, self.pane, size);
                 }
-                wire::subscribe(out, self.pane, token);
+                let can_replay = self.resume.filter(|cursor| {
+                    cursor.token == token
+                        && self.imposed.is_none_or(|size| size.cells() == cursor.shown)
+                });
+                if let Some(cursor) = can_replay {
+                    self.resuming = true;
+                    self.floor = cursor.seq;
+                    self.next = cursor.seq.saturating_add(1);
+                    wire::subscribe_since(out, self.pane, token, Some(cursor.seq));
+                } else {
+                    self.resuming = false;
+                    self.resume = None;
+                    wire::subscribe(out, self.pane, token);
+                }
                 self.awaiting = true;
                 self.phase = Phase::Snapshot;
                 Event::Nothing
@@ -203,6 +267,8 @@ impl PaneStream {
             In::Snapshot { pane, body } if pane == self.pane && self.phase >= Phase::Snapshot => {
                 let painted = snapshot::vt(body)?;
                 self.awaiting = false;
+                self.resuming = false;
+                self.resume = None;
                 self.shown = Some((painted.cols, painted.rows));
                 // Until its status says which output it holds, nothing is live.
                 self.phase = Phase::Snapshot;
@@ -211,16 +277,33 @@ impl PaneStream {
             In::Status {
                 pane,
                 refused,
+                replayed,
                 floor,
                 lines,
                 epoch,
             } if pane == self.pane => {
                 if refused {
+                    self.resuming = false;
                     self.phase = Phase::Refused;
                     return Ok(Event::Refused);
                 }
-                if self.phase == Phase::Snapshot && self.shown.is_some() {
+                if self.phase == Phase::Snapshot && replayed && self.resuming && self.shown.is_some() {
+                    self.awaiting = false;
+                    self.resuming = false;
+                    self.resume = None;
+                    if floor.saturating_add(1) == self.next {
+                        self.floor = floor;
+                        self.phase = Phase::Live;
+                        return Ok(Event::Nothing);
+                    }
+                    // Replay had a sequence gap: fall back to a full snapshot.
+                    return Ok(Event::Resync);
+                }
+                if self.phase == Phase::Snapshot && !replayed && self.shown.is_some() {
                     let continued = floor + 1 == self.next;
+                    self.awaiting = false;
+                    self.resuming = false;
+                    self.resume = None;
                     self.floor = floor;
                     self.next = floor + 1;
                     self.phase = Phase::Live;
@@ -249,8 +332,10 @@ impl PaneStream {
                 if credit > 0 {
                     wire::ack(out, self.pane, credit);
                 }
-                if seq == 0 || self.phase != Phase::Live || seq < self.next {
-                    // The snapshot's credit marker, or output the snapshot already holds.
+                let accepting = self.phase == Phase::Live
+                    || (self.phase == Phase::Snapshot && self.resuming);
+                if seq == 0 || !accepting || seq < self.next {
+                    // The snapshot's credit marker, or output already applied.
                     Event::Nothing
                 } else if seq > self.next {
                     Event::Resync
