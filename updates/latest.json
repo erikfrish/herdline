@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10312,
-    "versionName": "0.6.258",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.258/herdline-0.6.258.apk",
-    "sha256": "125fe27125c2185f2e2038895c17fe73c5fe4d2ddebda1f96572e30007203849",
-    "size": 58863308,
+    "versionCode": 10313,
+    "versionName": "0.6.259",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.259/herdline-0.6.259.apk",
+    "sha256": "a01f196ef82c9426b0974ef04303553caa8132cd0b3d9841ae0e36885ad35230",
+    "size": 58900900,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Unit-tested across Rust (tern 97/97 + clippy) and Kotlin (893 tests / 132 suites + androidTest compile)"
+      "reason": "Full JVM unit suite (1441 tests / 230 suites, 0 fail) + androidTest compile"
     },
     "accepted": false,
     "notes": {
-      "en": "- Enhanced chat diffs: word-level inline emphasis, syntax highlighting inside diffs, enclosing @@ function headers, and pinned line-number gutters.\n- Structured Thought Rail with collapsed repeat steps, plus aggregate +N -N badge on folded Work runs that opens a frozen multi-file patch review.\n- Composer top 2dp context usage hairline and animated Working comet.\n- Android 16 Live Updates / Now Bar upgraded to NotificationCompat.ProgressStyle segments on a silent default-importance channel.\n- Terminal extra keys: swipe up on arrow keys for Home/End/PgUp/PgDn, quick Ctrl chord strip (^C/^D/^Z/^R/^L/^A/^E), and grapheme-safe IME editing.\n- Tern backend: flicker-free delta-replay reconnect using SyncCursor (epoch/seq) and retained pane mirrors.",
-      "zh": "- 增强聊天 Diff：词级行内高亮、代码语法着色、@@ 函数上下文与固定行号栏。\n- 结构化思考轨道（自动折叠重复步骤），并在折叠的工作块上显示汇总 +N -N 徽章，点击打开多文件只读补丁评审。\n- 输入栏顶部新增 2dp 上下文占用细线与工作中彗星动效。\n- Android 16 实时更新 / Now Bar 升级为 ProgressStyle 分段进度条与静音默认优先级通道。\n- 终端扩展键：方向键上滑触发 Home/End/PgUp/PgDn，Ctrl 激活时显示快捷组合键条（^C/^D/^Z/^R/^L/^A/^E），并升级字素簇安全 IME 编辑。\n- Tern 后端：支持基于 SyncCursor（epoch/seq）的增量回放重连，保留终端缓冲消除闪烁。"
+      "en": "- Compact collapsed composer: hides model picker, context details, and cost while idle/unfocused (leaving +, input, and voice), smoothly expanding on tap while keeping the top context hairline and Working comet visible.\n- Compact 48dp session header, hidden-by-default top tab strip, and a new Settings toggle for swipe-to-switch-tabs (off by default).\n- Long-press Hold preview card on both user and assistant messages with metrics footer and quick actions (Copy, Quote, Edit, Rewind, Select text).\n- Predictive local echo in Terminal (automatically disabled on password prompts and alternate screen), sibling split-pane Live Peek (long-press a pane chip to inspect output or insert it into chat), Back-edge guard on sidebar swipe, and composing Return hold for soft keyboards.",
+      "zh": "- 紧凑折叠输入栏：未聚焦且为空时隐藏模型选择、上下文详情与费用栏（仅保留 +、输入框与语音），点击聚焦时平滑展开，同时保留顶部上下文细线与工作中彗星动效。\n- 更紧凑的 48dp 会话顶栏，默认隐藏顶部标签页栏，并在设置中新增“滑动切换标签页”开关（默认关闭）。\n- 长按用户或助手消息弹出悬浮预览卡片，展示统计页脚与快捷操作（复制、引用、编辑、回退、选择文本）。\n- 终端新增本地预测回显（密码提示与备用屏幕下自动禁用）、分屏窗格实时预览（长按窗格标签查看输出或插入聊天）、侧边栏返回边缘防误触以及软键盘输入法组合期间的回车暂存。"
     }
   }
 }
