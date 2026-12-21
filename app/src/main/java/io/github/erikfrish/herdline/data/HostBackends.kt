@@ -44,14 +44,34 @@ fun missingHostBackends(
         .distinctBy { it.backend }
 }
 
-private const val LABEL = "(?:herdr|herdr[-_ ]?core|tern|opencode|t3 ?code|orca)"
+private const val LABEL = "(?:herdr|herdr[-_ ]?core|tern|opencode|t3 ?code|orca|gui|tui)"
 private val backendTag = Regex(
-    """\s*(?:\[$LABEL\]|\($LABEL\)|·\s*$LABEL)(?: \d+)?$""",
+    """\s*(?:\[$LABEL\]|\($LABEL\)|·\s*$LABEL|\s+$LABEL)(?: \d+)?$""",
     RegexOption.IGNORE_CASE,
 )
+private val bareBackend = Regex("""^$LABEL(?: \d+)?$""", RegexOption.IGNORE_CASE)
+
+private fun stripHostBase(title: String): String {
+    var cur = title.trim()
+    while (true) {
+        val next = cur.replace(backendTag, "").trim()
+        if (next == cur) break
+        cur = next
+    }
+    return if (bareBackend.matches(cur)) "" else cur
+}
 
 fun cloneNodeForBackend(source: Node, backend: Backend, existing: List<Node>): Node {
-    val base = source.title.trim().replace(backendTag, "").ifBlank { source.address }
+    val host = hostKey(source)
+    val base = stripHostBase(source.title)
+        .ifBlank {
+            existing.asSequence()
+                .filter { hostKey(it) == host }
+                .map { stripHostBase(it.title) }
+                .firstOrNull { it.isNotBlank() }
+                .orEmpty()
+        }
+        .ifBlank { source.address.trim() }
     val label = when (backend) {
         Backend.HerdrCore -> "herdr-core"
         Backend.T3Code -> "T3 Code"

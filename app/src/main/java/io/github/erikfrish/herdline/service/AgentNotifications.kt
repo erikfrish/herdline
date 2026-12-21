@@ -7,11 +7,15 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.net.Uri
 import android.os.Build
+import androidx.annotation.RawRes
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -77,8 +81,8 @@ internal fun replyLine(page: TranscriptPage): String? =
  */
 class AgentNotifications(private val context: Context) {
     companion object {
-        const val CHANNEL_ATTENTION = "agent_attention"
-        const val CHANNEL_DONE = "agent_done"
+        const val CHANNEL_ATTENTION = "agent_attention_v2"
+        const val CHANNEL_DONE = "agent_done_v2"
         const val CHANNEL_CONNECTION = "connection_status"
         const val CHANNEL_LIVE = "live_update"
         const val GROUP_LIVE = "herdline_live_update"
@@ -91,7 +95,7 @@ class AgentNotifications(private val context: Context) {
         const val CHANNEL_QUIET = "attached_quiet"
 
         /** Channel IDs of earlier versions, removed on upgrade. */
-        private val OBSOLETE_CHANNELS = listOf("agents", "connection", "live_card")
+        private val OBSOLETE_CHANNELS = listOf("agents", "connection", "live_card", "agent_attention", "agent_done")
 
         /** ID shared by every per-(node, pane) agent notification; the tag tells them apart. */
         private const val AGENT_ID = 2
@@ -160,15 +164,26 @@ class AgentNotifications(private val context: Context) {
         return PromotionDetails(requested, manager.canPostPromotedNotifications(), posted?.hasPromotableCharacteristics(), posted?.let { it.flags and Notification.FLAG_PROMOTED_ONGOING != 0 } ?: false)
     }
 
+    private fun soundUri(@RawRes res: Int): Uri =
+        Uri.parse("${ContentResolver.SCHEME_ANDROID_RESOURCE}://${context.packageName}/$res")
+
     /** Creates the channels, or renames them to the language in effect now. */
     fun createChannels() {
         val manager = context.getSystemService(NotificationManager::class.java)
         val texts = AppLanguages.localized(context)
+        val soundAttrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
         OBSOLETE_CHANNELS.forEach(manager::deleteNotificationChannel)
         manager.createNotificationChannels(
             listOf(
-                NotificationChannel(CHANNEL_ATTENTION, texts.getString(R.string.channel_attention), NotificationManager.IMPORTANCE_HIGH),
-                NotificationChannel(CHANNEL_DONE, texts.getString(R.string.channel_done), NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(CHANNEL_ATTENTION, texts.getString(R.string.channel_attention), NotificationManager.IMPORTANCE_HIGH).apply {
+                    setSound(soundUri(R.raw.harp_ask), soundAttrs)
+                },
+                NotificationChannel(CHANNEL_DONE, texts.getString(R.string.channel_done), NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    setSound(soundUri(R.raw.harp_done), soundAttrs)
+                },
                 NotificationChannel(CHANNEL_CONNECTION, texts.getString(R.string.channel_connection), NotificationManager.IMPORTANCE_LOW).apply { description = texts.getString(R.string.attached_detail) },
                 // Android 16 promoted Live Updates / Now Bar require IMPORTANCE_DEFAULT or higher;
                 // silence sound/vibration on the channel and post with GROUP_ALERT_SUMMARY.

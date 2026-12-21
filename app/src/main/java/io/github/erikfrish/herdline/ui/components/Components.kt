@@ -49,12 +49,19 @@ import io.github.erikfrish.herdline.ui.glass.GlassGroup
 import io.github.erikfrish.herdline.ui.glass.GlassSectionHeader
 import io.github.erikfrish.herdline.ui.theme.NodeColors
 
+private val NON_ALNUM = Regex("[^\\p{L}\\p{N}]+")
+
+internal fun nodeInitials(name: String): String = name.split(NON_ALNUM)
+    .filter { it.isNotBlank() }
+    .take(2)
+    .joinToString("") { it.first().uppercase() }
+    .ifEmpty { "?" }
+
 /** A node's initials on its colour label. */
 @Composable
 fun NodeAvatar(name: String, color: Int, size: Dp = 46.dp) {
     val background = NodeColors.of(color)
-    val initials = name.split(' ', '-', '_', '.').filter { it.isNotBlank() }.take(2)
-        .joinToString("") { it.first().uppercase() }.ifEmpty { "?" }
+    val initials = nodeInitials(name)
     val shape = RoundedCornerShape(size * 0.34f)
     Box(
         Modifier

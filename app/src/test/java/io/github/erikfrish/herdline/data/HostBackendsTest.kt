@@ -68,4 +68,15 @@ class HostBackendsTest {
         assertNotEquals(clone.title, next.title)
         assertTrue(next.title.startsWith("compik · OpenCode"))
     }
+
+    @Test fun cloneUsesHostBaseWhenSourceIsNamedAfterItsBackend() {
+        val bare = source.copy(id = "t1", name = "tern", backendKey = Backend.Tern.key)
+        val sibling = source.copy(id = "g1", name = "compik.home.arpa [GUI]", backendKey = Backend.HerdrCore.key)
+        val withSibling = cloneNodeForBackend(bare, Backend.T3Code, listOf(bare, sibling))
+        assertEquals("compik.home.arpa · T3 Code", withSibling.title)
+        val alone = cloneNodeForBackend(bare, Backend.Orca, listOf(bare))
+        assertEquals("Compik.local · Orca", alone.title)
+        assertEquals("CT", io.github.erikfrish.herdline.ui.components.nodeInitials("compik · T3 Code"))
+        assertEquals("CH", io.github.erikfrish.herdline.ui.components.nodeInitials("compik.home.arpa [GUI]"))
+    }
 }
