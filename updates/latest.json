@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10315,
-    "versionName": "0.6.261",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.261/herdline-0.6.261.apk",
-    "sha256": "fa5d1da1453e69e9e1b301620f01ca08de02f2ea1cf4054b56c0064af29ee790",
-    "size": 58953408,
+    "versionCode": 10316,
+    "versionName": "0.6.262",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.262/herdline-0.6.262.apk",
+    "sha256": "f7d48772fbaff7bdf8dfcda7c8ead49c44ed73a6fcafc84142dd9e31e1196173",
+    "size": 59067672,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Frame-by-frame emulator verified + Rust clippy/unit + Kotlin unit tests PASS"
+      "reason": "HostBackendsTest + service unit tests PASS"
     },
     "accepted": false,
     "notes": {
-      "en": "- Choreographed composer expand/collapse animation synced with the soft keyboard (no duplicate icons, clipped Send button, or post-IME collapse lag; frame-by-frame verified on emulator).\n- Multi-backend host discovery: connecting any host automatically probes the same SSH machine for other installed/running backends (Herdr, herdr-core, Tern, OpenCode, T3 Code, Orca) and offers a checklist sheet to add and connect them in one tap.\n- Aligned connecting/idle header height to 48dp to match the active session header.",
-      "zh": "- 重构输入栏展开/折叠动画，与软键盘升降同步（消除重复图标、按钮裁切与收起延迟，已在模拟器逐帧验证）。\n- 同主机多后端自动发现：连接任意主机时自动检测同一 SSH 主机上已安装或运行中的其他后端（Herdr、herdr-core、Tern、OpenCode、T3 Code、Orca），弹出复选列表一键添加并连接。\n- 将连接中/空闲顶栏高度统一为 48dp，与会话顶栏一致。"
+      "en": "- Custom soft harp notification sounds for Needs input and Agent finished channels.\n- Cleaner names and avatar initials for auto-discovered sibling backends (no longer prefixing with another backend's name or showing '·' in initials).",
+      "zh": "- 为“需要输入”和“代理已完成”通知频道新增柔和竖琴提示音。\n- 修复自动发现同主机其他后端时的命名与头像首字母（不再带入其他后端名称或把“·”显示为首字母）。"
     }
   }
 }
