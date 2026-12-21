@@ -21,10 +21,14 @@ class ComposerCollapsedTest {
     @Test
     fun editingExpandsEvenBeforeThereIsSendableText() {
         assertFalse(composerCollapsed(twoRow = true, hasTspBar = true, focused = true))
-        assertFalse(composerCollapsed(twoRow = true, hasTspBar = true, focusAsk = 1))
         assertFalse(composerCollapsed(twoRow = true, hasTspBar = true, text = "draft"))
         assertFalse(composerCollapsed(twoRow = true, hasTspBar = true, text = " "))
         assertFalse(composerCollapsed(twoRow = true, hasTspBar = true, hasAttachments = true))
+    }
+
+    @Test
+    fun losingFocusWithEmptyFieldCollapsesAgain() {
+        assertTrue(composerCollapsed(twoRow = true, hasTspBar = true, focused = false, text = ""))
     }
 
     @Test

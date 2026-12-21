@@ -113,6 +113,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -225,7 +226,6 @@ internal fun composerCollapsed(
     hasTspBar: Boolean,
     namesPane: Boolean = false,
     focused: Boolean = false,
-    focusAsk: Int = 0,
     text: String = "",
     hasAttachments: Boolean = false,
     hasNotice: Boolean = false,
@@ -234,7 +234,7 @@ internal fun composerCollapsed(
     inFlight: Boolean = false,
     menu: Boolean = false,
     cardOpen: Boolean = false,
-): Boolean = (twoRow || hasTspBar) && !namesPane && !focused && focusAsk <= 0 && text.isEmpty() &&
+): Boolean = (twoRow || hasTspBar) && !namesPane && !focused && text.isEmpty() &&
     !hasAttachments && !hasNotice && !locked && !destinationMismatch && !inFlight && !menu && !cardOpen
 
 /**
@@ -471,12 +471,22 @@ internal fun ComposerBand(
       }
     }
     var focused by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    val imeVisible = WindowInsets.isImeVisible
+    var imeWasVisible by remember { mutableStateOf(false) }
+    // Dismissing the soft keyboard on Android does not clear Compose focus; clear it on close so the band collapses back.
+    LaunchedEffect(imeVisible) {
+        if (imeWasVisible && !imeVisible && focused) {
+            focusManager.clearFocus()
+        }
+        imeWasVisible = imeVisible
+    }
     val collapsed = composerCollapsed(
         twoRow = fit.twoRow,
         hasTspBar = tspBar != null,
         namesPane = namesPane,
         focused = focused,
-        focusAsk = focusAsk,
         text = value.text,
         hasAttachments = attachments != null || attachmentsLine != null,
         hasNotice = noticeLine != null || inlineNotice != null || noticeActions.isNotEmpty(),
