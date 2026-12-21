@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10314,
-    "versionName": "0.6.260",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.260/herdline-0.6.260.apk",
-    "sha256": "dc8daf86626731c2dfba501c57df53dd0be8ef53f2c1964ed985fe2d5ee006cb",
-    "size": 58900900,
+    "versionCode": 10315,
+    "versionName": "0.6.261",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.261/herdline-0.6.261.apk",
+    "sha256": "fa5d1da1453e69e9e1b301620f01ca08de02f2ea1cf4054b56c0064af29ee790",
+    "size": 58953408,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "ui.session JVM unit tests PASS"
+      "reason": "Frame-by-frame emulator verified + Rust clippy/unit + Kotlin unit tests PASS"
     },
     "accepted": false,
     "notes": {
-      "en": "- Compact composer now collapses back smoothly when the soft keyboard closes (clearing Compose focus on IME dismissal and no longer staying locked open after Quote/Edit).",
-      "zh": "- 修复软键盘关闭后输入栏无法自动折叠回紧凑单行的问题（关闭输入法时清除焦点，引用/编辑后不再永久锁定展开）。"
+      "en": "- Choreographed composer expand/collapse animation synced with the soft keyboard (no duplicate icons, clipped Send button, or post-IME collapse lag; frame-by-frame verified on emulator).\n- Multi-backend host discovery: connecting any host automatically probes the same SSH machine for other installed/running backends (Herdr, herdr-core, Tern, OpenCode, T3 Code, Orca) and offers a checklist sheet to add and connect them in one tap.\n- Aligned connecting/idle header height to 48dp to match the active session header.",
+      "zh": "- 重构输入栏展开/折叠动画，与软键盘升降同步（消除重复图标、按钮裁切与收起延迟，已在模拟器逐帧验证）。\n- 同主机多后端自动发现：连接任意主机时自动检测同一 SSH 主机上已安装或运行中的其他后端（Herdr、herdr-core、Tern、OpenCode、T3 Code、Orca），弹出复选列表一键添加并连接。\n- 将连接中/空闲顶栏高度统一为 48dp，与会话顶栏一致。"
     }
   }
 }
