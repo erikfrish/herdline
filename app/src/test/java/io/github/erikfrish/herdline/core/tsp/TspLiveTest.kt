@@ -108,18 +108,31 @@ class TspLiveTest {
     }
 
     @Test
-    fun ompsOwnTextChangeIsLeftAloneWhenNoCompletionWasTaken() = runBlocking {
+    fun desktopEditsInOmpsEditorSyncDirectlyToPhone() = runBlocking {
         val link = Link()
         link.answers.add(view(1, ""))
         val live = TspLive("p2", link::poll, { _, m -> link.written.add(JSONObject(m)); true }, { })
         val job = launch { live.hold() }
         withTimeout(5_000) { live.view.first { it.available } }
-        var pulled = false
-        val watcher = launch { live.pulled.first(); pulled = true }
+        val pulled = launch { assertEquals(TspPulled("typed at the desk", 17), live.pulled.first()) }
+        delay(100)
         link.answers.add(view(2, "typed at the desk"))
-        delay(500)
-        assertFalse(pulled)
-        watcher.cancel()
+        withTimeout(5_000) { pulled.join() }
+        // Mirroring the synced text back from the phone writes nothing redundant to desktop.
+        live.mirror("typed at the desk", 17)
+        delay(150)
+        assertTrue(link.events("edit").isEmpty())
+        job.cancel()
+    }
+
+    @Test
+    fun initialDesktopDraftIsPulledOnAttach() = runBlocking {
+        val link = Link()
+        link.answers.add(view(1, "already typed"))
+        val live = TspLive("p2b", link::poll, { _, m -> link.written.add(JSONObject(m)); true }, { })
+        val pulled = launch { assertEquals(TspPulled("already typed", 13, initial = true), live.pulled.first()) }
+        val job = launch { live.hold() }
+        withTimeout(5_000) { pulled.join() }
         job.cancel()
     }
 

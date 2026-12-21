@@ -20,8 +20,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** omp's editor text and caret as omp changed them (an accepted completion). */
-data class TspPulled(val text: String, val cursor: Int)
+/** omp's editor text and caret as omp changed them (an accepted completion or a desktop edit). */
+data class TspPulled(val text: String, val cursor: Int, val initial: Boolean = false)
 
 /** omp's editor took entries of its queue back (its Stop puts waiting steers there): their queue texts, and the editor now. */
 data class TspReturned(val entries: List<String>, val text: String, val cursor: Int)
@@ -61,9 +61,11 @@ class TspLive(
 
     // What omp's editor holds as far as this client knows, and the edit that waits out its debounce.
     private var mirrored: String? = null
+    private var remoteText: String = ""
     private var pending: Pair<String, Int>? = null
     private var debounce: Job? = null
     private var pullUntil = 0L
+    private var localWriteAt = 0L
     // The texts omp's queue showed in the last view taken.
     private var queuedSeen: List<String> = emptyList()
 
@@ -134,8 +136,10 @@ class TspLive(
     @Synchronized
     private fun clearState() {
         mirrored = null
+        remoteText = ""
         pending = null
         debounce?.cancel()
+        localWriteAt = 0L
         queuedSeen = emptyList()
     }
 
@@ -147,25 +151,36 @@ class TspLive(
         queuedSeen = queuedNow
         val editor = tspComposer(next.dock).editor ?: return
         val text = editor.str("text").orEmpty()
+        remoteText = text
+        val cursor = editor.int("cursor") ?: text.length
         val known = mirrored
+        val now = System.currentTimeMillis()
         // Entries that left the queue with their text landing in the editor went back, not to the turn.
         val back = left.filter { it.isNotBlank() && it.trim() in text && (known == null || it.trim() !in known) }
         when {
-            known == null -> mirrored = text
+            known == null -> {
+                mirrored = text
+                if (text.isNotEmpty()) _pulled.tryEmit(TspPulled(text, cursor, initial = true))
+            }
             text == known -> Unit
             back.isNotEmpty() -> {
                 mirrored = text
                 pending = null
                 debounce?.cancel()
-                _returned.tryEmit(TspReturned(back, text, editor.int("cursor") ?: text.length))
+                _returned.tryEmit(TspReturned(back, text, cursor))
             }
-            System.currentTimeMillis() < pullUntil -> {
+            now < pullUntil -> {
                 // omp changed the text itself (a completion took): the field follows.
                 pullUntil = 0
                 mirrored = text
                 pending = null
                 debounce?.cancel()
-                _pulled.tryEmit(TspPulled(text, editor.int("cursor") ?: text.length))
+                _pulled.tryEmit(TspPulled(text, cursor))
+            }
+            pending == null && now >= localWriteAt + LOCAL_ECHO_MS -> {
+                // Desktop edited its composer directly: keep the phone's input field in sync.
+                mirrored = text
+                _pulled.tryEmit(TspPulled(text, cursor))
             }
         }
     }
@@ -238,12 +253,14 @@ class TspLive(
         val view = _view.value
         if (!view.available) return
         val editor = tspComposer(view.dock).editor ?: return
-        val known = mirrored ?: editor.str("text").orEmpty()
+        val known = mirrored ?: remoteText.ifEmpty { editor.str("text").orEmpty() }
         if (text == known) {
             mirrored = text
             return
         }
         mirrored = text
+        remoteText = text
+        localWriteAt = System.currentTimeMillis()
         out.trySend(TspEvents.replace(editor.id, known.length, text, cursor, view.surface))
     }
 
@@ -267,8 +284,9 @@ class TspLive(
     private companion object {
         const val WAIT_MS = 25_000L
         const val IDLE_MS = 4_000L
-        const val FRAME_MS = 40L
-        const val MIRROR_MS = 120L
+        const val FRAME_MS = 25L
+        const val MIRROR_MS = 50L
+        const val LOCAL_ECHO_MS = 500L
         const val PULL_MS = 3_000L
         const val CLOSE_DELAY_MS = 1_500L
     }

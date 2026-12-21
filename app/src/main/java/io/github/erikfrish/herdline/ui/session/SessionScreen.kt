@@ -629,6 +629,7 @@ fun SessionScreen(
     var uploadConsentAsk by remember { mutableStateOf<Pair<Node, () -> Unit>?>(null) }
     var pickedPane by rememberSaveable(node.id) { mutableStateOf<String?>(null) }
     var pickedBoot by rememberSaveable(node.id) { mutableStateOf<String?>(null) }
+    var extraKeysPage by rememberSaveable(node.id) { mutableIntStateOf(0) }
     var pasteRequest by remember(connection, focusedPane, chatMode, view?.boot) {
         mutableStateOf<Pair<String, () -> Unit>?>(null)
     }
@@ -643,33 +644,38 @@ fun SessionScreen(
             destructive = false,
         )
     }
-    val pickForTerminal = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    val pickForTerminal = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         val pane = pickedPane ?: return@rememberLauncherForActivityResult
         val boot = pickedBoot ?: return@rememberLauncherForActivityResult
         pickedPane = null
         pickedBoot = null
-        if (uri == null) return@rememberLauncherForActivityResult
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
         val target = Connection.ComposerTarget(node.id, node.session, boot, pane, agent = null)
         scope.launch {
-            do {
-                val progress = launch { snackbar.showSnackbar(context.getString(R.string.terminal_upload_progress), duration = SnackbarDuration.Indefinite) }
-                val staged = try { stager.stage(uri, target) { _, _ -> } } finally { progress.cancel() }
-                when (staged) {
-                    is Staging.Staged -> {
-                        val path = staged.attachment.path
-                        val current = connection.view.value
-                        if (inputReady && current?.boot == boot && current.focusedPane == pane && connection.text(pane, "$path ")) {
-                            typedOnce = true
-                        } else if (snackbar.showSnackbar(context.getString(R.string.upload_not_inserted),
-                                context.getString(R.string.upload_copy_path), duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
-                            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Herdline", path))
+            val paths = mutableListOf<String>()
+            for (uri in uris) {
+                do {
+                    val progress = launch { snackbar.showSnackbar(context.getString(R.string.terminal_upload_progress), duration = SnackbarDuration.Indefinite) }
+                    val staged = try { stager.stage(uri, target) { _, _ -> } } finally { progress.cancel() }
+                    when (staged) {
+                        is Staging.Staged -> {
+                            paths += staged.attachment.path
+                            break
                         }
-                        break
+                        is Staging.Refused -> if (snackbar.showSnackbar(context.getString(stagingReasonRes(staged.reason)),
+                                context.getString(R.string.chat_outgoing_retry), duration = SnackbarDuration.Long) != SnackbarResult.ActionPerformed) break
                     }
-                    is Staging.Refused -> if (snackbar.showSnackbar(context.getString(stagingReasonRes(staged.reason)),
-                            context.getString(R.string.chat_outgoing_retry), duration = SnackbarDuration.Long) != SnackbarResult.ActionPerformed) break
-                }
-            } while (connection.view.value?.boot == boot && connection.view.value?.focusedPane == pane)
+                } while (connection.view.value?.boot == boot && connection.view.value?.focusedPane == pane)
+            }
+            if (paths.isEmpty()) return@launch
+            val inserted = paths.joinToString(" ")
+            val current = connection.view.value
+            if (inputReady && current?.boot == boot && current.focusedPane == pane && connection.text(pane, "$inserted ")) {
+                typedOnce = true
+            } else if (snackbar.showSnackbar(context.getString(R.string.upload_not_inserted),
+                    context.getString(R.string.upload_copy_path), duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
+                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Herdline", inserted))
+            }
         }
     }
     val attachForTerminal = {
@@ -1984,6 +1990,8 @@ fun SessionScreen(
                                         windowHeightDp = LocalConfiguration.current.screenHeightDp,
                                     ),
                                     onAttach = attachForTerminal,
+                                    initialPage = extraKeysPage,
+                                    onPageChange = { extraKeysPage = it },
                                     modifier = if (terminalReady) Modifier else Modifier.alpha(0.5f),
                                 )
                                 if (!terminalReady) {

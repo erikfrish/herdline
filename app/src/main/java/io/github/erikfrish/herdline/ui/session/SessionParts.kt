@@ -568,8 +568,10 @@ internal fun PlaceButton(
     }
 }
 
+private val ModeTrackHeight = 34.dp
+
 /**
- * One segmented control for the viewed pane: Chat or Terminal as two 40 dp
+ * One segmented control for the viewed pane: Chat or Terminal as two
  * glyph segments, the selected one filled, no ring. Each is a selectable Tab
  * spoken by its label. Chat reads OMP's transcript, so on any other pane it
  * is dimmed and a tap explains why.
@@ -629,14 +631,16 @@ internal fun ModeSwitch(
     Row(
         Modifier
             .height(48.dp)
-            .clip(CircleShape)
-            .background(track)
             .drawBehind {
+                // Only inset the drawing; the tabs keep the full header height.
+                val h = ModeTrackHeight.roundToPx().toFloat()
+                val top = (size.height - h) / 2
+                val r = CornerRadius(h / 2)
+                drawRoundRect(track, Offset(0f, top), Size(size.width, h), r)
                 if (placed.value == null) return@drawBehind
                 val w = end.value - start.value
                 if (w <= 0f) return@drawBehind
-                val r = CornerRadius(size.height / 2)
-                drawRoundRect(pill, Offset(start.value, 0f), Size(w, size.height), r)
+                drawRoundRect(pill, Offset(start.value, top), Size(w, h), r)
             }
             .selectableGroup()
             .testTag("session:mode"),
@@ -659,7 +663,7 @@ private fun ModeSegment(label: String, selected: Boolean, enabled: Boolean, tag:
     Box(
         Modifier
             .fillMaxHeight()
-            .width(48.dp)
+            .width(38.dp)
             .onPlaced {
                 val x = it.positionInParent().x
                 onEdges(Edges(x, x + it.size.width))
@@ -671,11 +675,12 @@ private fun ModeSegment(label: String, selected: Boolean, enabled: Boolean, tag:
             .then(
                 if (enabled || selected) Modifier else Modifier.drawBehind {
                     val w = 1.dp.toPx()
+                    val h = ModeTrackHeight.roundToPx() - w
                     drawRoundRect(
                         text,
-                        Offset(w / 2, w / 2),
-                        Size(size.width - w, size.height - w),
-                        CornerRadius((size.height - w) / 2),
+                        Offset(w / 2, (size.height - h) / 2),
+                        Size(size.width - w, h),
+                        CornerRadius(h / 2),
                         style = Stroke(w, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx()))),
                     )
                 },
@@ -686,7 +691,7 @@ private fun ModeSegment(label: String, selected: Boolean, enabled: Boolean, tag:
         contentAlignment = Alignment.Center,
     ) {
         // The filled pill says which mode is on; the label is what TalkBack reads, with the Tab's selected state.
-        Icon(glyph, label, Modifier.size(20.dp), tint = text)
+        Icon(glyph, label, Modifier.size(18.dp), tint = text)
     }
 }
 

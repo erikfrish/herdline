@@ -32,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -371,6 +372,9 @@ fun ExtraKeysRow(
     onToggleKeyboard: () -> Unit = {},
     /** Back to Chat, as the header's Chat segment does; a Chat cap ends the keys only where this is set (H6). */
     onChat: (() -> Unit)? = null,
+    /** Restores the active key-bar page across recompositions and activity returns (e.g. file picker). */
+    initialPage: Int = 0,
+    onPageChange: (Int) -> Unit = {},
 ) {
     val outline = MaterialTheme.colorScheme.outlineVariant
     val scope = rememberCoroutineScope()
@@ -402,7 +406,8 @@ fun ExtraKeysRow(
         if (pages.isEmpty()) return@BoxWithConstraints
         val layout = capLayout(panelWidth, columns)
         val lineWidth = (layout.width * columns + layout.gap * (columns - 1)).dp
-        val pager = rememberPagerState { pages.size }
+        val pager = rememberPagerState(initialPage = initialPage.coerceIn(0, (pages.size - 1).coerceAtLeast(0))) { pages.size }
+        LaunchedEffect(pager.currentPage) { onPageChange(pager.currentPage) }
         // One form per label group panel-wide: Bold, the latched weight, so a latch never flips the form.
         val short = remember(pages, layout.width, density) {
             val style = KeyLabelStyle.copy(fontWeight = FontWeight.Bold)

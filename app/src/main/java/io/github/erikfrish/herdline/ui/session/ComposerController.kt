@@ -1201,18 +1201,30 @@ internal class ComposerController(
      * draft, and anything else leaves it held as it was. Once the process it
      * went to is gone, its session file answers instead ([settleUnconfirmed]).
      */
-    fun ingressCheck() {
+    fun ingressCheck(background: Boolean = false) {
+        if (checking) return
         val sent = draft.sent ?: return
         val id = ingressId(sent) ?: return
         val now = readInstance
         if (sent.state == SentState.Uncertain && now != null && draft.instance != null && now != draft.instance) return settleUnconfirmed()
         val target = composerTarget()?.takeIf { it.instance != null } ?: return
+        val instance = target.instance ?: return
         val via = connection
         checking = true
-        checkUnknown = false
+        if (!background) checkUnknown = false
         scope.launch {
             val read = scope.answeredWithin(SEND_DEADLINE_MS, null) { via.ingressStatus(target, id) }
-            val found = read?.let(::ingressChecked) ?: IngressCheck.Unknown
+            var found = read?.let(::ingressChecked) ?: IngressCheck.Unknown
+            // If ingress has no record (e.g. Tern/TSP or rotated sidecar), verify directly against the session transcript.
+            val from = sent.historyFrom
+            if (found == IngressCheck.Unknown && from != null) {
+                val page = scope.answeredWithin(SEND_DEADLINE_MS, null) {
+                    via.transcript(transcriptRequest(key.pane, instance, TranscriptRead.After(from))).getOrNull()
+                }
+                if (page != null && io.github.erikfrish.herdline.ui.chat.ptyTurnLanded(page, instance, from, sent.text)) {
+                    found = IngressCheck.Accepted
+                }
+            }
             checking = false
             // Unlocked or replaced while the host was asked: that stands.
             if (draft.sent != sent) return@launch
@@ -1226,7 +1238,7 @@ internal class ComposerController(
                     via.unlock(key.nodeId, key.session, key.pane)
                     refuse(ComposerRefusal(found.reason))
                 }
-                IngressCheck.Unknown -> checkUnknown = true
+                IngressCheck.Unknown -> if (!background) checkUnknown = true
             }
         }
     }

@@ -241,7 +241,9 @@ internal fun Editor(
         }
         val before = tspSeen
         tspSeen = value.text
-        if (before != null && before != value.text) live.mirror(value.text, value.selection.end)
+        if ((before != null && before != value.text) || (before == null && value.text.isNotEmpty())) {
+            live.mirror(value.text, value.selection.end)
+        }
     }
     LaunchedEffect(control, controlOn, value.text, value.selection.end) {
         control?.field()?.typed?.value = if (controlOn) value.text else ""
@@ -269,6 +271,12 @@ internal fun Editor(
     }
     LaunchedEffect(tspLive) {
         tspLive?.pulled?.collect {
+            // On initial attach, pull desktop's draft only when the phone's own editor is empty.
+            if (it.initial && controller.value.text.isNotEmpty()) return@collect
+            if (it.text == controller.value.text) {
+                tspSeen = it.text
+                return@collect
+            }
             tspSeen = it.text
             controller.edit(TextFieldValue(it.text, TextRange(it.cursor.coerceIn(0, it.text.length))))
         }
@@ -361,6 +369,19 @@ internal fun Editor(
     LaunchedEffect(readInstance, binding, pendingBubbles?.size) {
         controller.settleUnconfirmed()
         controller.markRetryRoutes()
+    }
+    // Background verification for uncertain endpoint sends: polls ingress + transcript with backoff
+    // so delivery settles automatically without requiring a manual Check tap.
+    val uncertainIngress = draft.sent?.takeIf { it.state == SentState.Uncertain && ingressId(it) != null }
+    LaunchedEffect(key, uncertainIngress, connection, binding) {
+        if (uncertainIngress == null || binding != Binding.Bound) return@LaunchedEffect
+        val waits = longArrayOf(1_500L, 2_500L, 4_000L, 6_000L, 10_000L)
+        var step = 0
+        while (controller.draft.sent == uncertainIngress) {
+            controller.ingressCheck(background = true)
+            delay(waits[step.coerceAtMost(waits.lastIndex)])
+            step++
+        }
     }
     val keyboard = LocalSoftwareKeyboardController.current
 
@@ -614,10 +635,7 @@ internal fun Editor(
             SteerLeft.Left -> Notice(stringResource(R.string.steer_left), openTerminal)
         }
         ComposerNotice.IngressUncertain -> Notice(
-            stringResource(if (controller.checkUnknown) R.string.ingress_check_unknown else R.string.ingress_uncertain),
-            NoticeAction(stringResource(R.string.composer_check), tag = "composer:ingress_check", description = stringResource(R.string.ingress_check_description)) {
-                controller.ingressCheck()
-            }.takeIf { !controller.checking },
+            stringResource(R.string.ingress_uncertain),
             unlock,
         )
         ComposerNotice.InPane -> Notice(
