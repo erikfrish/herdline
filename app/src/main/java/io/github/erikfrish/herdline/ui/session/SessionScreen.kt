@@ -2127,7 +2127,6 @@ fun SessionScreen(
         }
     }
 
-    if (ready && showGesturesHint) GesturesHint()
 
     SessionDialogsHost(
         dialogs, connection,

@@ -63,8 +63,10 @@ class ChatContrastTest {
                 assertEquals("a ${"%.2f".format(fill)}:1 bubble reads alone", Color.Transparent, c.bubbleEdge)
             }
         }
-        // Herdline's own pair, the one the outline was made for: light 1.07:1, dark 1.20:1.
-        assertEquals(AppPalettes.Herdline.tokens(false).chat.border, chatPalette(AppPalettes.Herdline.tokens(false).chat, NodeColors.all.first()).bubbleEdge)
-        assertEquals(Color.Transparent, chatPalette(AppPalettes.Herdline.tokens(true).chat, NodeColors.all.first()).bubbleEdge)
+        // Both Herdline fills are close to the page: light 1.07:1, dark 1.12:1.
+        listOf(false, true).forEach { dark ->
+            val chat = AppPalettes.Herdline.tokens(dark).chat
+            assertEquals(chat.border, chatPalette(chat, NodeColors.all.first()).bubbleEdge)
+        }
     }
 }

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The node colour labels as TalkBack reads them, in NodeColors.all order. -->
 <resources>
+    <string name="color_orange">Orange</string>
     <string name="color_teal">Teal</string>
     <string name="color_coral">Coral</string>
     <string name="color_rose">Rose</string>

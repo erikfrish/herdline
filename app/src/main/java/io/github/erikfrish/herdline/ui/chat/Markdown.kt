@@ -94,6 +94,18 @@ sealed interface MdBlock {
      */
     data class Table(val header: List<String>, val rows: List<List<String>>, val align: List<ColumnAlign> = emptyList()) : MdBlock
     data object Rule : MdBlock
+    sealed interface Directive : MdBlock
+    data class Steps(val items: List<MdStep>) : Directive
+    data class Stats(val items: List<MdStat>) : Directive
+    data class Tree(val roots: List<MdNode>) : Directive
+    data class Cards(val cards: List<Card>) : Directive
+    data class Card(val title: String, val body: List<MdBlock>) : Directive
+    data class Tabs(val tabs: List<Tab>) : Directive
+    data class Tab(val title: String, val body: List<MdBlock>) : Directive
+    data class Columns(val columns: List<Column>) : Directive
+    data class Column(val title: String, val body: List<MdBlock>) : Directive
+    data class Details(val title: String, val body: List<MdBlock>, val open: Boolean = false) : Directive
+    data class Callout(val kind: String, val title: String, val body: List<MdBlock>) : Directive
 }
 
 /** A table column's alignment, as its separator cell marks it. */
@@ -112,18 +124,28 @@ private val TABLE_SEPARATOR = Regex("^\\s*\\|?\\s*:?-{3,}:?\\s*(\\|\\s*:?-{3,}:?
 private fun cells(line: String): List<String> =
     line.trim().removePrefix("|").removeSuffix("|").split('|').map { it.trim() }
 
-fun markdownBlocks(text: String): List<MdBlock> {
+fun markdownBlocks(text: String): List<MdBlock> = parseMarkdown(text.lines(), 0)
+
+internal fun parseMarkdown(lines: List<String>, depth: Int): List<MdBlock> {
     val blocks = mutableListOf<MdBlock>()
     val paragraph = StringBuilder()
     fun flush() {
         if (paragraph.isNotBlank()) blocks += MdBlock.Paragraph(paragraph.toString().trim())
         paragraph.clear()
     }
-    val lines = text.lines()
     var index = 0
     while (index < lines.size) {
         val line = lines[index]
         val fence = line.trimStart()
+        if (depth < 16 && (fence.startsWith(":::") || fence.startsWith('<') || fence.startsWith('>'))) {
+            val directive = parseDirective(lines, index, depth + 1)
+            if (directive != null) {
+                flush()
+                blocks += directive.first
+                index = directive.second
+                continue
+            }
+        }
         // A fence inside a quote ("> ```go" … "> ```", as Quote writes a reply's code) is that code.
         val quotedFence = line.takeIf { it.startsWith(">") }?.replace(QUOTE_MARKS, "")?.trimStart()
             ?.takeIf { it.startsWith("```") || it.startsWith("~~~") }
@@ -285,6 +307,12 @@ private fun inlineMarkdown(text: String, code: SpanStyle, link: TextLinkStyles?,
                 val entity = ENTITIES.keys.firstOrNull { text.startsWith(it, i) }
                 if (entity != null) { append(ENTITIES.getValue(entity)); i += entity.length } else { append(c); i++ }
             }
+            text.startsWith("[INFERENCE]", i) && text.getOrNull(i + "[INFERENCE]".length) != '(' -> {
+                pushStringAnnotation(INLINE_CODE, "inference")
+                withStyle(bold) { append("[INFERENCE]") }
+                pop()
+                i += "[INFERENCE]".length
+            }
             c == '[' -> {
                 val close = text.indexOf("](", i)
                 val end = if (close > i) text.indexOf(')', close) else -1
@@ -342,8 +370,9 @@ private fun InlineText(
                 val bottom = laid.getLineBottom(line) - inset
                 val origin = Offset(left - pad, top)
                 val box = Size(right - left + 2 * pad, bottom - top)
-                drawRoundRect(fill, origin, box, corner)
-                drawRoundRect(edge, origin, box, corner, style = Stroke(hairPx))
+                val inference = chip.item == "inference"
+                drawRoundRect(if (inference) colors.warnBg else fill, origin, box, corner)
+                drawRoundRect(if (inference) colors.blocked else edge, origin, box, corner, style = Stroke(hairPx))
             }
         }
     }
@@ -369,21 +398,24 @@ private fun inlineOf(block: MdBlock, code: SpanStyle, link: TextLinkStyles): Ann
 }
 
 /**
- * Where a growing text's settled part ends: just after its last blank line outside a code fence,
+ * Where a growing text's settled part ends: just after its last blank line outside code and directives,
  * [from] with none after it. What comes before it can no longer change how it parses
  * ([markdownBlocks] ends every block at a blank line), so it parses alone to the same blocks.
  * [from] must itself be such a cut (or 0): the scan starts there, outside any fence.
  */
 internal fun frozenCut(text: String, from: Int = 0): Int {
-    var fenced = false
+    val fences = MarkdownFences()
     var cut = from
     var at = from
     while (at < text.length) {
         val end = text.indexOf('\n', at).let { if (it < 0) text.length else it }
         var first = at
         while (first < end && text[first].isWhitespace()) first++
-        if (text.startsWith("```", first) || text.startsWith("~~~", first)) fenced = !fenced
-        else if (!fenced && first == end && end < text.length) cut = end + 1
+        if (first == end) {
+            if (fences.empty && end < text.length) cut = end + 1
+        } else if (text[first] in "`~:<" || fences.inDetails) {
+            fences.consume(text.substring(first, end))
+        }
         at = end + 1
     }
     return cut
@@ -444,11 +476,22 @@ fun Markdown(text: String, colors: ChatColors, modifier: Modifier = Modifier, co
             markdownBlocks(text).let { it to it.map { block -> inlineOf(block, code, link) } }
         }
     }
+    Selectable(selectable, modifier) {
+        MarkdownBlocks(blocks, colors, color, dense, code, link, inline)
+    }
+}
+
+@Composable
+private fun MarkdownBlocks(
+    blocks: List<MdBlock>, colors: ChatColors, color: Color, dense: Boolean,
+    code: SpanStyle, link: TextLinkStyles,
+    inline: List<AnnotatedString?> = remember(blocks, code, link) { blocks.map { inlineOf(it, code, link) } },
+) {
+    val codeStyle = rememberCodeStyle(colors)
     val body = ChatType.prose(dense).copy(color = color)
     // The marker box is one prose line tall, so the dot centres on the first line at any font scale.
     val markerLine = with(LocalDensity.current) { body.lineHeight.toDp() }
-    Selectable(selectable, modifier) {
-        Column {
+    Column {
             blocks.forEachIndexed { index, block ->
                 val previous = blocks.getOrNull(index - 1)
                 val top = when {
@@ -515,9 +558,11 @@ fun Markdown(text: String, colors: ChatColors, modifier: Modifier = Modifier, co
                         else CodeBlock(block.code, colors, block.language, gap)
                     is MdBlock.Table -> androidx.compose.foundation.text.selection.DisableSelection { Table(block, colors, code, link, gap) }
                     MdBlock.Rule -> Box(prose.padding(vertical = 12.dp).fillMaxWidth().height(1.dp).background(colors.border))
+                    is MdBlock.Directive -> DirectiveBlock(block, colors, gap) { children ->
+                        MarkdownBlocks(children, colors, colors.text, dense, code, link)
+                    }
                 }
             }
-        }
     }
 }
 

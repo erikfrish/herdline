@@ -1,5 +1,6 @@
 package io.github.erikfrish.herdline.ui.theme
 
+import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -48,11 +49,11 @@ class AccentGuardTest {
 
     @Test
     fun aLowContrastAccentMovesTowardTheTextSide() {
-        // Teal is below 4.5:1 on a page tier in both Herdline modes: it darkens in light and lightens in dark.
-        val teal = NodeColors.all.first()
-        val light = AppPalettes.Herdline.tokens(false).material.withAccent(teal).primary
-        val dark = AppPalettes.Herdline.tokens(true).material.withAccent(teal).primary
-        assertTrue(light.red < teal.red && light.green < teal.green && light.blue < teal.blue)
-        assertTrue(dark.red > teal.red && dark.green > teal.green && dark.blue > teal.blue)
+        // Violet is below 4.5:1 on a page tier in both Herdline modes: it darkens in light and lightens in dark.
+        val violet = Color(0xFF8E5BD9)
+        val light = AppPalettes.Herdline.tokens(false).material.withAccent(violet).primary
+        val dark = AppPalettes.Herdline.tokens(true).material.withAccent(violet).primary
+        assertTrue(light.red < violet.red && light.green < violet.green && light.blue < violet.blue)
+        assertTrue(dark.red > violet.red && dark.green > violet.green && dark.blue > violet.blue)
     }
 }

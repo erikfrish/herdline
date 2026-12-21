@@ -94,8 +94,8 @@ data class Settings(
     val hostViews: Map<String, DrawerView> = emptyMap(),
     /** Shown + menu entries in their order; see [ComposerMenu] for what always stays. */
     val composerMenu: List<String> = ComposerMenu.DEFAULT,
-    /** Swipes on the session's title row: down opens sessions, up hides the keyboard. */
-    val headerGestures: Boolean = true,
+    /** Legacy preference kept for settings compatibility; title vertical swipes are off by default. */
+    val headerGestures: Boolean = false,
     /** Horizontal swipes across Chat, Terminal or the title row to switch between tabs. Off by default. */
     val tabSwipeGestures: Boolean = false,
     val drawerPinned: Boolean = false,

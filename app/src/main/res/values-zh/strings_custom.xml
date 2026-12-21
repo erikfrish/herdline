@@ -25,7 +25,7 @@
 
     <string name="section_gestures">手势</string>
     <string name="tab_swipe_gestures">滑动切换标签页</string>
-    <string name="tab_swipe_gestures_help">在聊天、终端或标题栏上左右滑动以切换标签页。</string>
+    <string name="tab_swipe_gestures_help">在屏幕任意位置左右滑动即可切换标签页。系统返回边缘用于打开侧边栏。</string>
     <string name="header_gestures">标题栏手势</string>
     <string name="tab_strip">标签页栏</string>
     <string name="tab_strip_toggle">显示标签页栏</string>

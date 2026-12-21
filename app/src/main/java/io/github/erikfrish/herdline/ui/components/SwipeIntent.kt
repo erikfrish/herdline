@@ -47,16 +47,12 @@ class SwipeIntent(private val travelPx: Float, private val verticalPx: Float) {
     }
 }
 
-/** The share of the width, from the left, that belongs to the drawer's swipe; the tabs' swipe has the rest. */
-const val DRAWER_ZONE = 0.35f
-
 /**
- * Whether a touch at [x] across a window [width] px wide may start a tab swipe: only in the right
- * part of the screen, past the drawer's [DRAWER_ZONE], and not within [SWIPE_EDGE_DP] of the right
- * side or its system gesture inset ([rightInset]).
+ * Whether a touch at [x] across a window [width] px wide may start a tab swipe: anywhere across the
+ * screen except within [SWIPE_EDGE_DP] (or the system Back gesture inset) of either side edge.
  */
-fun swipeStarts(x: Float, width: Float, density: Float, rightInset: Float): Boolean =
-    x >= width * DRAWER_ZONE && x <= width - max(SWIPE_EDGE_DP * density, rightInset)
+fun swipeStarts(x: Float, width: Float, density: Float, rightInset: Float, leftInset: Float = 0f): Boolean =
+    x >= max(SWIPE_EDGE_DP * density, leftInset) && x <= width - max(SWIPE_EDGE_DP * density, rightInset)
 
 /** What a recognised tab swipe tells the screen as it goes: its travel, then its release or its end without one. */
 interface TabSwipeSink {

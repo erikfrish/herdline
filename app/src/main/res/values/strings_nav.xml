@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="session_none">Connect to a host to start a session.</string>
+    <string name="session_pick_tab_title">No tab selected</string>
+    <string name="session_pick_tab_hint">Swipe Back or tap the menu to pick a host and tab.</string>
+    <string name="session_connecting_hint">Connecting to %1$s…</string>
+    <string name="session_disconnected_hint">Reconnect to resume, or swipe Back to pick another session.</string>
+    <string name="session_open_sidebar">Open sidebar</string>
     <string name="session_return">Reconnect to %1$s</string>
 </resources>

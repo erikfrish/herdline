@@ -137,18 +137,18 @@ class SettingsStoreTest {
     }
 
     @Test
-    fun headerSwipesStayOffAfterARestartUntilTheLayoutIsRestored() {
+    fun headerSwipesDefaultOffAndSurviveRestartUntilLayoutRestored() {
         val prefs = MemoryPrefs()
         val store = SettingsStore(prefs)
-        store.update { it.copy(headerGestures = false, drawerPinned = true) }
+        assertEquals(false, store.settings.value.headerGestures)
+        store.update { it.copy(headerGestures = true, drawerPinned = true) }
         assertEquals(true, SettingsStore(prefs).settings.value.drawerPinned)
-        assertEquals(false, SettingsStore(prefs).settings.value.headerGestures)
-        // A reset of another page leaves the choice alone; the Layout page's own reset brings the toggle back.
+        assertEquals(true, SettingsStore(prefs).settings.value.headerGestures)
         val reloaded = SettingsStore(prefs)
         reloaded.restore(ResetScope.Notifications)
-        assertEquals(false, reloaded.settings.value.headerGestures)
-        reloaded.restore(ResetScope.Layout)
         assertEquals(true, reloaded.settings.value.headerGestures)
+        reloaded.restore(ResetScope.Layout)
+        assertEquals(false, reloaded.settings.value.headerGestures)
         assertEquals(false, reloaded.settings.value.drawerPinned)
     }
 

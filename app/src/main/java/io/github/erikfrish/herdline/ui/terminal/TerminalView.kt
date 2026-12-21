@@ -870,11 +870,11 @@ class TerminalView(context: Context) : View(context) {
         tabSwipeVelocity = null
     }
 
-    /** Whether a touch landing at [rawX] may be a tab swipe: never in the drawer's zone or on Back's right edge. */
+    /** Whether a touch landing at [rawX] may be a tab swipe: anywhere except the system Back gesture edges. */
     private fun swipeMayStart(rawX: Float): Boolean {
         val insets = ViewCompat.getRootWindowInsets(this)?.getInsets(WindowInsetsCompat.Type.systemGestures())
         val density = resources.displayMetrics.density
-        return swipeStarts(rawX, rootView.width.toFloat(), density, (insets?.right ?: 0).toFloat())
+        return swipeStarts(rawX, rootView.width.toFloat(), density, (insets?.right ?: 0).toFloat(), (insets?.left ?: 0).toFloat())
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {

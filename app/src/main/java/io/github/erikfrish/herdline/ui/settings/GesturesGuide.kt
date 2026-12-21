@@ -52,7 +52,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.AgentStatus
-import io.github.erikfrish.herdline.ui.components.DRAWER_ZONE
 import io.github.erikfrish.herdline.ui.components.Group
 import io.github.erikfrish.herdline.ui.components.ItemRow
 import io.github.erikfrish.herdline.ui.components.SectionHeader
@@ -202,7 +201,7 @@ private fun PracticeSession(tabs: List<GuideTab>, tab: Int, onTab: (Int) -> Unit
             Modifier.fillMaxSize().onSizeChanged { width = it.width }.drawerEdge(
                 active = { open.value < 0.01f },
                 edge = 0.dp,
-                band = with(density) { (width * DRAWER_ZONE).toDp() },
+                band = with(density) { (width * 0.35f).toDp() },
                 top = 56.dp,
                 onStart = {},
                 onDrag = { dx -> scope.launch { open.snapTo((open.value + dx / panelPx).coerceIn(0f, 1f)) } },

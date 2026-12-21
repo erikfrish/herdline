@@ -428,7 +428,7 @@ private fun Line(
     /** A tap opens what the row names (not a fold): it ticks when that is not what is open already. */
     picks: Boolean = true,
     place: Pair<String, String>? = null,
-    /** Workspace/tab colour, shown only as a small dot before the title. */
+    /** Workspace/tab colour, shown beside the title or detail. */
     placeTint: androidx.compose.ui.graphics.Color? = null,
 ) {
     val haptics = rememberHaptics()
@@ -462,7 +462,6 @@ private fun Line(
         leading?.invoke()
         Column(Modifier.weight(1f).padding(vertical = if (dense) 3.dp else 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (detail == null && placeTint != null) PlaceDot(placeTint)
                 Text(
                     title,
                     style = titleStyle,
@@ -472,6 +471,7 @@ private fun Line(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
+                if (detail == null && placeTint != null) PlaceDot(placeTint)
             }
             if (detail != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -492,8 +492,8 @@ private fun Line(
 }
 
 @Composable
-private fun Glyph(status: AgentStatus, offline: Boolean = false, show: Boolean = true, ringOn: Any? = null) {
-    if (show) StatusGlyph(status, 10.dp, slot = 24.dp, offline = offline, ringOn = ringOn) else Box(Modifier.size(24.dp))
+private fun Glyph(status: AgentStatus, offline: Boolean, ringOn: Any? = null) {
+    if (offline || status != AgentStatus.Idle) StatusGlyph(status, 10.dp, slot = 24.dp, offline = offline, ringOn = ringOn)
 }
 
 /** A tab's glyph: its panes' worst state; a shell tab with nothing to report gets a neutral terminal mark, an idle agent omits the empty slot. */
@@ -535,7 +535,8 @@ private fun LeafRow(
         tag = "$tagPrefix:${leaf.pane.id}",
         onClick = { actions.openPane(leaf.nodeId, leaf.pane.id, key) },
         place = leaf.nodeId to leaf.pane.id,
-        leading = { Glyph(status, leaf.offline, ringOn = ringOn) },
+        leading = null,
+        trailing = { Glyph(status, leaf.offline, ringOn = ringOn) },
         pinned = pinned,
         menu = { close -> PinItem(pinned, close) { actions.pin(leaf.nodeId, key) } },
     )
@@ -694,14 +695,15 @@ private fun TabItem(row: DrawerRow.Tab, showHost: Boolean, pins: List<String>, a
         onClick = { if (split) toggle() else entry?.let { actions.openPane(host.nodeId, it.id, tab.key) } },
         picks = !split,
         place = if (split) null else entry?.let { host.nodeId to it.id },
-        leading = if (row.dense || (!host.offline && status == AgentStatus.Idle && agentTab)) null else ({ TabGlyph(status, agentTab, host.offline) }),
+        leading = null,
         pinned = pinned,
         menuLabel = stringResource(R.string.tab_actions, tab.title),
-        trailing = if (split) {
-            {
+        trailing = {
+            TabGlyph(status, agentTab, host.offline)
+            if (split) {
                 DisclosureArrow(row.open, 20.dp, MaterialTheme.colorScheme.onSurfaceVariant, stringResource(if (row.open) R.string.switcher_collapse else R.string.switcher_expand))
             }
-        } else null,
+        },
         menu = { close ->
             TabMenuItems(host, tab, pinned, actions, split && entry != null, close)
         },
@@ -783,7 +785,8 @@ private fun PaneItem(row: DrawerRow.Pane, showHost: Boolean, pins: List<String>,
         tag = "pane:${pane.id}",
         onClick = { actions.openPane(host.nodeId, pane.id, pane.key) },
         place = host.nodeId to pane.id,
-        leading = { Glyph(status, host.offline, show = pane.status != PlaceStatus.Idle || host.offline) },
+        leading = null,
+        trailing = { Glyph(status, host.offline) },
         pinned = pinned,
         titleStyle = MaterialTheme.typography.bodyMedium,
         menu = { close -> PinItem(pinned, close) { actions.pin(host.nodeId, pane.key) } },

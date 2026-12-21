@@ -47,6 +47,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -134,7 +135,6 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
-import io.github.erikfrish.herdline.ui.components.DRAWER_ZONE
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.LayoutDirection
@@ -711,14 +711,6 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
     val unscale = uiUnscale()
     val width = (LocalConfiguration.current.screenWidthDp * unscale).dp
     val density = LocalDensity.current
-    val drawerFollow = remember(drawer, scope) {
-        DrawerFollow(scope, { DrawerDrag.of(drawer) }) { open -> if (open) drawer.open() else drawer.close() }
-    }
-    val direction = LocalLayoutDirection.current
-    // The edge swipe starts where the system's back gesture zone ends, so the two never fight over the same touch.
-    val systemEdge = with(density) { WindowInsets.systemGestures.getLeft(this, direction).toDp() }
-    val edgeTop = with(density) { WindowInsets.statusBars.getTop(this).toDp() } + EDGE_TOP_DP.dp
-    val edgeActive by rememberUpdatedState(onMain && !pinned && drawer.currentValue == DrawerValue.Closed && direction == LayoutDirection.Ltr)
     // The sheet stays composed while closed: its working glyphs stand still there and ask for no frames (LocalShown).
     val drawerShown by remember(drawer) {
         androidx.compose.runtime.derivedStateOf {
@@ -770,15 +762,7 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
             gesturesEnabled = onMain && !pinned && drawer.currentValue == DrawerValue.Open,
             drawerContent = { if (!pinned) Sidebar() },
         ) {
-        Box(
-            Modifier.fillMaxSize().testTag("drawer:edge").drawerEdge(
-                active = { edgeActive },
-                edge = systemEdge, band = (width * DRAWER_ZONE - systemEdge).coerceAtLeast(EDGE_SWIPE_DP.dp), top = edgeTop,
-                onStart = { hideKeyboard(); managing = false; drawerHost = null; drawerSeq++; drawerFollow.start() },
-                onDrag = drawerFollow::drag,
-                onEnd = { velocity -> drawerFollow.end(velocity / density.density) },
-            ),
-        ) {
+        Box(Modifier.fillMaxSize().testTag("drawer:edge")) {
             val pageMotion = motionAllowed()
             val lastStack = remember { mutableStateOf(stack) }
             val pops = pagePops(lastStack.value, stack)
@@ -980,18 +964,38 @@ private fun IdleSession(node: Node?, needsYou: () -> Int, connecting: Boolean, l
                 }
                 return@Column
             }
-            Spacer(Modifier.weight(1f))
-            if (terminalLook && settings.showExtraKeys) {
-                Box(Modifier.navigationBarsPadding()) {
-                    ExtraKeysRow(
-                        keys = remember(settings.extraKeys) { extraKeysFrom(settings.extraKeys) },
-                        latched = 0, locked = 0, onLatch = { _, _ -> }, onKey = { _, _ -> }, onText = {},
-                        compact = LocalCompact.current,
-                        rowsOf = extraKeyRowCount(
-                            landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE,
-                            imeVisible = false, windowHeightDp = LocalConfiguration.current.screenHeightDp,
-                        ),
-                        modifier = Modifier.alpha(0.5f),
+            if (terminalLook) {
+                Spacer(Modifier.weight(1f))
+                if (settings.showExtraKeys) {
+                    Box(Modifier.navigationBarsPadding()) {
+                        ExtraKeysRow(
+                            keys = remember(settings.extraKeys) { extraKeysFrom(settings.extraKeys) },
+                            latched = 0, locked = 0, onLatch = { _, _ -> }, onKey = { _, _ -> }, onText = {},
+                            compact = LocalCompact.current,
+                            rowsOf = extraKeyRowCount(
+                                landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE,
+                                imeVisible = false, windowHeightDp = LocalConfiguration.current.screenHeightDp,
+                            ),
+                            modifier = Modifier.alpha(0.5f),
+                        )
+                    }
+                }
+            } else {
+                Column(
+                    Modifier.weight(1f).fillMaxWidth().navigationBarsPadding().padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    io.github.erikfrish.herdline.ui.components.CrookSpinner(Modifier.size(28.dp), color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        stringResource(R.string.session_connecting_hint, node.title),
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center, modifier = Modifier.padding(top = 14.dp),
+                    )
+                    Text(
+                        stringResource(R.string.session_pick_tab_hint),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                        textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp),
                     )
                 }
             }
@@ -999,13 +1003,18 @@ private fun IdleSession(node: Node?, needsYou: () -> Int, connecting: Boolean, l
         }
         Column(Modifier.fillMaxSize().navigationBarsPadding().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Text(
-                look?.title ?: stringResource(if (node == null) R.string.session_none else R.string.disconnected),
-                style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                look?.title ?: stringResource(if (node == null) R.string.session_pick_tab_title else R.string.disconnected),
+                style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+            Text(
+                stringResource(if (node == null) R.string.session_pick_tab_hint else R.string.session_disconnected_hint),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp),
             )
             val description = node?.let { stringResource(R.string.session_return, it.title) }
             GlassButton(
-                stringResource(if (node == null) R.string.connect else R.string.reconnect),
+                stringResource(if (node == null) R.string.session_open_sidebar else R.string.reconnect),
                 onClick = onConnect, primary = true,
                 modifier = Modifier.padding(top = 16.dp).testTag("session:connect").semantics {
                     if (description != null) contentDescription = description

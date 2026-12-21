@@ -1,0 +1,9 @@
+<resources>
+    <string name="md_details">Details</string>
+    <string name="md_note">Note</string>
+    <string name="md_tip">Tip</string>
+    <string name="md_important">Important</string>
+    <string name="md_warning">Warning</string>
+    <string name="md_caution">Caution</string>
+    <string name="md_insight">Insight</string>
+</resources>

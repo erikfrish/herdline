@@ -26,7 +26,7 @@
 
     <string name="section_gestures">Gestures</string>
     <string name="tab_swipe_gestures">Swipe to switch tabs</string>
-    <string name="tab_swipe_gestures_help">Swipe left or right across Chat, Terminal or the title to move between tabs.</string>
+    <string name="tab_swipe_gestures_help">Swipe left or right anywhere across the screen to move between tabs. System Back edges open the sidebar.</string>
     <string name="header_gestures">Header swipes</string>
     <string name="tab_strip">Tab strip</string>
     <string name="tab_strip_toggle">Show tab strip</string>

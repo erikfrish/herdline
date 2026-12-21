@@ -1,0 +1,9 @@
+<resources>
+    <string name="md_details">详情</string>
+    <string name="md_note">说明</string>
+    <string name="md_tip">提示</string>
+    <string name="md_important">重要</string>
+    <string name="md_warning">警告</string>
+    <string name="md_caution">注意</string>
+    <string name="md_insight">洞察</string>
+</resources>

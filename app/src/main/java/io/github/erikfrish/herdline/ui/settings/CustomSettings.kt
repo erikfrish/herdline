@@ -209,10 +209,6 @@ internal fun LazyListScope.layoutSettings(store: SettingsStore, settings: Settin
                 store.update { it.copy(tabSwipeGestures = on) }
             }
             GlassDivider()
-            Toggle(stringResource(R.string.header_gestures), stringResource(R.string.header_gestures_help), settings.headerGestures) { on ->
-                store.update { it.copy(headerGestures = on) }
-            }
-            GlassDivider()
             ItemRow(
                 title = stringResource(R.string.gestures_guide_title),
                 detail = stringResource(R.string.gestures_guide_detail),

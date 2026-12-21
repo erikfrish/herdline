@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="session_none">连接主机以开始会话。</string>
+    <string name="session_pick_tab_title">未选择标签页</string>
+    <string name="session_pick_tab_hint">使用返回手势或点按菜单，选择主机与标签页。</string>
+    <string name="session_connecting_hint">正在连接到 %1$s…</string>
+    <string name="session_disconnected_hint">重新连接以继续，或使用返回手势切换其他会话。</string>
+    <string name="session_open_sidebar">打开侧边栏</string>
     <string name="session_return">重新连接到%1$s</string>
 </resources>

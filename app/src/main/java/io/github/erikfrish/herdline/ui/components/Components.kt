@@ -136,8 +136,8 @@ fun ItemRow(
 
 /** The node colour labels, in [NodeColors.all] order, as TalkBack names them. */
 internal val NodeColorNames = listOf(
-    R.string.color_teal, R.string.color_coral, R.string.color_rose, R.string.color_violet,
-    R.string.color_blue, R.string.color_sky, R.string.color_brass, R.string.color_green,
+    R.string.color_orange, R.string.color_coral, R.string.color_rose, R.string.color_violet,
+    R.string.color_blue, R.string.color_sky, R.string.color_brass, R.string.color_green, R.string.color_teal,
 )
 
 /** The node colour labels as tappable, named swatches; the chosen one grows a ring and a check. */

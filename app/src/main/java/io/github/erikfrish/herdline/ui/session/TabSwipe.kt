@@ -306,6 +306,7 @@ internal fun Modifier.tabSwipe(enabled: Boolean, sink: TabSwipeSink): Modifier =
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     val insets = WindowInsets.systemGestures
+    val leftInset by rememberUpdatedState(insets.getLeft(density, direction).toFloat())
     val rightInset by rememberUpdatedState(insets.getRight(density, direction).toFloat())
     var left by remember { mutableFloatStateOf(0f) }
     this
@@ -315,7 +316,7 @@ internal fun Modifier.tabSwipe(enabled: Boolean, sink: TabSwipeSink): Modifier =
             awaitEachGesture {
                 // Seen first, before a child consumes the press, so a tap target is no dead zone.
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                val starts = swipeStarts(down.position.x + left, view.width.toFloat(), density.density, rightInset)
+                val starts = swipeStarts(down.position.x + left, view.width.toFloat(), density.density, rightInset, leftInset)
                 if (!enabledNow || !starts) return@awaitEachGesture
                 val tracker = VelocityTracker()
                 tracker.addPosition(down.uptimeMillis, down.position)

@@ -30,7 +30,7 @@ class SettingsResetTest {
         hideIdleDone = true,
         hostViews = mapOf("n1" to DrawerView(layout = DrawerLayout.Rails)),
         composerMenu = listOf("larger_editor", "insert"),
-        headerGestures = false,
+        headerGestures = true,
         tabSwipeGestures = true,
         drawerPinned = true,
         haptics = false,
