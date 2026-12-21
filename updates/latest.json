@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10313,
-    "versionName": "0.6.259",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.259/herdline-0.6.259.apk",
-    "sha256": "a01f196ef82c9426b0974ef04303553caa8132cd0b3d9841ae0e36885ad35230",
+    "versionCode": 10314,
+    "versionName": "0.6.260",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.260/herdline-0.6.260.apk",
+    "sha256": "dc8daf86626731c2dfba501c57df53dd0be8ef53f2c1964ed985fe2d5ee006cb",
     "size": 58900900,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Full JVM unit suite (1441 tests / 230 suites, 0 fail) + androidTest compile"
+      "reason": "ui.session JVM unit tests PASS"
     },
     "accepted": false,
     "notes": {
-      "en": "- Compact collapsed composer: hides model picker, context details, and cost while idle/unfocused (leaving +, input, and voice), smoothly expanding on tap while keeping the top context hairline and Working comet visible.\n- Compact 48dp session header, hidden-by-default top tab strip, and a new Settings toggle for swipe-to-switch-tabs (off by default).\n- Long-press Hold preview card on both user and assistant messages with metrics footer and quick actions (Copy, Quote, Edit, Rewind, Select text).\n- Predictive local echo in Terminal (automatically disabled on password prompts and alternate screen), sibling split-pane Live Peek (long-press a pane chip to inspect output or insert it into chat), Back-edge guard on sidebar swipe, and composing Return hold for soft keyboards.",
-      "zh": "- 紧凑折叠输入栏：未聚焦且为空时隐藏模型选择、上下文详情与费用栏（仅保留 +、输入框与语音），点击聚焦时平滑展开，同时保留顶部上下文细线与工作中彗星动效。\n- 更紧凑的 48dp 会话顶栏，默认隐藏顶部标签页栏，并在设置中新增“滑动切换标签页”开关（默认关闭）。\n- 长按用户或助手消息弹出悬浮预览卡片，展示统计页脚与快捷操作（复制、引用、编辑、回退、选择文本）。\n- 终端新增本地预测回显（密码提示与备用屏幕下自动禁用）、分屏窗格实时预览（长按窗格标签查看输出或插入聊天）、侧边栏返回边缘防误触以及软键盘输入法组合期间的回车暂存。"
+      "en": "- Compact composer now collapses back smoothly when the soft keyboard closes (clearing Compose focus on IME dismissal and no longer staying locked open after Quote/Edit).",
+      "zh": "- 修复软键盘关闭后输入栏无法自动折叠回紧凑单行的问题（关闭输入法时清除焦点，引用/编辑后不再永久锁定展开）。"
     }
   }
 }
