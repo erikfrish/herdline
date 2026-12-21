@@ -94,8 +94,10 @@ data class Settings(
     val hostViews: Map<String, DrawerView> = emptyMap(),
     /** Shown + menu entries in their order; see [ComposerMenu] for what always stays. */
     val composerMenu: List<String> = ComposerMenu.DEFAULT,
-    /** Swipes on the session's title row: left/right switch tabs, down opens Tabs, up hides the keyboard. */
+    /** Swipes on the session's title row: down opens sessions, up hides the keyboard. */
     val headerGestures: Boolean = true,
+    /** Horizontal swipes across Chat, Terminal or the title row to switch between tabs. Off by default. */
+    val tabSwipeGestures: Boolean = false,
     val drawerPinned: Boolean = false,
     /** Ticks and buzzes on taps, sends, answers and swipes; the terminal bell has its own [vibrateOnBell]. */
     val haptics: Boolean = true,
@@ -156,6 +158,7 @@ data class Settings(
             hostViews = source.hostViews,
             composerMenu = source.composerMenu,
             headerGestures = source.headerGestures,
+            tabSwipeGestures = source.tabSwipeGestures,
             drawerPinned = source.drawerPinned,
             haptics = source.haptics,
             showTabStrip = source.showTabStrip,
@@ -223,6 +226,7 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences) {
             hostViews = decodeHostViews(prefs.getString("drawer_host_views", null)),
             composerMenu = ComposerMenu.repaired(savedControls(ids("composer_menu"), ids("composer_menu_known"), ComposerMenu.DEFAULT)),
             headerGestures = prefs.getBoolean("header_gestures", d.headerGestures),
+            tabSwipeGestures = prefs.getBoolean("tab_swipe_gestures", d.tabSwipeGestures),
             drawerPinned = prefs.getBoolean("drawer_pinned", d.drawerPinned),
             haptics = prefs.getBoolean("haptics", d.haptics),
             showTabStrip = prefs.getBoolean("show_tab_strip", d.showTabStrip),
@@ -270,6 +274,7 @@ class SettingsStore internal constructor(private val prefs: SharedPreferences) {
             .putString("composer_menu_known", ComposerMenu.DEFAULT.joinToString(","))
             .putBoolean("terminal_suggestions", next.terminalSuggestions)
             .putBoolean("header_gestures", next.headerGestures)
+            .putBoolean("tab_swipe_gestures", next.tabSwipeGestures)
             .putBoolean("drawer_pinned", next.drawerPinned)
             .putBoolean("haptics", next.haptics)
             .putBoolean("show_tab_strip", next.showTabStrip)

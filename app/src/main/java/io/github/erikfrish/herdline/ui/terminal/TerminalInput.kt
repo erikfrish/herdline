@@ -164,6 +164,19 @@ internal class TerminalInputConnection(
     private val onKey: (KeyEvent) -> Unit,
 ) : BaseInputConnection(view, true) {
     private var depth = 0
+    // Some soft keyboards (notably Samsung Keyboard) dispatch Return while a composing word
+    // is still active and commit/finish the composition right after; holding Return until the
+    // composition ends prevents Enter from overtaking the word.
+    private val heldReturn = ArrayDeque<KeyEvent>()
+
+    private fun isComposing(): Boolean = getComposingSpanStart(mirror.editable) >= 0
+
+    private fun flushHeldReturn() {
+        if (heldReturn.isEmpty() || depth > 0 || isComposing()) return
+        while (heldReturn.isNotEmpty()) {
+            onKey(heldReturn.removeFirst())
+        }
+    }
 
     override fun getEditable(): Editable = mirror.editable
 
@@ -174,12 +187,18 @@ internal class TerminalInputConnection(
 
     override fun endBatchEdit(): Boolean {
         if (depth > 0) depth--
-        if (depth == 0) onEdit()
+        if (depth == 0) {
+            onEdit()
+            flushHeldReturn()
+        }
         return depth > 0
     }
 
     private fun edited(result: Boolean): Boolean {
-        if (depth == 0) onEdit()
+        if (depth == 0) {
+            onEdit()
+            flushHeldReturn()
+        }
         return result
     }
 
@@ -201,7 +220,14 @@ internal class TerminalInputConnection(
     override fun setSelection(start: Int, end: Int) = edited(super.setSelection(start, end))
 
     override fun sendKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN) onKey(event)
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            val isReturn = event.keyCode == KeyEvent.KEYCODE_ENTER || event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+            if (isReturn && (heldReturn.isNotEmpty() || isComposing())) {
+                heldReturn.addLast(event)
+            } else {
+                onKey(event)
+            }
+        }
         return true
     }
 }

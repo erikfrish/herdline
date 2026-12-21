@@ -1,0 +1,7 @@
+<resources>
+    <string name="hold_assistant">Assistant</string>
+    <string name="hold_quote">Quote</string>
+    <string name="hold_edit">Edit</string>
+    <string name="hold_rewind">Rewind</string>
+    <string name="hold_truncated">Preview shortened · Total lines: %1$d</string>
+</resources>

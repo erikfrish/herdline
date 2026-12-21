@@ -8,6 +8,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.DrawerValue
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
@@ -17,6 +18,9 @@ import kotlinx.coroutines.launch
 
 /** Release speed in dp/s that settles the drawer the way it was flung, however far it came. */
 internal const val DRAWER_FLING_DP = 400f
+
+/** Delay (ms) before a press starting near the system Back edge can claim the drawer drag, giving SystemUI time to take Back first. */
+internal const val BACK_EDGE_GUARD_MS = 250L
 
 /** Whether a drawer let go at [progress] (0 closed, 1 open) and [velocityDp] dp/s (positive opens) settles open. */
 internal fun drawerSettlesOpen(progress: Float, velocityDp: Float): Boolean = when {
@@ -48,7 +52,9 @@ internal fun Modifier.drawerEdge(
         // Before the children see it: once the drag is the drawer's, they never get its moves.
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         val from = edge.toPx()
+        val guardBand = from + 12.dp.toPx()
         if (!active() || down.position.x < from || down.position.x > from + band.toPx() || down.position.y < top.toPx()) return@awaitEachGesture
+        val nearBackEdge = down.position.x < guardBand
         val tracker = VelocityTracker()
         tracker.addPosition(down.uptimeMillis, down.position)
         var locked = false
@@ -68,6 +74,7 @@ internal fun Modifier.drawerEdge(
                     if (abs(dy) >= slop && abs(dy) >= abs(dx)) return@awaitEachGesture
                     if (dx <= -slop) return@awaitEachGesture
                     if (dx < slop || dx < 2 * abs(dy)) continue
+                    if (nearBackEdge && change.uptimeMillis - down.uptimeMillis < BACK_EDGE_GUARD_MS) continue
                     locked = true
                     onStart()
                 }

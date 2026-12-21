@@ -24,13 +24,15 @@
     <string name="code_highlight_help">为聊天中的行内代码、标题、列表符号和代码块着色。“强调色”跟随强调色。</string>
 
     <string name="section_gestures">手势</string>
-    <string name="header_gestures">导航滑动</string>
+    <string name="tab_swipe_gestures">滑动切换标签页</string>
+    <string name="tab_swipe_gestures_help">在聊天、终端或标题栏上左右滑动以切换标签页。</string>
+    <string name="header_gestures">标题栏手势</string>
     <string name="tab_strip">标签页栏</string>
     <string name="tab_strip_toggle">显示标签页栏</string>
     <string name="tab_strip_show">显示</string>
     <string name="tab_strip_hide">隐藏</string>
-    <string name="tab_strip_help">会话标题栏下方的一行标签页。隐藏时，可通过标题或在标题栏上滑动来切换标签页。</string>
-    <string name="header_gestures_help">左右滑动聊天、终端或标题可切换标签页。下滑标题查看会话，上滑收起键盘。</string>
+    <string name="tab_strip_help">会话标题栏下方的一行标签页。默认隐藏；可通过侧边栏或标题切换标签页。</string>
+    <string name="header_gestures_help">下滑标题查看会话，上滑收起键盘。</string>
     <string name="haptics_toggle">触感反馈</string>
     <string name="haptics_help">点按、滑动、发送和回答时以及有新问题时轻微振动。遵循 Android 触感反馈设置。终端响铃有单独的开关。</string>
     <string name="tab_swipe_next">下一个标签页</string>

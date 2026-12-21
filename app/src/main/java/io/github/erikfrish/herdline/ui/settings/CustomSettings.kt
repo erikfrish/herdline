@@ -205,6 +205,10 @@ internal fun LazyListScope.layoutSettings(store: SettingsStore, settings: Settin
     item { SectionHeader(stringResource(R.string.section_gestures)) }
     item {
         Group {
+            Toggle(stringResource(R.string.tab_swipe_gestures), stringResource(R.string.tab_swipe_gestures_help), settings.tabSwipeGestures) { on ->
+                store.update { it.copy(tabSwipeGestures = on) }
+            }
+            GlassDivider()
             Toggle(stringResource(R.string.header_gestures), stringResource(R.string.header_gestures_help), settings.headerGestures) { on ->
                 store.update { it.copy(headerGestures = on) }
             }

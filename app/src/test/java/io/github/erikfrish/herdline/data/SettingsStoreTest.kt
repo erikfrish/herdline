@@ -122,6 +122,21 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun tabStripAndTabSwipeGesturesDefaultOffAndPersist() {
+        val prefs = MemoryPrefs()
+        val fresh = SettingsStore(prefs)
+        assertEquals(false, fresh.settings.value.showTabStrip)
+        assertEquals(false, fresh.settings.value.tabSwipeGestures)
+        fresh.update { it.copy(showTabStrip = true, tabSwipeGestures = true) }
+        val reloaded = SettingsStore(prefs)
+        assertEquals(true, reloaded.settings.value.showTabStrip)
+        assertEquals(true, reloaded.settings.value.tabSwipeGestures)
+        reloaded.restore(ResetScope.Layout)
+        assertEquals(false, reloaded.settings.value.showTabStrip)
+        assertEquals(false, reloaded.settings.value.tabSwipeGestures)
+    }
+
+    @Test
     fun headerSwipesStayOffAfterARestartUntilTheLayoutIsRestored() {
         val prefs = MemoryPrefs()
         val store = SettingsStore(prefs)

@@ -1,0 +1,7 @@
+<resources>
+    <string name="hold_assistant">助手</string>
+    <string name="hold_quote">引用</string>
+    <string name="hold_edit">编辑</string>
+    <string name="hold_rewind">回退</string>
+    <string name="hold_truncated">预览已截断 · 共 %1$d 行</string>
+</resources>

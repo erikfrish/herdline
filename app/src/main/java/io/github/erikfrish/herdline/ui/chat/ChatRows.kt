@@ -352,43 +352,45 @@ private fun QuietAction(icon: androidx.compose.ui.graphics.vector.ImageVector, l
     }
 }
 
-/**
- * Under a user message a long press opened: Copy, and, while the message is not still in flight ([onPrefill] is
- * null then), Edit, which puts its text back in the composer to change and send again; nothing is sent by the tap.
- */
 @Composable
-private fun UserActions(text: String, colors: ChatColors, onPrefill: ((String) -> Unit)?, onRewind: (() -> Unit)?, selecting: Boolean, onSelect: () -> Unit) {
-    val context = LocalContext.current
-    val tick = rememberTick()
-    var copied by remember { mutableStateOf(0) }
-    LaunchedEffect(copied) { if (copied > 0) { kotlinx.coroutines.delay(1500); copied = 0 } }
-    Column(Modifier.testTag("chat:user_actions")) {
-    // Compose starts a selection only from a long press on the text itself, so say so.
-    if (selecting) Text(stringResource(R.string.chat_select_hint), style = ChatType.meta.copy(color = colors.muted), modifier = Modifier.padding(top = 4.dp).testTag("chat:select_hint"))
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (text.isNotBlank()) QuietAction(if (copied > 0) Icons.Default.Check else CopyIcon, stringResource(if (copied > 0) R.string.chat_copied else R.string.chat_copy), colors, "chat:copy_user") {
-            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("message", text))
-            tick()
-            copied++
+private fun HoldableMessage(
+    text: String,
+    colors: ChatColors,
+    user: Boolean,
+    onPrefill: ((String) -> Unit)?,
+    onRewind: (() -> Unit)? = null,
+    agent: String? = null,
+    model: (() -> String?)? = null,
+    metrics: String? = null,
+    details: String? = null,
+    content: @Composable (Modifier, Boolean, Boolean) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    var selecting by remember { mutableStateOf(false) }
+    var down by remember { mutableStateOf(false) }
+    val haptics = io.github.erikfrish.herdline.ui.components.rememberHaptics()
+    val label = stringResource(R.string.chat_message_actions)
+    val hold = if (selecting || (text.isBlank() && onRewind == null)) Modifier else Modifier
+        .pointerInput(Unit) {
+            detectTapGestures(
+                onPress = { down = true; try { tryAwaitRelease() } finally { down = false } },
+                onLongPress = { haptics.hold(); open = true },
+            )
         }
-        if (onPrefill != null && text.isNotBlank()) QuietAction(Icons.Default.Edit, stringResource(R.string.chat_edit_message), colors, "chat:edit_user") { tick(); onPrefill(text) }
-        if (onRewind != null) QuietAction(Icons.Default.Refresh, stringResource(R.string.chat_rewind_message), colors, "chat:rewind_user") { tick(); onRewind() }
-        if (text.isNotBlank()) {
-            val select = stringResource(if (selecting) R.string.chat_select_done else R.string.chat_select_text)
-            Box(
-                Modifier
-                    .heightIn(min = 48.dp)
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button) { tick(); onSelect() }
-                    .padding(horizontal = 10.dp)
-                    .testTag("chat:select_user"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(select, style = ChatType.action.copy(color = colors.muted))
+        .semantics { onLongClick(label) { open = true; true } }
+    content(hold, selecting, down)
+    if (selecting) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.chat_select_hint), style = ChatType.meta.copy(color = colors.muted), modifier = Modifier.weight(1f, fill = false).testTag("chat:select_hint"))
+            TextButton(onClick = { selecting = false }, modifier = Modifier.testTag("chat:select_user")) {
+                Text(stringResource(R.string.chat_select_done))
             }
         }
     }
-    }
+    if (open) MessageHoldCard(
+        text, user, agent, model?.invoke(), metrics, details, onPrefill, onRewind,
+        onSelect = { selecting = true }, onDismiss = { open = false },
+    )
 }
 
 @Composable
@@ -509,16 +511,7 @@ private fun RollingCount(count: Int, content: @Composable (Int) -> Unit) {
  * in, [below] where a send still on its way stands.
  */
 @Composable
-private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifier: Modifier = Modifier, alpha: () -> Float = { 1f }, tag: String = "chat:user", above: String? = null, below: (@Composable () -> Unit)? = null, images: List<TranscriptImage> = emptyList(), actions: (@Composable (selecting: Boolean, toggleSelect: () -> Unit) -> Unit)? = null) {
-    // The row spans the list, so the bubble ends at its end edge; the prose cap applies to replies only.
-    var actionsOpen by remember { mutableStateOf(false) }
-    var selecting by remember { mutableStateOf(false) }
-    val tick = rememberTick()
-    val haptics = io.github.erikfrish.herdline.ui.components.rememberHaptics()
-    val motion = io.github.erikfrish.herdline.ui.components.motionAllowed()
-    // The bubble squashes under the finger that holds it (D5), as a card does.
-    var down by remember { mutableStateOf(false) }
-    val actionsLabel = stringResource(R.string.chat_message_actions)
+private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifier: Modifier = Modifier, alpha: () -> Float = { 1f }, tag: String = "chat:user", above: String? = null, below: (@Composable () -> Unit)? = null, images: List<TranscriptImage> = emptyList(), hold: Modifier = Modifier, selectable: Boolean = true, down: Boolean = false) {
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
         // The small corner points at the end edge, where the turn sits; it mirrors in RTL.
         val shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomEnd = 6.dp, bottomStart = 18.dp)
@@ -529,15 +522,7 @@ private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifie
             // press, and its text is selectable only after "Select text", so the system toolbar never opens over them.
             Column(
                 horizontalAlignment = Alignment.End,
-                modifier = if (actions == null || selecting) Modifier
-                else Modifier
-                    .pointerInput(Unit) {
-                        detectTapGestures(
-                            onPress = { down = true; tryAwaitRelease(); down = false },
-                            onLongPress = { haptics.hold(); actionsOpen = !actionsOpen },
-                        )
-                    }
-                    .semantics { onLongClick(actionsLabel) { actionsOpen = !actionsOpen; true } },
+                modifier = hold,
             ) {
             if (text.isNotBlank()) Box(
                 Modifier
@@ -550,7 +535,7 @@ private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifie
                     .padding(horizontal = 16.dp, vertical = 10.dp)
                     .testTag(tag),
             ) {
-                Markdown(text, colors, dense = dense, selectable = actions == null || selecting)
+                Markdown(text, colors, dense = dense, selectable = selectable)
             }
             if (images.isNotEmpty()) {
                 Row(Modifier.padding(top = 6.dp).widthIn(max = bubbleWidth).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -559,12 +544,6 @@ private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifie
             }
             }
             below?.invoke()
-            // The actions open in place under the bubble, and close the same way back.
-            AnimatedVisibility(
-                actionsOpen && actions != null,
-                enter = if (motion) expandVertically(io.github.erikfrish.herdline.ui.components.glide()) + fadeIn(tween(120)) else androidx.compose.animation.EnterTransition.None,
-                exit = if (motion) shrinkVertically(exit()) + fadeOut(tween(100)) else androidx.compose.animation.ExitTransition.None,
-            ) { actions?.invoke(selecting) { selecting = !selecting } }
         }
     }
 }
@@ -683,24 +662,28 @@ internal fun ChatRow(
     dense: Boolean,
     onPrefill: ((String) -> Unit)? = null,
     onRewind: (() -> Unit)? = null,
+    agent: String? = null,
+    model: (() -> String?)? = null,
+    metrics: String? = null,
+    details: String? = null,
 ) {
     val open = expanded[item.key] == true
     val toggle = { expanded[item.key] = !open }
     when (item) {
         // The row ends on the prose edge, so a bubble never sits far right of the reply.
-        is ChatItem.User -> UserBubble(
-            item.text, colors, dense, images = item.images,
-            actions = if (item.text.isNotBlank() || onRewind != null) {
-                { selecting, toggle -> UserActions(item.text, colors, onPrefill, onRewind, selecting, toggle) }
-            } else null,
-            // Already in the history, so OMP has taken it: a plain message, steered or not.
-        )
-        is ChatItem.Assistant -> Column(Modifier.fillMaxWidth().testTag("chat:assistant")) {
+        is ChatItem.User -> Column(horizontalAlignment = Alignment.End) {
+            HoldableMessage(item.text, colors, user = true, onPrefill = onPrefill, onRewind = onRewind) { hold, selecting, down ->
+                UserBubble(item.text, colors, dense, images = item.images, hold = hold, selectable = selecting, down = down)
+            }
+        }
+        is ChatItem.Assistant -> Column(Modifier.fillMaxWidth()) {
             // A reply still being written reads its own text here, so only this row recomposes as it grows,
             // shows it as it is revealed, and the Markdown heals its open end; the same blocks once finished.
             val text = if (item.streaming) LocalLiveText.current[item.key] ?: item.text else item.text
             val shown = revealed(text, item.streaming)
-            Markdown(shown, colors, dense = dense, selectable = !item.streaming, streaming = item.streaming)
+            HoldableMessage(shown, colors, user = false, onPrefill = onPrefill, agent = agent, model = model, metrics = metrics, details = details) { hold, selecting, _ ->
+                Markdown(shown, colors, modifier = Modifier.fillMaxWidth().testTag("chat:assistant").then(hold), dense = dense, selectable = selecting, streaming = item.streaming)
+            }
             if (item.truncated) Text(stringResource(R.string.chat_truncated), style = ChatType.meta.copy(color = colors.dim), modifier = Modifier.padding(top = 4.dp))
         }
         is ChatItem.Thinking -> {

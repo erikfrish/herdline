@@ -1,0 +1,6 @@
+<resources>
+    <string name="peek_pane">预览窗格</string>
+    <string name="peek_empty">暂无可见输出</string>
+    <string name="peek_switch">切换到此窗格</string>
+    <string name="peek_insert">将输出插入聊天</string>
+</resources>

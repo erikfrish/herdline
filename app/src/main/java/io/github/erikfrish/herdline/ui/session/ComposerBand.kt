@@ -29,6 +29,12 @@ import android.content.ClipboardManager
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -214,6 +220,23 @@ private fun Modifier.composerHairline(contextFraction: Float?, working: Boolean,
     }
 }
 
+internal fun composerCollapsed(
+    twoRow: Boolean,
+    hasTspBar: Boolean,
+    namesPane: Boolean = false,
+    focused: Boolean = false,
+    focusAsk: Int = 0,
+    text: String = "",
+    hasAttachments: Boolean = false,
+    hasNotice: Boolean = false,
+    locked: Boolean = false,
+    destinationMismatch: Boolean = false,
+    inFlight: Boolean = false,
+    menu: Boolean = false,
+    cardOpen: Boolean = false,
+): Boolean = (twoRow || hasTspBar) && !namesPane && !focused && focusAsk <= 0 && text.isEmpty() &&
+    !hasAttachments && !hasNotice && !locked && !destinationMismatch && !inFlight && !menu && !cardOpen
+
 /**
  * The inline band: + menu · field · Send. The field is one line when empty
  * (48 dp in a 64 dp band), grows to five lines, then scrolls inside. A
@@ -392,6 +415,7 @@ internal fun ComposerBand(
             }
         }
     }
+    val canStop = onStop != null || stopping || stopHeld
     val sendSlot: @Composable () -> Unit = {
       Row(verticalAlignment = Alignment.CenterVertically) {
         if (onQueue != null && hasText && !stopHeld) {
@@ -403,7 +427,7 @@ internal fun ComposerBand(
             ) { Text(queueLabel, maxLines = 1) }
         }
         AnimatedContent(
-            targetState = primaryAction(face, canStop = onStop != null || stopping || stopHeld, hasText = hasText && !stopHeld),
+            targetState = primaryAction(face, canStop = canStop, hasText = hasText && !stopHeld),
             transitionSpec = {
                 if (motion) (scaleIn(glide(), initialScale = 0.6f) + fadeIn(tween(120))) togetherWith (scaleOut(tween(100), targetScale = 0.6f) + fadeOut(tween(100)))
                 else fadeIn(tween(0)) togetherWith fadeOut(tween(0))
@@ -446,11 +470,24 @@ internal fun ComposerBand(
         }
       }
     }
-    val idleRow = fit.twoRow && !namesPane && tspBar == null && value.text.isEmpty() && attachments == null &&
-        noticeLine == null && !locked && !destinationMismatch && !inFlight
+    var focused by remember { mutableStateOf(false) }
+    val collapsed = composerCollapsed(
+        twoRow = fit.twoRow,
+        hasTspBar = tspBar != null,
+        namesPane = namesPane,
+        focused = focused,
+        focusAsk = focusAsk,
+        text = value.text,
+        hasAttachments = attachments != null || attachmentsLine != null,
+        hasNotice = noticeLine != null || inlineNotice != null || noticeActions.isNotEmpty(),
+        locked = locked,
+        destinationMismatch = destinationMismatch,
+        inFlight = inFlight,
+        menu = menu,
+        cardOpen = cardOpen,
+    )
     val bandModifier = Modifier
         .fillMaxWidth()
-        .heightIn(min = if (idleRow) 48.dp else fit.bandMin.dp, max = if (tspBar == null && !fit.twoRow) fit.bandMax.dp else androidx.compose.ui.unit.Dp.Infinity)
         .clip(shape)
         // A held draft's field is read-only and looks it (R1).
         // Light: the surface itself (white), so the composer stands off the page; dark keeps its faint lift.
@@ -463,6 +500,8 @@ internal fun ComposerBand(
         )
         .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f), shape)
         .composerHairline(contextFraction, working, accent, motion)
+        .then(if (motion) Modifier.animateContentSize(glide()) else Modifier)
+        .heightIn(min = if (collapsed) 48.dp else fit.bandMin.dp, max = if (tspBar == null && !fit.twoRow) fit.bandMax.dp else androidx.compose.ui.unit.Dp.Infinity)
         .padding(start = 4.dp, end = 4.dp, top = fit.bandTop.dp, bottom = fit.band.dp)
     val plus: @Composable () -> Unit = {
         Box {
@@ -587,7 +626,7 @@ internal fun ComposerBand(
     }
     val fieldRow: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
         // The compact and side fits keep the + before the field; the two-row band has it in its second row.
-        if (!fit.twoRow || idleRow) plus()
+        if (!fit.twoRow || collapsed) plus()
         // The field's inner width, which the To-line is fitted to by display columns (U1-1).
         var fieldPx by remember { mutableIntStateOf(0) }
         // No keyboard to type with, no caret: an unspecified brush also stops its blink and every
@@ -618,7 +657,10 @@ internal fun ComposerBand(
                 .padding(horizontal = 6.dp)
                 .focusRequester(requester)
                 .focusProperties { canFocus = fieldCanFocus }
-                .onFieldFocus(onFieldFocus)
+                .onFieldFocus {
+                    focused = it
+                    onFieldFocus(it)
+                }
                 .fieldState(locked, inFlight, lockedDescription, sendingDescription, hint)
                 .onSizeChanged { fieldPx = it.width }
                 .imagePasteMenu(pasteImages)
@@ -756,43 +798,38 @@ internal fun ComposerBand(
                     .then(a.tag?.let { Modifier.testTag(it) } ?: Modifier),
             ) { Text(a.label, maxLines = 1) }
         }
-        if (idleRow || (tspBar == null && !fit.twoRow)) {
+        if (collapsed || (tspBar == null && !fit.twoRow)) {
             voiceSlot()
-            sendSlot()
+            if (!collapsed || canStop) sendSlot()
         }
     }
-    if (fit.twoRow) {
-        Column(bandModifier) {
+    Column(bandModifier) {
+        if (fit.twoRow) {
             noticeLine?.let { ComposerNoticeLine(it, accent) }
             attachments?.invoke(Modifier.padding(horizontal = 10.dp))
-            // Keep the field at the same composition site while its actions move below the text.
-            Row(Modifier.fillMaxWidth().padding(horizontal = if (idleRow) 0.dp else 10.dp).weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically, content = fieldRow)
-            if (!idleRow) {
-                Row(Modifier.fillMaxWidth().height(ComposerFit.ROW_TARGET.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                        plus()
-                        tspBar?.invoke(this)
-                    }
+        }
+        // Only the actions move: keep the field and its input connection at one site.
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = if (fit.twoRow && !collapsed) 10.dp else 0.dp).weight(1f, fill = false),
+            verticalAlignment = if (fit.twoRow) Alignment.CenterVertically else Alignment.Bottom,
+            content = fieldRow,
+        )
+        AnimatedVisibility(
+            visible = !collapsed && (fit.twoRow || tspBar != null),
+            enter = if (motion) expandVertically(glide()) + fadeIn() else EnterTransition.None,
+            exit = if (motion) shrinkVertically(glide()) + fadeOut() else ExitTransition.None,
+        ) {
+            Row(
+                Modifier.fillMaxWidth().height(ComposerFit.ROW_TARGET.dp).padding(start = if (fit.twoRow) 0.dp else 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    if (fit.twoRow && !collapsed) plus()
+                    tspBar?.invoke(this)
+                }
+                if (!collapsed) {
                     voiceSlot()
                     sendSlot()
-                }
-            }
-        }
-    } else if (tspBar == null) {
-        Row(bandModifier, verticalAlignment = Alignment.Bottom, content = fieldRow)
-    } else {
-        Column(bandModifier) {
-            // The field gives way first: weighted children are measured after the fixed bar row.
-            Row(Modifier.fillMaxWidth().weight(1f, fill = false), verticalAlignment = Alignment.Bottom, content = fieldRow)
-            // A fixed height and a fixed Send: the keyboard never shrinks this row.
-            Row(
-                Modifier.fillMaxWidth().height(48.dp).padding(start = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
-            ) {
-                tspBar()
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    voiceSlot()
-                    Box(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp), contentAlignment = Alignment.Center) { sendSlot() }
                 }
             }
         }

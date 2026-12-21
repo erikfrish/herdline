@@ -296,6 +296,7 @@ fun SessionScreen(
     val modeTap = remember { mutableStateOf<Boolean?>(null) }
     var zoomLast by remember { mutableStateOf<io.github.erikfrish.herdline.ui.terminal.ZoomShown?>(null) }
     val dialogs = remember { SessionDialogs() }
+    var peekPane by remember(connection) { mutableStateOf<String?>(null) }
     var terminal by remember { mutableStateOf<TerminalView?>(null) }
     // Before the terminal view leaves (another place reuses this screen, or a reconnect rebuilds the view under
     // key(connection)), it lets go of focus. Compose removes that view while measuring the screen's
@@ -971,12 +972,13 @@ fun SessionScreen(
         onRequestHandled(asked)
     }
     val navigationTarget = remember(node.id, node.session, view?.boot, workspace?.id, tab?.id, focusedPane, chatMode) { Any() }
-    val navigationEnabled = settings.headerGestures && ready && !closed &&
-        navigator.pendingTab == null && navigator.terminalOpening == null
+    val gestureReady = ready && !closed && navigator.pendingTab == null && navigator.terminalOpening == null
+    val headerGesturesEnabled = settings.headerGestures && gestureReady
+    val tabSwipesEnabled = settings.tabSwipeGestures && gestureReady
     val tabIndex = swipeOrder.indexOfFirst { it.id == tab?.id }
     swipe.has = { by -> by != 0 && tabIndex >= 0 && swipeOrder.getOrNull(tabIndex + by) != null }
     swipe.onStep = ::step
-    val tabSwipes = Modifier.tabSwipe(navigationEnabled, swipe)
+    val tabSwipes = Modifier.tabSwipe(tabSwipesEnabled, swipe)
     // Since when each tab has been in its status, as this screen saw it: the peek's "Working · 4m".
     var tabClock by remember(node.id, node.session) { mutableStateOf(emptyMap<String, StatusSince>()) }
     LaunchedEffect(swipeOrder) { tabClock = statusClock(tabClock, swipeOrder, android.os.SystemClock.uptimeMillis()) }
@@ -988,7 +990,7 @@ fun SessionScreen(
     // TalkBack's Next tab / Previous tab on the title: the same step, and where it went said aloud.
     val nextWords = tabStepWords(nextPeek, 1, othersWorking)
     val previousWords = tabStepWords(previousPeek, -1, othersWorking)
-    val tabActions = if (navigationEnabled) listOf(
+    val tabActions = if (tabSwipesEnabled) listOf(
         CustomAccessibilityAction(stringResource(R.string.tab_swipe_next)) {
             if (nextPeek != null) step(1)
             @Suppress("DEPRECATION") feedbackView.announceForAccessibility(nextWords)
@@ -1386,15 +1388,15 @@ fun SessionScreen(
                                 // The desktop's tab name alone: the monitor glyph beside it says "desktop".
                                 val desktopText = desktopOther?.let { view?.paneTabTitle(it) }
                                 val headerGestures = Modifier.headerSwipes(
-                                    enabled = navigationEnabled,
+                                    enabled = headerGesturesEnabled || tabSwipesEnabled,
                                     target = navigationTarget,
                                 ) { swipe ->
                                     when (swipe) {
                                         HeaderSwipe.Left, HeaderSwipe.Right -> {
-                                            step(if (swipe == HeaderSwipe.Left) 1 else -1)
+                                            if (tabSwipesEnabled) step(if (swipe == HeaderSwipe.Left) 1 else -1)
                                         }
-                                        HeaderSwipe.Down -> openDrawer(true)
-                                        HeaderSwipe.Up -> {
+                                        HeaderSwipe.Down -> if (headerGesturesEnabled) openDrawer(true)
+                                        HeaderSwipe.Up -> if (headerGesturesEnabled) {
                                             keyboard?.hide()
                                             terminal?.hideKeyboard()
                                         }
@@ -1436,12 +1438,11 @@ fun SessionScreen(
                                 if (typingShort) {
                                     // Nothing: the keyboard is up in a short window (see typingShort).
                                 } else {
-                                    // One row: ☰, the place (tab ▾ over host), what needs you, Chat | Terminal, ⋮.
-                                    // 56 dp; 48 in a short window, where the content keeps the height.
+                                    // Compact single-row header (48 dp) so more chat and terminal content fits on screen.
                                     Row(
-                                        Modifier.fillMaxWidth().heightIn(min = if (short) 48.dp else 56.dp).padding(horizontal = 6.dp).testTag("session:header"),
+                                        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 4.dp).testTag("session:header"),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                                     ) {
                                         up()
                                         place(Modifier.weight(1f))
@@ -1464,6 +1465,7 @@ fun SessionScreen(
                                         accent = accent,
                                         toolbar = wide,
                                         onPane = ::choosePane,
+                                        onPeekPane = { peekPane = it },
                                         onZoom = { focusedPane?.let(connection::toggleZoom) },
                                         onSplit = { direction -> focusedPane?.let { connection.split(it, direction) } },
                                         onClosePane = { focusedPane?.let { dialogs.prompt = Prompt.ClosePane(it) } },
@@ -1567,7 +1569,7 @@ fun SessionScreen(
                                 },
                                 update = { view ->
                                     view.latchedMeta = latched
-                                    view.onTabSwipe = swipe.takeIf { terminalShown && navigationEnabled }
+                                    view.onTabSwipe = swipe.takeIf { terminalShown && tabSwipesEnabled }
                                     view.windowKey = windowKey
                                     // Terminal on screen owns Herdr's grid; under Chat one grid goes per visit, Chat's settled one.
                                     view.sharesGrid = terminalShown
@@ -2102,6 +2104,27 @@ fun SessionScreen(
             }
         }
     }
+    }
+
+    peekPane?.let { targetPane ->
+        val shown = view
+        if (shown != null && shown.panes.any { it.id == targetPane }) {
+            val insertTarget = displayReading?.takeIf { chatMode }
+            SiblingPeekSheet(
+                paneId = targetPane,
+                view = shown,
+                frame = frame,
+                onDismiss = { peekPane = null },
+                onSwitch = ::choosePane,
+                onInsert = insertTarget?.let { p ->
+                    { excerpt ->
+                        (retained?.memory ?: chatMemory).of(p).prefill = io.github.erikfrish.herdline.ui.chat.ChatPrefill("```\n$excerpt\n```\n")
+                    }
+                },
+            )
+        } else {
+            peekPane = null
+        }
     }
 
     if (ready && showGesturesHint) GesturesHint()

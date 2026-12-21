@@ -1576,10 +1576,20 @@ private fun ChatContent(
                                             rewindSupported && !it.entryId.isNullOrBlank() && linkLive && !tspView.available &&
                                                 status != AgentStatus.Working && status != AgentStatus.Blocked
                                         }
-                                        ReplyQuoteScope(prefill.takeIf { sessionReady && line.item is ChatItem.Assistant }) {
+                                        val assistant = line.item is ChatItem.Assistant
+                                        val quote = prefill.takeIf { sessionReady && assistant }
+                                        ReplyQuoteScope(quote) {
                                             ChatRow(
                                                 line.item, colors, expanded, dense,
-                                                onPrefill = prefill.takeIf { line.item.key == newestUser && status != AgentStatus.Working && status != AgentStatus.Blocked },
+                                                onPrefill = if (assistant) quote else prefill.takeIf { line.item.key == newestUser && status != AgentStatus.Working && status != AgentStatus.Blocked },
+                                                agent = if (assistant) identity?.agent ?: view?.agentIn(pane)?.agent else null,
+                                                model = if (assistant) ({
+                                                    // Resolve the block's source entry only while its card is open.
+                                                    val base = line.item.key.substringBeforeLast(':')
+                                                    shown?.entries?.lastOrNull { (it.id ?: "@${it.offset}") == base }?.model
+                                                }) else null,
+                                                metrics = if (assistant) metricLines[line.key] else null,
+                                                details = if (assistant) metricDetails[line.key] else null,
                                                 onRewind = userForRewind?.let { u -> { rewindError = null; rewindTarget = u } },
                                             )
                                         }

@@ -31,6 +31,7 @@ class SettingsResetTest {
         hostViews = mapOf("n1" to DrawerView(layout = DrawerLayout.Rails)),
         composerMenu = listOf("larger_editor", "insert"),
         headerGestures = false,
+        tabSwipeGestures = true,
         drawerPinned = true,
         haptics = false,
         showTabStrip = true,
@@ -68,6 +69,7 @@ class SettingsResetTest {
         "hostViews" to { it.hostViews },
         "composerMenu" to { it.composerMenu },
         "headerGestures" to { it.headerGestures },
+        "tabSwipeGestures" to { it.tabSwipeGestures },
         "drawerPinned" to { it.drawerPinned },
         "haptics" to { it.haptics },
         "showTabStrip" to { it.showTabStrip },
@@ -85,7 +87,7 @@ class SettingsResetTest {
     private val scopes = mapOf(
         ResetScope.Appearance to setOf("themeMode", "appTheme", "uiScale", "density", "accent", "codeHighlight", "iconVariant"),
         ResetScope.Terminal to setOf("font", "fontSize", "darkScheme", "lightScheme", "terminalSuggestions", "vibrateOnBell", "keepScreenOn", "extraKeys", "showExtraKeys", "leaveHerdrConfig"),
-        ResetScope.Layout to setOf("drawerLayout", "drawerOrder", "drawerShow", "hideShells", "hideIdleDone", "hostViews", "composerMenu", "headerGestures", "drawerPinned", "haptics", "showTabStrip"),
+        ResetScope.Layout to setOf("drawerLayout", "drawerOrder", "drawerShow", "hideShells", "hideIdleDone", "hostViews", "composerMenu", "headerGestures", "tabSwipeGestures", "drawerPinned", "haptics", "showTabStrip"),
         ResetScope.Notifications to setOf("notifyAttention", "notifyDone", "notifyConnection", "liveActivity", "notificationFields", "lockDetail"),
     )
 

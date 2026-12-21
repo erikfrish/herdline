@@ -214,6 +214,7 @@ private val links = listOf(
     SettingLink(SettingsSection.Terminal, R.string.terminal_suggestions, 11),
     SettingLink(SettingsSection.Terminal, R.string.section_extra_keys, 12, keywords = "keyboard shortcuts"),
     SettingLink(SettingsSection.Layout, R.string.tab_strip_toggle, 0, keywords = "tabs"),
+    SettingLink(SettingsSection.Layout, R.string.tab_swipe_gestures, 1, keywords = "swipe tabs switch"),
     SettingLink(SettingsSection.Layout, R.string.header_gestures, 1),
     SettingLink(SettingsSection.Layout, R.string.gestures_guide_title, 2, ChildPage.Gestures),
     SettingLink(SettingsSection.Layout, R.string.haptics_toggle, 3, keywords = "vibration feedback"),

@@ -90,6 +90,12 @@ class TerminalView(context: Context) : View(context) {
             invalidate()
         }
 
+    private val echo = PredictiveEcho()
+    private val expireEcho = Runnable {
+        echo.clear()
+        invalidate()
+    }
+
     var frame: RenderFrame? = null
         set(value) {
             // Another pane now takes the keys: the line the keyboard holds was the old one's.
@@ -107,6 +113,10 @@ class TerminalView(context: Context) : View(context) {
             // The first frame at the grid may still be the program's replay at the old size: it is drawn
             // once frames at the grid have been quiet for a moment (an omp repaint after the resize).
             if (fresh) {
+                if (echo.text.isNotEmpty()) {
+                    echo.onFrame(value)
+                    if (echo.text.isEmpty()) removeCallbacks(expireEcho)
+                }
                 enter.frame(SystemClock.uptimeMillis(), drawsGrid(value))
                 checkEnter()
             }
@@ -502,6 +512,8 @@ class TerminalView(context: Context) : View(context) {
     }
 
     override fun onDetachedFromWindow() {
+        removeCallbacks(expireEcho)
+        echo.clear()
         removeCallbacks(settleCheck)
         removeCallbacks(enterCheck)
         viewTreeObserver.removeOnPreDrawListener(coverCheck)
@@ -583,7 +595,22 @@ class TerminalView(context: Context) : View(context) {
         }
         drawSelection(canvas)
         for (run in frame.runs) drawRun(canvas, run, run.fg)
-        drawCursor(canvas, frame)
+        if (frame === this.frame && echo.text.isNotEmpty()) {
+            val left = x(echo.startCol)
+            val top = y(echo.startRow)
+            val right = x(echo.startCol + echo.text.length)
+            fill.color = frame.background
+            canvas.drawRect(left, top, right, top + cellHeight, fill)
+            paint.typeface = regular
+            paint.color = frame.foreground
+            paint.alpha = 166
+            canvas.drawText(echo.text, left, top + baseline, paint)
+            fill.color = frame.cursorColor
+            fill.alpha = 128
+            canvas.drawRect(right - max(2f, cellWidth / 6f), top, right, top + cellHeight, fill)
+        } else {
+            drawCursor(canvas, frame)
+        }
         canvas.restore()
     }
 
@@ -1066,6 +1093,7 @@ class TerminalView(context: Context) : View(context) {
      * connection), where that refocus's focus search throws.
      */
     fun release() {
+        updateEcho { echo.clear() }
         hideKeyboard()
         isFocusableInTouchMode = false
         // Dropping FOCUSABLE clears the focus this view holds.
@@ -1133,8 +1161,16 @@ class TerminalView(context: Context) : View(context) {
                 resetLine()
                 return
             }
-            repeat(edit.erase) { listener?.onKey(KeyEvent.KEYCODE_DEL, 0, 0, false) }
-            if (edit.type.isNotEmpty()) listener?.onText(edit.type)
+            updateEcho {
+                repeat(edit.erase) {
+                    listener?.onKey(KeyEvent.KEYCODE_DEL, 0, 0, false)
+                    echo.onBackspace()
+                }
+                if (edit.type.isNotEmpty()) {
+                    listener?.onText(edit.type)
+                    echo.onText(frame, edit.type)
+                }
+            }
             line.settled()
             if (line.editable.length > MAX_LINE) {
                 resetLine()
@@ -1179,15 +1215,39 @@ class TerminalView(context: Context) : View(context) {
         resetLine()
     }
 
-    private fun send(input: Latched) {
+    private inline fun updateEcho(edit: () -> Unit) {
+        val hadText = echo.text.isNotEmpty()
+        edit()
+        if (hadText) removeCallbacks(expireEcho)
+        if (echo.text.isNotEmpty()) postDelayed(expireEcho, echo.remainingMillis())
+        if (hadText || echo.text.isNotEmpty()) invalidate()
+    }
+
+    private fun send(input: Latched) = updateEcho {
         when (input) {
-            is Latched.Chord -> listener?.onChord(input.codepoint, input.meta)
-            is Latched.Text -> listener?.onText(input.text)
+            is Latched.Chord -> {
+                echo.clear()
+                listener?.onChord(input.codepoint, input.meta)
+            }
+            is Latched.Text -> {
+                listener?.onText(input.text)
+                echo.onText(frame, input.text)
+            }
+        }
+    }
+
+    private fun echoKey(keyCode: Int, meta: Int, unicode: Int) = updateEcho {
+        when {
+            meta and (KEY_CTRL or KEY_ALT or KeyEvent.META_META_ON) != 0 -> echo.clear()
+            keyCode == KeyEvent.KEYCODE_DEL -> echo.onBackspace()
+            unicode in 32..126 -> echo.onText(frame, unicode.toChar().toString())
+            else -> echo.clear()
         }
     }
 
     private fun sendKeyNow(keyCode: Int, metaState: Int, unicode: Int, repeat: Boolean) {
         listener?.onKey(keyCode, metaState or latchedMeta, unicode, repeat)
+        echoKey(keyCode, metaState or latchedMeta, unicode)
         consumeLatch()
     }
 
@@ -1218,6 +1278,7 @@ class TerminalView(context: Context) : View(context) {
         if (!sent && unicode != 0 && unicode and KeyCharacterMapCombining == 0) {
             listener?.onText(String(Character.toChars(unicode)))
         }
+        echoKey(keyCode, meta, unicode)
         consumeLatch()
         resetLine()
     }

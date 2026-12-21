@@ -101,6 +101,9 @@ import androidx.compose.ui.res.painterResource
 import io.github.erikfrish.herdline.ui.components.CrookSpinner
 import io.github.erikfrish.herdline.ui.components.ConnectingCrook
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -693,6 +696,7 @@ private fun ModeSegment(label: String, selected: Boolean, enabled: Boolean, tag:
  * wide layout's Terminal toolbar ([toolbar]) it also carries Split, Zoom and
  * Close pane as icons. Chat has them in the header ⋮ instead.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun PaneBar(
     panes: List<Pane>,
@@ -706,8 +710,10 @@ internal fun PaneBar(
     onSplit: (String) -> Unit,
     onClosePane: () -> Unit,
     ops: HostOps,
+    onPeekPane: ((String) -> Unit)? = null,
 ) {
     val split = panes.size > 1
+    val peekLabel = stringResource(R.string.peek_pane)
     // The focused pane's ring is a non-text cue: 3:1 on the bar's surfaceContainer, as on the page.
     val scheme = MaterialTheme.colorScheme
     val paneRing = remember(accent, scheme) {
@@ -733,6 +739,7 @@ internal fun PaneBar(
             if (split) {
                 itemsIndexed(panes, key = { _, pane -> pane.id }) { _, pane ->
                     val chosen = pane.id == focused
+                    val peek: (() -> Unit)? = if (!chosen && onPeekPane != null) ({ onPeekPane(pane.id) }) else null
                     val outline = if (chosen) paneRing else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
                     // The 48 dp row is the touch target; the 30 dp outline is drawn inside it.
                     Box(
@@ -740,7 +747,16 @@ internal fun PaneBar(
                             .height(48.dp)
                             .widthIn(max = 200.dp)
                             .clip(CircleShape)
-                            .selectable(selected = chosen, role = Role.Tab) { onPane(pane.id) }
+                            .combinedClickable(
+                                role = Role.Tab,
+                                onLongClick = peek,
+                                onLongClickLabel = if (peek != null) peekLabel else null,
+                                onClick = { onPane(pane.id) },
+                            )
+                            .semantics {
+                                selected = chosen
+                                if (peek != null) customActions = listOf(CustomAccessibilityAction(peekLabel) { peek(); true })
+                            }
                             .testTag("pane-chip:${pane.id}"),
                         contentAlignment = Alignment.Center,
                     ) {

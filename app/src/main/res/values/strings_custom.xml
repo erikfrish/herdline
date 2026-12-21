@@ -25,13 +25,15 @@
     <string name="code_highlight_help">Colours inline code, headings, list markers and code blocks in chat. Accent follows the accent colour.</string>
 
     <string name="section_gestures">Gestures</string>
-    <string name="header_gestures">Navigation swipes</string>
+    <string name="tab_swipe_gestures">Swipe to switch tabs</string>
+    <string name="tab_swipe_gestures_help">Swipe left or right across Chat, Terminal or the title to move between tabs.</string>
+    <string name="header_gestures">Header swipes</string>
     <string name="tab_strip">Tab strip</string>
     <string name="tab_strip_toggle">Show tab strip</string>
     <string name="tab_strip_show">Show</string>
     <string name="tab_strip_hide">Hide</string>
-    <string name="tab_strip_help">A row of tabs under the session header. Hidden, switch tabs from the title or by swiping the header.</string>
-    <string name="header_gestures_help">Swipe across Chat, Terminal or the title to switch tabs. Swipe the title down for sessions or up to hide the keyboard.</string>
+    <string name="tab_strip_help">A row of tabs under the session header. Hidden by default; switch tabs from the sidebar or title.</string>
+    <string name="header_gestures_help">Swipe the title down for sessions or up to hide the keyboard.</string>
     <string name="haptics_toggle">Haptics</string>
     <string name="haptics_help">Light ticks and buzzes for taps, swipes, sends and answers, and when a question arrives. Follows Android touch feedback. The terminal bell has its own switch.</string>
     <string name="tab_swipe_next">Next tab</string>
