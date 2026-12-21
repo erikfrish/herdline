@@ -391,6 +391,34 @@ impl Pump {
                 };
                 return self.start(id, edit, false);
             }
+            "workspace.color" => {
+                let space = word(params, "workspace_id");
+                if self.find_space(&space).is_none() {
+                    missing(self, &id);
+                    return Ok(());
+                }
+                let color = word(params, "color").trim().to_owned();
+                if !super::colors::valid_token(&color) {
+                    self.refuse(&id, "invalid", "color");
+                    return Ok(());
+                }
+                let cmd = super::colors::set_command(&space, &color);
+                match self
+                    .exec
+                    .run(cmd, super::colors::TIMEOUT, super::colors::LIMIT)
+                {
+                    Ok(out) if out.exit_status == Some(0) => {
+                        if color.is_empty() || color == "dim" {
+                            self.space_colors.remove(&space);
+                        } else {
+                            self.space_colors.insert(space, color);
+                        }
+                        self.moved();
+                        self.answer(&id, json!({"ok": true}));
+                    }
+                    _ => self.refuse(&id, "error", "color_write_failed"),
+                }
+            }
             "tab.rename" => {
                 let edit = Edit::RenameTab {
                     tab: word(params, "tab_id"),

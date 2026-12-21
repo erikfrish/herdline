@@ -232,6 +232,7 @@ sealed interface Prompt {
     data class NewWorkspace(val current: String?) : Prompt
     data class RenameTab(val id: String, val label: String) : Prompt
     data class RenameWorkspace(val id: String, val label: String) : Prompt
+    data class ColorWorkspace(val id: String, val label: String, val current: String?) : Prompt
     data class CloseTab(val id: String, val label: String) : Prompt
     data class ForkTab(val id: String) : Prompt
     data class DeleteTab(val id: String, val label: String) : Prompt

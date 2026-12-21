@@ -119,6 +119,22 @@ fn xdg_folders_set_to_their_defaults_still_bind() {
 }
 
 #[test]
+fn xdg_default_session_folder_binds_alongside_legacy() {
+    let xdg_file = format!("{HOME}/.local/share/omp/sessions/-work/2026-12-21T16-34-40-736Z_{ID}.jsonl");
+    let facts = with(
+        with(
+            facts(),
+            "/proc/crumb",
+            json!(format!("/work\n{xdg_file}\n")),
+        ),
+        "/proc/file_real",
+        json!(xdg_file),
+    );
+    let (identity, _) = bind(&facts, "w1:p1", "t9").unwrap();
+    assert_eq!(identity.path, xdg_file);
+}
+
+#[test]
 fn every_unproved_binding_is_refused_by_its_reason() {
     use Unbound::*;
     let other = format!("{HOME}/.omp/agent/sessions/-work/2026-11-24T11-00-00-000Z_{ID}.jsonl");

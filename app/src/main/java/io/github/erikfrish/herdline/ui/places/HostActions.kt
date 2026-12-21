@@ -19,6 +19,9 @@ enum class Ending { Close, Archive, EndSession }
 class HostOps(val backend: Backend?, private val capabilities: Capabilities?) {
     fun can(action: String): Boolean {
         if (backend == Backend.OpenCode && (action == "workspace.close" || action == "pane.close")) return false
+        if (action == "workspace.color") {
+            return capabilities?.supports(action) ?: (backend == Backend.HerdrCore || backend == Backend.OpenCode)
+        }
         return capabilities?.supports(action) ?: (backend == Backend.Herdr || backend == Backend.HerdrCore || backend == Backend.Tern)
     }
 

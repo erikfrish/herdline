@@ -6,7 +6,9 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -31,7 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import io.github.erikfrish.herdline.ui.components.motionAllowed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,7 +41,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -375,7 +376,6 @@ internal fun Subagent.colorSeed(): String = name?.takeIf { it.isNotBlank() } ?: 
 private fun SubagentsLine(subagents: List<Subagent>, colors: ChatColors) {
     // Open by default while any child runs; a tap overrides until the run ends.
     var choice by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    val expanded = remember { mutableStateMapOf<String, Boolean>() }
     val dark = colors.bg.luminance() < 0.5f
     Column(Modifier.fillMaxWidth().chatResize()) {
         val roll = remember(subagents) { rollupOf(subagents) }
@@ -407,7 +407,7 @@ private fun SubagentsLine(subagents: List<Subagent>, colors: ChatColors) {
             Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                 // Completed children are counted above; their detail opens in the task call that spawned them.
                 subagents.filter { it.status != SubagentStatus.Completed }.forEach { child ->
-                    ActivitySubagentRow(child, subagentColor(child.colorSeed(), dark), colors, expanded)
+                    ActivitySubagentRow(child, subagentColor(child.colorSeed(), dark), colors)
                 }
             }
         }
@@ -415,73 +415,45 @@ private fun SubagentsLine(subagents: List<Subagent>, colors: ChatColors) {
 }
 
 @Composable
-private fun ActivitySubagentRow(child: Subagent, accent: Color, colors: ChatColors, expanded: MutableMap<String, Boolean>) {
-    val key = "activity:sub:" + child.id
-    val open = expanded[key] == true
-    val alive = child.alive
-    val state = stringResource(if (open) R.string.chat_state_expanded else R.string.chat_state_collapsed)
-    val spoken = listOfNotNull(child.displayName, child.headline).joinToString(", ")
-    val dotColor = if (alive) accent else if (child.unfinished) colors.err else colors.done
-    val pulse = if (alive && motionAllowed()) {
+private fun ActivitySubagentRow(child: Subagent, accent: Color, colors: ChatColors) {
+    val inspect = LocalOpenSubagent.current
+    val spoken = listOfNotNull(child.displayName, child.headline, child.statusWord()).joinToString(", ")
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("subagent:activity:sub:${child.id}")
+            .clickable(enabled = inspect != null, role = Role.Button) { inspect?.invoke(child.id) }
+            .clearAndSetSemantics { contentDescription = spoken },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        SubagentDot(if (child.alive) accent else colors.err, child.alive)
+        Text(child.displayName, style = ChatType.toolName.copy(color = if (child.alive) accent else colors.text, fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        child.type?.let { SubagentRole(it, accent) }
+        child.headline?.let {
+            Text(it.lineSequence().firstOrNull().orEmpty(), style = ChatType.meta.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        } ?: Box(Modifier.weight(1f))
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp), tint = colors.dim)
+    }
+}
+
+@Composable
+internal fun SubagentDot(color: Color, pulse: Boolean) {
+    val animation = if (pulse && motionAllowed()) {
         rememberInfiniteTransition(label = "sub_pulse").animateFloat(
             1f, 0.3f, infiniteRepeatable(tween(750), RepeatMode.Reverse), label = "sub_dot_alpha",
-        ).value
-    } else 1f
-    Column(Modifier.fillMaxWidth().testTag("subagent:$key")) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .clickable(role = Role.Button) { expanded[key] = !open }
-                .clearAndSetSemantics {
-                    contentDescription = spoken
-                    stateDescription = state
-                },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(Modifier.size(8.dp).alpha(pulse).clip(CircleShape).background(dotColor))
-            Text(child.displayName, style = ChatType.toolName.copy(color = if (alive) accent else colors.text, fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            child.type?.let {
-                Text(
-                    it,
-                    style = ChatType.toolArg.copy(color = accent),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(accent.copy(alpha = 0.14f)).padding(horizontal = 6.dp, vertical = 1.dp).widthIn(max = 96.dp),
-                )
-            }
-            child.headline?.let {
-                Text(it.lineSequence().firstOrNull().orEmpty(), style = ChatType.meta.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            } ?: Box(Modifier.weight(1f))
-            DisclosureArrow(open, 16.dp, colors.dim)
-        }
-        if (open) {
-            Column(Modifier.padding(start = 16.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                child.task?.let { Text(it, style = ChatType.body.copy(color = colors.text)) }
-                child.stage?.takeIf { it != child.task }?.let { Text(it, style = ChatType.meta.copy(color = colors.muted)) }
-                val output = child.outputText
-                if (!output.isNullOrBlank()) {
-                    val all = expanded["more:$key"] == true
-                    val (tail, earlier) = remember(output) { outputTail(output, TOOL_TAIL_LINES) }
-                    FullOutput(output.trimEnd('\n'), "", colors) {
-                        Text(
-                            if (all) output.trimEnd('\n') else tail,
-                            style = ChatType.toolOutput.copy(color = colors.text),
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(colors.codeBg).border(1.dp, colors.border, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
-                        )
-                    }
-                    if (!all && earlier > 0) {
-                        val total = earlier + TOOL_TAIL_LINES
-                        Row(
-                            Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { expanded["more:$key"] = true },
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) { Text(pluralStringResource(R.plurals.chat_show_all_lines, total, total), style = ChatType.action.copy(color = colors.accentText)) }
-                    }
-                }
-            }
-        }
-    }
+        )
+    } else null
+    Box(Modifier.size(8.dp).graphicsLayer { alpha = animation?.value ?: 1f }.background(color, CircleShape))
+}
+
+@Composable
+internal fun SubagentRole(type: String, accent: Color) {
+    Text(
+        type,
+        style = ChatType.toolArg.copy(color = accent),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(accent.copy(alpha = 0.14f)).padding(horizontal = 6.dp, vertical = 1.dp).widthIn(max = 96.dp),
+    )
 }
 
 /** Background jobs (bash/eval/watchers) reported by OMP's `getAsyncJobSnapshot()` in plain TUI chat. */

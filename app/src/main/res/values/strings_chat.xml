@@ -35,6 +35,8 @@
     <string name="chat_tool_denied">denied</string>
     <string name="chat_tool_exit">exit %1$d</string>
     <string name="chat_tool_exit_spoken">exit code %1$d</string>
+    <string name="chat_subagent_task">Task</string>
+    <string name="chat_subagent_back">Back to main chat</string>
     <string name="chat_show_output">Show output</string>
     <string name="chat_hide_output">Hide output</string>
     <string name="chat_show_steps">Show steps</string>

@@ -186,6 +186,8 @@
     <string name="rename_tab">重命名标签页</string>
     <string name="close_tab">关闭标签页</string>
     <string name="rename_workspace">重命名工作区</string>
+    <string name="workspace_color">工作区颜色</string>
+    <string name="workspace_color_none">无颜色</string>
     <string name="close_workspace">关闭工作区</string>
     <string name="close_tab_title">关闭“%1$s”？</string>
     <string name="close_tab_text">此标签页所有窗格中运行的程序都将停止。</string>

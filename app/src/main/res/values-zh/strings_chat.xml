@@ -27,6 +27,8 @@
     <string name="chat_tool_denied">已拒绝</string>
     <string name="chat_tool_exit">退出 %1$d</string>
     <string name="chat_tool_exit_spoken">退出码 %1$d</string>
+    <string name="chat_subagent_task">任务</string>
+    <string name="chat_subagent_back">返回主对话</string>
     <string name="chat_show_output">显示输出</string>
     <string name="chat_hide_output">隐藏输出</string>
     <string name="chat_show_steps">显示步骤</string>

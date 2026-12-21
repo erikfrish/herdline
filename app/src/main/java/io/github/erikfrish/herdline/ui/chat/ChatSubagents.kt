@@ -258,13 +258,24 @@ internal fun subagentDuration(ms: Long?): String {
     }
 }
 
-/**
- * Subagent rows under a task tool's own body: one 48 dp header per child,
- * output collapsed unless [expanded] holds it open. The children a live call
- * shows — its [Subagent.alive] rows — are what the parent draws even while
- * the tool row is collapsed. TalkBack hears each header whole: name, task,
- * status, then the expanded state. Names are never raw JSON ([Subagent.displayName]).
- */
+internal val LocalOpenSubagent = androidx.compose.runtime.compositionLocalOf<((String) -> Unit)?> { null }
+
+internal val Subagent.metrics: String
+    get() = listOfNotNull(requests?.let { "$it ↻" }, durationMs?.let(::subagentDuration)).joinToString(" · ")
+
+@Composable
+internal fun Subagent.statusWord(): String = stringResource(
+    when (status) {
+        SubagentStatus.Pending -> R.string.chat_subagents_pending
+        SubagentStatus.Running -> R.string.chat_tool_running
+        SubagentStatus.Completed -> R.string.chat_tool_done
+        SubagentStatus.Failed -> R.string.chat_tool_failed
+        SubagentStatus.Aborted -> R.string.chat_subagents_aborted
+        SubagentStatus.Cancelled -> R.string.chat_subagents_cancelled
+    },
+)
+
+/** Task children open in their own view. Standalone rows without a host disclose inline. */
 @Composable
 internal fun SubagentSection(subagents: List<Subagent>, colors: ChatColors, expanded: MutableMap<String, Boolean>, key: String) {
     if (subagents.isEmpty()) return
@@ -275,30 +286,24 @@ internal fun SubagentSection(subagents: List<Subagent>, colors: ChatColors, expa
 
 @Composable
 private fun SubagentRow(child: Subagent, colors: ChatColors, expanded: MutableMap<String, Boolean>, key: String) {
-    val open = expanded[key] == true
+    val inspect = LocalOpenSubagent.current
+    val open = inspect == null && expanded[key] == true
     val toggle = { expanded[key] = !open }
-    val statusWord = stringResource(
-        when (child.status) {
-            SubagentStatus.Pending -> R.string.chat_subagents_pending
-            SubagentStatus.Running -> R.string.chat_tool_running
-            SubagentStatus.Completed -> R.string.chat_tool_done
-            SubagentStatus.Failed -> R.string.chat_tool_failed
-            SubagentStatus.Aborted -> R.string.chat_subagents_aborted
-            SubagentStatus.Cancelled -> R.string.chat_subagents_cancelled
-        },
-    )
-    val stateWord = stringResource(if (open) R.string.chat_state_expanded else R.string.chat_state_collapsed)
+    val statusWord = child.statusWord()
+    val stateWord = if (inspect == null) stringResource(if (open) R.string.chat_state_expanded else R.string.chat_state_collapsed) else null
     val spoken = listOfNotNull(child.displayName, child.task, statusWord).joinToString(", ")
     Column(Modifier.fillMaxWidth().testTag("subagent:" + key)) {
         Row(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
-                .clickable(role = Role.Button, onClick = toggle)
+                .clickable(role = Role.Button) { if (inspect != null) inspect(child.id) else toggle() }
                 .clearAndSetSemantics {
                     contentDescription = spoken
-                    stateDescription = stateWord
-                    if (open) collapse { toggle(); true } else expand { toggle(); true }
+                    if (stateWord != null) {
+                        stateDescription = stateWord
+                        if (open) collapse { toggle(); true } else expand { toggle(); true }
+                    }
                 },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -312,7 +317,7 @@ private fun SubagentRow(child: Subagent, colors: ChatColors, expanded: MutableMa
                 Text(child.displayName, style = ChatType.toolName.copy(color = if (child.alive) colors.accentText else colors.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (child.alive) {
                     // Live metrics, like OMP's head line: calls and elapsed time, digits that do not jitter.
-                    val metrics = listOfNotNull(child.requests?.let { "$it ↻" }, child.durationMs?.let(::subagentDuration)).joinToString(" · ")
+                    val metrics = child.metrics
                     if (metrics.isNotEmpty()) Text(metrics, style = ChatType.toolArg.copy(color = colors.muted, fontFeatureSettings = "tnum"), maxLines = 1)
                 } else child.headline?.let {
                     Text(it, style = ChatType.toolArg.copy(color = colors.muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -328,7 +333,8 @@ private fun SubagentRow(child: Subagent, colors: ChatColors, expanded: MutableMa
                 // Pending in words, not by its glyph alone: the ring and the spinner are both small.
                 else -> if (child.status == SubagentStatus.Pending) StatusLabel(stringResource(R.string.chat_subagents_pending), colors.dim, compact = true)
             }
-            DisclosureArrow(open, 16.dp, colors.dim)
+            if (inspect == null) DisclosureArrow(open, 16.dp, colors.dim)
+            else Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp), tint = colors.dim)
         }
         if (!open && child.alive) {
             // What the child does now: its task muted, then its stage as a child line under a thin guide.
@@ -376,7 +382,7 @@ private fun SubagentRow(child: Subagent, colors: ChatColors, expanded: MutableMa
 private val SubagentBodyIndent = 24.dp
 
 @Composable
-private fun SubagentGlyph(child: Subagent, statusWord: String, colors: ChatColors) {
+internal fun SubagentGlyph(child: Subagent, statusWord: String, colors: ChatColors) {
     Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
         when (child.graphic) {
             // A child not run yet moves nothing: a still, hollow ring (never an arrow,

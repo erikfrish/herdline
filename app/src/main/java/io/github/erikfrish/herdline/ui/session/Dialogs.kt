@@ -26,8 +26,17 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -109,6 +118,7 @@ internal fun PromptDialog(
         is Prompt.NewWorkspace -> "workspace.create"
         is Prompt.RenameTab -> "tab.rename"
         is Prompt.RenameWorkspace -> "workspace.rename"
+        is Prompt.ColorWorkspace -> "workspace.color"
         is Prompt.ForkTab -> "tab.fork"
         is Prompt.DeleteTab -> "tab.delete"
         else -> null
@@ -130,6 +140,15 @@ internal fun PromptDialog(
         }
         is Prompt.RenameWorkspace -> RenameDialog(stringResource(R.string.rename_workspace), prompt.label, onDone) {
             connection.renameWorkspace(prompt.id, it)
+        }
+        is Prompt.ColorWorkspace -> WorkspaceColorDialog(
+            label = prompt.label,
+            current = prompt.current,
+            ansi = ops.backend == io.github.erikfrish.herdline.data.Backend.HerdrCore,
+            onDismiss = onDone,
+        ) { color ->
+            connection.colorWorkspace(prompt.id, color)
+            onDone()
         }
         is Prompt.CloseTab -> {
             val ending = ops.tabEnding
@@ -652,6 +671,118 @@ private fun RenameDialog(title: String, initial: String, onDone: () -> Unit, onR
             }
         },
         dismissButton = { TextButton(onClick = onDone) { Text(stringResource(android.R.string.cancel)) } },
+    )
+}
+
+private data class WorkspaceSwatch(val ansi: String, val named: String, val rgb: Long, val labelRes: Int)
+
+private val WORKSPACE_SWATCHES = listOf(
+    WorkspaceSwatch("ansi1", "red", 0xFFE5484D, R.string.color_coral),
+    WorkspaceSwatch("orange", "orange", 0xFFF76B15, R.string.color_orange),
+    WorkspaceSwatch("ansi3", "yellow", 0xFFE5B800, R.string.color_brass),
+    WorkspaceSwatch("ansi2", "green", 0xFF30A46C, R.string.color_green),
+    WorkspaceSwatch("ansi6", "cyan", 0xFF12A594, R.string.color_teal),
+    WorkspaceSwatch("ansi4", "blue", 0xFF3E63DD, R.string.color_blue),
+    WorkspaceSwatch("ansi5", "purple", 0xFF8E4EC6, R.string.color_violet),
+    WorkspaceSwatch("pink", "pink", 0xFFD6409F, R.string.color_rose),
+)
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun WorkspaceColorDialog(
+    label: String,
+    current: String?,
+    ansi: Boolean,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit,
+) {
+    val cur = current?.trim()?.lowercase().orEmpty()
+    val hasColor = cur.isNotEmpty() && cur != "dim"
+    GlassAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.workspace_color)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val noneLabel = stringResource(R.string.workspace_color_none)
+                    Box(
+                        Modifier
+                            .size(48.dp)
+                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .clickable(role = Role.RadioButton) { onPick("") }
+                            .semantics {
+                                contentDescription = noneLabel
+                                selected = !hasColor
+                            }
+                            .testTag("workspace_color:none"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(34.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .border(
+                                    width = if (!hasColor) 2.dp else 1.dp,
+                                    color = if (!hasColor) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                    shape = androidx.compose.foundation.shape.CircleShape,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                if (!hasColor) Icons.Default.Check else Icons.Default.Close,
+                                contentDescription = null,
+                                tint = if (!hasColor) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                    WORKSPACE_SWATCHES.forEach { swatch ->
+                        val token = if (ansi) swatch.ansi else swatch.named
+                        val active = cur == swatch.ansi || cur == swatch.named
+                        val name = stringResource(swatch.labelRes)
+                        Box(
+                            Modifier
+                                .size(48.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .clickable(role = Role.RadioButton) { onPick(token) }
+                                .semantics {
+                                    contentDescription = name
+                                    selected = active
+                                }
+                                .testTag("workspace_color:$token"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(34.dp)
+                                    .clip(androidx.compose.foundation.shape.CircleShape)
+                                    .background(androidx.compose.ui.graphics.Color(swatch.rgb))
+                                    .border(
+                                        width = if (active) 2.dp else 0.dp,
+                                        color = if (active) MaterialTheme.colorScheme.onSurface else androidx.compose.ui.graphics.Color.Transparent,
+                                        shape = androidx.compose.foundation.shape.CircleShape,
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (active) {
+                                    Icon(
+                                        Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = androidx.compose.ui.graphics.Color.White,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } },
     )
 }
 

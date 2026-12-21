@@ -196,16 +196,18 @@ pub fn bind(facts: &Value, pane: &str, address: &str) -> Result<(Identity, Strin
     let [cwd, file, flags @ ..] = lines.as_slice() else {
         return Err(FreshOrBadBreadcrumb);
     };
-    let sessions = format!("{home}/.omp/agent/sessions/");
+    let legacy_sessions = format!("{home}/.omp/agent/sessions/");
+    let xdg_sessions = format!("{home}/.local/share/omp/sessions/");
+    let in_sessions = file.starts_with(&legacy_sessions) || file.starts_with(&xdg_sessions);
     if flags.contains(&"fresh") {
         // Its own fresh session, not on disk yet: proved, only unwritten.
         let proved = process["header"].is_null()
-            && file.starts_with(&sessions)
+            && in_sessions
             && super::confined(Agent::Omp, file)
             && session_of(file).is_some();
         return Err(if proved { Fresh } else { FreshOrBadBreadcrumb });
     }
-    if !file.starts_with(&sessions)
+    if !in_sessions
         || process["file_real"].as_str() != Some(file)
         || !super::confined(Agent::Omp, file)
     {

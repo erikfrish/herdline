@@ -148,13 +148,14 @@ def argv_blob_store(argv):
     xdg = env.get('XDG_DATA_HOME') or ''
     if xdg and not os.path.isabs(xdg):
         raise ValueError('relative')
+    xdg = xdg or os.path.join(home, '.local', 'share')
     if profile:
         root = os.path.join(home, '.omp', 'profiles', profile, 'agent')
-        if xdg and os.path.exists(os.path.join(xdg, 'omp', 'profiles', profile)):
+        if os.path.exists(os.path.join(xdg, 'omp', 'profiles', profile)):
             root = os.path.join(xdg, 'omp', 'profiles', profile)
     elif not override or override == os.path.join(home, '.omp', 'agent'):
         root = os.path.join(home, '.omp', 'agent')
-        if xdg and os.path.exists(os.path.join(xdg, 'omp')):
+        if os.path.exists(os.path.join(xdg, 'omp')):
             root = os.path.join(xdg, 'omp')
     elif os.path.isabs(override):
         root = override
@@ -208,7 +209,7 @@ def path_roots(agent, env, argv):
             config_root = os.path.join(base, 'profiles', profile) if profile else base
             sessions = configured(os.path.join(config_root, 'agent', 'sessions'))
             if sessions: add(sessions)
-        xdg = env.get('XDG_DATA_HOME')
+        xdg = env.get('XDG_DATA_HOME') or os.path.join(home, '.local', 'share')
         data = configured(xdg) if xdg and (profile or not override) else None
         if data:
             app = os.path.join(data, 'omp')

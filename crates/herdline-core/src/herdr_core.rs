@@ -100,7 +100,7 @@ const START_UNCONFIRMED: &str =
     "Harness startup was not confirmed; check its terminal before retrying";
 
 /// The methods `request` takes, as the Kotlin app names them.
-pub(crate) const METHODS: [&str; 15] = [
+pub(crate) const METHODS: [&str; 16] = [
     "pane.close",
     "pane.focus",
     "pane.rename",
@@ -113,6 +113,7 @@ pub(crate) const METHODS: [&str; 15] = [
     "tab.rename",
     "terminal.interact",
     "workspace.close",
+    "workspace.color",
     "workspace.create",
     "workspace.focus",
     "workspace.rename",
@@ -122,9 +123,10 @@ pub(crate) const METHODS: [&str; 15] = [
 /// the reason code the UI shows. Chat is further decided per pane in the
 /// view (`chat`).
 pub fn capabilities(core: bool) -> Value {
-    const KEYS: [&str; 22] = [
+    const KEYS: [&str; 23] = [
         "workspace.create",
         "workspace.rename",
+        "workspace.color",
         "workspace.close",
         "tab.create",
         "tab.rename",
@@ -149,7 +151,10 @@ pub fn capabilities(core: bool) -> Value {
     let mut out = Map::new();
     for key in KEYS {
         let reason = if !core {
-            None
+            match key {
+                "workspace.color" => Some("unsupported_backend"),
+                _ => None,
+            }
         } else {
             match key {
                 "terminal.input" | "terminal.resize" | "terminal.paste" => Some("takes_size"),

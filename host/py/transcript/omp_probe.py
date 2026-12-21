@@ -41,9 +41,12 @@ def mapping(value):
 
 def header(path, home):
     """The session header's id and cwd of [path], past OMP's title slot,
-    read only inside OMP's default session folder."""
-    root = os.path.join(home, '.omp', 'agent', 'sessions') + '/'
-    if not path.startswith(root) or not path.endswith('.jsonl'):
+    read only inside OMP's default session folders (legacy and XDG)."""
+    roots = (
+        os.path.join(home, '.omp', 'agent', 'sessions') + '/',
+        os.path.join(home, '.local', 'share', 'omp', 'sessions') + '/',
+    )
+    if not any(path.startswith(root) for root in roots) or not path.endswith('.jsonl'):
         return None
     try:
         prefix = text(read(path, 64 * 1024))

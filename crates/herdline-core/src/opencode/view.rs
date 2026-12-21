@@ -127,6 +127,7 @@ pub(crate) fn capabilities() -> Value {
         "tab.delete": Value::Null,
         "workspace.create": UNSUPPORTED,
         "workspace.rename": Value::Null,
+        "workspace.color": Value::Null,
         "workspace.close": UNSUPPORTED,
         "agent.start": UNSUPPORTED,
         "chat.transcript": Value::Null,

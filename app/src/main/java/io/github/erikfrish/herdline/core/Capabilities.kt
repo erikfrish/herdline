@@ -46,7 +46,7 @@ object Action {
      * with one of these names is never sent while its capability is off.
      */
     val REQUESTS = setOf(
-        "workspace.create", "workspace.rename", "workspace.close",
+        "workspace.create", "workspace.rename", "workspace.color", "workspace.close",
         "tab.create", "tab.rename", "tab.close",
         "pane.split", "pane.close", "pane.focus", "pane.zoom",
     )

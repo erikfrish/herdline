@@ -981,6 +981,13 @@ private fun ChatContent(
         if (loaded) liveHeld.forEach { held -> held.reply.ts?.let(kept.liveShown::add) }
         withLiveReplies(persisted, if (loaded) liveHeld else emptyList(), kept.liveShown)
     }
+    var inspectedSubagentId by remember(identity) { mutableStateOf<String?>(null) }
+    val openSubagent: (String) -> Unit = { inspectedSubagentId = it }
+    inspectedSubagentId?.let { id ->
+        val inspection = remember(items, id) { resolveSubagent(items, id) }
+        if (inspection == null) SideEffect { inspectedSubagentId = null }
+        else SubagentOverlay(inspection, colors, openSubagent) { inspectedSubagentId = null }
+    }
     val aliveKids = remember(items) { activitySubagents(items) }
     val activityChildren = remember(aliveKids, dense, searching) { if (dense || searching) emptySet() else aliveKids.filter { it.status != SubagentStatus.Completed }.mapTo(HashSet()) { it.id } }
     var dialogs by remember(dialogTarget) { mutableStateOf<List<ChatDialog>>(emptyList()) }
@@ -1500,6 +1507,7 @@ private fun ChatContent(
             }
             val shownNow by rememberUpdatedState(onShown)
             LaunchedEffect(phase) { if (phase != ChatPhase.Loading && phase != ChatPhase.Nothing) shownNow() }
+            CompositionLocalProvider(LocalOpenSubagent provides openSubagent) {
             androidx.compose.animation.Crossfade(phase, animationSpec = tween(if (motion) 220 else 0), label = "chatPhase") { p ->
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
             // Beside the column's own 16 dp gutters, a wide pane's spare width goes to both sides alike.
@@ -1730,6 +1738,7 @@ private fun ChatContent(
                         } }
                     }
                 } }
+            }
             }
             }
             }

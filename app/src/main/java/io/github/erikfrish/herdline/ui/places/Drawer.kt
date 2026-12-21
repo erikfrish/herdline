@@ -665,6 +665,7 @@ private fun SpaceHeader(row: DrawerRow.Space, showHost: Boolean, actions: Drawer
                 val ops = host.ops
                 if (ops.can("tab.create")) GlassMenuItem(stringResource(R.string.new_tab), Icons.Default.Add, onClick = { open = false; actions.prompt(host.nodeId, Prompt.NewTab(space.id)) })
                 if (ops.can("workspace.rename")) GlassMenuItem(stringResource(R.string.rename_workspace), Icons.Default.Edit, onClick = { open = false; actions.prompt(host.nodeId, Prompt.RenameWorkspace(space.id, space.label)) })
+                if (ops.can("workspace.color")) GlassMenuItem(stringResource(R.string.workspace_color), Icons.Default.Edit, onClick = { open = false; actions.prompt(host.nodeId, Prompt.ColorWorkspace(space.id, space.label, space.color)) })
                 if (canShortcut) GlassMenuItem(stringResource(R.string.shortcut_add), Icons.Default.Add, onClick = { open = false; actions.shortcut(host.node, space) })
                 if (ops.can("workspace.close")) GlassMenuItem(stringResource(R.string.close_workspace), Icons.Default.Close, onClick = { open = false; actions.prompt(host.nodeId, Prompt.CloseWorkspace(space.id, space.label)) }, destructive = true)
             }

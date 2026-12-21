@@ -866,6 +866,8 @@ class Connection internal constructor(
     fun toggleZoom(id: String) = request("pane.zoom", JSONObject().put("pane_id", id).put("mode", "toggle"))
     fun renameWorkspace(id: String, label: String) =
         request("workspace.rename", JSONObject().put("workspace_id", id).put("label", label))
+    fun colorWorkspace(id: String, color: String) =
+        request("workspace.color", JSONObject().put("workspace_id", id).put("color", color))
     fun closeWorkspace(id: String) = request("workspace.close", JSONObject().put("workspace_id", id))
 }
 

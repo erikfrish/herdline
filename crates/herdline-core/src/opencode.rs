@@ -698,6 +698,7 @@ impl Backend for Core {
                 | "tab.fork"
                 | "tab.delete"
                 | "workspace.rename"
+                | "workspace.color"
         ) {
             self.shared.outbox.emit(UiEvent::Rejected {
                 request_id: Some(id.clone()),
@@ -1110,6 +1111,7 @@ fn tab_request(
             | "tab.fork"
             | "tab.delete"
             | "workspace.rename"
+            | "workspace.color"
     ) {
         return Err(UNSUPPORTED.to_owned());
     }
@@ -1231,18 +1233,11 @@ fn tab_request(
             shared.publish_view();
             Ok(json!({"ok": true}))
         }
-        "workspace.rename" => {
+        "workspace.rename" | "workspace.color" => {
             let ws_id = params
                 .get("workspace_id")
                 .and_then(Value::as_str)
                 .ok_or_else(|| "bad_workspace".to_owned())?;
-            let name = params
-                .get("label")
-                .or_else(|| params.get("name"))
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| "bad_label".to_owned())?;
             let dir = ws_id.strip_prefix("ws:").unwrap_or(ws_id);
             let norm_dir = dir.trim_end_matches('/');
             let project_id = {
@@ -1275,9 +1270,22 @@ fn tab_request(
             })
             .ok_or_else(|| "project_not_found".to_owned())?;
             let mut body = serde_json::Map::new();
-            body.insert("name".to_owned(), json!(name));
-            if let Some(color) = params.get("color").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-                body.insert("icon".to_owned(), json!({"color": color}));
+            if method == "workspace.rename" {
+                let name = params
+                    .get("label")
+                    .or_else(|| params.get("name"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| "bad_label".to_owned())?;
+                body.insert("name".to_owned(), json!(name));
+            }
+            if let Some(color) = params.get("color").and_then(Value::as_str).map(str::trim) {
+                if color.is_empty() || color == "dim" {
+                    body.insert("icon".to_owned(), json!({"color": Value::Null}));
+                } else {
+                    body.insert("icon".to_owned(), json!({"color": color}));
+                }
             }
             call(
                 "PATCH",
