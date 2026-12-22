@@ -1053,6 +1053,41 @@ impl ChatHost for Core {
         self.instance(pane).map(Source::Tern)
     }
 
+    /// Wake a hibernated Tern OMP pane (`tern wake <pane>`) and wait until
+    /// `omp` is back in the foreground with a live PID so the message lands.
+    fn wake_omp(&self, pane: &str, request: &mut ingress::Request) -> Option<Source> {
+        let runner = self.runner().ok()?;
+        let core = self.instance(pane)?;
+        if core.identity.pid.is_some() {
+            return Some(Source::Tern(core));
+        }
+        if let Err(error) = host::wake(&*runner, pane) {
+            tracing::warn!(%pane, %error, "tern wake failed");
+            return None;
+        }
+        self.reread(pane);
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while std::time::Instant::now() < deadline && !self.shared.stop.load(Ordering::Acquire) {
+            if let Ok(Some(process)) = host::foreground(&*runner, pane)
+                && host::base(&process.name) == "omp"
+                && let Ok(pid) = u32::try_from(process.pid)
+                && pid > 0
+            {
+                // Give the woken OMP's ingress extension a brief moment to bind its socket.
+                thread::sleep(Duration::from_millis(400));
+                self.reread(pane);
+                let mut live = core.clone();
+                live.identity.pid = Some(pid);
+                live.identity.source = "herdline-tern:omp".to_owned();
+                live.argv = process.argv;
+                request.instance = live.identity.clone();
+                return Some(Source::Tern(live));
+            }
+            thread::sleep(Duration::from_millis(250));
+        }
+        None
+    }
+
     /// Only omp's own endpoint is reached under Tern: other agents have no
     /// instance here, so nothing is sent to them.
     fn other_agent(&self, _exec: &Exec, request: ingress::Request) -> Result<String> {

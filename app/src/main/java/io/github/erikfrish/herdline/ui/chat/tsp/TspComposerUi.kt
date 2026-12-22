@@ -21,7 +21,9 @@ import io.github.erikfrish.herdline.core.tsp.chipSplit
 import io.github.erikfrish.herdline.core.tsp.effortGlyph
 import io.github.erikfrish.herdline.core.tsp.tspCompletion
 import io.github.erikfrish.herdline.core.tsp.tspComposer
+import io.github.erikfrish.herdline.core.tsp.tspDockExtras
 import io.github.erikfrish.herdline.core.tsp.tspLayer
+import io.github.erikfrish.herdline.core.tsp.tspQueueItems
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,8 +49,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -214,6 +218,40 @@ fun CompletionCard(completion: TspCompletion, c: TspColors, modifier: Modifier =
                 else Spacer(Modifier.weight(1f))
                 item.hint?.let { Text(it, Modifier.widthIn(max = 150.dp), color = c.dim, style = monoStyle(12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
+        }
+    }
+}
+
+@Composable
+fun TspDockOver(view: TspView, live: TspLive, c: TspColors) {
+    val dock = view.dock ?: return
+    val queue = remember(dock) { tspQueueItems(dock) }
+    val extras = remember(dock) { tspDockExtras(dock) }
+    if (queue.isEmpty() && extras.isEmpty()) return
+    val shape = RoundedCornerShape(16.dp)
+    val panel = Modifier.fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.outline, shape)
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (queue.isNotEmpty()) Column(panel) {
+            for (item in queue) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(start = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TspBadgeChip(stringResource(R.string.ingress_queue_kind_queue), c.tone(item.tone) ?: c.accent, Modifier)
+                    Text(item.text, Modifier.weight(1f), color = c.text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (item.click != null) {
+                        IconButton(onClick = { live.action(item.id, item.click) }, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Default.Close, stringResource(R.string.attachment_remove, item.text), Modifier.size(18.dp), tint = c.muted)
+                        }
+                    } else Spacer(Modifier.width(4.dp))
+                }
+            }
+        }
+        for (node in extras) {
+            Box(panel.padding(12.dp)) { TspNodeView(node, c, live) }
         }
     }
 }

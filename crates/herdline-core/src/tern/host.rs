@@ -502,6 +502,19 @@ pub fn send_bodies(pane: &str, ops: &[InputOp]) -> Vec<String> {
     bodies
 }
 
+/// Wake a hibernated Tern pane (`tern wake <pane>`).
+pub fn wake(runner: &dyn Runner, pane: &str) -> Result<()> {
+    if !safe(pane) {
+        return Err(Error::InvalidRequest("pane id"));
+    }
+    let output = runner.run(
+        format!("({}) 2>&1", script(&format!(r#""$t" wake {pane}"#))),
+        WAIT,
+        INSPECT_LIMIT,
+    )?;
+    failed(&output)
+}
+
 /// Send `ops` to `pane`: false when the pane's id is not one or the CLI refused.
 /// Nothing after a refused command is sent.
 pub fn send(runner: &dyn Runner, pane: &str, ops: &[InputOp]) -> Result<()> {

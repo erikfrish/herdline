@@ -28,7 +28,39 @@ def main():
     panes = inspect.get("panes") if isinstance(inspect, dict) else None
     info = next((p for p in panes or [] if isinstance(p, dict) and str(p.get("pane")) == pane), None)
     foreground = process.get("foreground") if isinstance(process, dict) else None
-    if not isinstance(info, dict) or not isinstance(foreground, dict):
+    if not isinstance(info, dict):
+        return 3
+    if pid == "":
+        # Hibernated Tern OMP pane: no live foreground process yet, confirmed by block.hibernated + --resume=<path>.
+        block = None
+        for s in inspect.get("sessions") or []:
+            for t in (s.get("tabs") or []) if isinstance(s, dict) else []:
+                for b in (t.get("blocks") or []) if isinstance(t, dict) else []:
+                    if isinstance(b, dict) and str(b.get("id")) == pane:
+                        block = b
+                        break
+        if (
+            not isinstance(block, dict)
+            or block.get("hibernated") is not True
+            or block.get("exited") is not None
+            or info.get("exited") is not None
+        ):
+            return 3
+        cmd = block.get("command") or ""
+        if path not in cmd:
+            return 3
+        report = {
+            "pane_id": pane,
+            "terminal_id": pane,
+            "agent": agent,
+            "agent_status": "idle",
+            "agent_session": {"agent": agent, "kind": "path", "value": path, "source": "herdline-tern:" + agent + ":hibernated"},
+        }
+        sys.stdout.write(json.dumps({"result": {"pane": report}}))
+        sys.stdout.write("\n@@proc\n")
+        sys.stdout.write(json.dumps({"result": {"process_info": {"foreground_processes": []}}}))
+        return 0
+    if not isinstance(foreground, dict):
         return 3
     if (
         info.get("exited") is not None

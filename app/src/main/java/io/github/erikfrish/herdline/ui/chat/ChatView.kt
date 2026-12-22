@@ -85,6 +85,7 @@ import io.github.erikfrish.herdline.core.TranscriptRefused
 import io.github.erikfrish.herdline.core.hostError
 import io.github.erikfrish.herdline.core.mediaRequest
 import io.github.erikfrish.herdline.core.transcriptRequest
+import io.github.erikfrish.herdline.core.tsp.TspEvents
 import io.github.erikfrish.herdline.core.visibleDialogs
 import io.github.erikfrish.herdline.ui.chat.tsp.OmpAskCard
 import io.github.erikfrish.herdline.ui.chat.tsp.TspCardView
@@ -1580,9 +1581,12 @@ private fun ChatContent(
                                 when (line) {
                                     is ChatLine.Single -> {
                                         if (line.labelled) AgentLabel(colors, tabTitle.takeIf { line.key == titled }, identity?.agent ?: view?.agentIn(pane)?.agent.orEmpty())
-                                        val userForRewind = (line.item as? ChatItem.User)?.takeIf {
-                                            rewindSupported && !it.entryId.isNullOrBlank() && linkLive && !tspView.available &&
-                                                status != AgentStatus.Working && status != AgentStatus.Blocked
+                                        val user = line.item as? ChatItem.User
+                                        val onRewind: (() -> Unit)? = when {
+                                            user == null || !linkLive || turnRuns(status) -> null
+                                            rewindSupported && !user.entryId.isNullOrBlank() -> ({ rewindError = null; rewindTarget = user })
+                                            tspView.available -> ({ tsp.keys(TspEvents.ESCAPE + TspEvents.ESCAPE) })
+                                            else -> null
                                         }
                                         val assistant = line.item is ChatItem.Assistant
                                         val quote = prefill.takeIf { sessionReady && assistant }
@@ -1598,7 +1602,7 @@ private fun ChatContent(
                                                 }) else null,
                                                 metrics = if (assistant) metricLines[line.key] else null,
                                                 details = if (assistant) metricDetails[line.key] else null,
-                                                onRewind = userForRewind?.let { u -> { rewindError = null; rewindTarget = u } },
+                                                onRewind = onRewind,
                                             )
                                         }
                                     }

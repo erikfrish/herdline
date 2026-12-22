@@ -198,11 +198,38 @@ fun tspComposer(dock: TspNode?): TspComposer {
     )
 }
 
+data class TspQueueItem(val id: String, val text: String, val tone: TspTone?, val click: String?)
+
+private inline fun <T> mapQueue(dock: TspNode?, transform: (TspNode, TspNode) -> T): List<T> {
+    val queue = dock?.find { it.role == "omp.queue" && !it.hidden } ?: return emptyList()
+    return queue.children.mapNotNull { item ->
+        if (item.hidden || item.role != "omp.queue.item") return@mapNotNull null
+        val text = item.children.firstOrNull { it.kind == "text" && !it.hidden } ?: return@mapNotNull null
+        transform(item, text)
+    }
+}
+
 /** The texts of omp's queue under its composer (steers and follow-ups waiting on the turn), oldest first. */
-fun tspQueued(dock: TspNode?): List<String> =
-    dock?.find { it.role == "omp.queue" }?.shown.orEmpty()
-        .filter { it.role == "omp.queue.item" }
-        .mapNotNull { item -> item.shown.firstOrNull { it.kind == "text" }?.let { plainText(it.words()) } }
+fun tspQueued(dock: TspNode?): List<String> = mapQueue(dock) { _, text -> plainText(text.words()) }
+
+fun tspQueueItems(dock: TspNode?): List<TspQueueItem> = mapQueue(dock) { item, text ->
+    TspQueueItem(item.id, plainText(text.words()), toneOf(item.str("tone") ?: text.str("tone")), item.click)
+}
+
+/** Keep layout groups intact, but don't draw empty HUD slots or the wrapper around the editor. */
+private fun TspNode.dockExtra(): TspNode? {
+    if (hidden || kind == "editor" || kind == "meter" || kind == "toast") return null
+    when (role) {
+        "omp.editor", "omp.composer.bar", "omp.composer.context", "omp.queue" -> return null
+        else -> if (role.isNotEmpty() && !role.startsWith("omp.hud")) return this
+    }
+    if ((kind != "col" && kind != "row") || click != null) return this
+    val content = children.mapNotNull { it.dockExtra() }
+    if (content.isEmpty()) return null
+    return if (content == children) this else TspNode(id, kind, props, content)
+}
+
+fun tspDockExtras(dock: TspNode?): List<TspNode> = dock?.children?.mapNotNull { it.dockExtra() }.orEmpty()
 
 // ─── layer: what is open over the chat ───────────────────────────────────────
 

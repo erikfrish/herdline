@@ -75,6 +75,7 @@ import io.github.erikfrish.herdline.ui.chat.tsp.OmpModelMentionOver
 import io.github.erikfrish.herdline.ui.chat.tsp.OmpSkillMentionOver
 import io.github.erikfrish.herdline.ui.chat.tsp.OmpSlashOver
 import io.github.erikfrish.herdline.ui.chat.tsp.TspCompletionOver
+import io.github.erikfrish.herdline.ui.chat.tsp.TspDockOver
 import io.github.erikfrish.herdline.ui.chat.tsp.rememberTspColors
 import io.github.erikfrish.herdline.ui.components.motionAllowed
 import io.github.erikfrish.herdline.ui.components.BEAT_MS
@@ -518,7 +519,10 @@ internal fun ChatSessionFooter(connection: Connection, pane: String, memory: Cha
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("chat:codex_attach_hint"),
             )
         }
-        if (tspView.available) TspCompletionOver(tspView, tsp, tspColors)
+        if (tspView.available) {
+            TspDockOver(tspView, tsp, tspColors)
+            TspCompletionOver(tspView, tsp, tspColors)
+        }
         val slashControl = (barControl as? io.github.erikfrish.herdline.core.ModelControl)
         if (slashControl != null) {
             OmpSlashOver(slashControl, control, tspColors)

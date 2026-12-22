@@ -695,6 +695,14 @@ fn native_host(
         Op::Send => "prompt",
         Op::Abort => "stop",
         Op::State => "state",
+        Op::Status => {
+            return Ok(json!({
+                "endpoint": "live",
+                "id": request.id,
+                "outcome": "unknown",
+            })
+            .to_string());
+        }
         _ => return Ok(unsupported(vec!["native_host"])),
     };
     let Some(pid) = core.identity.pid else {

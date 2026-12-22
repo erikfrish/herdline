@@ -222,7 +222,8 @@ impl TestPane {
     }
 
     pub(super) fn feed(&mut self, data: &[u8]) -> Result<(), String> {
-        frame(&mut self.0, data, &Theme::DARK, Instant::now())
+        let mut attention = None;
+        frame(&mut self.0, data, &Theme::DARK, Instant::now(), &mut attention)
     }
 
     pub(super) fn scroll(&self) -> Option<&Scroll> {
@@ -272,6 +273,8 @@ pub(super) struct Live {
     cooldown: HashMap<String, Instant>,
     /// The size each pane had before the phone sized it, restored when it lets go.
     originals: HashMap<String, (u16, u16)>,
+    /// Latest `Reply.Attention` summary pushed by the daemon.
+    attention: Option<Vec<wire::PaneAttention>>,
     idle: Option<Instant>,
 }
 
@@ -290,8 +293,14 @@ impl Live {
             off: false,
             cooldown: HashMap::new(),
             originals: HashMap::new(),
+            attention: None,
             idle: None,
         }
+    }
+
+    /// The newest daemon attention push since this was last asked.
+    pub(super) fn take_attention(&mut self) -> Option<Vec<wire::PaneAttention>> {
+        self.attention.take()
     }
 
     pub(super) fn receiver(&self) -> Receiver<Wire> {
@@ -492,7 +501,14 @@ impl Live {
                 Ok(())
             }
             Wire::Closed { error, .. } => Err(error.unwrap_or_else(|| "closed".to_owned())),
-            Wire::Frame { data, .. } => frame(live, &data, theme, now),
+            Wire::Frame { data, .. } => {
+                let mut pushed = None;
+                let res = frame(live, &data, theme, now, &mut pushed);
+                if pushed.is_some() {
+                    self.attention = pushed;
+                }
+                res
+            }
         };
         match outcome {
             Ok(()) => {
@@ -736,7 +752,13 @@ fn conn_of(message: &Wire) -> u64 {
 }
 
 /// Run one frame from the daemon through the pane's conversation and terminal.
-fn frame(live: &mut LivePane, data: &[u8], theme: &Theme, now: Instant) -> Result<(), String> {
+fn frame(
+    live: &mut LivePane,
+    data: &[u8],
+    theme: &Theme,
+    now: Instant,
+    attention: &mut Option<Vec<wire::PaneAttention>>,
+) -> Result<(), String> {
     let message = wire::decode(data).map_err(|error| error.to_string())?;
 
     let mut out = Vec::new();
@@ -840,6 +862,9 @@ fn frame(live: &mut LivePane, data: &[u8], theme: &Theme, now: Instant) -> Resul
                 live.dirty = true;
                 live.want(height, &mut out);
             }
+        }
+        Event::Attention(panes) => {
+            *attention = Some(panes);
         }
     }
     if let Some(terminal) = &live.terminal {

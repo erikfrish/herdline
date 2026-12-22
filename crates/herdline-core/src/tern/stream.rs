@@ -76,6 +76,8 @@ pub(super) enum Event<'a> {
         start: u64,
         rows: Vec<Vec<Run>>,
     },
+    /// Live attention update across all daemon panes.
+    Attention(Vec<wire::PaneAttention>),
 }
 
 /// Durable cursor of a pane mirror for flicker-free delta replay on reconnect.
@@ -262,6 +264,7 @@ impl PaneStream {
                     self.resume = None;
                     wire::subscribe(out, self.pane, token);
                 }
+                wire::attention(out, true);
                 self.awaiting = true;
                 self.phase = Phase::Snapshot;
                 Event::Nothing
@@ -323,6 +326,7 @@ impl PaneStream {
                     rows: snapshot::page(&rows)?,
                 }
             }
+            In::Attention(panes) => Event::Attention(panes),
             In::Output {
                 pane,
                 data,

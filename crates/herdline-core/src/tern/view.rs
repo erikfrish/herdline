@@ -296,8 +296,10 @@ pub fn build(input: &Input<'_>, revision: u64) -> View {
                 let pane_info = info.get(id).copied();
                 let exited = pane_info.and_then(|info| info.exited).or(block.exited);
                 let process = foreground.get(id).and_then(Option::as_ref);
+                let hibernated_omp = model::is_hibernated_omp(block);
                 let omp_file = pane_info
                     .and_then(|info| info.omp_session_file.as_deref())
+                    .or_else(|| model::hibernated_omp_file(block))
                     .filter(|file| omp_files.contains(*file));
                 let word = status(pane_info, exited, finished.contains(id));
                 let focused = focused_tab && on_screen.as_deref() == Some(id);
@@ -358,9 +360,10 @@ pub fn build(input: &Input<'_>, revision: u64) -> View {
                         omp_session_file: omp_file.map(str::to_owned),
                     },
                 });
-                if let (Some(word), Some(agent)) =
-                    (word, agent_of(pane_info, process, omp_file.is_some()))
-                {
+                if let (Some(word), Some(agent)) = (
+                    word,
+                    agent_of(pane_info, process, omp_file.is_some() || hibernated_omp),
+                ) {
                     view.agents.push(AgentRow {
                         pane: id.to_owned(),
                         workspace: space.to_owned(),

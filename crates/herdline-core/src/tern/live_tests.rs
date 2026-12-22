@@ -456,10 +456,36 @@ fn live(imposed: Option<Size>) -> (PaneStream, Vec<u8>) {
 #[test]
 fn the_token_starts_the_subscription_after_sizing_the_pane() {
     let (_, out) = live(Some(size()));
-    // events mask, resize, "I am the active client", subscribe.
-    assert_eq!(kinds(&out), [21, 4, 9, 59]);
+    // events mask, resize, "I am the active client", subscribe, attention push.
+    assert_eq!(kinds(&out), [21, 4, 9, 59, 64]);
     let (_, out) = live(None);
-    assert_eq!(kinds(&out), [21, 59]);
+    assert_eq!(kinds(&out), [21, 59, 64]);
+}
+
+#[test]
+fn attention_reply_decodes_pane_states() {
+    // Reply.Attention (field 51) containing two PaneSummary entries: pane 7 working (2), pane 9 waiting (3).
+    let mut p1 = Vec::new();
+    p1.extend_from_slice(&[0x08, 7, 0x30, 2]); // field 1 = 7, field 6 = 2
+    let mut p2 = Vec::new();
+    p2.extend_from_slice(&[0x08, 9, 0x30, 3]); // field 1 = 9, field 6 = 3
+    let mut body = Vec::new();
+    body.push(0x0a);
+    body.push(p1.len() as u8);
+    body.extend_from_slice(&p1);
+    body.push(0x0a);
+    body.push(p2.len() as u8);
+    body.extend_from_slice(&p2);
+    // Envelope field 51 wire type 2 => (51 << 3) | 2 = 410 => varint [0x9a, 0x03].
+    let mut frame = vec![0x9a, 0x03, body.len() as u8];
+    frame.extend_from_slice(&body);
+    assert_eq!(
+        wire::decode(&frame).unwrap(),
+        In::Attention(vec![
+            wire::PaneAttention { pane: 7, state: 2 },
+            wire::PaneAttention { pane: 9, state: 3 },
+        ])
+    );
 }
 
 #[test]

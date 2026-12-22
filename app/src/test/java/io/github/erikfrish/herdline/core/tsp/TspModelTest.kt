@@ -66,6 +66,37 @@ class TspModelTest {
     }
 
     @Test
+    fun queueKeepsMessageOrderAndTargetsTheWithdrawActionAtItsRow() {
+        val dock = TspNode.parse(JSONObject("""{"id":"dock","k":"col","c":[
+            {"id":"q","k":"col","p":{"role":"omp.queue"},"c":[
+                {"id":"steer","k":"row","p":{"role":"omp.queue.item","tone":"accent","actions":{"click":{"id":"withdraw"}}},"c":[
+                    {"k":"icon","p":{"name":"send"}}, {"k":"text","p":{"spans":[{"t":"Check "},{"t":"logs"}]}},
+                    {"k":"row","c":[{"k":"text","p":{"text":"Edit"}}]}]},
+                {"id":"gone","k":"row","p":{"role":"omp.queue.item","hidden":true},"c":[{"k":"text","p":{"text":"Old"}}]},
+                {"id":"next","k":"row","p":{"role":"omp.queue.item"},"c":[{"k":"text","p":{"text":"Report"}}]}
+            ]}
+        ]}"""))
+        assertEquals(listOf(
+            TspQueueItem("steer", "Check logs", TspTone.Accent, "withdraw"),
+            TspQueueItem("next", "Report", null, null),
+        ), tspQueueItems(dock))
+        assertEquals(listOf("Check logs", "Report"), tspQueued(dock))
+    }
+
+    @Test
+    fun dockExtrasKeepVisibleRewindAndAskWithoutRepeatingComposer() {
+        val dock = json("dock")
+        dock.getJSONArray("c")
+            .put(JSONObject("""{"k":"row","p":{"role":"omp.rewind.bar"}}"""))
+            .put(JSONObject("""{"k":"col","p":{"role":"omp.editor"}}"""))
+            .put(JSONObject("""{"k":"row","p":{"role":"omp.composer.bar"}}"""))
+            .put(JSONObject("""{"k":"col","p":{"role":"omp.queue"}}"""))
+            .put(JSONObject("""{"k":"card","p":{"role":"omp.ask","hidden":true}}"""))
+            .put(JSONObject("""{"k":"col","p":{"role":"omp.editor.ask"}}"""))
+        assertEquals(listOf("omp.rewind.bar", "omp.editor.ask"), tspDockExtras(TspNode.parse(dock)).map { it.role })
+    }
+
+    @Test
     fun composerBarGivesMeterModelRateAndCost() {
         val c = tspComposer(node("dock"))
         assertEquals("dock/composer/0/line/input", c.editor?.id)

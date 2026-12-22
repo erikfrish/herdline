@@ -116,7 +116,7 @@ struct State {
 }
 
 /// Answers kept; a prompt waits for its own within seconds.
-const ANSWERS_KEPT: usize = 8;
+const ANSWERS_KEPT: usize = 64;
 
 impl State {
     /// Applies one host message; true when anything the view shows may have

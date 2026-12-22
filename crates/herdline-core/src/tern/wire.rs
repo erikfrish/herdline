@@ -30,6 +30,7 @@ mod to {
     pub const SUBSCRIBE_EVENTS: u32 = 21;
     pub const SUBSCRIBE: u32 = 59;
     pub const SCROLLBACK: u32 = 60;
+    pub const ATTENTION: u32 = 64;
     pub const ACK: u32 = 75;
 }
 
@@ -43,6 +44,7 @@ mod from {
     pub const SNAPSHOT_END: u32 = 31;
     pub const TOKEN: u32 = 47;
     pub const STATUS: u32 = 48;
+    pub const ATTENTION: u32 = 51;
 }
 
 /// The `pane_resized` event's number in an event push, and its mask bit.
@@ -350,6 +352,18 @@ pub(super) fn subscribe_events(buf: &mut Vec<u8>, mask: u64) {
     frame(buf, to::SUBSCRIBE_EVENTS, |m| put_num(m, 1, mask));
 }
 
+/// Ask the daemon for live `Reply.Attention` pushes across all panes (level 48+).
+pub(super) fn attention(buf: &mut Vec<u8>, on: bool) {
+    frame(buf, to::ATTENTION, |m| put_num(m, 1, u64::from(on)));
+}
+
+/// One pane's summary from `Reply.Attention`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct PaneAttention {
+    pub pane: u64,
+    pub state: u64,
+}
+
 // ---- daemon to client -----------------------------------------------------
 
 /// One message from the daemon, borrowing the frame it was read from.
@@ -398,6 +412,8 @@ pub(super) enum In<'a> {
         start: u64,
         rows: Vec<u8>,
     },
+    /// Live attention summary across all daemon panes (`Reply.Attention`).
+    Attention(Vec<PaneAttention>),
     /// Any other message; ignoring what is not understood is the protocol's rule.
     Other(u32),
 }
@@ -437,6 +453,23 @@ pub(super) fn decode(frame: &[u8]) -> Result<In<'_>> {
             start: m.num(4).unwrap_or(0),
             rows: inflate(&m)?,
         },
+        from::ATTENTION => {
+            let mut panes = Vec::new();
+            for &(field, value) in &m.0 {
+                if field == 1
+                    && let Value::Bytes(raw) = value
+                {
+                    let summary = Fields::parse(raw)?;
+                    if let Some(pane) = summary.num(1) {
+                        panes.push(PaneAttention {
+                            pane,
+                            state: summary.num(6).unwrap_or(0),
+                        });
+                    }
+                }
+            }
+            In::Attention(panes)
+        }
         from::EVENT => match m.message(EVENT_PANE_RESIZED)? {
             Some(resized) => In::PaneResized {
                 pane: resized.num(1).unwrap_or(0),

@@ -47,6 +47,9 @@ pub struct Block {
     pub exited: Option<i64>,
     #[serde(default)]
     pub keep_open: bool,
+    /// True while Tern has put this idle pane to sleep (`tern hibernate`); wakes on input or `tern wake`.
+    #[serde(default)]
+    pub hibernated: bool,
     #[serde(default)]
     pub focused: bool,
     /// False for non-terminal Tern blocks (browser, git, sqlite, file, workplane).
@@ -56,6 +59,43 @@ pub struct Block {
 
 fn default_true() -> bool {
     true
+}
+
+/// True when `block` is a hibernated Tern pane whose saved command runs `omp`.
+pub fn is_hibernated_omp(block: &Block) -> bool {
+    if !block.hibernated || block.exited.is_some() {
+        return false;
+    }
+    let Some(cmd) = block.command.as_deref() else {
+        return false;
+    };
+    let first = cmd.split_whitespace().next().unwrap_or_default();
+    first.rsplit('/').next() == Some("omp")
+}
+
+/// The `--resume=<path>` (or `--resume <path>`) session file of a hibernated OMP pane.
+pub fn hibernated_omp_file(block: &Block) -> Option<&str> {
+    if !is_hibernated_omp(block) {
+        return None;
+    }
+    let cmd = block.command.as_deref()?;
+    let mut tokens = cmd.split_whitespace();
+    while let Some(tok) = tokens.next() {
+        if let Some(rest) = tok.strip_prefix("--resume=") {
+            let trimmed = rest.trim_matches(|c| c == '\'' || c == '"');
+            if trimmed.starts_with('/') && trimmed.ends_with(".jsonl") {
+                return Some(trimmed);
+            }
+        } else if tok == "--resume"
+            && let Some(next) = tokens.next()
+        {
+            let trimmed = next.trim_matches(|c| c == '\'' || c == '"');
+            if trimmed.starts_with('/') && trimmed.ends_with(".jsonl") {
+                return Some(trimmed);
+            }
+        }
+    }
+    None
 }
 
 #[derive(Debug, Clone, Deserialize)]

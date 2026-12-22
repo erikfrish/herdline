@@ -74,6 +74,8 @@ struct Signature {
     exited: Option<i64>,
     /// omp moving to another session file is often another omp process.
     omp_session_file: Option<String>,
+    /// Waking or hibernating changes whether a live foreground process exists.
+    hibernated: bool,
 }
 
 /// The session id in an omp session file's name (`<time>_<id>.jsonl`).
@@ -517,11 +519,34 @@ impl Pump {
             lost.extend(live.handle(message, &self.theme, now));
         }
         let surfaced = live.surfaced();
+        let attention = live.take_attention();
         self.lost(lost);
         let mut changed = false;
         for id in surfaced {
             if let Some((_, process)) = self.foreground.get_mut(&id) {
                 changed |= surfaced_native(process.as_mut());
+            }
+        }
+        if let Some(panes) = attention {
+            for item in panes {
+                let id = item.pane.to_string();
+                let next_state = match item.state {
+                    2 => Some("working"),
+                    3 => Some("blocked"),
+                    4 => Some("done"),
+                    5 => Some("error"),
+                    1 => Some("idle"),
+                    _ => None,
+                };
+                if let Some(word) = next_state
+                    && self.states.get(&id).copied() != Some(word)
+                {
+                    self.states.insert(id, word);
+                    changed = true;
+                    if self.hint.is_none() {
+                        self.hint = Some(Instant::now() + Duration::from_millis(50));
+                    }
+                }
             }
         }
         if changed {
@@ -605,6 +630,14 @@ impl Pump {
         self.states.retain(|id, _| live.contains(id.as_str()));
         // Which panes' foreground process to read again.
         let mut stale = Vec::new();
+        let hibernated_ids: HashSet<&str> = inspect
+            .sessions
+            .iter()
+            .flat_map(|s| s.tabs.iter())
+            .flat_map(|t| t.blocks.iter())
+            .filter(|b| b.hibernated)
+            .map(|b| b.id.0.as_str())
+            .collect();
         for info in &inspect.panes {
             let id = info.pane.0.as_str();
             if !live.contains(id) {
@@ -615,6 +648,7 @@ impl Pump {
                 title: info.title.clone(),
                 exited: info.exited,
                 omp_session_file: info.omp_session_file.clone(),
+                hibernated: hibernated_ids.contains(id),
             };
             match self.foreground.get(id) {
                 Some((held, _)) if *held == signature => {}
@@ -637,7 +671,8 @@ impl Pump {
         }
         // Sessions Chat may read, checked once per file on the host. omp names its file
         // at start and writes it only with the first turn: an unwritten one counts too.
-        let unknown: Vec<(String, String, Vec<String>)> = inspect
+        // Hibernated OMP panes carry `--resume=<file>` in `block.command` while asleep.
+        let mut unknown: Vec<(String, String, Vec<String>)> = inspect
             .panes
             .iter()
             .filter(|info| info.exited.is_none())
@@ -657,6 +692,19 @@ impl Pump {
                 ))
             })
             .collect();
+        for session in &inspect.sessions {
+            for tab in &session.tabs {
+                for block in &tab.blocks {
+                    if let Some(file) = model::hibernated_omp_file(block)
+                        && !self.omp_files.contains(file)
+                        && !unknown.iter().any(|(seen, _, _)| seen == file)
+                        && let Some(sid) = session_of(file)
+                    {
+                        unknown.push((file.to_owned(), sid.to_owned(), vec!["omp".to_owned()]));
+                    }
+                }
+            }
+        }
         if !unknown.is_empty() {
             self.omp_files
                 .extend(host::readable_sessions(&*self.runner, &unknown)?);
@@ -676,8 +724,17 @@ impl Pump {
         index.agents.clear();
         let mut instances = HashMap::new();
         let mut working = HashSet::new();
+        let blocks: HashMap<&str, &model::Block> = self
+            .inspect
+            .sessions
+            .iter()
+            .flat_map(|s| s.tabs.iter())
+            .flat_map(|t| t.blocks.iter())
+            .map(|b| (b.id.0.as_str(), b))
+            .collect();
         for info in &self.inspect.panes {
             let id = info.pane.0.as_str();
+            let block = blocks.get(id).copied();
             let process = self
                 .foreground
                 .get(id)
@@ -689,48 +746,73 @@ impl Pump {
             if matches!(word, Some("working" | "blocked")) && info.omp_session_file.is_some() {
                 working.insert(id.to_owned());
             }
-            let Some(file) = info
+            if let Some(file) = info
                 .omp_session_file
                 .as_deref()
                 .filter(|file| self.omp_files.contains(*file))
-            else {
-                continue;
-            };
-            let Some(process) = process.filter(|process| {
-                host::base(&process.name) == "omp" && process.pid > 0 && info.exited.is_none()
-            }) else {
-                continue;
-            };
-            let Some(session_id) = session_of(file) else {
-                continue;
-            };
-            let Ok(pid) = u32::try_from(process.pid) else {
-                continue;
-            };
-            index.agents.insert(id.to_owned(), "omp".to_owned());
-            chat.insert(id.to_owned());
-            instances.insert(
-                id.to_owned(),
-                crate::transcript::Core {
-                    identity: crate::transcript::Identity {
-                        pane_id: id.to_owned(),
-                        terminal_id: id.to_owned(),
-                        pid: Some(pid),
-                        path: file.to_owned(),
-                        agent: crate::agent::Agent::Omp,
-                        source: "herdline-tern:omp".to_owned(),
-                        kind: "path".to_owned(),
-                        start: None,
+                && let Some(process) = process.filter(|process| {
+                    host::base(&process.name) == "omp" && process.pid > 0 && info.exited.is_none()
+                })
+                && let Some(session_id) = session_of(file)
+                && let Ok(pid) = u32::try_from(process.pid)
+            {
+                index.agents.insert(id.to_owned(), "omp".to_owned());
+                chat.insert(id.to_owned());
+                instances.insert(
+                    id.to_owned(),
+                    crate::transcript::Core {
+                        identity: crate::transcript::Identity {
+                            pane_id: id.to_owned(),
+                            terminal_id: id.to_owned(),
+                            pid: Some(pid),
+                            path: file.to_owned(),
+                            agent: crate::agent::Agent::Omp,
+                            source: "herdline-tern:omp".to_owned(),
+                            kind: "path".to_owned(),
+                            start: None,
+                        },
+                        session_id: session_id.to_owned(),
+                        argv: process.argv.clone(),
+                        status: word.unwrap_or("unknown").to_owned(),
+                        session: self.shared.session.clone(),
+                        run: None,
+                        host_state: None,
+                        resolved: None,
                     },
-                    session_id: session_id.to_owned(),
-                    argv: process.argv.clone(),
-                    status: word.unwrap_or("unknown").to_owned(),
-                    session: self.shared.session.clone(),
-                    run: None,
-                    host_state: None,
-                    resolved: None,
-                },
-            );
+                );
+            } else if let Some(block) = block
+                && model::is_hibernated_omp(block)
+            {
+                index.agents.insert(id.to_owned(), "omp".to_owned());
+                if let Some(file) = model::hibernated_omp_file(block)
+                    .filter(|file| self.omp_files.contains(*file))
+                    && let Some(session_id) = session_of(file)
+                {
+                    chat.insert(id.to_owned());
+                    instances.insert(
+                        id.to_owned(),
+                        crate::transcript::Core {
+                            identity: crate::transcript::Identity {
+                                pane_id: id.to_owned(),
+                                terminal_id: id.to_owned(),
+                                pid: None,
+                                path: file.to_owned(),
+                                agent: crate::agent::Agent::Omp,
+                                source: "herdline-tern:omp:hibernated".to_owned(),
+                                kind: "path".to_owned(),
+                                start: None,
+                            },
+                            session_id: session_id.to_owned(),
+                            argv: vec!["omp".to_owned()],
+                            status: "idle".to_owned(),
+                            session: self.shared.session.clone(),
+                            run: None,
+                            host_state: None,
+                            resolved: None,
+                        },
+                    );
+                }
+            }
         }
         index.instances = instances;
         drop(index);

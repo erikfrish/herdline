@@ -19,6 +19,11 @@ pub(crate) trait ChatHost {
     /// Where `pane`'s OMP instance is reached; `None` when the backend
     /// confirmed no instance in it.
     fn omp_source(&self, pane: &str) -> Option<Source>;
+    /// Wake a hibernated OMP pane before sending to it, returning the newly
+    /// confirmed live source and updating `request.instance`.
+    fn wake_omp(&self, _pane: &str, _request: &mut ingress::Request) -> Option<Source> {
+        None
+    }
     /// An ingress call for an agent that is not OMP and not a stop.
     fn other_agent(&self, exec: &Exec, request: ingress::Request) -> Result<String>;
     /// Stop the working agent with a key on the pane.
@@ -75,6 +80,22 @@ pub(crate) fn ingress(
     }
     if !agent.has_endpoint() {
         return host.other_agent(&exec, request);
+    }
+    let mut request = request;
+    if request.instance.pid.is_none() && request.instance.source.ends_with(":hibernated") {
+        if request.op == ingress::Op::State {
+            return Ok(
+                serde_json::json!({"endpoint": "live", "state": {"idle": true, "queued": []}})
+                    .to_string(),
+            );
+        }
+        if send {
+            let pane = request.pane.clone();
+            return match host.wake_omp(&pane, &mut request) {
+                Some(source) => Ok(ingress::run(&exec, source.get(), request)?.into_json()),
+                None => Ok(delivery::refused(Refusal::InstanceUnknown)),
+            };
+        }
     }
     match host.omp_source(&request.pane) {
         Some(source) => Ok(ingress::run(&exec, source.get(), request)?.into_json()),
