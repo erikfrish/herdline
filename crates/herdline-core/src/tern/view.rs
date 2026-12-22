@@ -329,9 +329,14 @@ pub fn build(input: &Input<'_>, revision: u64) -> View {
                     .or_else(|| pane_info.and_then(|info| info.cwd.clone()))
                     .or_else(|| block.cwd.clone())
                     .filter(|cwd| !cwd.is_empty());
-                // A native omp draws nothing on the grid: like herdr-core's
-                // mod panel, it says so where Chat does not read it.
-                let panel = exited.is_none() && process.is_some_and(native);
+                // A native omp (or a hibernated Tern omp pane, which resumes
+                // natively via TSP surfaces) draws nothing on the grid: like
+                // herdr-core's mod panel, it hides the Chat/Terminal toggle.
+                let hibernated_panel = process.is_none()
+                    && (hibernated_omp
+                        || pane_info
+                            .is_some_and(|info| info.hibernated && info.omp_session_file.is_some()));
+                let panel = exited.is_none() && (process.is_some_and(native) || hibernated_panel);
                 view.panes.push(Pane {
                     id: id.to_owned(),
                     workspace: space.to_owned(),

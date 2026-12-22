@@ -39,15 +39,12 @@ def main():
                     if isinstance(b, dict) and str(b.get("id")) == pane:
                         block = b
                         break
-        if (
-            not isinstance(block, dict)
-            or block.get("hibernated") is not True
-            or block.get("exited") is not None
-            or info.get("exited") is not None
-        ):
+        hibernated = info.get("hibernated") is True or (isinstance(block, dict) and block.get("hibernated") is True)
+        exited = info.get("exited") is not None or (isinstance(block, dict) and block.get("exited") is not None)
+        if not hibernated or exited:
             return 3
-        cmd = block.get("command") or ""
-        if path not in cmd:
+        cmd = (block.get("command") or "") if isinstance(block, dict) else ""
+        if info.get("omp_session_file") != path and path not in cmd:
             return 3
         report = {
             "pane_id": pane,

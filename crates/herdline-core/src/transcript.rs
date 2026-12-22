@@ -1424,7 +1424,7 @@ bytes=$((bytes))
 printf '\n@@blob %s\n@@data\n' "$bytes"
 head -c "$bytes" "$blob"
 "#,
-            store = blob_store(source, &pane, pid),
+            store = blob_store(source, &pane, pid, hash),
         ));
     }
     script.push_str("printf '\\n@@after\\n'\n");
@@ -1554,18 +1554,19 @@ pub(crate) fn watch_path(
 /// (both already shell-quoted). Exit 3 is a store outside `$HOME`; any other
 /// failure, python missing or nothing printed included, is an unknown store,
 /// never a guessed one.
-fn blob_store(source: BackendSource<'_>, pane: &str, pid: u32) -> String {
+fn blob_store(source: BackendSource<'_>, pane: &str, pid: u32, hash: &str) -> String {
+    let hash = shell_quote(hash);
     let resolve = match source {
         BackendSource::Herdr(session) => format!(
-            r#"python3 - --blob-store "$herdr" {session} {pane} {pid} "$home""#,
+            r#"python3 - --blob-store "$herdr" {session} {pane} {pid} "$home" {hash}"#,
             session = shell_quote(session),
         ),
         // Native checked `pid` is the terminal's foreground leader.
         BackendSource::Core(core) | BackendSource::Tern(core) => format!(
-            r#"python3 - --core-blob-store {argv} "$home""#,
+            r#"python3 - --core-blob-store {argv} "$home" {hash}"#,
             argv = shell_quote(&Value::from(core.argv.clone()).to_string()),
         ),
-        BackendSource::Probe(_) => r#"python3 - --core-blob-store '[]' "$home""#.to_owned(),
+        BackendSource::Probe(_) => format!(r#"python3 - --core-blob-store '[]' "$home" {hash}"#),
     };
     format!(
         r#"store=$(printf '%s\n' "$hl_resolver" | {resolve}) || {{ status=$?; [ "$status" -eq {EXIT_UNCONFINED} ] && exit {EXIT_UNCONFINED}; exit {EXIT_NO_STORE}; }}

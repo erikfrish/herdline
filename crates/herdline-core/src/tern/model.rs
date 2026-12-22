@@ -155,6 +155,9 @@ pub struct PaneInfo {
     /// The pane's program says it is working (OSC 7501), not "printed lately".
     #[serde(default)]
     pub working: bool,
+    /// True while the daemon has hibernated this pane's program.
+    #[serde(default)]
+    pub hibernated: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

@@ -671,7 +671,8 @@ impl Pump {
         }
         // Sessions Chat may read, checked once per file on the host. omp names its file
         // at start and writes it only with the first turn: an unwritten one counts too.
-        // Hibernated OMP panes carry `--resume=<file>` in `block.command` while asleep.
+        // Hibernated OMP panes keep their `omp_session_file` on `PaneInfo` (and/or
+        // `--resume=<file>` in `block.command`) while asleep.
         let mut unknown: Vec<(String, String, Vec<String>)> = inspect
             .panes
             .iter()
@@ -681,15 +682,14 @@ impl Pump {
                 if self.omp_files.contains(file) {
                     return None;
                 }
-                let (_, Some(process)) = self.foreground.get(&info.pane.0)? else {
-                    return None;
+                let argv = match self.foreground.get(&info.pane.0) {
+                    Some((_, Some(process))) if host::base(&process.name) == "omp" => {
+                        process.argv.clone()
+                    }
+                    _ if info.hibernated => vec!["omp".to_owned()],
+                    _ => return None,
                 };
-                (host::base(&process.name) == "omp").then_some(())?;
-                Some((
-                    file.to_owned(),
-                    session_of(file)?.to_owned(),
-                    process.argv.clone(),
-                ))
+                Some((file.to_owned(), session_of(file)?.to_owned(), argv))
             })
             .collect();
         for session in &inspect.sessions {
@@ -780,12 +780,16 @@ impl Pump {
                         resolved: None,
                     },
                 );
-            } else if let Some(block) = block
-                && model::is_hibernated_omp(block)
+            } else if info.exited.is_none()
+                && ((info.hibernated && info.omp_session_file.is_some())
+                    || block.is_some_and(model::is_hibernated_omp))
             {
                 index.agents.insert(id.to_owned(), "omp".to_owned());
-                if let Some(file) = model::hibernated_omp_file(block)
-                    .filter(|file| self.omp_files.contains(*file))
+                let file = info
+                    .omp_session_file
+                    .as_deref()
+                    .or_else(|| block.and_then(model::hibernated_omp_file));
+                if let Some(file) = file.filter(|file| self.omp_files.contains(*file))
                     && let Some(session_id) = session_of(file)
                 {
                     chat.insert(id.to_owned());

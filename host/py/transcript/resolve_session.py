@@ -127,7 +127,7 @@ def omp_agent(env, argv, config):
             override = None
     return profile, override
 
-def blob_store(pid):
+def blob_store(pid, blob_hash=None):
     """pi-utils getBlobsDir(), agentSubdir(undefined, 'blobs', 'data')
     (18.18.8): the profile's agent dir, or without one PI_CODING_AGENT_DIR,
     else ~/.omp/agent; an existing $XDG_DATA_HOME/omp (with a profile,
@@ -137,10 +137,12 @@ def blob_store(pid):
     processes = report('pane', 'process-info', '--pane', pane).get('process_info', {}).get('foreground_processes', [])
     if not any(isinstance(process, dict) and process.get('pid') == pid for process in processes):
         raise ValueError('process')
-    return argv_blob_store(arguments(processes, pid))
+    return argv_blob_store(arguments(processes, pid), blob_hash)
 
-def argv_blob_store(argv):
-    """blob_store for an OMP process run as `argv`."""
+def argv_blob_store(argv, blob_hash=None):
+    """blob_store for an OMP process run as `argv`. When both the XDG dir
+    and legacy ~/.omp/agent exist, checks the preferred store first and
+    falls back to the alternate confined store if `blob_hash` lives there."""
     env = environment()
     if env.get('PI_CONFIG_DIR'):
         raise ValueError('config')
@@ -149,22 +151,36 @@ def argv_blob_store(argv):
     if xdg and not os.path.isabs(xdg):
         raise ValueError('relative')
     xdg = xdg or os.path.join(home, '.local', 'share')
+    roots = []
     if profile:
-        root = os.path.join(home, '.omp', 'profiles', profile, 'agent')
-        if os.path.exists(os.path.join(xdg, 'omp', 'profiles', profile)):
-            root = os.path.join(xdg, 'omp', 'profiles', profile)
+        legacy = os.path.join(home, '.omp', 'profiles', profile, 'agent')
+        modern = os.path.join(xdg, 'omp', 'profiles', profile)
+        if os.path.exists(modern):
+            roots.append(modern)
+        roots.append(legacy)
     elif not override or override == os.path.join(home, '.omp', 'agent'):
-        root = os.path.join(home, '.omp', 'agent')
-        if os.path.exists(os.path.join(xdg, 'omp')):
-            root = os.path.join(xdg, 'omp')
+        legacy = os.path.join(home, '.omp', 'agent')
+        modern = os.path.join(xdg, 'omp')
+        if os.path.exists(modern):
+            roots.append(modern)
+        roots.append(legacy)
     elif os.path.isabs(override):
-        root = override
+        roots.append(override)
     else:
         raise ValueError('relative')
-    store = os.path.realpath(os.path.join(root, 'blobs'))
-    if not store.startswith(home + '/'):
-        raise OutsideHome()
-    return store
+    stores = []
+    for root in roots:
+        store = os.path.realpath(os.path.join(root, 'blobs'))
+        if not store.startswith(home + '/'):
+            raise OutsideHome()
+        if store not in stores:
+            stores.append(store)
+    if blob_hash:
+        for store in stores:
+            candidate = os.path.realpath(os.path.join(store, blob_hash))
+            if candidate == os.path.join(store, blob_hash) and os.path.isfile(candidate):
+                return store
+    return stores[0]
 
 def report(*args):
     result = subprocess.run([herdr, '--session', session, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=20)
@@ -331,21 +347,23 @@ elif sys.argv[1] == '--core-id':
 elif sys.argv[1] == '--blob-store':
     # Run by the media read's shell: 3 is unconfined, any other failure an
     # unknown store, never a guessed one.
-    herdr, session, pane, pid, home = sys.argv[2:]
+    herdr, session, pane, pid, home, *rest = sys.argv[2:]
+    blob_hash = rest[0] if rest else None
     try:
-        print(blob_store(int(pid)))
+        print(blob_store(int(pid), blob_hash))
     except OutsideHome:
         sys.exit(3)
     except Exception:
         sys.exit(9)
 elif sys.argv[1] == '--core-blob-store':
     # The same for a herdr-core terminal whose foreground native checked.
-    argv, home = sys.argv[2:]
+    argv, home, *rest = sys.argv[2:]
+    blob_hash = rest[0] if rest else None
     try:
         argv = json.loads(argv)
         if not isinstance(argv, list) or not all(isinstance(part, str) for part in argv):
             raise ValueError('argv')
-        print(argv_blob_store(argv))
+        print(argv_blob_store(argv, blob_hash))
     except OutsideHome:
         sys.exit(3)
     except Exception:
