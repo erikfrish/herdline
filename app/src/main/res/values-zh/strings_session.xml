@@ -32,4 +32,6 @@
     <string name="outage_dismiss">隐藏此提示</string>
     <string name="session_reconnected">已重新连接</string>
     <string name="session_offline">离线</string>
+    <string name="watch_error">错误</string>
+    <string name="watch_dismiss">关闭监看</string>
 </resources>

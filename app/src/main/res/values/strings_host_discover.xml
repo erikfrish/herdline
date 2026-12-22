@@ -6,4 +6,7 @@
     <string name="discover_connect">Connect to running backends now</string>
     <string name="discover_add">Add selected (%1$d)</string>
     <string name="discover_skip">Not now</string>
+    <string name="discover_dont_suggest_again">Don’t suggest again</string>
+    <string name="editor_show_password">Show password</string>
+    <string name="editor_hide_password">Hide password</string>
 </resources>

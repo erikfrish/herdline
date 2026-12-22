@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.text.style.TextOverflow
@@ -114,6 +115,7 @@ internal fun ReadingMap(
     )
     // Finger position as a fraction of the strip's height; the viewport's own while not held.
     var finger by remember { mutableFloatStateOf(0f) }
+    var hitTop by remember { androidx.compose.runtime.mutableIntStateOf(0) }
 
     var origin by remember { mutableStateOf(Offset.Zero) }
     var stripSize by remember { mutableStateOf(IntSize.Zero) }
@@ -131,32 +133,45 @@ internal fun ReadingMap(
                 origin = it.positionInWindow()
                 stripSize = it.size
             }
-            .graphicsLayer { this.alpha = alpha }
-
-            .then(
-                if (!shown) Modifier else Modifier.pointerInput(list, haptics) {
-                    detectVerticalDragGestures(
-                        onDragStart = { at ->
-                            finger = (at.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-                            held = true
-                            haptics.hold()
-                        },
-                        onDragEnd = {
-                            held = false
-                            val i = readingMapTurn(currentUsers, currentTotal, finger)
-                            if (i >= 0) currentJump(currentUsers[i])
-                            else currentJump((finger * currentTotal).toInt().coerceIn(0, currentTotal - 1))
-                        },
-                        onDragCancel = { held = false },
-                        onVerticalDrag = { change, _ ->
-                            change.consume()
-                            finger = (change.position.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-                        },
-                    )
-                },
-            ),
+            .graphicsLayer { this.alpha = alpha },
     ) {
-
+        // Only the thumb owns a pointer target. A full-height detector would block the list below it
+        // even if it never consumed a drag outside the thumb.
+        if (shown) Box(
+            Modifier.layout { measurable, constraints ->
+                val height = constraints.maxHeight
+                val first = (list.firstVisibleItemIndex - header).coerceIn(0, total - 1)
+                val visible = list.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1)
+                val span = (visible.toFloat() / total * height).coerceAtLeast(24.dp.toPx()).coerceAtMost(height.toFloat())
+                val top = (first.toFloat() / total * height).coerceAtMost(height - span)
+                val target = (span.toInt() + 24.dp.roundToPx()).coerceAtMost(height)
+                val y = (top.toInt() - 12.dp.roundToPx()).coerceIn(0, height - target)
+                val child = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(constraints.maxWidth, target))
+                layout(child.width, height) {
+                    hitTop = y
+                    child.place(0, y)
+                }
+            }.pointerInput(list, haptics) {
+                detectVerticalDragGestures(
+                    onDragStart = { at ->
+                        finger = ((hitTop + at.y) / stripSize.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        held = true
+                        haptics.hold()
+                    },
+                    onDragEnd = {
+                        held = false
+                        val i = readingMapTurn(currentUsers, currentTotal, finger)
+                        if (i >= 0) currentJump(currentUsers[i])
+                        else currentJump((finger * currentTotal).toInt().coerceIn(0, currentTotal - 1))
+                    },
+                    onDragCancel = { held = false },
+                    onVerticalDrag = { change, _ ->
+                        change.consume()
+                        finger = ((hitTop + change.position.y) / stripSize.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    },
+                )
+            },
+        )
         val userTick = colors.muted.copy(alpha = 0.75f)
         val viewMark = colors.accent
         Canvas(Modifier.fillMaxSize()) {

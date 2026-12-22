@@ -50,4 +50,6 @@
     <string name="banner_announcement_title">%1$s. Notification.</string>
     <!-- A rail item: the workspace name, then its agents' state. -->
     <string name="session_offline">Offline</string>
+    <string name="watch_error">Error</string>
+    <string name="watch_dismiss">Dismiss watch</string>
 </resources>

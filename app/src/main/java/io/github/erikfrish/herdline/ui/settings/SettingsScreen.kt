@@ -65,7 +65,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -91,6 +90,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -344,14 +344,20 @@ fun SettingsScreen(app: HerdlineApp, onBack: (() -> Unit)?, backLabel: String? =
                 Group {
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         // Sliders (P15): the value is in the title; applied live, since a font change does not resize the slider.
-                        Text(stringResource(R.string.font_size, settings.fontSize.toInt()), style = MaterialTheme.typography.titleMedium)
+                        val fontLabel = stringResource(R.string.settings_font_size)
+                        val fontTitle = stringResource(R.string.font_size, settings.fontSize.toInt())
+                        Text(fontTitle, style = MaterialTheme.typography.titleMedium)
                         Slider(
+                            modifier = Modifier.semantics {
+                                contentDescription = fontLabel
+                                stateDescription = "${settings.fontSize.toInt()} sp"
+                            },
                             value = settings.fontSize,
                             onValueChange = { size -> app.settings.update { it.copy(fontSize = size.toInt().toFloat()) } },
                             valueRange = 8f..24f,
                             steps = 15,
                         )
-                        Help(stringResource(R.string.font_size_help), stringResource(R.string.font_size, settings.fontSize.toInt()))
+                        Help(stringResource(R.string.font_size_help), fontTitle)
                     }
                 }
             }
@@ -415,50 +421,26 @@ fun SettingsScreen(app: HerdlineApp, onBack: (() -> Unit)?, backLabel: String? =
             }
             item {
                 Group(Modifier.padding(top = 12.dp)) {
-                    val bellHelp = stringResource(R.string.vibrate_on_bell_help)
-                    ItemRow(
-                        title = stringResource(R.string.vibrate_on_bell),
-                        detail = helpLine(bellHelp),
-                        detailMaxLines = 1,
-                        leading = { IconBadge(Icons.Default.Notifications, Color(0xFFF08A3C)) },
-                        onClick = { app.settings.update { it.copy(vibrateOnBell = !it.vibrateOnBell) } },
-                        trailing = {
-                            if (needsInfo(bellHelp)) InfoButton(bellHelp, stringResource(R.string.vibrate_on_bell))
-                            Switch(settings.vibrateOnBell, { on -> app.settings.update { it.copy(vibrateOnBell = on) } })
-                        },
-                    )
+                    Toggle(
+                        stringResource(R.string.vibrate_on_bell), stringResource(R.string.vibrate_on_bell_help),
+                        settings.vibrateOnBell, Icons.Default.Notifications, Color(0xFFF08A3C),
+                    ) { on -> app.settings.update { it.copy(vibrateOnBell = on) } }
                 }
             }
             item {
                 Group(Modifier.padding(top = 8.dp)) {
-                    val screenHelp = stringResource(R.string.keep_screen_on_help)
-                    ItemRow(
-                        title = stringResource(R.string.keep_screen_on),
-                        detail = helpLine(screenHelp),
-                        detailMaxLines = 1,
-                        leading = { IconBadge(Icons.Default.Face, Color(0xFF4A8CF0)) },
-                        onClick = { app.settings.update { it.copy(keepScreenOn = !it.keepScreenOn) } },
-                        trailing = {
-                            if (needsInfo(screenHelp)) InfoButton(screenHelp, stringResource(R.string.keep_screen_on))
-                            Switch(settings.keepScreenOn, { on -> app.settings.update { it.copy(keepScreenOn = on) } })
-                        },
-                    )
+                    Toggle(
+                        stringResource(R.string.keep_screen_on), stringResource(R.string.keep_screen_on_help),
+                        settings.keepScreenOn, Icons.Default.Face, Color(0xFF4A8CF0),
+                    ) { on -> app.settings.update { it.copy(keepScreenOn = on) } }
                 }
             }
             item {
                 Group(Modifier.padding(top = 8.dp)) {
-                    val configHelp = stringResource(R.string.leave_herdr_config_help)
-                    ItemRow(
-                        title = stringResource(R.string.leave_herdr_config),
-                        detail = helpLine(configHelp),
-                        detailMaxLines = 1,
-                        leading = { IconBadge(Icons.Default.Lock, Color(0xFF8A7CF0)) },
-                        onClick = { app.settings.update { it.copy(leaveHerdrConfig = !it.leaveHerdrConfig) } },
-                        trailing = {
-                            if (needsInfo(configHelp)) InfoButton(configHelp, stringResource(R.string.leave_herdr_config))
-                            Switch(settings.leaveHerdrConfig, { on -> app.settings.update { it.copy(leaveHerdrConfig = on) } })
-                        },
-                    )
+                    Toggle(
+                        stringResource(R.string.leave_herdr_config), stringResource(R.string.leave_herdr_config_help),
+                        settings.leaveHerdrConfig, Icons.Default.Lock, Color(0xFF8A7CF0),
+                    ) { on -> app.settings.update { it.copy(leaveHerdrConfig = on) } }
                 }
         }
         keyboardSuggestionSettings(app.settings, settings)
@@ -512,7 +494,7 @@ fun SettingsScreen(app: HerdlineApp, onBack: (() -> Unit)?, backLabel: String? =
                         onClick = { child = ChildPage.Updates },
                         chevron = true,
                         trailing = if (stableDot) {
-                            { Badge(containerColor = MaterialTheme.colorScheme.primaryContainer) }
+                            { Badge(containerColor = MaterialTheme.colorScheme.primary) }
                         } else {
                             null
                         },
@@ -578,7 +560,7 @@ fun SettingsScreen(app: HerdlineApp, onBack: (() -> Unit)?, backLabel: String? =
                                 chevron = !wide,
                                 trailing = if (dot || check) {
                                     {
-                                        if (dot) Badge(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                                        if (dot) Badge(containerColor = MaterialTheme.colorScheme.primary)
                                         if (check) Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary)
                                     }
                                 } else {
@@ -831,7 +813,7 @@ private fun ThemeCard(palette: AppPalette, tokens: ThemeTokens, selected: Boolea
                 )
             }
         }
-        Text(palette.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        Text(palette.name, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         val note = badge ?: if (palette.darkOnly) stringResource(R.string.app_theme_dark_only) else null
         if (note != null) {
             Text(note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
@@ -917,6 +899,7 @@ private fun FontRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RadioButton(selected = selected, onClick = null, enabled = choice.available)
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             // The pill wraps under a long name rather than being cut by the row's button.
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(3.dp), itemVerticalAlignment = Alignment.CenterVertically) {

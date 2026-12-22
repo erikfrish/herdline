@@ -1014,7 +1014,7 @@ internal fun StateCard(
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
-                GlassButton(stringResource(R.string.nodes), onClick = onLeave, modifier = Modifier.weight(1f))
+                GlassButton(stringResource(R.string.nodes), onClick = onLeave, primary = warning, modifier = Modifier.weight(1f))
                 val (label, action) = when (state) {
                     is Connection.State.UntrustedHostKey -> stringResource(R.string.trust_and_connect) to { onTrust(state) }
                     is Connection.State.AuthRejected -> if (signIn) {
@@ -1028,8 +1028,9 @@ internal fun StateCard(
                     GlassButton(
                         if (waiting) stringResource(R.string.reconnect_waiting) else label,
                         onClick = { if (!waiting) action() },
-                        primary = hostAction == null,
-                        accent = if (warning) MaterialTheme.colorScheme.error else accent,
+                        primary = hostAction == null && !warning,
+                        destructive = warning,
+                        accent = accent,
                         modifier = Modifier.fillMaxWidth().testTag("session:primary_action"),
                     )
                     if (waiting) {
@@ -1290,7 +1291,12 @@ fun MenuButton(needsYou: Int, onClick: () -> Unit, state: Connection.State?) {
     } else stringResource(R.string.drawer_menu)
     IconButton(onClick = onClick, modifier = Modifier.semantics { contentDescription = spoken }.testTag("session:menu")) {
         BadgedBox(badge = {
-            if (needsYou > 0) Badge(containerColor = AgentStatus.Blocked.color()) { Text(if (needsYou > 99) "99+" else needsYou.toString()) }
+            if (needsYou > 0) {
+                val amber = AgentStatus.Blocked.color()
+                Badge(containerColor = amber, contentColor = io.github.erikfrish.herdline.ui.theme.onColor(amber)) {
+                    Text(if (needsYou > 99) "99+" else needsYou.toString())
+                }
+            }
         }) {
             Box(Modifier.size(28.dp), contentAlignment = Alignment.TopCenter) {
                 if (state is Connection.State.Connecting) {

@@ -181,6 +181,8 @@ data class Agent(
      * state change. It is an order, not a time; null when the daemon sent none.
      */
     val stateSeq: Long? = null,
+    /** An explicit failure, distinct from an unrecognised status. */
+    val error: Boolean = false,
 ) {
     val displayName: String get() = name ?: agent ?: "agent"
 }
@@ -276,6 +278,7 @@ data class ShellView(
                     )
                 },
                 agents = o.list("agents") {
+                    val status = optString("status")
                     Agent(
                         pane = getString("pane"),
                         workspace = getString("workspace"),
@@ -283,7 +286,8 @@ data class ShellView(
                         name = stringOrNull("name"),
                         agent = stringOrNull("agent"),
                         title = stringOrNull("title"),
-                        status = AgentStatus.parse(optString("status")),
+                        status = AgentStatus.parse(status),
+                        error = status == "error",
                         stateSeq = longOrNull("state_seq"),
                         focused = optBoolean("focused"),
                     )

@@ -396,6 +396,42 @@ class DrawerViewTest {
     }
 
     @Test
+    fun inboxKeepsDefaultHostsTogetherAndCreatesTabsInTheActiveWorkspace() {
+        val custom = other.copy(id = "c", name = "custom")
+        val m = model(
+            custom to view("custom" to listOf(T("custom-tab", listOf(work)))),
+            lab to view("api" to listOf(T("build", listOf(work)))),
+            other to view("web" to listOf(T("docs", listOf(idle))), "dev" to listOf(T("test", listOf(work)))),
+        )
+        val rows = drawerRows(m, emptyList(), Here(other.id, "w1-t0-p0"), DrawerFolds(), "", inbox,
+            own = mapOf(custom.id to DrawerView(layout = DrawerLayout.Compact)))
+        val feed = rows.takeWhile { it !is DrawerRow.Host }
+        assertEquals(listOf(InboxKind.Working, InboxKind.Recent), feed.filterIsInstance<DrawerRow.Section>().map { it.kind })
+        assertEquals(setOf(lab.id, other.id), feed.filterIsInstance<DrawerRow.Tab>().map { it.host.nodeId }.toSet())
+        val create = feed.filterIsInstance<DrawerRow.NewTab>().single()
+        assertEquals(other.id to "dev", create.host.nodeId to create.space.label)
+        assertEquals(custom.id, rows.filterIsInstance<DrawerRow.Host>().single().host.nodeId)
+        assertEquals(listOf("custom-tab"), rows.drop(feed.size).filterIsInstance<DrawerRow.Tab>().map { it.tab.title })
+    }
+
+    @Test
+    fun onlyExplicitErrorsReachInboxAttentionWhenStatusIsUnrecognised() {
+        val parsed = ShellView.parse(
+            """{
+                "workspaces":[{"id":"w","label":"api","active_tab":"t"}],
+                "tabs":[{"id":"t","workspace":"w","label":"build"}],
+                "panes":[{"id":"p","workspace":"w","tab":"t"},{"id":"q","workspace":"w","tab":"t"}],
+                "agents":[{"pane":"p","workspace":"w","tab":"t","status":"error"},
+                          {"pane":"q","workspace":"w","tab":"t","status":"future"}]
+            }""",
+        )
+        val rows = inboxRows(model(lab to parsed))
+        assertEquals(InboxKind.Attention, rows.filterIsInstance<DrawerRow.Section>().single().kind)
+        val tab = rows.filterIsInstance<DrawerRow.Tab>().single().tab
+        assertEquals(PlaceStatus.Error, tab.status)
+        assertEquals(listOf(PlaceStatus.Error, PlaceStatus.Idle), tab.panes.map { it.status })
+    }
+    @Test
     fun archivedTrailsEveryLayoutAndIsSearchable() {
         val m = inboxModel(settled = 1, archived = 1)
         val rows = drawerRows(m, emptyList(), null, DrawerFolds(), "", DrawerView())

@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -317,7 +319,7 @@ internal fun HexDictationSheet(
                     Text(ui.statusError ?: stringResource(R.string.hex_status_failed), color = scheme.error, style = MaterialTheme.typography.bodyMedium)
                     Button(onClick = onRetryStatus, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("hex:status_retry")) { Text(stringResource(R.string.hex_retry)) }
                 }
-                !status.installed -> {
+                !status.installed -> Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(stringResource(R.string.hex_intro, hostName), style = MaterialTheme.typography.bodyMedium)
                     val command = when {
                         status.os == "linux" -> "curl -fsSL https://anoma.ly/hex/install-linux.sh | sh"
@@ -338,7 +340,7 @@ internal fun HexDictationSheet(
                     } else {
                         Text(stringResource(if (status.os == "macos") R.string.hex_no_brew else R.string.hex_install_unsupported), color = scheme.onSurfaceVariant)
                     }
-                    ui.installError?.let { Text(it, color = scheme.error, style = MaterialTheme.typography.bodySmall, maxLines = 12, overflow = TextOverflow.Ellipsis) }
+                    ui.installError?.let { Text(it, color = scheme.error, style = MaterialTheme.typography.bodySmall) }
                 }
                 else -> {
                     Text(stringResource(R.string.hex_version_host, status.version.orEmpty(), hostName), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)

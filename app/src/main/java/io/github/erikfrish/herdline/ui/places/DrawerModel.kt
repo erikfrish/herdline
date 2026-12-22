@@ -20,7 +20,7 @@ data class DrawerFolds(
     val inboxExpanded: Set<String> = emptySet(),
     /** Status/Inbox sections collapsed by hand, by `scope:kind` ([DrawerFolds.inboxKey]): Working and Idle start open. */
     val inboxCollapsed: Set<String> = emptySet(),
-)
+) : java.io.Serializable
 
 /** The parts of an Inbox or status-grouped activity list; Archived also trails the other layouts. */
 enum class InboxKind { Attention, Working, Recent, Idle, Archived }
@@ -253,7 +253,14 @@ fun drawerRows(
                 if (!collapsed) emit(idleTabs)
             }
         }
-        fun renderInbox(scopeId: String, entries: List<TabEntry>, showHost: Boolean, singleHost: PlaceHost?, narrowing: Boolean) {
+        fun newInboxTab(host: PlaceHost) {
+            if (host.offline || !host.ops.can("tab.create")) return
+            val space = host.spaces.firstOrNull { s -> s.tabs.any { t -> here.holds(host, t) } }
+                ?: host.spaces.firstOrNull { it.focused }
+                ?: host.spaces.firstOrNull()
+            if (space != null) add(DrawerRow.NewTab(host, space))
+        }
+        fun renderInbox(scopeId: String, entries: List<TabEntry>, showHost: Boolean) {
             val newest = compareByDescending<TabEntry> { it.tab.updatedMs ?: Long.MIN_VALUE }.thenByDescending { it.tab.seq ?: Long.MIN_VALUE }
             // Pinned tabs still surface in Attention when they need you or errored; only settled pins lead Recent.
             val attention = entries.filter { it.tab.status == PlaceStatus.NeedsYou || it.tab.status == PlaceStatus.Error }
@@ -283,12 +290,6 @@ fun drawerRows(
                 emit(shown)
                 if (shown.size < sortedSettled.size) add(DrawerRow.ShowMore(scopeId, sortedSettled.size - shown.size))
             }
-            if (singleHost != null && !narrowing && singleHost.ops.can("tab.create")) {
-                val targetSpace = singleHost.spaces.firstOrNull { s -> s.tabs.any { t -> here.holds(singleHost, t) } }
-                    ?: singleHost.spaces.firstOrNull { it.focused }
-                    ?: singleHost.spaces.firstOrNull()
-                if (targetSpace != null) add(DrawerRow.NewTab(singleHost, targetSpace))
-            }
         }
         fun group(host: PlaceHost, attached: Boolean) {
             // A lone host has no header to pick its own view from: the View pill is its view.
@@ -304,7 +305,8 @@ fun drawerRows(
             } else if (view.narrowing && host.entries(view).isEmpty()) {
                 add(DrawerRow.NoMatch(host))
             } else if (view.layout == DrawerLayout.Inbox) {
-                renderInbox(host.nodeId, host.entries(view), showHost = false, singleHost = host, narrowing = view.narrowing)
+                renderInbox(host.nodeId, host.entries(view), showHost = false)
+                if (!view.narrowing) newInboxTab(host)
             } else if (view.layout == DrawerLayout.Rails || (!activity && view.layout != DrawerLayout.Compact)) {
                 // Grouped by workspace: the tree, the cards or the rails, each workspace with its own header.
                 for (space in host.spaces) {
@@ -343,6 +345,10 @@ fun drawerRows(
                 val named = host.spaces.size > 1
                 entries.forEach { tabRow(host, it.space, it.tab, flat = named, dense = true) }
             }
+            // Compact and activity groups have no workspace creation row of their own.
+            if (default.layout == DrawerLayout.Inbox && host.nodeId == here?.nodeId && !view.narrowing &&
+                view.layout != DrawerLayout.Inbox && view.layout != DrawerLayout.Rails && (activity || view.layout == DrawerLayout.Compact)
+            ) newInboxTab(host)
             archived(host)
             if (!many && attached && !host.offline && host.ops.can("workspace.create")) add(DrawerRow.NewWorkspace(host))
         }
@@ -372,23 +378,20 @@ fun drawerRows(
                 }
                 archived(host)
             }
-        } else if (default.layout == DrawerLayout.Inbox && many && own.isEmpty()) {
-            // Global Inbox across multiple hosts: unified Attention → Working → Recent feed, detached hosts and archives below.
-            val entries = hosts.flatMap { (host, attached) ->
-                if (!attached || host.spaces.isEmpty()) emptyList() else host.entries(default)
+        } else if (default.layout == DrawerLayout.Inbox && many) {
+            // Hosts using their own layout follow the shared feed, in saved order.
+            val (shared, overrides) = hosts.partition { (host, _) -> host.nodeId !in own }
+            val entries = shared.flatMap { (host, _) -> host.entries(default) }
+            val target = shared.firstOrNull { (host, attached) -> attached && host.nodeId == here?.nodeId }?.first
+            if (entries.isEmpty() && default.narrowing) {
+                shared.firstOrNull { (host, _) -> host.spaces.isNotEmpty() }?.let { add(DrawerRow.NoMatch(it.first)) }
             }
-            if (entries.isNotEmpty()) {
-                renderInbox("all", entries, showHost = true, singleHost = null, narrowing = default.narrowing)
-            } else if (hosts.any { (h, a) -> a && h.spaces.isNotEmpty() }) {
-                add(DrawerRow.NoMatch(hosts.first().first))
+            renderInbox("all", entries, showHost = true)
+            if (target != null && !default.narrowing) newInboxTab(target)
+            for ((host, attached) in shared) {
+                if (!attached || host.spaces.isEmpty()) group(host, attached) else archived(host)
             }
-            for ((host, attached) in hosts) {
-                if (!attached || host.spaces.isEmpty()) {
-                    add(DrawerRow.Host(host, attached, collapsed = false))
-                    add(DrawerRow.Note(host, attached))
-                }
-                archived(host)
-            }
+            overrides.forEach { (host, attached) -> group(host, attached) }
         } else {
             hosts.forEach { (host, attached) -> group(host, attached) }
         }

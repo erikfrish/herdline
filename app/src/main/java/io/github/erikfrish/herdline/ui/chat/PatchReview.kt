@@ -5,28 +5,43 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.AssistChip
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.erikfrish.herdline.R
+import io.github.erikfrish.herdline.ui.components.motionAllowed
 import kotlinx.coroutines.launch
 import org.json.JSONException
 import org.json.JSONObject
@@ -180,32 +195,130 @@ internal fun WorkHeader(group: ChatLine.ToolGroup, colors: ChatColors, disclosur
 @Composable
 internal fun PatchReviewSheet(review: PatchReview, colors: ChatColors, dismiss: () -> Unit) {
     val list = rememberLazyListState()
+    val chips = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val activeIndex by remember(list) { derivedStateOf { list.firstVisibleItemIndex } }
+    val motion = motionAllowed()
+    val count = review.files.size
+    fun jump(index: Int) {
+        scope.launch {
+            if (motion) list.animateScrollToItem(index) else list.scrollToItem(index)
+        }
+    }
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(colors.bg).safeDrawingPadding()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = dismiss) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = dismiss, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.Close, stringResource(R.string.chat_viewer_close), tint = colors.text)
                 }
-                Text(stringResource(R.string.chat_patch_review), style = ChatType.fold.copy(color = colors.text))
-            }
-            LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(review.files.size) { i ->
-                    AssistChip(onClick = { scope.launch { list.scrollToItem(i) } }, label = {
-                        Text(review.files[i].path, maxLines = 1, color = colors.text)
-                    })
+                Column(Modifier.weight(1f).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(stringResource(R.string.chat_patch_title), Modifier.semantics { heading() },
+                        style = MaterialTheme.typography.titleMedium, color = colors.text)
+                    PatchCounts(review.added, review.removed, colors, pluralStringResource(R.plurals.chat_patch_files, count, count))
+                }
+                if (count > 1) {
+                    IconButton(onClick = { jump(activeIndex - 1) }, enabled = activeIndex > 0, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.chat_patch_previous))
+                    }
+                    IconButton(onClick = { jump(activeIndex + 1) }, enabled = activeIndex < review.files.lastIndex, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.chat_patch_next))
+                    }
                 }
             }
-            LazyColumn(state = list, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                items(review.files.size, key = { review.files[it].path }) { i ->
-                    val file = review.files[i]
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("${file.path}  +${file.added} −${file.removed}", Modifier.semantics { heading() },
-                            style = ChatType.codeBar.copy(color = colors.text))
-                        DiffBlock(file.diff, colors, openable = false)
+            if (count > 1) {
+                LaunchedEffect(activeIndex, motion) {
+                    val layout = chips.layoutInfo
+                    val chip = layout.visibleItemsInfo.firstOrNull { it.index == activeIndex }
+                    if (chip == null || chip.offset < 0 || chip.offset + chip.size > layout.viewportEndOffset) {
+                        if (motion) chips.animateScrollToItem(activeIndex) else chips.scrollToItem(activeIndex)
+                    }
+                }
+                LazyRow(
+                    state = chips,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    itemsIndexed(review.files, key = { _, file -> file.path }) { i, file ->
+                        val description = stringResource(R.string.chat_patch_counts, file.path, file.added, file.removed)
+                        FilterChip(
+                            selected = i == activeIndex,
+                            onClick = { jump(i) },
+                            label = {
+                                Row(Modifier.clearAndSetSemantics { contentDescription = description },
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(file.path.substringAfterLast('/').substringAfterLast('\\'), Modifier.widthIn(max = 160.dp),
+                                        maxLines = 1, overflow = TextOverflow.StartEllipsis)
+                                    Text("+${file.added} −${file.removed}", maxLines = 1)
+                                }
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
+                    }
+                }
+            }
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                // Even a short final card must be able to reach the top for file navigation.
+                val page = (maxHeight - 24.dp).coerceAtLeast(0.dp)
+                LazyColumn(
+                    state = list,
+                    contentPadding = PaddingValues(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    itemsIndexed(review.files, key = { _, file -> file.path }) { index, file ->
+                        Box(if (index == review.files.lastIndex && count > 1) Modifier.heightIn(min = page) else Modifier) {
+                            PatchCard(file, colors)
+                        }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun PatchCard(file: PatchFile, colors: ChatColors) {
+    var open by rememberSaveable { mutableStateOf(true) }
+    val state = stringResource(if (open) R.string.chat_state_expanded else R.string.chat_state_collapsed)
+    val action = stringResource(if (open) R.string.chat_patch_collapse else R.string.chat_patch_expand)
+    val description = stringResource(R.string.chat_patch_counts, file.path, file.added, file.removed)
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
+        Column {
+            Row(
+                Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = action) { open = !open }
+                    .clearAndSetSemantics {
+                        heading()
+                        stateDescription = state
+                        contentDescription = description
+                    }
+                    .heightIn(min = 56.dp).padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(file.path, Modifier.weight(1f), style = ChatType.codeBar, color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1, overflow = TextOverflow.StartEllipsis)
+                PatchCounts(file.added, file.removed, colors)
+                Icon(if (open) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null)
+            }
+            if (open) DiffBlock(file.diff, colors, openable = false)
+        }
+    }
+}
+
+@Composable
+private fun PatchCounts(added: Int, removed: Int, colors: ChatColors, files: String? = null) {
+    val spoken = files?.let { stringResource(R.string.chat_patch_counts, it, added, removed) }
+    Text(
+        buildAnnotatedString {
+            if (files != null) append("$files · ")
+            withStyle(SpanStyle(color = diffTextColor(colors.done, colors.codeBg))) { append("+$added") }
+            append(' ')
+            withStyle(SpanStyle(color = diffTextColor(colors.err, colors.codeBg))) { append("−$removed") }
+        },
+        Modifier.background(colors.codeBg, MaterialTheme.shapes.medium).padding(horizontal = 8.dp, vertical = 3.dp)
+            .clearAndSetSemantics { if (spoken != null) contentDescription = spoken },
+        style = ChatType.meta, color = colors.text,
+    )
 }

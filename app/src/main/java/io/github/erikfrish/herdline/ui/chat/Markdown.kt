@@ -88,6 +88,7 @@ sealed interface MdBlock {
     data class Quote(val text: String) : MdBlock
     /** A fenced block; one still being written has no closing fence yet and shows as code all the same. */
     data class Code(val language: String, val code: String) : MdBlock
+    data class Math(val tex: String) : MdBlock
     /**
      * A pipe table: a header row, a `---` separator, then [rows], each padded to the header's width.
      * [align] is each column's, from the separator: `:---` or `---` start, `:---:` centre, `---:` end.
@@ -168,6 +169,21 @@ internal fun parseMarkdown(lines: List<String>, depth: Int): List<MdBlock> {
             index++
             while (index < lines.size && !lines[index].trimStart().startsWith(marker)) code += lines[index++]
             blocks += MdBlock.Code(fence.drop(3).trim(), code.joinToString("\n"))
+            index++
+            continue
+        }
+        if (line.trimStart().startsWith("$$")) {
+            flush()
+            val first = line.trimStart().removePrefix("$$")
+            val math = mutableListOf<String>()
+            if (first.endsWith("$$") && first.length > 2) math += first.removeSuffix("$$")
+            else {
+                if (first.isNotEmpty()) math += first
+                index++
+                while (index < lines.size && !lines[index].trim().endsWith("$$")) math += lines[index++]
+                if (index < lines.size) math += lines[index].trim().removeSuffix("$$")
+            }
+            blocks += MdBlock.Math(math.joinToString("\n").trim())
             index++
             continue
         }
@@ -268,6 +284,13 @@ private fun inlineMarkdown(text: String, code: SpanStyle, link: TextLinkStyles?,
                     pushStringAnnotation(INLINE_CODE, "")
                     withStyle(code) { append(text, i + 1, end) }
                     pop()
+                    i = end + 1
+                } else { append(c); i++ }
+            }
+            c == '$' && text.getOrNull(i + 1)?.let { !it.isWhitespace() && !it.isDigit() } == true -> {
+                val end = text.indexOf('$', i + 1)
+                if (end > i + 1 && !text.substring(i + 1, end).any { it == '\n' }) {
+                    withStyle(mathSpanStyle()) { append(formatTex(text.substring(i + 1, end), false)) }
                     i = end + 1
                 } else { append(c); i++ }
             }
@@ -555,7 +578,9 @@ private fun MarkdownBlocks(
                     }
                     is MdBlock.Code ->
                         if (block.language.equals("svg", ignoreCase = true) && block.code.contains("<svg", ignoreCase = true)) SvgCodeBlock(block.code, colors, gap)
+                        else if (block.language.equals("mermaid", ignoreCase = true)) MermaidCodeBlock(block.code, colors, gap)
                         else CodeBlock(block.code, colors, block.language, gap)
+                    is MdBlock.Math -> MathBlock(block.tex, colors, gap)
                     is MdBlock.Table -> androidx.compose.foundation.text.selection.DisableSelection { Table(block, colors, code, link, gap) }
                     MdBlock.Rule -> Box(prose.padding(vertical = 12.dp).fillMaxWidth().height(1.dp).background(colors.border))
                     is MdBlock.Directive -> DirectiveBlock(block, colors, gap) { children ->

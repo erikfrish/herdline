@@ -132,7 +132,9 @@ private const val WORD_MAX = 24
 internal fun nextReveal(text: String, shown: Int, frameMs: Float): Int {
     val backlog = text.length - shown
     if (backlog <= 0 || backlog > REVEAL_SNAP) return text.length
-    val step = maxOf(2, backlog / 6, ceil(backlog * frameMs / REVEAL_LAG_MS).toInt())
+    val dt = frameMs.coerceIn(1f, 64f)
+    // Normalized to native display refresh (60 Hz / 120 Hz): smooth catch-up per VSync frame.
+    val step = maxOf(1, ceil(backlog * (dt / 16f) / 6f).toInt(), ceil(backlog * dt / REVEAL_LAG_MS).toInt())
     var end = minOf(text.length, shown + step)
     if (end < text.length && !text[end - 1].isWhitespace()) {
         val space = (end until minOf(text.length, end + WORD_MAX)).firstOrNull { text[it].isWhitespace() }
@@ -143,8 +145,57 @@ internal fun nextReveal(text: String, shown: Int, frameMs: Float): Int {
             else -> end
         }
     }
+    end = syntaxSafeCut(text, shown, end)
     while (end in 1 until text.length && joins(text, end)) end++
     return end
+}
+
+/**
+ * Avoids stopping inside an inline markdown link `[label](url)`, inline code span `` `...` ``,
+ * or `$math$` span when its closing delimiter is already in [text], so raw syntax never flashes.
+ */
+private fun syntaxSafeCut(text: String, shown: Int, candidate: Int): Int {
+    if (candidate >= text.length) return candidate
+    val lineStart = text.lastIndexOf('\n', candidate - 1) + 1
+    var i = lineStart
+    var inCode = false
+    var inMath = false
+    var linkBracket = -1
+    var linkParen = -1
+    while (i < candidate) {
+        val ch = text[i]
+        when {
+            ch == '\\' -> i++
+            ch == '`' -> inCode = !inCode
+            inCode -> Unit
+            ch == '$' -> {
+                if (i + 1 < text.length && text[i + 1] == '$') i++
+                inMath = !inMath
+            }
+            inMath -> Unit
+            ch == '[' -> linkBracket = i
+            ch == ']' && linkBracket >= 0 && i + 1 < text.length && text[i + 1] == '(' -> {
+                linkParen = i + 1
+                i++
+            }
+            ch == ')' && linkParen >= 0 -> { linkBracket = -1; linkParen = -1 }
+            ch == ']' -> linkBracket = -1
+        }
+        i++
+    }
+    val spanEnd = when {
+        linkParen >= 0 -> text.indexOf(')', candidate).takeIf { it >= 0 }?.plus(1)
+        inCode -> text.indexOf('`', candidate).takeIf { it >= 0 && it - candidate <= 48 }?.plus(1)
+        inMath -> text.indexOf('$', candidate).takeIf { it >= 0 && it - candidate <= 48 }?.let { idx ->
+            if (idx + 1 < text.length && text[idx + 1] == '$') idx + 2 else idx + 1
+        }
+        else -> null
+    }
+    return when {
+        spanEnd != null && spanEnd <= text.length -> spanEnd
+        linkParen >= 0 && linkBracket > shown -> linkBracket
+        else -> candidate
+    }
 }
 
 /** Whether a cut before [at] would split the character cluster around it. */
@@ -267,12 +318,16 @@ internal fun healed(text: String): String {
     var bold = 0
     var strike = 0
     var single = 0
+    var math = 0
+    var displayMath = 0
     var i = 0
     while (i < body.length) {
         when {
             body[i] == '\\' -> i++
             body[i] == '`' -> ticks++
             ticks % 2 == 1 -> Unit
+            body.startsWith("$$", i) -> { displayMath++; i++ }
+            body[i] == '$' && (i == 0 || !body[i - 1].isLetterOrDigit()) && (i + 1 >= body.length || !body[i + 1].isWhitespace()) -> math++
             body.startsWith("**", i) -> { bold++; i++ }
             body.startsWith("~~", i) -> { strike++; i++ }
             body[i] == '*' -> single++
@@ -280,6 +335,8 @@ internal fun healed(text: String): String {
         i++
     }
     if (ticks % 2 == 1) line += "`"
+    if (displayMath % 2 == 1) line += "$$"
+    else if (math % 2 == 1) line += "$"
     if (single % 2 == 1) line += "*"
     if (bold % 2 == 1) line += "**"
     if (strike % 2 == 1) line += "~~"

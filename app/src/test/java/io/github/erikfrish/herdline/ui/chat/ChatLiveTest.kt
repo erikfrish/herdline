@@ -139,6 +139,18 @@ class ChatLiveTest {
         // Inside a fence nothing changes.
         assertEquals("```kotlin\nval a = **b", healed("```kotlin\nval a = **b"))
         assertEquals("all **done**", healed("all **done**"))
+        assertEquals("sum \$x+y\$", healed("sum \$x+y"))
+        assertEquals("block \$\$a^2\$\$", healed("block \$\$a^2"))
+    }
+
+    @Test
+    fun reveal_avoids_splitting_markdown_links_and_inline_math_at_120hz() {
+        val text = "See [API docs](https://example.com/a/b) and \$x^2 + y^2\$ done"
+        val cut = nextReveal(text, 0, 8.3f)
+        // Must not cut inside the link URL once past '['.
+        assertFalse("cut inside link at $cut: ${text.substring(0, cut)}", cut in (text.indexOf("](") + 1) until text.indexOf(')'))
+        val mathCut = nextReveal(text, text.indexOf("and "), 8.3f)
+        assertFalse("cut inside math at $mathCut", mathCut in (text.indexOf('$') + 1) until text.lastIndexOf('$'))
     }
 
     @Test

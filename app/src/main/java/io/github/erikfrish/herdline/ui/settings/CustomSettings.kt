@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
@@ -142,16 +143,21 @@ internal fun LazyListScope.interfaceSettings(store: SettingsStore, settings: Set
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 // Sliders (P15): the value is in the title; this one applies when the finger lifts, because the slider itself would resize under it. Font size applies live.
                 var scale by remember(settings.uiScale) { mutableFloatStateOf(settings.uiScale) }
-                Text(stringResource(R.string.ui_scale, Math.round(scale * 100)), style = MaterialTheme.typography.titleMedium)
+                val scaleLabel = stringResource(R.string.settings_ui_size)
+                val scaleTitle = stringResource(R.string.ui_scale, Math.round(scale * 100))
+                Text(scaleTitle, style = MaterialTheme.typography.titleMedium)
                 Slider(
                     value = scale,
                     onValueChange = { scale = Math.round(it * 20) / 20f },
                     onValueChangeFinished = { store.update { it.copy(uiScale = scale) } },
                     valueRange = Settings.UI_SCALES,
                     steps = 8,
-                    modifier = Modifier.testTag("settings:ui_scale"),
+                    modifier = Modifier.testTag("settings:ui_scale").semantics {
+                        contentDescription = scaleLabel
+                        stateDescription = "${Math.round(scale * 100)}%"
+                    },
                 )
-                Help(stringResource(R.string.ui_scale_help), stringResource(R.string.ui_scale, Math.round(scale * 100)))
+                Help(stringResource(R.string.ui_scale_help), scaleTitle)
             }
         }
     }
@@ -265,7 +271,6 @@ internal fun ControlsScreen(app: HerdlineApp, onBack: () -> Unit, modifier: Modi
                         val label = stringResource(action.label())
                         val position = shown.indexOf(action.id)
                         val locked = position >= 0 && !ComposerMenu.mayHide(shown, action.id)
-                        val toggle = { store.update { it.copy(composerMenu = ComposerMenu.toggled(it.composerMenu, action.id)) } }
                         val move: (Int) -> Unit = { delta ->
                             store.update { it.copy(composerMenu = moveItem(it.composerMenu, action.id, delta)) }
                         }
@@ -274,15 +279,13 @@ internal fun ControlsScreen(app: HerdlineApp, onBack: () -> Unit, modifier: Modi
                             title = label,
                             detail = if (locked) stringResource(R.string.controls_keeps_insert) else null,
                             detailMaxLines = Int.MAX_VALUE,
-                            onClick = if (locked) null else toggle,
+                            modifier = Modifier.testTag("settings:control:${action.id}")
+                                .toggleable(position >= 0, enabled = !locked, role = Role.Switch) {
+                                    store.update { it.copy(composerMenu = ComposerMenu.toggled(it.composerMenu, action.id)) }
+                                },
                             trailing = {
                                 if (!stacked) Reorder(position, shown.size, label, move)
-                                Switch(
-                                    checked = position >= 0,
-                                    onCheckedChange = { toggle() },
-                                    enabled = !locked,
-                                    modifier = Modifier.testTag("settings:control:${action.id}"),
-                                )
+                                Switch(checked = position >= 0, onCheckedChange = null, enabled = !locked)
                             },
                         )
                         if (stacked && position >= 0 && shown.size > 1) {
@@ -347,13 +350,15 @@ internal fun LazyListScope.extraKeySettings(store: SettingsStore, settings: Sett
                     val spoken = SpokenNames[key.label]?.let { stringResource(it) } ?: key.label
                     ItemRow(
                         title = key.label,
-                        modifier = Modifier.semantics { contentDescription = spoken },
-                        onClick = { store.update { it.copy(extraKeys = toggled(it.extraKeys, id)) } },
+                        modifier = Modifier.testTag("settings:key:$id").semantics { contentDescription = spoken }
+                            .toggleable(position >= 0, role = Role.Switch) {
+                                store.update { it.copy(extraKeys = toggled(it.extraKeys, id)) }
+                            },
                         trailing = {
                             Reorder(position, settings.extraKeys.size, spoken) { delta ->
                                 store.update { it.copy(extraKeys = moveItem(it.extraKeys, id, delta)) }
                             }
-                            Switch(position >= 0, { store.update { it.copy(extraKeys = toggled(it.extraKeys, id)) } }, Modifier.testTag("settings:key:$id"))
+                            Switch(position >= 0, onCheckedChange = null)
                         },
                     )
                 }
@@ -819,16 +824,9 @@ internal fun Help(text: String, title: String?) {
 @Composable
 internal fun InfoButton(text: String, title: String?) {
     var open by rememberSaveable { mutableStateOf(false) }
-    Icon(
-        Icons.Default.Info,
-        stringResource(R.string.help_more_info),
-        Modifier
-            .clip(CircleShape)
-            .clickable(role = Role.Button) { open = true }
-            .padding(8.dp)
-            .size(20.dp),
-        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    IconButton(onClick = { open = true }, modifier = Modifier.size(48.dp)) {
+        Icon(Icons.Default.Info, stringResource(R.string.help_more_info), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
     if (open) {
         InfoSheet(title, onDismiss = { open = false }) { Text(text, style = MaterialTheme.typography.bodyLarge) }
     }
@@ -891,7 +889,7 @@ private fun Choice(title: String?, options: List<String>, selected: Int, help: S
 }
 
 @Composable
-private fun Toggle(
+internal fun Toggle(
     title: String,
     detail: String?,
     checked: Boolean,

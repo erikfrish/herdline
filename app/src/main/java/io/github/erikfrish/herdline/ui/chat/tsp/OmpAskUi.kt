@@ -363,7 +363,7 @@ private fun appended(typed: String, spoken: String): String = if (typed.isBlank(
 private fun askFieldColors(c: ChatColors): TextFieldColors = OutlinedTextFieldDefaults.colors(
     focusedTextColor = c.text, unfocusedTextColor = c.text,
     focusedContainerColor = c.bg.copy(alpha = 0.85f), unfocusedContainerColor = c.bg.copy(alpha = 0.55f),
-    focusedBorderColor = c.accentText, unfocusedBorderColor = c.outline.copy(alpha = 0.45f),
+    focusedBorderColor = c.accentText, unfocusedBorderColor = MaterialTheme.colorScheme.outline,
     cursorColor = c.accentText,
     focusedPlaceholderColor = c.muted, unfocusedPlaceholderColor = c.muted,
 )

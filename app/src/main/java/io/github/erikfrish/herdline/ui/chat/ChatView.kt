@@ -701,6 +701,17 @@ private fun ChatContent(
         }
         lastStatus = status
     }
+    // Tern / omp-native TSP surface updates arrive over the live daemon stream: wake transcript
+    // refresh immediately instead of waiting for the fallback poll timer.
+    var lastTspPulse by remember(pane) { mutableStateOf<Triple<String?, Int, Int>?>(null) }
+    val tspPulse = if (tspView.available) Triple(tspView.status, tspView.cards.size, tspView.jobs.size) else null
+    LaunchedEffect(tspPulse) {
+        if (tspPulse != null && lastTspPulse != null && tspPulse != lastTspPulse) {
+            delay(200L)
+            wake.trySend(Unit)
+        }
+        lastTspPulse = tspPulse
+    }
     // The working clock counts from the run's start, held for the whole run (runStart), across
     // OMP's retries of a failed attempt in it ([runTurn]: the turn the clock belongs to).
     var runSince by remember(pane) { mutableStateOf<Long?>(null) }

@@ -100,6 +100,8 @@ import io.github.erikfrish.herdline.core.AgentStatus
 import androidx.compose.material3.TextButton
 import io.github.erikfrish.herdline.ui.theme.color
 import io.github.erikfrish.herdline.data.DrawerOrder
+import io.github.erikfrish.herdline.data.DrawerLayout
+import io.github.erikfrish.herdline.data.DrawerView
 import io.github.erikfrish.herdline.data.Node
 import io.github.erikfrish.herdline.ui.components.NodeAvatar
 import io.github.erikfrish.herdline.ui.components.StatusGlyph
@@ -173,7 +175,7 @@ fun DrawerContent(
     val pins by app.targets.pins.collectAsState()
     val updateDot by app.updates.stableDot.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
-    var folds by remember { mutableStateOf(DrawerFolds()) }
+    var folds by rememberSaveable { mutableStateOf(DrawerFolds()) }
     val idle = remember(nodes, places) {
         val attached = places.hosts.mapTo(HashSet()) { it.nodeId }
         nodes.filter { it.id !in attached }.map { idleHost(it, it.title) }
@@ -228,7 +230,7 @@ fun DrawerContent(
             items(rows, key = { it.key }, contentType = { it::class }) { row ->
                 // A fold or a question coming or going moves the rows, never snaps them (C1); nothing fades out over its replacement.
                 val glides = if (motion) Modifier.animateItem(fadeInSpec = enter(), placementSpec = glide(), fadeOutSpec = null) else Modifier
-                Box(glides.padding(horizontal = 8.dp)) {
+                Box(if (row is DrawerRow.Cards) glides else glides.padding(horizontal = 8.dp)) {
                     when (row) {
                         is DrawerRow.NeedsHeader -> SectionLabel(stringResource(R.string.drawer_needs_you), row.count, AgentStatus.Blocked)
                         is DrawerRow.Needs -> LeafRow(row.leaf, here, showHost, questions[row.leaf.eventKey], null, actions, pins, "needs", ringOn = openSeq)
@@ -281,7 +283,15 @@ fun DrawerContent(
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.large)
                                 .clickable(role = Role.Button) { reveal = !row.revealed }.padding(12.dp).testTag("drawer:scope"),
                         )
-                        is DrawerRow.NoMatch -> Muted(stringResource(R.string.view_none))
+                        is DrawerRow.NoMatch -> Column {
+                            Muted(stringResource(R.string.view_none))
+                            TextButton(onClick = {
+                                app.settings.update {
+                                    if (view.layout != DrawerLayout.All && row.host.nodeId in own) it.withHostView(row.host.nodeId, null)
+                                    else it.withView(DrawerView())
+                                }
+                            }) { Text(stringResource(R.string.view_reset)) }
+                        }
                         DrawerRow.NothingFound -> Muted(stringResource(R.string.drawer_nothing))
                         DrawerRow.NoHosts -> Column {
                             Muted(stringResource(R.string.drawer_no_hosts))
@@ -436,6 +446,7 @@ private fun Line(
     var open by remember { mutableStateOf(false) }
     val pick = LocalPick.current
     val shown = pick.value?.let { it == place } ?: selected
+    val indicator = MaterialTheme.colorScheme.primary
     val fill by animateColorAsState(
         if (shown) quietSelectedFill() else quietSelectedFill().copy(alpha = 0f),
         motionSpec(motionAllowed(), glide()),
@@ -444,6 +455,13 @@ private fun Line(
     Row(
         modifier.fillMaxWidth().padding(start = indent).heightIn(min = minHeight).clip(MaterialTheme.shapes.large)
             .background(fill)
+            .drawBehind {
+                if (shown) {
+                    val width = 3.dp.toPx()
+                    val x = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) size.width - width else 0f
+                    drawRoundRect(indicator, Offset(x, size.height / 4), Size(width, size.height / 2), CornerRadius(width / 2))
+                }
+            }
             .combinedClickable(
                 hapticFeedbackEnabled = false,
                 onClick = {
@@ -493,15 +511,20 @@ private fun Line(
 }
 
 @Composable
-private fun Glyph(status: AgentStatus, offline: Boolean, ringOn: Any? = null) {
-    if (offline || status != AgentStatus.Idle) StatusGlyph(status, 10.dp, slot = 24.dp, offline = offline, ringOn = ringOn)
+internal fun PlaceStatus.label(): String? = if (this == PlaceStatus.Error) stringResource(R.string.status_error) else statusLabel(toAgent())
+
+@Composable
+internal fun PlaceGlyph(status: PlaceStatus, offline: Boolean = false, size: Dp = 10.dp, slot: Dp = 24.dp, ringOn: Any? = null) {
+    if (offline || status != PlaceStatus.Idle) {
+        StatusGlyph(status.toAgent(), size, slot = slot, offline = offline, ringOn = ringOn, error = status == PlaceStatus.Error)
+    }
 }
 
 /** A tab's glyph: its panes' worst state; a shell tab with nothing to report gets a neutral terminal mark, an idle agent omits the empty slot. */
 @Composable
-internal fun TabGlyph(status: AgentStatus, agentTab: Boolean, offline: Boolean) {
+internal fun TabGlyph(status: PlaceStatus, agentTab: Boolean, offline: Boolean) {
     when {
-        offline || status != AgentStatus.Idle -> StatusGlyph(status, 10.dp, slot = 24.dp, offline = offline)
+        offline || status != PlaceStatus.Idle -> PlaceGlyph(status, offline)
         !agentTab -> Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
             Icon(TerminalIcon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
         }
@@ -518,7 +541,7 @@ private fun LeafRow(
     leaf: PlaceLeaf, here: Here?, showHost: Boolean, question: String?, query: String?,
     actions: DrawerActions, pins: Map<String, List<String>>, tagPrefix: String, ringOn: Any? = null,
 ) {
-    val status = leaf.pane.status.toAgent()
+    val status = leaf.pane.status
     val key = leaf.pane.key
     val pinned = key in pins[leaf.nodeId].orEmpty()
     // The question stands in for the where-line, but never for the host: the same tab on two hosts must tell apart.
@@ -526,7 +549,7 @@ private fun LeafRow(
         leaf.host.takeIf { showHost },
         leaf.where.takeIf { it.isNotBlank() },
         leaf.pane.program ?: stringResource(R.string.switcher_shell),
-        statusLabel(status)?.takeIf { leaf.pane.status != PlaceStatus.Idle },
+        status.label()?.takeIf { status != PlaceStatus.Idle },
     ).joinToString(" · ")
     Line(
         title = leaf.title,
@@ -537,7 +560,7 @@ private fun LeafRow(
         onClick = { actions.openPane(leaf.nodeId, leaf.pane.id, key) },
         place = leaf.nodeId to leaf.pane.id,
         leading = null,
-        trailing = { Glyph(status, leaf.offline, ringOn = ringOn) },
+        trailing = { PlaceGlyph(status, leaf.offline, ringOn = ringOn) },
         pinned = pinned,
         menu = { close -> PinItem(pinned, close) { actions.pin(leaf.nodeId, key) } },
     )
@@ -553,6 +576,7 @@ private fun HostHeader(row: DrawerRow.Host, actions: DrawerActions, onView: () -
     val host = row.host
     val node = host.node
     val accent = NodeColors.of(node.color)
+    val expandedState = stringResource(if (row.collapsed) R.string.drawer_collapsed_state else R.string.drawer_expanded_state)
     val state = when {
         !row.attached -> stringResource(R.string.drawer_not_connected)
         host.offline -> stringResource(R.string.disconnected)
@@ -571,7 +595,7 @@ private fun HostHeader(row: DrawerRow.Host, actions: DrawerActions, onView: () -
                 drawRoundRect(accent, Offset(0f, v), Size(w, (size.height - v * 2).coerceAtLeast(4f)), CornerRadius(w / 2f, w / 2f))
             }
             .clickable(onClickLabel = stringResource(if (row.collapsed) R.string.drawer_expand else R.string.drawer_collapse)) { toggle(host.nodeId) }
-            .padding(start = 10.dp).semantics { heading() }.testTag("drawer:host:${host.nodeId}"),
+            .padding(start = 10.dp).semantics { heading(); stateDescription = expandedState }.testTag("drawer:host:${host.nodeId}"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -583,7 +607,7 @@ private fun HostHeader(row: DrawerRow.Host, actions: DrawerActions, onView: () -
             val sub = listOfNotNull(state, ownLabel).joinToString(" · ")
             if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (row.attached && host.status != PlaceStatus.Idle) StatusGlyph(host.status.toAgent(), 8.dp, slot = 20.dp, offline = host.offline)
+        if (row.attached) PlaceGlyph(host.status, host.offline, 8.dp, 20.dp)
         DisclosureArrow(!row.collapsed, 20.dp, MaterialTheme.colorScheme.onSurfaceVariant)
         Box {
             IconButton(onClick = { open = true }, modifier = Modifier.testTag("drawer:host:${host.nodeId}:menu")) {
@@ -615,16 +639,17 @@ private fun HostNote(row: DrawerRow.Note, showHost: Boolean, actions: DrawerActi
     val host = row.host
     val text = when {
         !row.attached -> stringResource(R.string.connect)
-        host.offline -> stringResource(R.string.disconnected)
+        host.offline -> stringResource(R.string.reconnect)
         host.loading -> stringResource(R.string.connecting)
         else -> stringResource(R.string.drawer_no_workspaces)
     }
+    val canConnect = !row.attached || host.offline
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,
-        color = if (row.attached) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+        color = if (canConnect) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.fillMaxWidth().padding(start = if (showHost) 46.dp else 12.dp).heightIn(min = 48.dp).clip(MaterialTheme.shapes.large)
-            .then(if (!row.attached || host.offline) Modifier.clickable { actions.connect(host.node) } else Modifier)
+            .then(if (canConnect) Modifier.clickable(role = Role.Button) { actions.connect(host.node) } else Modifier)
             .padding(top = 14.dp).testTag("drawer:note:${host.nodeId}"),
     )
 }
@@ -656,7 +681,7 @@ private fun SpaceHeader(row: DrawerRow.Space, showHost: Boolean, actions: Drawer
         )
         if (row.collapsed) CollapsedCounts(space)
         DisclosureArrow(!row.collapsed, 18.dp, MaterialTheme.colorScheme.onSurfaceVariant)
-        if (space.status != PlaceStatus.Idle) StatusGlyph(space.status.toAgent(), 8.dp, slot = 20.dp, offline = host.offline)
+        PlaceGlyph(space.status, host.offline, 8.dp, 20.dp)
         Box {
             IconButton(onClick = { open = true }, modifier = Modifier.size(48.dp).testTag("workspace:${space.id}:menu")) {
                 Icon(Icons.Default.MoreVert, stringResource(R.string.workspace_actions, space.label), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
@@ -677,7 +702,7 @@ private fun SpaceHeader(row: DrawerRow.Space, showHost: Boolean, actions: Drawer
 private fun TabItem(row: DrawerRow.Tab, showHost: Boolean, pins: List<String>, actions: DrawerActions, toggle: () -> Unit) {
     val (host, tab) = row.host to row.tab
     val split = tab.panes.size > 1
-    val status = tab.status.toAgent()
+    val status = tab.status
     val entry = tab.entry
     val pinned = tab.key in pins
     // An agent tab says who and in what state ("omp · Working"), idle ones too; a shell tab is one line.
@@ -709,7 +734,7 @@ private fun TabItem(row: DrawerRow.Tab, showHost: Boolean, pins: List<String>, a
             TabMenuItems(host, tab, pinned, actions, split && entry != null, close)
         },
         placeTint = rememberPlaceColor(tab.color ?: row.space.color),
-        state = statusLabel(status)?.takeIf { tab.status != PlaceStatus.Idle },
+        state = status.label()?.takeIf { status != PlaceStatus.Idle },
     )
 }
 
@@ -733,7 +758,7 @@ private fun InboxHeader(row: DrawerRow.Section, toggle: () -> Unit) {
     }
     val state = stringResource(if (row.collapsed) R.string.drawer_collapsed_state else R.string.drawer_expanded_state)
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(MaterialTheme.shapes.large)
+        Modifier.fillMaxWidth().heightIn(min = if (folds) 48.dp else 44.dp).clip(MaterialTheme.shapes.large)
             .then(if (folds) Modifier.clickable(onClickLabel = stringResource(if (row.collapsed) R.string.drawer_expand else R.string.drawer_collapse), onClick = toggle) else Modifier)
             .padding(start = 12.dp, end = 8.dp)
             .semantics { heading(); if (folds) stateDescription = state }.testTag("drawer:inbox:${row.kind.name.lowercase()}"),
@@ -776,18 +801,18 @@ private fun ArchivedItem(row: DrawerRow.ArchivedTab, actions: DrawerActions) {
 @Composable
 private fun PaneItem(row: DrawerRow.Pane, showHost: Boolean, pins: List<String>, actions: DrawerActions) {
     val (host, pane) = row.host to row.pane
-    val status = pane.status.toAgent()
+    val status = pane.status
     val pinned = pane.key in pins
     Line(
         title = pane.title,
-        detail = listOfNotNull(pane.program ?: stringResource(R.string.switcher_shell), statusLabel(status)?.takeIf { pane.status != PlaceStatus.Idle }).joinToString(" · "),
+        detail = listOfNotNull(pane.program ?: stringResource(R.string.switcher_shell), status.label()?.takeIf { status != PlaceStatus.Idle }).joinToString(" · "),
         selected = row.current,
         indent = 32.dp,
         tag = "pane:${pane.id}",
         onClick = { actions.openPane(host.nodeId, pane.id, pane.key) },
         place = host.nodeId to pane.id,
         leading = null,
-        trailing = { Glyph(status, host.offline) },
+        trailing = { PlaceGlyph(status, host.offline) },
         pinned = pinned,
         titleStyle = MaterialTheme.typography.bodyMedium,
         menu = { close -> PinItem(pinned, close) { actions.pin(host.nodeId, pane.key) } },

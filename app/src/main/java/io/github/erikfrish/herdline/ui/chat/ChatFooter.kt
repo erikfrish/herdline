@@ -360,7 +360,7 @@ internal fun ReconnectingStrip(since: Long, running: Boolean, colors: ChatColors
         }
     }
     Row(
-        modifier.fillMaxWidth().heightIn(min = 36.dp).padding(horizontal = 4.dp).testTag("chat:reconnecting"),
+        modifier.fillMaxWidth().heightIn(min = 36.dp).padding(horizontal = 16.dp).testTag("chat:reconnecting"),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -410,7 +410,7 @@ internal fun WorkingStrip(working: WorkingFooterState, cached: Boolean, colors: 
     }
     // Only the agent's own activity shimmers: not a wait on the user, a Stop on its way, or Done.
     val sweeping = face == WorkFace.Working && !working.stopping && working.problem == null
-    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp).testTag("chat:working")) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("chat:working")) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 36.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),

@@ -24,7 +24,7 @@ fun AgentStatus.toHome(): PlaceStatus = when (this) {
     AgentStatus.Idle, AgentStatus.Unknown -> PlaceStatus.Idle
 }
 
-/** The glyph's status; an error is drawn as the offline ring, which [AgentStatus.Unknown] stands for. */
+/** AgentStatus has no error value. Drawer glyphs and labels also take the original place status. */
 fun PlaceStatus.toAgent(): AgentStatus = when (this) {
     PlaceStatus.NeedsYou -> AgentStatus.Blocked
     PlaceStatus.Working -> AgentStatus.Working
@@ -162,7 +162,7 @@ fun placesModel(inputs: List<HostInput>): PlacesModel {
                         id = pane.id,
                         title = view.paneTitle(pane.id),
                         program = agent?.displayName,
-                        status = agent?.status?.toHome() ?: PlaceStatus.Idle,
+                        status = if (agent?.error == true) PlaceStatus.Error else agent?.status?.toHome() ?: PlaceStatus.Idle,
                         focused = pane.focused,
                         cwd = pane.cwd,
                         seq = agent?.stateSeq,

@@ -31,7 +31,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -122,8 +121,10 @@ private fun SubagentHeader(child: Subagent, accent: Color, colors: ChatColors, c
         SubagentGraphic.Stopped -> colors.blocked
     }
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = close, modifier = Modifier.testTag("chat:subagent:back")) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.chat_subagent_back), tint = colors.text)
+        Box(Modifier.testTag("chat:subagent:close")) {
+            IconButton(onClick = close, modifier = Modifier.testTag("chat:subagent:back")) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.chat_subagent_back), tint = colors.text)
+            }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -138,9 +139,6 @@ private fun SubagentHeader(child: Subagent, accent: Color, colors: ChatColors, c
                 val metrics = child.metrics
                 if (metrics.isNotEmpty()) Text(metrics, style = ChatType.meta.copy(color = colors.muted, fontFeatureSettings = "tnum"))
             }
-        }
-        IconButton(onClick = close, modifier = Modifier.testTag("chat:subagent:close")) {
-            Icon(Icons.Default.Close, stringResource(R.string.close), tint = colors.text)
         }
     }
 }

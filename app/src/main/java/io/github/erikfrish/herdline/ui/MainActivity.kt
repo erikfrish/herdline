@@ -885,6 +885,7 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
                 discoveredOffer = null
                 app.hostDiscovery.dismiss(hostKey(source), all.map { it.backend })
             },
+            onDismissTemporary = { discoveredOffer = null },
         )
     }
     askPasswords?.let { nodeId ->
@@ -994,7 +995,7 @@ private fun IdleSession(node: Node?, needsYou: () -> Int, connecting: Boolean, l
                     )
                     Text(
                         stringResource(R.string.session_pick_tab_hint),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp),
                     )
                 }

@@ -359,19 +359,26 @@ fun GlassSectionHeader(text: String, modifier: Modifier = Modifier, trailing: (@
     }
 }
 
-/**
- * A round primaryContainer tile with an icon, leading a row. [color] is
- * ignored: colour tiles are removed; leading icons use primaryContainer.
- */
+/** Scheme tones use their matching container; custom accents use contrasting ink. */
 @Composable
-fun IconBadge(icon: ImageVector, @Suppress("UNUSED_PARAMETER") color: Color, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .size(40.dp)
-            .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(24.dp))
+fun IconBadge(icon: ImageVector, color: Color, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val container = when (color) {
+        scheme.error -> scheme.errorContainer
+        scheme.primary -> scheme.primaryContainer
+        scheme.secondary -> scheme.secondaryContainer
+        scheme.tertiary -> scheme.tertiaryContainer
+        else -> color
+    }
+    val ink = when (container) {
+        scheme.errorContainer -> scheme.onErrorContainer
+        scheme.primaryContainer -> scheme.onPrimaryContainer
+        scheme.secondaryContainer -> scheme.onSecondaryContainer
+        scheme.tertiaryContainer -> scheme.onTertiaryContainer
+        else -> onColor(container)
+    }
+    Box(modifier.size(40.dp).background(container, CircleShape), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = ink, modifier = Modifier.size(24.dp))
     }
 }
 

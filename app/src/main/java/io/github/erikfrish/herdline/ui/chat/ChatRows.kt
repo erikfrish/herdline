@@ -972,7 +972,7 @@ private fun ToolRow(item: ChatItem.Tool, colors: ChatColors, expanded: MutableMa
         Row(
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = 34.dp)
+                .heightIn(min = 48.dp)
                 .clickable(role = Role.Button, onClick = toggle)
                 .clearAndSetSemantics {
                     contentDescription = spoken

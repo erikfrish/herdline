@@ -485,8 +485,16 @@ private fun ApprovalCard(
         }
         is ApprovalFace.Choosing -> FormFrame(colors, modifier.testTag("chat:approval")) {
             Text(stringResource(R.string.approval_needed), style = ChatType.label.copy(color = colors.blocked))
-            Text(prompt.title.ifBlank { stringResource(R.string.form_untitled) }, style = ChatType.heading2.copy(color = colors.text), modifier = Modifier.semantics { heading() })
-            if (prompt.details.isNotBlank()) ApprovalDetails(id, prompt.details, colors)
+            val destructive = remember(prompt.details, prompt.title) {
+                destructiveCommand(prompt.details) || destructiveCommand(prompt.title)
+            }
+            val heading = Modifier.semantics { heading() }
+            if (destructive && prompt.details.isBlank()) {
+                CommandBlock(prompt.title, colors, heading, destructive = true)
+            } else {
+                Text(prompt.title.ifBlank { stringResource(R.string.form_untitled) }, style = ChatType.heading2.copy(color = colors.text), modifier = heading)
+            }
+            if (prompt.details.isNotBlank()) ApprovalDetails(id, prompt.details, colors, destructive)
             face.refusal?.let { Notice(submitErrorText(it), colors, warn = it == FORM_NOT_OPEN, modifier = Modifier.testTag("chat:form:result")) }
             if (face.refusal == FORM_UNCONFIRMED) {
                 // It may already have reached OMP: never resent, the way to check is Terminal.
@@ -531,8 +539,9 @@ private fun ApprovalCard(
                             },
                             colors = colors,
                             modifier = Modifier.testTag("chat:approval:$tag"),
-                            kind = when (choice) {
-                                ApprovalChoice.Once -> ChatButtonKind.Primary
+                            kind = when {
+                                choice.approves && destructive -> ChatButtonKind.Danger
+                                choice == ApprovalChoice.Once -> ChatButtonKind.Primary
                                 else -> ChatButtonKind.Secondary
                             },
                             enabled = enabled,
@@ -568,20 +577,22 @@ private fun ApprovalSettledLine(settled: DialogSettled.Approval, colors: ChatCol
 
 /** The call OMP asks about, monospace as it wrote it; a long one starts folded to its head. */
 @Composable
-private fun ApprovalDetails(id: String, details: String, colors: ChatColors) {
+private fun ApprovalDetails(id: String, details: String, colors: ChatColors, destructive: Boolean) {
     val folds = approvalFolds(details)
     var open by rememberSaveable(id) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            if (folds && !open) approvalHead(details) else details,
-            style = ChatType.code.copy(color = colors.text),
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(ChatShapes.field)
-                .background(colors.codeBg)
-                .padding(horizontal = 12.dp, vertical = 8.dp)
-                .testTag("chat:approval:details"),
-        )
+        val shown = if (folds && !open) approvalHead(details) else details
+        val tag = Modifier.testTag("chat:approval:details")
+        if (destructive) {
+            CommandBlock(shown, colors, tag, destructive = true)
+        } else {
+            Text(
+                shown,
+                style = ChatType.code.copy(color = colors.text),
+                modifier = tag.fillMaxWidth().clip(ChatShapes.field).background(colors.codeBg)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        }
         if (folds) {
             ChatButton({ open = !open }, colors, Modifier.testTag("chat:approval:fold"), ChatButtonKind.Quiet) {
                 ChatButtonText(stringResource(if (open) R.string.approval_show_less else R.string.approval_show_all))
@@ -1272,7 +1283,7 @@ private fun fieldColors(colors: ChatColors): TextFieldColors = OutlinedTextField
     focusedContainerColor = colors.bg.copy(alpha = 0.85f),
     unfocusedContainerColor = colors.bg.copy(alpha = 0.55f),
     focusedBorderColor = colors.accentText,
-    unfocusedBorderColor = colors.outline.copy(alpha = 0.45f),
+    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
     cursorColor = colors.accentText,
     focusedPlaceholderColor = colors.muted,
     unfocusedPlaceholderColor = colors.muted,

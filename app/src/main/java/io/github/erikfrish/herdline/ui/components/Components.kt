@@ -48,6 +48,7 @@ import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.ui.glass.GlassGroup
 import io.github.erikfrish.herdline.ui.glass.GlassSectionHeader
 import io.github.erikfrish.herdline.ui.theme.NodeColors
+import io.github.erikfrish.herdline.ui.theme.onColor
 
 private val NON_ALNUM = Regex("[^\\p{L}\\p{N}]+")
 
@@ -73,7 +74,7 @@ fun NodeAvatar(name: String, color: Int, size: Dp = 46.dp) {
     ) {
         Text(
             initials,
-            color = if (background.luminance() > 0.5f) Color(0xFF1B1B1B) else Color.White,
+            color = onColor(background),
             fontWeight = FontWeight.Bold,
             fontSize = (size.value * 0.38f).sp,
         )

@@ -186,6 +186,16 @@
     </plurals>
     <string name="chat_state_collapsed">collapsed</string>
     <string name="chat_state_expanded">expanded</string>
+    <string name="chat_patch_title">Patch review</string>
+    <string name="chat_patch_previous">Previous file</string>
+    <string name="chat_patch_next">Next file</string>
+    <string name="chat_patch_collapse">Collapse diff</string>
+    <string name="chat_patch_expand">Expand diff</string>
+    <string name="chat_patch_counts">%1$s Lines added: %2$d. Lines removed: %3$d.</string>
+    <plurals name="chat_patch_files">
+        <item quantity="one">%d file</item>
+        <item quantity="other">%d files</item>
+    </plurals>
     <!-- Above a session the pane's agent moved to: /new, /clear, a resume or fork. -->
     <string name="chat_new_session_divider">New session in this pane</string>
     <string name="chat_footer_cached">Cached</string>

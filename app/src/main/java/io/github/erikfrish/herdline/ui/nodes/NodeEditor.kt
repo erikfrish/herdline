@@ -1,6 +1,9 @@
 /* Part of Bellterm, Copyright (c) 2026 Terry Wang, Apache-2.0. Modified for Herdline, 2026: Herdline identity and app changes. */
 package io.github.erikfrish.herdline.ui.nodes
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.withContext
 import io.github.erikfrish.herdline.ui.keys.ImportKeyDialog
@@ -36,6 +39,8 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,7 +52,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -56,6 +64,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import io.github.erikfrish.herdline.HerdlineApp
 import io.github.erikfrish.herdline.R
@@ -115,7 +124,8 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
     val addressIssue = addressProblem(address, saved = initial?.address)
     val sessionValid = Node.validSession(backend, session)
     val sessionLabel = stringResource(if (backend == Backend.HerdrCore) R.string.hc_session else R.string.host_session)
-    val valid = addressIssue == null && Node.validUser(user) && portValue != null &&
+    val userValid = Node.validUser(user)
+    val valid = addressIssue == null && userValid && portValue != null &&
         sessionValid && keepAliveValue != null
     val candidates = app.nodes.jumpCandidates(initial)
     // Anything Back would lose: what the fields say against what was opened.
@@ -136,15 +146,21 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
             onDone()
         }
     }
-    // Why Save is off, so a disabled button is never the only answer.
-    val blocked = listOfNotNull(
-        stringResource(R.string.host_address).takeIf { addressIssue != null },
-        stringResource(R.string.host_user).takeUnless { Node.validUser(user) },
-        stringResource(R.string.host_port).takeIf { portValue == null },
-        sessionLabel.takeUnless { sessionValid },
-        stringResource(R.string.keepalive).takeIf { keepAliveValue == null },
-    )
-    val blockedText = if (blocked.isEmpty() || !attempted) null else stringResource(R.string.editor_save_needs, blocked.joinToString(", "))
+    val addressError = (attempted || address.isNotEmpty()) && addressIssue != null
+    val userError = (attempted || user.isNotEmpty()) && !userValid
+    val portError = (attempted || port.isNotEmpty()) && portValue == null
+    val sessionError = (attempted || session.isNotEmpty()) && !sessionValid
+    val keepAliveError = (attempted || keepAlive.isNotEmpty()) && keepAliveValue == null
+    val blockedText = if (valid || !attempted) null else {
+        val blocked = listOfNotNull(
+            stringResource(R.string.host_address).takeIf { addressError },
+            stringResource(R.string.host_user).takeIf { userError },
+            stringResource(R.string.host_port).takeIf { portError },
+            sessionLabel.takeIf { sessionError },
+            stringResource(R.string.keepalive).takeIf { keepAliveError },
+        )
+        stringResource(R.string.editor_save_needs, blocked.joinToString(", "))
+    }
 
     fun save() {
         val saved = (initial ?: Node(name = "", address = "", user = "")).copy(
@@ -190,6 +206,7 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
     }
     val context = LocalContext.current
     val keyScope = androidx.compose.runtime.rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
     var fileText by remember { mutableStateOf("") }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
@@ -231,6 +248,7 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
     GlassScreen(
         title = stringResource(if (initial == null) R.string.add_node else R.string.edit_node),
         onBack = leave,
+        snackbar = snackbar,
         actions = {
             GlassButton(
                 stringResource(R.string.save),
@@ -243,15 +261,13 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
                     .then(if (blockedText != null) Modifier.semantics { stateDescription = blockedText } else Modifier),
             )
         },
-        // One Save, in the top bar, so the keyboard never covers it. While Save is off, the reason
-        // is said here above the navigation bar, so a disabled Save never stands alone; a valid form
-        // draws no bar.
+        // After a refused Save, announce the remaining errors above the navigation bar.
         bottomBar = blockedText?.let { reason ->
             @Composable {
                 Text(
                     reason,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.error,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -296,13 +312,14 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
                     },
                     label = { Text(stringResource(R.string.host_address)) },
                     placeholder = { Text(stringResource(R.string.host_address_hint)) },
-                    supportingText = when (addressIssue.takeIf { address.isNotEmpty() }) {
+                    supportingText = when (addressIssue.takeIf { addressError }) {
+                        AddressProblem.Missing -> { { Text(stringResource(R.string.form_required)) } }
                         AddressProblem.Invalid -> { { Text(stringResource(R.string.editor_address_invalid)) } }
                         AddressProblem.PortInAddress -> { { Text(stringResource(R.string.editor_address_port)) } }
                         else -> null
                     },
                     singleLine = true,
-                    isError = address.isNotEmpty() && addressIssue != null,
+                    isError = addressError,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
                     modifier = Modifier.fillMaxWidth().testTag("field:address"),
                 )
@@ -322,14 +339,14 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
                     GlassField(
                         user, { user = it.trim() },
                         label = { Text(stringResource(R.string.host_user)) },
-                        supportingText = if (user.isNotEmpty() && !Node.validUser(user)) {
-                            { Text(stringResource(R.string.editor_user_invalid)) }
+                        supportingText = if (userError) {
+                            { Text(stringResource(if (user.isEmpty()) R.string.form_required else R.string.editor_user_invalid)) }
                         } else {
                             null
                         },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
-                        isError = user.isNotEmpty() && !Node.validUser(user),
+                        isError = userError,
                         modifier = Modifier.weight(2f).testTag("field:user"),
                     )
                     GlassField(
@@ -337,7 +354,8 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
                         port, { port = it.filter(Char::isDigit).take(5) },
                         label = { Text(stringResource(R.string.host_port)) },
                         singleLine = true,
-                        isError = portValue == null,
+                        isError = portError,
+                        supportingText = if (portError) { { Text("1–65535") } } else null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f).testTag("field:port"),
                     )
@@ -387,11 +405,14 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
                     session, { session = it.trim() },
                     label = { Text(sessionLabel) },
                     // The rules show only once the name broke them.
-                    supportingText = if (backend == Backend.HerdrCore && sessionValid) null else {
-                        { Text(stringResource(if (backend == Backend.HerdrCore) R.string.hc_session_help else R.string.host_session_help)) }
+                    supportingText = when {
+                        backend == Backend.HerdrCore && sessionValid -> null
+                        backend == Backend.HerdrCore -> { { Text(stringResource(R.string.hc_session_help)) } }
+                        sessionError && session.isEmpty() -> { { Text(stringResource(R.string.form_required)) } }
+                        else -> { { Text(stringResource(R.string.host_session_help)) } }
                     },
                     singleLine = true,
-                    isError = !sessionValid,
+                    isError = sessionError,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -404,9 +425,10 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
                     onSelect = { auth = AuthMethod.entries[it] },
                 )
                 if (auth == AuthMethod.Key) {
+                    val selectedKey = identities.firstOrNull { it.id == (identityId ?: Keychain.DEVICE) }
                     Picker(
                         label = stringResource(R.string.identity),
-                        selected = identities.firstOrNull { it.id == (identityId ?: Keychain.DEVICE) }?.let { identity ->
+                        selected = selectedKey?.let { identity ->
                             identity.name + if (identity.certificate != null) " · " + stringResource(R.string.certificate) else ""
                         } ?: stringResource(R.string.device_key_name),
                         options = identities.map { identity ->
@@ -417,6 +439,18 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
                     )
                     if (keyMissing && identityId == null) Hint(stringResource(R.string.editor_key_missing))
                     Hint(stringResource(R.string.auth_key_help))
+                    if (selectedKey != null) {
+                        TextButton(
+                            onClick = {
+                                context.getSystemService(ClipboardManager::class.java)
+                                    .setPrimaryClip(ClipData.newPlainText("ssh public key", selectedKey.publicKey))
+                                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                                    keyScope.launch { snackbar.showSnackbar(context.getString(R.string.public_key_copied)) }
+                                }
+                            },
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        ) { Text(stringResource(R.string.copy_public_key)) }
+                    }
                     var addKey by remember { mutableStateOf(false) }
                     androidx.compose.foundation.layout.Box(Modifier.padding(horizontal = 16.dp)) {
                         TextButton(onClick = { addKey = true }, modifier = Modifier.testTag("key:add")) { Text(stringResource(R.string.add_key)) }
@@ -428,12 +462,27 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
                     }
                     keyError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
                 } else {
+                    var showPassword by remember { mutableStateOf(false) }
                     GlassField(
                         password, { password = it },
                         label = { Text(stringResource(R.string.auth_password)) },
                         placeholder = { if (hasSaved) Text(stringResource(R.string.password_saved_placeholder)) },
                         singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
+                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { showPassword = !showPassword }) {
+                                val ink = MaterialTheme.colorScheme.onSurfaceVariant
+                                Icon(
+                                    painterResource(android.R.drawable.ic_menu_view),
+                                    stringResource(if (showPassword) R.string.editor_hide_password else R.string.editor_show_password),
+                                    modifier = Modifier.size(24.dp).drawWithContent {
+                                        drawContent()
+                                        if (showPassword) drawLine(ink, Offset.Zero, Offset(size.width, size.height), 2.dp.toPx())
+                                    },
+                                    tint = ink,
+                                )
+                            }
+                        },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -466,9 +515,9 @@ fun NodeEditor(app: HerdlineApp, initial: Node?, onDone: () -> Unit) {
                 GlassField(
                     keepAlive, { keepAlive = it.filter(Char::isDigit).take(4) },
                     label = { Text(stringResource(R.string.keepalive)) },
-                    supportingText = { Text(stringResource(R.string.keepalive_help)) },
+                    supportingText = { Text(if (keepAliveError) "0–3600" else stringResource(R.string.keepalive_help)) },
                     singleLine = true,
-                    isError = keepAliveValue == null,
+                    isError = keepAliveError,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
                 )

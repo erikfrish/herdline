@@ -22,7 +22,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
@@ -312,7 +314,7 @@ internal fun ImportKeyDialog(initial: String, onDismiss: () -> Unit, error: Stri
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.import_key)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 GlassField(name, { name = it }, label = { Text(stringResource(R.string.key_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 GlassField(
@@ -346,6 +348,17 @@ internal fun ImportKeyDialog(initial: String, onDismiss: () -> Unit, error: Stri
 @Composable
 private fun CertificateDialog(app: HerdlineApp, identity: Identity, onDismiss: () -> Unit) {
     var text by remember { mutableStateOf(identity.certificate.orEmpty()) }
+    var confirmRemoval by remember { mutableStateOf(false) }
+    if (confirmRemoval) {
+        ConfirmDialog(
+            title = stringResource(R.string.remove),
+            text = stringResource(R.string.certificate_for, identity.name),
+            confirm = stringResource(R.string.remove),
+            onConfirm = { app.keychain.setCertificate(identity.id, null); onDismiss() },
+            onDismiss = { confirmRemoval = false },
+        )
+        return
+    }
     val info: Result<CertificateInfo>? = remember(text) {
         text.takeIf { it.isNotBlank() }?.let { runCatching { app.keychain.certificateInfo(identity.id, it) } }
     }
@@ -359,7 +372,7 @@ private fun CertificateDialog(app: HerdlineApp, identity: Identity, onDismiss: (
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.certificate_for, identity.name)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 GlassField(
                     text, { text = it },
                     placeholder = { Text("ssh-ed25519-cert-v01@openssh.com AAAA…") },
@@ -383,6 +396,9 @@ private fun CertificateDialog(app: HerdlineApp, identity: Identity, onDismiss: (
                         }
                     }
                 }
+                if (identity.certificate != null) {
+                    GlassButton(stringResource(R.string.remove), onClick = { confirmRemoval = true }, destructive = true)
+                }
             }
         },
         confirmButton = {
@@ -391,14 +407,6 @@ private fun CertificateDialog(app: HerdlineApp, identity: Identity, onDismiss: (
                 onClick = { app.keychain.setCertificate(identity.id, text); onDismiss() },
             ) { Text(stringResource(R.string.save)) }
         },
-        dismissButton = {
-            if (identity.certificate != null) {
-                TextButton(onClick = { app.keychain.setCertificate(identity.id, null); onDismiss() }) {
-                    Text(stringResource(R.string.remove), color = MaterialTheme.colorScheme.error)
-                }
-            } else {
-                TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) }
-            }
-        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } },
     )
 }

@@ -1,6 +1,11 @@
 /* Part of Bellterm, Copyright (c) 2026 Terry Wang, Apache-2.0. Modified for Herdline, 2026: Herdline identity and app changes. */
 package io.github.erikfrish.herdline.ui.nodes
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.os.Build
+import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -29,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -78,9 +84,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import io.github.erikfrish.herdline.ui.components.rememberHaptics
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -365,12 +373,19 @@ private fun MenuItem(label: Int, icon: Painter, destructive: Boolean = false, on
 
 @Composable
 internal fun EmptyNodes(modifier: Modifier, navigation: NodesNavigation) {
+    val context = LocalContext.current
+    val identities by (context.applicationContext as HerdlineApp).keychain.identities.collectAsState()
+    val publicKey = identities.firstOrNull { it.isDevice }?.publicKey?.takeIf { it.isNotBlank() }
     Box(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), contentAlignment = Alignment.Center) {
         Column(
-            Modifier.fillMaxWidth(),
+            Modifier.widthIn(max = 480.dp).fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            Image(
+                painterResource(R.drawable.ic_launcher_glyph), contentDescription = null,
+                modifier = Modifier.size(88.dp).background(colorResource(R.color.launcher_background), MaterialTheme.shapes.extraLarge),
+            )
             Text(stringResource(R.string.no_nodes_title), style = MaterialTheme.typography.titleLarge)
             Column(Modifier.fillMaxWidth().testTag("first_steps"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(R.string.first_step_host, R.string.first_step_key, R.string.first_step_connect).forEachIndexed { index, step ->
@@ -390,6 +405,18 @@ internal fun EmptyNodes(modifier: Modifier, navigation: NodesNavigation) {
                 modifier = Modifier.fillMaxWidth().testTag("add_node"),
             )
             GlassButton(stringResource(R.string.import_ssh_config), onClick = navigation::importConfig, modifier = Modifier.fillMaxWidth())
+            GlassButton(
+                stringResource(R.string.copy_public_key),
+                onClick = {
+                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("ssh public key", publicKey))
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                        Toast.makeText(context, R.string.public_key_copied, Toast.LENGTH_SHORT).show()
+                    }
+                },
+                enabled = publicKey != null,
+                icon = CopyIcon,
+                modifier = Modifier.fillMaxWidth().testTag("copy_public_key"),
+            )
         }
     }
 }
@@ -529,7 +556,7 @@ private fun NodeCard(
     val downLabel = stringResource(R.string.host_move_down)
     val lift by animateDpAsState(if (lifted) 8.dp else 0.dp, motionSpec(motionAllowed(), glide()), label = "lift")
     val pickUp = { haptics.hold() }
-    Box(modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+    Box(modifier.padding(horizontal = 16.dp, vertical = 6.dp).then(if (group.size > 1) Modifier.testTag("node_handle:${node.title}") else Modifier)) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -659,19 +686,6 @@ private fun NodeCard(
                     if (canDown) MenuItem(R.string.host_move_down, Icons.Default.KeyboardArrowDown) { menu = false; onMove(1) }
                     HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                     MenuItem(R.string.delete, Icons.Default.Delete, destructive = true) { menu = false; onDelete() }
-                }
-            }
-            if (group.size > 1) {
-                // Drags at once, with no long press. Silent: the card's Move up / Move down actions say the same.
-                Box(
-                    Modifier
-                        .size(48.dp)
-                        .reorderable(drag, node.id, group, handle = true, onPicked = pickUp)
-                        .clearAndSetSemantics {}
-                        .testTag("node_handle:${node.title}"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(DragHandleIcon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

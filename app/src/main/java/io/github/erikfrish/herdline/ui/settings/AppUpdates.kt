@@ -164,7 +164,7 @@ internal fun AppUpdatesScreen(app: HerdlineApp, onBack: () -> Unit, modifier: Mo
                 }
             }
             item(key = "phone") {
-                Group {
+                Group(Modifier.padding(top = 8.dp)) {
                     ItemRow(
                         title = stringResource(R.string.updates_this_phone),
                         detail = stringResource(R.string.updates_version, versionName, installed),

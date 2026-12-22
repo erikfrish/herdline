@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +36,7 @@ import io.github.erikfrish.herdline.ui.components.importText
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import io.github.erikfrish.herdline.HerdlineApp
@@ -191,7 +193,27 @@ fun ImportConfigScreen(app: HerdlineApp, onDone: () -> Unit) {
     }
     BackHandler(onBack = onDone)
 
-    GlassScreen(title = stringResource(R.string.import_ssh_config), onBack = onDone) { padding ->
+    GlassScreen(
+        title = stringResource(R.string.import_ssh_config),
+        onBack = onDone,
+        modifier = Modifier.imePadding(),
+        bottomBar = if (imported != null || entries.isEmpty()) null else {
+            @Composable {
+                GlassButton(
+                    pluralStringResource(R.plurals.import_nodes, selected.size, selected.size),
+                    enabled = selected.isNotEmpty() && !needsUser,
+                    primary = true,
+                    onClick = {
+                        val ids = made.mapTo(arrayListOf()) { it.id }
+                        app.targets.imported(ids, added = true)
+                        app.nodes.upsertAll(made)
+                        imported = ids
+                    },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("import:apply"),
+                )
+            }
+        },
+    ) { padding ->
         imported?.let { added ->
             Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
@@ -214,7 +236,7 @@ fun ImportConfigScreen(app: HerdlineApp, onDone: () -> Unit) {
             }
             return@GlassScreen
         }
-        LazyColumn(Modifier.imePadding(), contentPadding = padding) {
+        LazyColumn(contentPadding = padding) {
             item {
                 Column(
                     Modifier.padding(horizontal = 16.dp).background(MaterialTheme.colorScheme.surfaceContainerLow, GroupShape).padding(18.dp),
@@ -238,6 +260,8 @@ fun ImportConfigScreen(app: HerdlineApp, onDone: () -> Unit) {
                         GlassField(
                             fallbackUser, { fallbackUser = it.trim() },
                             label = { Text(stringResource(R.string.import_default_user)) },
+                            isError = needsUser,
+                            supportingText = if (needsUser) { { Text(stringResource(R.string.import_needs_user)) } } else null,
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -249,15 +273,15 @@ fun ImportConfigScreen(app: HerdlineApp, onDone: () -> Unit) {
                 item {
                     Group {
                         entries.forEach { entry ->
+                            val checked = entry.alias !in unchecked
                             Row(
-                                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox) {
+                                    if (it) unchecked.remove(entry.alias) else unchecked.add(entry.alias)
+                                }.padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Checkbox(
-                                    checked = entry.alias !in unchecked,
-                                    onCheckedChange = { if (it) unchecked.remove(entry.alias) else unchecked.add(entry.alias) },
-                                )
+                                Checkbox(checked, onCheckedChange = null)
                                 NodeAvatar(entry.alias, (entry.alias.hashCode() and 0x7fffffff) % 8, size = 36.dp)
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(entry.alias, style = MaterialTheme.typography.bodyLarge)
@@ -311,26 +335,6 @@ fun ImportConfigScreen(app: HerdlineApp, onDone: () -> Unit) {
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                         )
                     }
-                    if (needsUser) {
-                        Text(
-                            stringResource(R.string.import_needs_user),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                        )
-                    }
-                    GlassButton(
-                        pluralStringResource(R.plurals.import_nodes, selected.size, selected.size),
-                        enabled = selected.isNotEmpty() && !needsUser,
-                        primary = true,
-                        onClick = {
-                            val ids = made.mapTo(arrayListOf()) { it.id }
-                            app.targets.imported(ids, added = true)
-                            app.nodes.upsertAll(made)
-                            imported = ids
-                        },
-                        modifier = Modifier.fillMaxWidth().padding(16.dp).testTag("import:apply"),
-                    )
                 }
             } else if (text.isNotBlank() && parseResult?.isSuccess == true) {
                 item {

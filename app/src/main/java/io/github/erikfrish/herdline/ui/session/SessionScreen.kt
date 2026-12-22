@@ -933,14 +933,29 @@ fun SessionScreen(
         terminal?.keepRows = composerText && !composerHidden && !(rawKeys && !chatMode)
     }
 
-    fun choosePane(pane: String) = navigator.choosePane(pane, ready)
-
     // The tab swipe, from anywhere below the header but Back's edges and the drawer's band: one peek for Chat,
     // the cards and the terminal (which hears its own touches and reports here). Its landing
     // also plays for a tab chosen any other way (I2), so it is made before [chooseTab].
     val haptics = rememberHaptics()
     val swipe = rememberTabSwipeState(haptics)
     val shownTab = tab?.id
+    var watchDismissedTabId by remember(node.id) { mutableStateOf<String?>(null) }
+    var watchedTabId by rememberSaveable(node.id) { mutableStateOf<String?>(null) }
+    // Observe the tab actually displayed, including drawer, pane and swipe navigation. Keep the
+    // last working ID so completion in the same snapshot as the switch still shows Done.
+    var workingTab by remember(node.id) { mutableStateOf<String?>(null) }
+    val workingHere = remember(view, shownTab) {
+        shownTab?.takeIf { id ->
+            tab?.status == AgentStatus.Working || view?.agents?.any { it.tab == id && it.status == AgentStatus.Working } == true
+        }
+    }
+    LaunchedEffect(shownTab, workingHere) {
+        if (shownTab == null) return@LaunchedEffect
+        val previous = workingTab
+        if (previous != null && previous != shownTab && previous != watchDismissedTabId) watchedTabId = previous
+        workingTab = workingHere
+    }
+    fun choosePane(pane: String) = navigator.choosePane(pane, ready)
     // A dead tab or pane closed in one tap (I4): `sent` once the view no longer has it.
     var closedAtOnce by remember(node.id, node.session) { mutableStateOf<String?>(null) }
     // J1's reconnect card: a tap waits on the attempt it started (see the card below).
@@ -1813,6 +1828,27 @@ fun SessionScreen(
                             onRetry = ::retry,
                             onDismiss = { outage = outage.dismiss() },
                             onHeight = { outagePx = it },
+                        )
+                        val watched = remember(view, watchedTabId, shownTab, ready) {
+                            if (ready) watchedTabState(view, watchedTabId, shownTab) else null
+                        }
+                        WatchPill(
+                            watched = watched,
+                            onOpen = {
+                                if (watched != null) {
+                                    chooseTab(watched.tabId)
+                                    workingTab = null
+                                    watchedTabId = null
+                                }
+                            },
+                            onDismiss = {
+                                watchDismissedTabId = watched?.tabId
+                                watchedTabId = null
+                            },
+                            modifier = Modifier.align(Alignment.TopEnd).padding(
+                                top = with(LocalDensity.current) { outagePx.toDp() } + 8.dp,
+                                end = 12.dp,
+                            ),
                         )
                         val hostEmpty = hostEmpty(state, view)
                         // A live terminal not yet drawn or held by this phone says it waits, and offers no typing.

@@ -38,6 +38,7 @@ fun HostBackendsSheet(
     offered: List<DiscoveredBackend>,
     onAdd: (List<DiscoveredBackend>, Boolean) -> Unit,
     onSkip: (List<DiscoveredBackend>) -> Unit,
+    onDismissTemporary: () -> Unit = {},
 ) {
     val hasRunning = offered.any { it.running }
     var checked by rememberSaveable(source.id, offered) {
@@ -45,8 +46,7 @@ fun HostBackendsSheet(
     }
     var connect by rememberSaveable(source.id, offered) { mutableStateOf(true) }
     val canConnect = offered.any { it.running && it.backend.key in checked }
-    val skip = { onSkip(offered) }
-    AppSheet(title = stringResource(R.string.discover_title, source.address), onDismiss = skip) {
+    AppSheet(title = stringResource(R.string.discover_title, source.address), onDismiss = onDismissTemporary) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -99,8 +99,11 @@ fun HostBackendsSheet(
                 enabled = checked.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth().testTag("discover:add"),
             ) { Text(stringResource(R.string.discover_add, checked.size)) }
-            TextButton(onClick = skip, modifier = Modifier.fillMaxWidth().testTag("discover:skip")) {
+            TextButton(onClick = onDismissTemporary, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.discover_skip))
+            }
+            TextButton(onClick = { onSkip(offered) }, modifier = Modifier.fillMaxWidth().testTag("discover:skip")) {
+                Text(stringResource(R.string.discover_dont_suggest_again))
             }
         }
     }

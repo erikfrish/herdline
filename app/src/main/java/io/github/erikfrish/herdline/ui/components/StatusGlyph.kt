@@ -28,6 +28,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.takeOrElse
@@ -75,7 +76,7 @@ internal fun bumps(before: AgentStatus?, now: AgentStatus): Boolean =
 /**
  * An agent's status as a shape, never colour or motion alone: Working is the
  * accent dot with a soft pulse (still when motion is off or the animator
- * scale is 0), Blocked an amber ring with "!", Done the accent check, Idle and
+ * scale is 0), Blocked an amber ring with "!", Done a green check, [error] a red cross, Idle and
  * Unknown nothing, and [offline] (its host is unreachable) a muted dashed
  * ring that overrides the status. A change to Blocked or Done bumps the
  * shape once. It occupies [slot] (at least [size]), so rows keep their 24 dp
@@ -94,14 +95,26 @@ fun StatusGlyph(
     tint: Color = Color.Unspecified,
     offline: Boolean = false,
     ringOn: Any? = null,
+    error: Boolean = false,
 ) {
-    val spoken = if (offline) stringResource(R.string.connection_lost) else statusSpoken(status)
+    val glyph = when {
+        offline -> GlyphShape.Dashed
+        error -> GlyphShape.Cross
+        else -> status.shape()
+    }
+    val spoken = when (glyph) {
+        GlyphShape.Dashed -> stringResource(R.string.connection_lost)
+        GlyphShape.Cross -> stringResource(R.string.status_error)
+        else -> statusSpoken(status)
+    }
     val text = LocalThemeTokens.current.statusText
     val scheme = MaterialTheme.colorScheme
     val color = tint.takeOrElse {
-        when {
-            offline -> scheme.onSurfaceVariant
-            status == AgentStatus.Blocked -> text.blocked
+        when (glyph) {
+            GlyphShape.Dashed -> scheme.onSurfaceVariant
+            GlyphShape.Cross -> scheme.error
+            GlyphShape.Alert -> text.blocked
+            GlyphShape.Check -> text.done
             else -> scheme.primary
         }
     }
@@ -134,14 +147,10 @@ fun StatusGlyph(
             scaleX = bump.value
             scaleY = bump.value
         }
-        when (if (offline) GlyphShape.Dashed else status.shape()) {
+        when (glyph) {
             GlyphShape.Dot -> Pulse(color, shape.size(size * 0.8f), pulsing = motion)
-            GlyphShape.Check -> Mark(color, shape.size(size), GlyphShape.Check)
-            GlyphShape.Alert -> Mark(color, shape.size(size), GlyphShape.Alert)
-            GlyphShape.Dashed -> Mark(color, shape.size(size), GlyphShape.Dashed)
-            GlyphShape.Arc -> Arc(color, shape.size(size), turning = motion)
-            GlyphShape.Disc -> Box(shape.size(size).clip(CircleShape).background(color))
-            GlyphShape.None, GlyphShape.Ring, GlyphShape.Cross -> Unit
+            GlyphShape.Check, GlyphShape.Alert, GlyphShape.Dashed, GlyphShape.Cross -> Mark(color, shape.size(size), glyph)
+            else -> Unit
         }
     }
 }
@@ -164,7 +173,14 @@ private fun Pulse(color: Color, modifier: Modifier, pulsing: Boolean) {
     Box(modifier.graphicsLayer { this.alpha = alpha?.value ?: 1f }.clip(CircleShape).background(color))
 }
 
-/** The stroked shapes: the check, the amber ring with "!", and the dashed ring of an unreachable host. */
+private fun DrawScope.cross(color: Color, stroke: Float) {
+    val inset = stroke / 2 + 1.dp.toPx()
+    val end = size.width - inset
+    drawLine(color, Offset(inset, inset), Offset(end, end), stroke, StrokeCap.Round)
+    drawLine(color, Offset(end, inset), Offset(inset, end), stroke, StrokeCap.Round)
+}
+
+/** The stroked shapes: check, alert, error cross and offline ring. */
 @Composable
 private fun Mark(color: Color, modifier: Modifier, shape: GlyphShape) {
     Canvas(modifier) {
@@ -172,6 +188,7 @@ private fun Mark(color: Color, modifier: Modifier, shape: GlyphShape) {
         val w = size.width
         val h = size.height
         when (shape) {
+            GlyphShape.Cross -> cross(color, stroke)
             GlyphShape.Check -> drawPath(
                 Path().apply {
                     moveTo(w * 0.12f, h * 0.54f)
@@ -335,13 +352,7 @@ fun ConnectionGlyph(state: Connection.State, modifier: Modifier = Modifier, lost
                 val stroke = 1.5.dp.toPx()
                 drawCircle(color, radius = (size.minDimension - stroke) / 2, style = Stroke(stroke))
             }
-            GlyphShape.Cross -> {
-                val stroke = 2.dp.toPx()
-                val inset = stroke / 2 + 1.dp.toPx()
-                val end = size.width - inset
-                drawLine(color, Offset(inset, inset), Offset(end, end), stroke, StrokeCap.Round)
-                drawLine(color, Offset(end, inset), Offset(inset, end), stroke, StrokeCap.Round)
-            }
+            GlyphShape.Cross -> cross(color, 2.dp.toPx())
             else -> {
                 // Read here, in the draw phase: the close redraws without recomposing or laying out.
                 val progress = close.value

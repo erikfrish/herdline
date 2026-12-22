@@ -6,4 +6,7 @@
     <string name="discover_connect">立即连接正在运行的后端</string>
     <string name="discover_add">添加所选后端 (%1$d)</string>
     <string name="discover_skip">暂不添加</string>
+    <string name="discover_dont_suggest_again">不再提示</string>
+    <string name="editor_show_password">显示密码</string>
+    <string name="editor_hide_password">隐藏密码</string>
 </resources>

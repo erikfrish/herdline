@@ -58,6 +58,7 @@ fun KnownHostsScreen(app: HerdlineApp, onBack: () -> Unit) {
                             ItemRow(
                                 title = names.ifEmpty { host },
                                 detail = (if (names.isEmpty()) "" else "$host\n") + fingerprint,
+                                detailMaxLines = Int.MAX_VALUE,
                                 leading = { IconBadge(Icons.Default.Lock, MaterialTheme.colorScheme.primary) },
                                 trailing = {
                                     IconButton(onClick = { forgetting = host }) {

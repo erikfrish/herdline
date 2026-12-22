@@ -67,6 +67,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
@@ -81,14 +82,12 @@ import io.github.erikfrish.herdline.data.DrawerShow
 import io.github.erikfrish.herdline.data.DrawerView
 import io.github.erikfrish.herdline.ui.components.AppSheet
 import io.github.erikfrish.herdline.ui.components.PickerPill
-import io.github.erikfrish.herdline.ui.components.StatusGlyph
 import io.github.erikfrish.herdline.ui.components.TerminalIcon
 import io.github.erikfrish.herdline.ui.components.pressScale
 import io.github.erikfrish.herdline.ui.glass.GlassMenu
 import io.github.erikfrish.herdline.ui.glass.GlassMenuItem
 import io.github.erikfrish.herdline.ui.session.Prompt
 import io.github.erikfrish.herdline.ui.glass.menuColor
-import io.github.erikfrish.herdline.ui.session.statusLabel
 
 /* The drawer's View pill and its sheet, and the Cards and Rails layouts. The rows they draw come from drawerRows. */
 
@@ -279,12 +278,11 @@ fun UpdateOrderPill(changed: Int, modifier: Modifier = Modifier, onClick: () -> 
 @Composable
 internal fun tabDetail(tab: PlaceTab): String? {
     val split = tab.panes.size > 1
-    val status = tab.status.toAgent()
     val programs = tab.programs.joinToString(" + ")
     return listOfNotNull(
         programs.takeIf { tab.isAgentTab && !split && !programs.equals(tab.title, ignoreCase = true) },
         pluralStringResource(R.plurals.pane_count, tab.panes.size, tab.panes.size).takeIf { split },
-        statusLabel(status)?.takeIf { tab.isAgentTab },
+        tab.status.label()?.takeIf { tab.isAgentTab || tab.status == PlaceStatus.Error },
     ).joinToString(" · ").takeIf { it.isNotEmpty() }
 }
 
@@ -308,7 +306,7 @@ private fun PaneMap(tab: PlaceTab, hereId: String?, modifier: Modifier = Modifie
                 contentAlignment = Alignment.Center,
             ) {
                 when {
-                    pane.status != PlaceStatus.Idle -> StatusGlyph(pane.status.toAgent(), 8.dp, slot = 14.dp)
+                    pane.status != PlaceStatus.Idle -> PlaceGlyph(pane.status, size = 8.dp, slot = 14.dp)
                     !pane.isAgent -> Icon(TerminalIcon, null, Modifier.size(10.dp), tint = scheme.onSurfaceVariant)
                 }
             }
@@ -316,14 +314,24 @@ private fun PaneMap(tab: PlaceTab, hereId: String?, modifier: Modifier = Modifie
     }
 }
 
-/** Two cards per line; a lone card leaves the other half empty so widths stay equal. */
+/** Keep pairs in one lazy item, stacking them when the drawer is too narrow for two columns. */
 @Composable
 fun CardsLine(row: DrawerRow.Cards, here: Here?, showHost: Boolean, pins: Map<String, List<String>>, actions: DrawerActions) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (entry in row.entries) {
-            TabCard(entry, here, row.workspace, showHost, entry.tab.key in pins[entry.host.nodeId].orEmpty(), actions, Modifier.weight(1f))
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val padding = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
+        @Composable fun card(entry: TabEntry, modifier: Modifier) {
+            TabCard(entry, here, row.workspace, showHost, entry.tab.key in pins[entry.host.nodeId].orEmpty(), actions, modifier)
         }
-        if (row.entries.size == 1) Box(Modifier.weight(1f))
+        if (maxWidth < 340.dp) {
+            Column(padding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (entry in row.entries) card(entry, Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(padding, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (entry in row.entries) card(entry, Modifier.weight(1f))
+                if (row.entries.size == 1) Box(Modifier.weight(1f))
+            }
+        }
     }
 }
 
@@ -335,7 +343,6 @@ private fun TabCard(entry: TabEntry, here: Here?, workspace: Boolean, showHost: 
     val scheme = MaterialTheme.colorScheme
     val haptics = rememberHaptics()
     var open by remember { mutableStateOf(false) }
-    val status = tab.status.toAgent()
     val split = tab.panes.size > 1
     val shape = MaterialTheme.shapes.large
     val detail = tabDetail(tab) ?: stringResource(R.string.switcher_shell)
@@ -343,7 +350,12 @@ private fun TabCard(entry: TabEntry, here: Here?, workspace: Boolean, showHost: 
     Column(
         modifier.clip(shape)
             .background(if (current) quietSelectedFill() else scheme.surfaceContainerHigh)
-            .border(1.dp, if (tab.status == PlaceStatus.NeedsYou) scheme.error.copy(alpha = 0.7f) else scheme.outlineVariant, shape)
+            .border(if (current) 2.dp else 1.dp, when {
+                current -> scheme.primary
+                tab.status == PlaceStatus.NeedsYou -> scheme.error.copy(alpha = 0.7f)
+                else -> scheme.outlineVariant
+            }, shape)
+            .semantics { selected = current }
             .combinedClickable(
                 hapticFeedbackEnabled = false,
                 onClick = { tab.entry?.let { actions.openPane(host.nodeId, it.id, tab.key) } },
@@ -363,7 +375,7 @@ private fun TabCard(entry: TabEntry, here: Here?, workspace: Boolean, showHost: 
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (tab.status != PlaceStatus.Idle || host.offline) StatusGlyph(status, 8.dp, slot = 14.dp, offline = host.offline)
+                    PlaceGlyph(tab.status, host.offline, 8.dp, 14.dp)
                     Text(
                         tab.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
                         color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -435,7 +447,12 @@ private fun TabChip(entry: TabEntry, current: Boolean, showHost: Boolean, pinned
     Row(
         Modifier.widthIn(min = 132.dp, max = 220.dp).heightIn(min = 56.dp).clip(shape)
             .background(if (current) quietSelectedFill() else Color.Transparent)
-            .border(1.dp, if (tab.status == PlaceStatus.NeedsYou) scheme.error.copy(alpha = 0.7f) else scheme.outlineVariant, shape)
+            .border(if (current) 2.dp else 1.dp, when {
+                current -> scheme.primary
+                tab.status == PlaceStatus.NeedsYou -> scheme.error.copy(alpha = 0.7f)
+                else -> scheme.outlineVariant
+            }, shape)
+            .semantics { selected = current }
             .combinedClickable(
                 hapticFeedbackEnabled = false,
                 onClick = { tab.entry?.let { actions.openPane(host.nodeId, it.id, tab.key) } },
@@ -448,7 +465,7 @@ private fun TabChip(entry: TabEntry, current: Boolean, showHost: Boolean, pinned
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         val hasGlyph = host.offline || tab.status != PlaceStatus.Idle || !tab.isAgentTab
-        if (hasGlyph) TabGlyph(tab.status.toAgent(), tab.isAgentTab, host.offline)
+        if (hasGlyph) TabGlyph(tab.status, tab.isAgentTab, host.offline)
         Column(Modifier.weight(1f, fill = false).padding(vertical = 6.dp)) {
             Text(
                 tab.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
