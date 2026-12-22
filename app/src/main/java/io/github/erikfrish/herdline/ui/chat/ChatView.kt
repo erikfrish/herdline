@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -1197,6 +1198,16 @@ private fun ChatContent(
                     if (it is TranscriptDetached) kept.read.detached = it.detachment else problem = it.hostError
                 }
             loadingOlder = false
+        }
+    }
+
+    val olderVisible by remember(list) {
+        derivedStateOf { list.layoutInfo.visibleItemsInfo.any { it.key == "older" } }
+    }
+    LaunchedEffect(olderVisible, shown?.start, shown?.hasOlder, linkLive, loadingOlder, problem) {
+        if (olderVisible && shown?.hasOlder == true && linkLive && !loadingOlder && problem == null) {
+            delay(2_000L)
+            loadOlder()
         }
     }
 
