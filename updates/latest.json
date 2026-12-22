@@ -4,21 +4,21 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionName": "0.6.269",
-    "versionCode": 10323,
-    "tag": "v0.6.269",
-    "publishedAt": "2026-12-22T09:30:53Z",
-    "apkUrl": "https://github.com/erikfrish/herdline/releases/download/v0.6.269/herdline-0.6.269.apk",
-    "apkSha256": "37f466eddf57ddb5dea13b9e14e694c4feed9d2418d4dd84a8808d0c24bd532b",
-    "apkSize": 59190044,
-    "minAndroidApi": 29,
+    "versionName": "0.6.270",
+    "versionCode": 10324,
+    "tag": "v0.6.270",
+    "apkUrl": "https://github.com/erikfrish/herdline/releases/download/v0.6.270/app-release.apk",
+    "sha256": "3a16d225d919b1f498e61083dccaab9e37e6b465ba38e3fcd6b72c2f0931cf04",
+    "sizeBytes": 59227892,
+    "minSdk": 29,
     "notes": {
-      "en": "Chat: Load older messages now auto-loads after staying visible for 2s (manual tap still works immediately).",
-      "zh": "聊天：加载更早消息按钮在屏幕上停留 2 秒后自动加载（手动点击仍可立即触发）。"
+      "en": "60/120Hz syntax-safe streaming, instant Tern refresh, stacked Patch Review, Mermaid & LaTeX, Watch pill, and Material 3 UX polish.",
+      "zh": "60/120Hz 语法安全流式输出、Tern 即时刷新、堆叠补丁审查、Mermaid 与 LaTeX 渲染、浮动 Watch 胶囊及 Material 3 细节打磨。"
     },
     "qa": {
       "state": "not_tested",
-      "reason": "Unit-tested (ui.chat.*); no live-host QA"
+      "reason": "Full JVM unit suite (235 suites / 1476 tests) passed; no live-host QA"
     }
-  }
+  },
+  "publishedAt": "2026-12-22T14:15:50Z"
 }
