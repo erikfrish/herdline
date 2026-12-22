@@ -10,6 +10,7 @@ class ExtraKeySwipeTest {
     fun arrowsAdvertiseAndSendTheirMatchingNavigationKey() {
         fun check(arrow: Int, code: Int, label: String) {
             assertEquals(code, swipeUpKeyCode(arrow))
+            assertNull(swipeUpKeyCode(arrow, repeating = true))
             assertEquals(label, swipeUpLabel(arrow))
         }
         check(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MOVE_HOME, "Home")

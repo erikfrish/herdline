@@ -70,6 +70,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
+/** Keep the same newest-first list while browsing, even if another turn arrives. */
+internal class PromptHistory(private val draft: TextFieldValue, private val prompts: List<String>, private val index: Int = -1) {
+    val browsing: Boolean get() = index >= 0
+    val value: TextFieldValue = if (browsing) prompts[index].let { TextFieldValue(it, TextRange(it.length)) } else draft
+
+    fun move(older: Boolean): PromptHistory? {
+        val next = if (older) index + 1 else index - 1
+        if (next < -1 || next >= prompts.size) return null
+        return PromptHistory(draft, prompts, next)
+    }
+}
+
 /**
  * What the screen currently shows, handed to the [ComposerController] by
  * every composition. The controller never reads composition state itself:
@@ -280,6 +292,7 @@ internal class ComposerController(
     // ---- the draft ----
 
     private fun putDraft(next: Draft) {
+        if (next.text != draft.text) history = null
         if (next.sent?.receipt != draft.sent?.receipt) checkUnknown = false
         if (next.text != markedText) {
             blocks = emptyList()
@@ -337,11 +350,25 @@ internal class ComposerController(
         save(draft.copy(text = text, selectionStart = cursor, selectionEnd = cursor))
     }
 
+    private var history: PromptHistory? = null
+
+    fun browseHistory(older: Boolean, prompts: () -> List<String>) {
+        val current = history ?: if (older) PromptHistory(value, prompts()) else return
+        val next = current.move(older) ?: return
+        // A deliberate recall right after Send isn't a late keyboard commit.
+        applyEdit(next.value)
+        if (value == next.value) history = next.takeIf { it.browsing }
+    }
+
     // Every edit, typed, IME-committed or pasted, goes through here and reads
     // the state when it arrives: a frozen draft ignores it (lab.8.1 M1).
     fun edit(next: TextFieldValue) {
-        if (!inputs.sessionReady) return
         if (value.text.isEmpty() && lateCommit(clearedText, next.text, SystemClock.uptimeMillis() - clearedAt)) return
+        applyEdit(next)
+    }
+
+    private fun applyEdit(next: TextFieldValue) {
+        if (!inputs.sessionReady) return
         // The first text of an empty draft binds it to the instance in the pane now, not to what
         // the pane showed when the draft last followed it (still unread on a fresh install).
         val from = draft.takeIf { it.blank }?.let { it.followed(inputs.boot, inputs.agent, inputs.instance) ?: it } ?: draft
@@ -1118,6 +1145,7 @@ internal class ComposerController(
     fun send() = counted { deliver(submit = true) }
 
     private fun counted(tap: () -> Unit) {
+        history = null
         if (detached) {
             val kept = afterFlight
             tap()

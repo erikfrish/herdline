@@ -163,7 +163,7 @@ private fun SubagentTabs(inspection: SubagentInspection, dark: Boolean, colors: 
                 Text(sibling.displayName,
                     Modifier.background(if (selected) color.copy(alpha = 0.15f) else colors.bg, CircleShape)
                         .border(1.dp, if (selected) color else colors.border, CircleShape).padding(horizontal = 12.dp, vertical = 6.dp),
-                    style = ChatType.label.copy(color = if (selected) color else colors.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    style = ChatType.label.copy(color = if (selected && dark) color else colors.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

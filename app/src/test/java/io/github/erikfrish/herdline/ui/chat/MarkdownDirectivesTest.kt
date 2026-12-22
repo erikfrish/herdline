@@ -34,6 +34,12 @@ class MarkdownDirectivesTest {
         )), tree)
     }
 
+    @Test fun boxDrawingAndMixedTreesKeepEveryLineAndIndent() {
+        for (body in listOf("src/\n├── ui/\n│   └── A.kt\n└── Main.kt", "- src/\n  Main.kt\n- README")) {
+            assertEquals(MdBlock.Code("", body), markdownBlocks(":::tree\n$body\n:::").single())
+        }
+    }
+
     @Test fun childFencesStayInsideTheirContainers() {
         fun panels(parent: String, child: String) = markdownBlocks(
             "::::$parent\n:::$child A\nfirst\n:::\n:::$child[B]\n# second\n:::\n::::\nafter",

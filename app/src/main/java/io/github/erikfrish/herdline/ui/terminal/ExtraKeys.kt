@@ -140,7 +140,7 @@ private fun swipeKey(keyCode: Int): ExtraKey.Key? {
     return AllExtraKeys.getValue(id) as ExtraKey.Key
 }
 
-internal fun swipeUpKeyCode(keyCode: Int): Int? = swipeKey(keyCode)?.keyCode
+internal fun swipeUpKeyCode(keyCode: Int, repeating: Boolean = false): Int? = if (repeating) null else swipeKey(keyCode)?.keyCode
 internal fun swipeUpLabel(keyCode: Int): String? = swipeKey(keyCode)?.label
 
 internal val CtrlQuickKeys = "cdzrlae".map { ExtraKey.Text("^${it.uppercaseChar()}", it.toString()) }
@@ -676,10 +676,11 @@ private fun RowScope.KeyCap(
                         val tapped = try {
                             if (alternate == null) waitForUpOrCancellation() != null
                             else awaitArrowTap(start) {
+                                val code = swipeUpKeyCode(key.keyCode, repeating = held) ?: return@awaitArrowTap
                                 repeat.cancel()
                                 swiped = true
                                 haptics.hold()
-                                onKey(alternate, false)
+                                onKey(code, false)
                             }
                         } finally {
                             // Up, a swipe stealing the gesture, or this cap

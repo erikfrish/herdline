@@ -160,6 +160,30 @@ fun OmpFileOver(control: OmpControl, files: HostFiles, cwd: String?, c: TspColor
     if (completion != null && word != null) CompletionCard(completion, c) { field.edits.tryEmit(mentionEdit(typed, word, cursor, it)) }
 }
 
+/** The model alias list over the field while a `^word` is typed (OMP inline model mention). */
+@Composable
+fun OmpModelMentionOver(control: AgentControl, fieldControl: OmpControl, c: TspColors) {
+    val field = fieldControl.field()
+    val typed by field.typed.collectAsState()
+    val cursor by field.cursor.collectAsState()
+    val models by control.models.collectAsState()
+    val word = remember(typed, cursor) { modelMentionWord(typed, cursor) }
+    val completion = remember(word?.prefix, models) { word?.let { modelMentionCompletion(it.prefix, models?.items.orEmpty()) } }
+    if (completion != null && word != null) CompletionCard(completion, c) { field.edits.tryEmit(modelMentionEdit(typed, word, cursor, it)) }
+}
+
+/** The skill list over the field while `skill://word` is typed. */
+@Composable
+fun OmpSkillMentionOver(control: io.github.erikfrish.herdline.core.ModelControl, fieldControl: OmpControl, c: TspColors) {
+    val field = fieldControl.field()
+    val typed by field.typed.collectAsState()
+    val cursor by field.cursor.collectAsState()
+    val commands by control.commands.collectAsState()
+    val word = remember(typed, cursor) { skillMentionWord(typed, cursor) }
+    val completion = remember(word?.prefix, commands) { word?.let { skillMentionCompletion(it.prefix, commands) } }
+    if (completion != null && word != null) CompletionCard(completion, c) { field.edits.tryEmit(skillMentionEdit(typed, word, cursor, it)) }
+}
+
 /**
  * The context meter as quiet text, "5% · 200K", after a small ring: read-only telemetry, so no pill border,
  * yet still a 48 dp target that opens the usage sheet. 8 dp from what precedes it. While the agent has not

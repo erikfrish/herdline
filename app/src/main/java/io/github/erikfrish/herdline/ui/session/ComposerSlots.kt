@@ -4,20 +4,22 @@ import io.github.erikfrish.herdline.ui.components.NoticeAction
 
 /**
  * What the composer's one primary action (the right end of its second row) is. Send, Queue and Steer are
- * the slot's [SlotFace]; Stop takes the slot while a turn can be stopped and nothing is typed, so the
+ * the slot's [SlotFace]; Stop takes the slot while a turn can be stopped and there's no draft, so the
  * button never goes away and never changes place.
  */
 internal enum class PrimaryAction { Send, Queue, Steer, Stop, None }
 
-/**
- * The primary action for the slot's [face]: Stop while the turn can be [canStop]ped and the field is empty;
- * with nothing typed, Steer and Queue have nothing to deliver, so the slot shows nothing rather than a dead button.
- */
-internal fun primaryAction(face: SlotFace, canStop: Boolean, hasText: Boolean): PrimaryAction = when {
-    canStop && !hasText -> PrimaryAction.Stop
-    face == SlotFace.Steer -> if (hasText) PrimaryAction.Steer else PrimaryAction.None
-    face == SlotFace.Queue -> if (hasText) PrimaryAction.Queue else PrimaryAction.None
-    else -> PrimaryAction.Send
+/** Text and files each give Steer and Queue something to deliver. */
+internal fun primaryAction(face: SlotFace, canStop: Boolean, hasText: Boolean, hasAttachments: Boolean = false): PrimaryAction {
+    if (!hasText && !hasAttachments) {
+        if (canStop) return PrimaryAction.Stop
+        if (face != SlotFace.Send) return PrimaryAction.None
+    }
+    return when (face) {
+        SlotFace.Send -> PrimaryAction.Send
+        SlotFace.Steer -> PrimaryAction.Steer
+        SlotFace.Queue -> PrimaryAction.Queue
+    }
 }
 
 /**

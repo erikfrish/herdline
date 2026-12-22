@@ -49,6 +49,13 @@ pub struct Block {
     pub keep_open: bool,
     #[serde(default)]
     pub focused: bool,
+    /// False for non-terminal Tern blocks (browser, git, sqlite, file, workplane).
+    #[serde(default = "default_true")]
+    pub live: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -61,6 +68,8 @@ pub struct Tab {
     pub name: Option<String>,
     #[serde(default)]
     pub shown: bool,
+    #[serde(default)]
+    pub zoomed: bool,
     #[serde(default)]
     pub blocks: Vec<Block>,
     /// The layout tree, see [`layout`]; kept raw so an unknown node shape

@@ -187,8 +187,12 @@ private fun TrailingFacts(rate: String?, cost: String?, c: TspColors, onCost: ((
 
 /** omp's completion for what is typed: a card of rows (icon, name, description, hint) right over the field. */
 @Composable
-fun TspCompletionCard(completion: TspCompletion, live: TspLive, c: TspColors, modifier: Modifier = Modifier) =
-    CompletionCard(completion, c, modifier) { live.accept(completion.listId, it) }
+fun TspCompletionCard(completion: TspCompletion, live: TspLive, c: TspColors, modifier: Modifier = Modifier) {
+    // Match Tern's mobile completion behaviour: tapping a `/` command runs it via `activate`,
+    // whereas `@file` rows (icon `file`/`folder`) insert via `select`.
+    val runCommand = completion.items.none { it.icon == "file" || it.icon == "folder" }
+    CompletionCard(completion, c, modifier) { live.accept(completion.listId, it, activate = runCommand) }
+}
 
 @Composable
 fun CompletionCard(completion: TspCompletion, c: TspColors, modifier: Modifier = Modifier, onPick: (String) -> Unit) {

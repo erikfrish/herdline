@@ -9,7 +9,7 @@ import org.junit.Test
 
 class ComposerSlotsTest {
     @Test
-    fun stopTakesTheSlotOnlyWhileAStoppableTurnHasAnEmptyField() {
+    fun stopTakesTheSlotOnlyWhileAStoppableTurnHasNoDraft() {
         for (face in SlotFace.entries) {
             assertEquals(PrimaryAction.Stop, primaryAction(face, canStop = true, hasText = false))
         }
@@ -17,7 +17,10 @@ class ComposerSlotsTest {
         assertEquals(PrimaryAction.Send, primaryAction(SlotFace.Send, canStop = true, hasText = true))
         assertEquals(PrimaryAction.Steer, primaryAction(SlotFace.Steer, canStop = true, hasText = true))
         assertEquals(PrimaryAction.Queue, primaryAction(SlotFace.Queue, canStop = true, hasText = true))
-        // Nothing to stop: Send stays, and Steer or Queue with nothing typed show no dead button.
+        assertEquals(PrimaryAction.Steer, primaryAction(SlotFace.Steer, canStop = true, hasText = false, hasAttachments = true))
+        assertEquals(PrimaryAction.Queue, primaryAction(SlotFace.Queue, canStop = true, hasText = false, hasAttachments = true))
+        assertEquals(PrimaryAction.Send, primaryAction(SlotFace.Send, canStop = true, hasText = false, hasAttachments = true))
+        // Nothing to stop: Send stays, and Steer or Queue with no draft show no dead button.
         assertEquals(PrimaryAction.Send, primaryAction(SlotFace.Send, canStop = false, hasText = false))
         assertEquals(PrimaryAction.None, primaryAction(SlotFace.Steer, canStop = false, hasText = false))
         assertEquals(PrimaryAction.None, primaryAction(SlotFace.Queue, canStop = false, hasText = false))

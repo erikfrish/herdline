@@ -71,6 +71,8 @@ import io.github.erikfrish.herdline.core.TranscriptEntry
 import io.github.erikfrish.herdline.core.TranscriptKind
 import io.github.erikfrish.herdline.core.TranscriptUsage
 import io.github.erikfrish.herdline.ui.chat.tsp.OmpFileOver
+import io.github.erikfrish.herdline.ui.chat.tsp.OmpModelMentionOver
+import io.github.erikfrish.herdline.ui.chat.tsp.OmpSkillMentionOver
 import io.github.erikfrish.herdline.ui.chat.tsp.OmpSlashOver
 import io.github.erikfrish.herdline.ui.chat.tsp.TspCompletionOver
 import io.github.erikfrish.herdline.ui.chat.tsp.rememberTspColors
@@ -518,7 +520,11 @@ internal fun ChatSessionFooter(connection: Connection, pane: String, memory: Cha
         }
         if (tspView.available) TspCompletionOver(tspView, tsp, tspColors)
         val slashControl = (barControl as? io.github.erikfrish.herdline.core.ModelControl)
-        if (slashControl != null) OmpSlashOver(slashControl, control, tspColors)
+        if (slashControl != null) {
+            OmpSlashOver(slashControl, control, tspColors)
+            OmpSkillMentionOver(slashControl, control, tspColors)
+        }
+        if (barControl != null) OmpModelMentionOver(barControl, control, tspColors)
         if (controlOn) {
             val shell by connection.view.collectAsState()
             OmpFileOver(control, connection.hostFiles, shell?.panes?.firstOrNull { it.id == pane }?.cwd, tspColors)

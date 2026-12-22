@@ -121,7 +121,7 @@ internal fun parseDirective(lines: List<String>, start: Int, depth: Int): Pair<M
             val values = parts.first().split(change, limit = 2)
             MdStat(values.last().trim(), parts.getOrNull(1)?.trim().orEmpty(), values.first().trim().takeIf { values.size > 1 })
         })
-        "tree" -> MdBlock.Tree(tree(body))
+        "tree" -> tree(body)
         "card" -> MdBlock.Card(title, children())
         "tab" -> MdBlock.Tab(title, children())
         "column" -> MdBlock.Column(title, children())
@@ -162,11 +162,13 @@ private fun steps(lines: List<String>, depth: Int): List<MdStep> = buildList {
     flush()
 }
 
-private fun tree(lines: List<String>): List<MdNode> {
+private fun tree(lines: List<String>): MdBlock {
+    fun literal() = MdBlock.Code("", lines.joinToString("\n"))
     val roots = mutableListOf<MdNode>()
     val parents = mutableListOf(-1 to roots)
     for (line in lines) {
-        val match = item.matchEntire(line) ?: continue
+        if (line.isBlank()) continue
+        val match = item.matchEntire(line) ?: return literal()
         val indent = match.groupValues[1].length
         while (parents.last().first >= indent) parents.removeAt(parents.lastIndex)
         val parts = match.groupValues[2].trim().split(commentSeparator, limit = 2)
@@ -175,7 +177,7 @@ private fun tree(lines: List<String>): List<MdNode> {
         parents.last().second.add(node)
         if (node.directory && parents.size < 32) parents.add(indent to children)
     }
-    return roots
+    return if (roots.isEmpty()) literal() else MdBlock.Tree(roots)
 }
 
 private fun cards(blocks: List<MdBlock>): List<MdBlock.Card> = buildList {

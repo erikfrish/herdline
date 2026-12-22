@@ -66,6 +66,8 @@ class TspLive(
     private var debounce: Job? = null
     private var pullUntil = 0L
     private var localWriteAt = 0L
+    // Recent phone-originated texts so a delayed SSH echo of an older keystroke never overwrites newer typing.
+    private val recentWrites = ArrayDeque<String>()
     // The texts omp's queue showed in the last view taken.
     private var queuedSeen: List<String> = emptyList()
 
@@ -140,6 +142,7 @@ class TspLive(
         pending = null
         debounce?.cancel()
         localWriteAt = 0L
+        recentWrites.clear()
         queuedSeen = emptyList()
     }
 
@@ -177,9 +180,10 @@ class TspLive(
                 debounce?.cancel()
                 _pulled.tryEmit(TspPulled(text, cursor))
             }
-            pending == null && now >= localWriteAt + LOCAL_ECHO_MS -> {
+            pending == null && now >= localWriteAt + LOCAL_ECHO_MS && text !in recentWrites -> {
                 // Desktop edited its composer directly: keep the phone's input field in sync.
                 mirrored = text
+                recentWrites.clear()
                 _pulled.tryEmit(TspPulled(text, cursor))
             }
         }
@@ -253,23 +257,24 @@ class TspLive(
         val view = _view.value
         if (!view.available) return
         val editor = tspComposer(view.dock).editor ?: return
-        val known = mirrored ?: remoteText.ifEmpty { editor.str("text").orEmpty() }
-        if (text == known) {
-            mirrored = text
+        val actual = if (mirrored != null) remoteText else editor.str("text").orEmpty()
+        if (text == actual && text == mirrored) {
             return
         }
         mirrored = text
         remoteText = text
         localWriteAt = System.currentTimeMillis()
-        out.trySend(TspEvents.replace(editor.id, known.length, text, cursor, view.surface))
+        recentWrites.addLast(text)
+        while (recentWrites.size > RECENT_WRITES_MAX) recentWrites.removeFirst()
+        out.trySend(TspEvents.replace(editor.id, actual.length, text, cursor, view.surface))
     }
 
-    /** A tap on a completion item; omp applies it to its editor and the field takes the result over. */
+    /** A tap on a completion item; slash commands activate immediately, `@file` mentions select into the editor. */
     @Synchronized
-    fun accept(listId: String, item: String) {
+    fun accept(listId: String, item: String, activate: Boolean = false) {
         flush()
         pullUntil = System.currentTimeMillis() + PULL_MS
-        select(listId, item)
+        if (activate) activate(listId, item) else select(listId, item)
     }
 
     /** A tap on omp's composer prediction ghost text: sends Tab and pulls the inserted text into the mobile field. */
@@ -287,6 +292,7 @@ class TspLive(
         const val FRAME_MS = 25L
         const val MIRROR_MS = 50L
         const val LOCAL_ECHO_MS = 500L
+        const val RECENT_WRITES_MAX = 16
         const val PULL_MS = 3_000L
         const val CLOSE_DELAY_MS = 1_500L
     }

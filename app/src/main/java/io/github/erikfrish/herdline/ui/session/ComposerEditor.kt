@@ -232,7 +232,7 @@ internal fun Editor(
 
     // An omp-native pane's own live composer (model chip, cost, completion): its editor mirrors this field
     // once the field's text changes, and takes over what omp's completion changed.
-    var tspSeen by remember(key) { mutableStateOf<String?>(null) }
+    var tspSeen by remember(key) { mutableStateOf<Pair<String, Int>?>(null) }
     LaunchedEffect(tspOn, value.text, value.selection.end) {
         val live = tspLive
         if (!tspOn || live == null) {
@@ -240,8 +240,9 @@ internal fun Editor(
             return@LaunchedEffect
         }
         val before = tspSeen
-        tspSeen = value.text
-        if ((before != null && before != value.text) || (before == null && value.text.isNotEmpty())) {
+        val now = value.text to value.selection.end
+        tspSeen = now
+        if ((before != null && before != now) || (before == null && value.text.isNotEmpty())) {
             live.mirror(value.text, value.selection.end)
         }
     }
@@ -273,12 +274,13 @@ internal fun Editor(
         tspLive?.pulled?.collect {
             // On initial attach, pull desktop's draft only when the phone's own editor is empty.
             if (it.initial && controller.value.text.isNotEmpty()) return@collect
+            val caret = it.cursor.coerceIn(0, it.text.length)
             if (it.text == controller.value.text) {
-                tspSeen = it.text
+                tspSeen = it.text to caret
                 return@collect
             }
-            tspSeen = it.text
-            controller.edit(TextFieldValue(it.text, TextRange(it.cursor.coerceIn(0, it.text.length))))
+            tspSeen = it.text to caret
+            controller.edit(TextFieldValue(it.text, TextRange(caret)))
         }
     }
     // omp's Stop put steers still waiting back into its editor: they were never delivered, so their
@@ -286,7 +288,7 @@ internal fun Editor(
     LaunchedEffect(tspLive) {
         tspLive?.returned?.collect { back ->
             val before = tspSeen
-            tspSeen = back.text
+            tspSeen = back.text to back.cursor.coerceIn(0, back.text.length)
             if (!controller.returnedToEditor(back)) tspSeen = before
         }
     }
@@ -1004,15 +1006,12 @@ internal fun Editor(
     val toHost = hostLabels((context.applicationContext as? HerdlineApp)?.connections?.collectAsState()?.value?.values?.map { it.node }.orEmpty())[connection.node.id]
         ?: connection.node.title
     if (modelSheet && barControl != null) OmpModelSheet(barControl, rememberTspColors(accent)) { modelSheet = false }
-    // Chat's working line offers Stop only while this composer's button steers (text typed).
-    val typed = value.text.isNotBlank()
-    androidx.compose.runtime.SideEffect { chatKept?.draftTyped = typed }
+    // The working line offers Stop when text or files occupy the send slot.
+    SideEffect { chatKept?.draftTyped = holdsDraft }
     // Chat on an omp-native pane: a compact key row over the keyboard while a prediction or completion waits or the keyboard is up.
     val tspGhost = if (tspOn) tspComposer(tspView.dock).ghost?.takeIf { value.text.isEmpty() } else null
     val tspList = if (tspOn) tspCompletion(tspLayer(tspView.layer).completion)?.takeIf { it.items.isNotEmpty() } else null
-    var historyAt by remember(key) { mutableIntStateOf(-1) }
-    var historyText by remember(key) { mutableStateOf<String?>(null) }
-    if (historyText != value.text) { historyAt = -1; historyText = null }
+    fun browse(older: Boolean) = controller.browseHistory(older) { sentPrompts(chatKept?.history?.entries) }
     val onStopRun = chatKept?.workingFooter?.takeIf { !it.stopping }?.onStop
     if (tspLive != null) {
         TspKeyStrip(
@@ -1036,20 +1035,10 @@ internal fun Editor(
                 }
             },
             onUp = {
-                if (tspList != null) tspLive.keys("\u001b[A") else {
-                    val sent = sentPrompts(chatKept?.history?.entries)
-                    val next = (historyAt + 1).coerceAtMost(sent.lastIndex)
-                    if (next >= 0) { historyAt = next; historyText = sent[next]; controller.edit(TextFieldValue(sent[next], TextRange(sent[next].length))) }
-                }
+                if (tspList != null) tspLive.keys("\u001b[A") else browse(older = true)
             },
             onDown = {
-                if (tspList != null) tspLive.keys("\u001b[B") else if (historyAt >= 0) {
-                    val sent = sentPrompts(chatKept?.history?.entries)
-                    val next = historyAt - 1
-                    val text = sent.getOrNull(next).orEmpty()
-                    historyAt = next; historyText = text.takeIf { next >= 0 }
-                    controller.edit(TextFieldValue(text, TextRange(text.length)))
-                }
+                if (tspList != null) tspLive.keys("\u001b[B") else browse(older = false)
             },
         )
     }
@@ -1148,6 +1137,7 @@ internal fun Editor(
         inFlight = waiting && !detached,
         namesPane = !reading,
         attachments = if (embeddedFiles && draft.attachments.isNotEmpty()) chips else null,
+        hasAttachments = files > 0,
         // While Chat's agent works, the empty slot is its Stop; typing turns it back into Send or Steer.
         // A Stop on its way keeps the slot, which turns its ring until the answer and then plays it.
         onStop = outbox?.takeIf { reading }?.of(key.pane)?.workingFooter?.onStop,

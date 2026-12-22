@@ -47,7 +47,8 @@ fn hello_is_what_the_stock_viewer_sent() {
     // 04-viewer: Hello {1: 67, 3: 1} as the first frame of a live viewer.
     let mut out = Vec::new();
     wire::hello(&mut out);
-    assert_eq!(out, hex("06000000 0a0408431801"));
+    // field 1 = HELLO_LEVEL (88 = 0x58), field 3 = KIND_VIEWER (1), field 6 = every (1)
+    assert_eq!(out, hex("08000000 0a06085818013001"));
 }
 
 #[test]
@@ -1673,7 +1674,7 @@ fn resume_replays_missed_deltas_without_snapshot_when_epoch_matches() {
                 &mut out,
             )
             .unwrap(),
-        Event::Nothing
+        Event::Replayed
     );
     assert!(machine.live());
     assert_eq!(machine.cursor(), Some(SyncCursor { token: TOKEN, seq: 7, shown: (80, 24) }));

@@ -6,12 +6,17 @@
 use crate::{Error, Result};
 use std::io::{ErrorKind, Read};
 
-/// The protocol level this client speaks and the daemon must report.
+/// The oldest daemon protocol level this client accepts.
 pub(super) const LEVEL: u64 = 67;
+/// The protocol level advertised in `Hello`, so connecting from mobile never
+/// downgrades desktop Tern's OMP surface capabilities (`jobs`, `inline`, `hold`, `links`).
+pub(super) const HELLO_LEVEL: u64 = 88;
 /// A viewer that gets live output and holds no exclusive claim on a pane.
 pub(super) const KIND_VIEWER: u64 = 1;
-/// The most a frame may carry (the daemon's own chunks stop at 1 MiB).
-const FRAME_LIMIT: usize = 64 << 20;
+/// The most a frame may carry, matching Tern daemon's `MAX_FRAME`.
+const FRAME_LIMIT: usize = 256 << 20;
+/// Explicit byte budget for scrollback page requests (`HistoryPage.max`, field 3).
+const SCROLLBACK_PAGE_MAX: u64 = 256 << 10;
 
 /// Client to daemon message types.
 mod to {
@@ -222,8 +227,10 @@ fn frame(buf: &mut Vec<u8>, kind: u32, fill: impl FnOnce(&mut Vec<u8>)) {
 
 pub(super) fn hello(buf: &mut Vec<u8>) {
     frame(buf, to::HELLO, |m| {
-        put_num(m, 1, LEVEL);
+        put_num(m, 1, HELLO_LEVEL);
         put_num(m, 3, KIND_VIEWER);
+        // `every = true` (level 70): hear panes across all desktop windows instead of only window "".
+        put_num(m, 6, 1);
     });
 }
 
@@ -255,6 +262,7 @@ pub(super) fn scrollback(buf: &mut Vec<u8>, pane: u64, line: u64, epoch: u64) {
     frame(buf, to::SCROLLBACK, |m| {
         put_num(m, 1, pane);
         put_num(m, 2, line);
+        put_num(m, 3, SCROLLBACK_PAGE_MAX);
         put_num(m, 4, epoch);
     });
 }

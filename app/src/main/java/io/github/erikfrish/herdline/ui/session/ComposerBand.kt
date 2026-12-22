@@ -312,7 +312,7 @@ internal fun ComposerBand(
     face: SlotFace = SlotFace.Send,
     onInsert: () -> Unit,
     onSend: () -> Unit,
-    /** Queue beside Steer, shown while text is typed; null where the slot offers no second verb. */
+    /** Queue beside Steer for a draft; null where the slot offers no second verb. */
     onQueue: (() -> Unit)? = null,
     queueEnabled: Boolean = true,
     /** Deliveries Send has started: the face flicks as it grows. */
@@ -336,7 +336,8 @@ internal fun ComposerBand(
     /** The To-line names the pane; off in Chat, whose header already does. */
     namesPane: Boolean = true,
     attachments: (@Composable (Modifier) -> Unit)? = null,
-    /** Stop the running turn: shown in the slot while the field is empty; null where no turn runs or none can stop. */
+    hasAttachments: Boolean = attachments != null || attachmentsLine != null,
+    /** Stop the running turn: shown in the slot without a draft; null where no turn runs or none can stop. */
     onStop: (() -> Unit)? = null,
     /** Chat's Stop call is out: the slot keeps Stop, its ring turning, until the answer. */
     stopping: Boolean = false,
@@ -385,7 +386,7 @@ internal fun ComposerBand(
     // one control the thumb lives on.
     val shape = RoundedCornerShape(24.dp)
     // The only primary action: Send, once the native check allows; while a turn runs and
-    // nothing is typed, Stop in its place. The two faces swap with a quick scale and fade.
+    // there is no draft, Stop in its place. The two faces swap with a quick scale and fade.
     val tick = rememberTick()
     val haptics = rememberHaptics()
     val motion = motionAllowed()
@@ -452,7 +453,8 @@ internal fun ComposerBand(
     val canStop = onStop != null || stopping || stopHeld
     val sendSlot: @Composable (Boolean, Boolean) -> Unit = { active, stopOnly ->
       Row(verticalAlignment = Alignment.CenterVertically) {
-        if (!stopOnly && onQueue != null && hasText && !stopHeld) {
+        val showDraft = !stopOnly && !stopHeld
+        if (showDraft && onQueue != null && (hasText || hasAttachments)) {
             val queueLabel = stringResource(R.string.composer_queue)
             TextButton(
                 onClick = onQueue,
@@ -461,7 +463,7 @@ internal fun ComposerBand(
             ) { Text(queueLabel, maxLines = 1) }
         }
         AnimatedContent(
-            targetState = primaryAction(face, canStop = canStop, hasText = !stopOnly && hasText && !stopHeld),
+            targetState = primaryAction(face, canStop, showDraft && hasText, showDraft && hasAttachments),
             transitionSpec = {
                 if (motion) (scaleIn(glide(), initialScale = 0.6f) + fadeIn(tween(120))) togetherWith (scaleOut(tween(100), targetScale = 0.6f) + fadeOut(tween(100)))
                 else fadeIn(tween(0)) togetherWith fadeOut(tween(0))
@@ -542,7 +544,7 @@ internal fun ComposerBand(
         namesPane = namesPane,
         focused = focused && !imeClosing,
         text = value.text,
-        hasAttachments = attachments != null || attachmentsLine != null,
+        hasAttachments = hasAttachments,
         hasNotice = noticeLine != null || inlineNotice != null || noticeActions.isNotEmpty(),
         locked = locked,
         destinationMismatch = destinationMismatch,

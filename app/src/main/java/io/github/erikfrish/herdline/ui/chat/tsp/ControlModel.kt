@@ -175,6 +175,76 @@ fun mentionEdit(text: String, word: MentionWord, cursor: Int, path: String): Fie
     return FieldEdit(word.start, end, if (spaced) "@$path" else "@$path ")
 }
 
+/** The `^word` model mention under the caret: where it starts and what follows `^`. */
+fun modelMentionWord(text: String, cursor: Int): MentionWord? {
+    val end = cursor.coerceIn(0, text.length)
+    var start = end
+    while (start > 0 && !text[start - 1].isWhitespace()) start--
+    if (start >= end || text[start] != '^') return null
+    return MentionWord(start, text.substring(start + 1, end))
+}
+
+/** Inline `^model` completion over [models], ranked with [rankModels]. */
+fun modelMentionCompletion(prefix: String, models: List<OmpModel>): TspCompletion? {
+    if (models.isEmpty()) return null
+    val ranked = rankModels(models, prefix).take(MENTIONS_SHOWN)
+    if (ranked.isEmpty()) return null
+    val items = ranked.map { m ->
+        val label = m.name.ifBlank { m.id }
+        val detail = m.provider.takeIf { it.isNotBlank() }?.let { listOf(TspSpan(it, "muted")) }.orEmpty()
+        val hint = m.contextWindow?.let { factNumber(it.toDouble()) }
+        TspCompletionItem(m.key, "model", highlightQuery(label, prefix), detail, hint, true)
+    }
+    return TspCompletion("model_mention", items, items.first().id, null)
+}
+
+/** Replaces the `^word` under [cursor] with `^provider/id ` (no duplicate trailing space). */
+fun modelMentionEdit(text: String, word: MentionWord, cursor: Int, modelKey: String): FieldEdit {
+    val end = cursor.coerceIn(word.start, text.length)
+    val spaced = text.getOrNull(end)?.isWhitespace() == true
+    return FieldEdit(word.start, end, if (spaced) "^$modelKey" else "^$modelKey ")
+}
+
+/** The `skill://word` inline skill mention under the caret. */
+fun skillMentionWord(text: String, cursor: Int): MentionWord? {
+    val end = cursor.coerceIn(0, text.length)
+    var start = end
+    while (start > 0 && !text[start - 1].isWhitespace()) start--
+    val token = text.substring(start, end)
+    if (!token.startsWith("skill://")) return null
+    return MentionWord(start, token.removePrefix("skill://"))
+}
+
+/** Inline `skill://name` completion over skill commands. */
+fun skillMentionCompletion(prefix: String, commands: List<OmpCommand>): TspCompletion? {
+    val skills = commands.filter { it.source == "skill" }
+    if (skills.isEmpty()) return null
+    val ranked = skills.mapIndexedNotNull { i, c ->
+        val name = c.name.removePrefix("skill:")
+        slashRank(name, prefix)?.let { Triple(it, i, name to c) }
+    }.sortedWith(compareBy({ it.first }, { it.second })).take(MENTIONS_SHOWN)
+    if (ranked.isEmpty()) return null
+    val items = ranked.map { (_, _, pair) ->
+        val (name, cmd) = pair
+        TspCompletionItem(
+            name,
+            "skill",
+            highlightQuery(name, prefix),
+            cmd.description.takeIf { it.isNotBlank() }?.let { listOf(TspSpan(it, "muted")) }.orEmpty(),
+            null,
+            true,
+        )
+    }
+    return TspCompletion("skill_mention", items, items.first().id, null)
+}
+
+/** Replaces `skill://word` under [cursor] with `skill://name `. */
+fun skillMentionEdit(text: String, word: MentionWord, cursor: Int, skillName: String): FieldEdit {
+    val end = cursor.coerceIn(word.start, text.length)
+    val spaced = text.getOrNull(end)?.isWhitespace() == true
+    return FieldEdit(word.start, end, if (spaced) "skill://$skillName" else "skill://$skillName ")
+}
+
 /** The text the field takes for a tapped slash item: its id is `/name`. */
 fun slashInsert(itemId: String): String = "$itemId "
 

@@ -34,10 +34,11 @@ const HELD: &str = "the pane is held by another window";
 /// turn the protocol off for the link.
 pub(super) const GIVE_UP: u32 = 3;
 /// The daemon ignores a subscribe while it counts unacknowledged output;
-/// a snapshot not seen within this is asked for again.
-pub(super) const RESUBSCRIBE: Duration = Duration::from_millis(250);
+/// a snapshot not seen within this is asked for again (>= 1s to avoid duplicate
+/// snapshot resets on mobile SSH latency).
+pub(super) const RESUBSCRIBE: Duration = Duration::from_millis(1000);
 /// Asked this many times, the connection is made afresh.
-pub(super) const RESUBSCRIBES: u32 = 20;
+pub(super) const RESUBSCRIBES: u32 = 8;
 /// While the phone shows no terminal, panes stay connected this long.
 const IDLE: Duration = Duration::from_secs(30);
 
@@ -703,6 +704,9 @@ impl Live {
                 live.dirty = true;
             }
         }
+        for held in self.retained.values_mut() {
+            let _ = theme.apply(&mut held.terminal);
+        }
     }
 
     /// Size every live pane to the phone's grid.
@@ -774,6 +778,11 @@ fn frame(live: &mut LivePane, data: &[u8], theme: &Theme, now: Instant) -> Resul
                 terminal.vt_write(&bytes);
                 live.dirty = true;
             }
+        }
+        Event::Replayed => {
+            // Even with 0 missed frames, mark dirty so the live terminal replaces any CLI fallback frame.
+            live.asks = 0;
+            live.dirty = true;
         }
         Event::Resync => {
             live.asked = now;

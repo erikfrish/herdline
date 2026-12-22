@@ -56,6 +56,8 @@ pub(super) enum Event<'a> {
     Reset(Painted),
     /// Program output to feed to the terminal.
     Bytes(&'a [u8]),
+    /// Delta-replay succeeded and caught up to live (even with 0 missed frames).
+    Replayed,
     /// Output was missed: the screen can no longer be trusted. Connect again
     /// for a fresh snapshot.
     Resync,
@@ -294,7 +296,7 @@ impl PaneStream {
                     if floor.saturating_add(1) == self.next {
                         self.floor = floor;
                         self.phase = Phase::Live;
-                        return Ok(Event::Nothing);
+                        return Ok(Event::Replayed);
                     }
                     // Replay had a sequence gap: fall back to a full snapshot.
                     return Ok(Event::Resync);
@@ -372,11 +374,11 @@ fn impose(out: &mut Vec<u8>, pane: u64, size: Size) {
 
 // ---- input ------------------------------------------------------------------
 
-/// Tern's modifier bits (shift 1, alt 2, ctrl 4, meta 8, hyper 16) from the
-/// phone's (shift 1, ctrl 2, alt 4, super 8, hyper 16, meta 32).
+/// Tern's modifier bits (shift 1, alt 2, ctrl 4, super 8, hyper 16, meta 32) from
+/// the phone's (shift 1, ctrl 2, alt 4, super 8, hyper 16, meta 32).
 fn modifiers(bits: u8) -> u8 {
     let mut out = bits & 1;
-    for (from, to) in [(2, 4), (4, 2), (8, 8), (32, 8), (16, 16)] {
+    for (from, to) in [(2, 4), (4, 2), (8, 8), (16, 16), (32, 32)] {
         if bits & from != 0 {
             out |= to;
         }

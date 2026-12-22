@@ -137,6 +137,30 @@ class TspLiveTest {
     }
 
     @Test
+    fun delayedEchoOfOlderPhoneEditNeverUndoesNewerTyping() = runBlocking {
+        val link = Link()
+        link.answers.add(view(1, ""))
+        val live = TspLive("p2c", link::poll, { _, m -> link.written.add(JSONObject(m)); true }, { })
+        val job = launch { live.hold() }
+        withTimeout(5_000) { live.view.first { it.available } }
+
+        live.mirror("ab", 2)
+        until("first write") { link.events("edit").size == 1 }
+        live.mirror("abc", 3)
+        until("second write") { link.events("edit").size == 2 }
+
+        var pulled = false
+        val watcher = launch { live.pulled.first(); pulled = true }
+        delay(600)
+        // Stale echo of "ab" arrives after LOCAL_ECHO_MS: must not revert "abc".
+        link.answers.add(view(2, "ab"))
+        delay(200)
+        assertFalse(pulled)
+        watcher.cancel()
+        job.cancel()
+    }
+
+    @Test
     fun aSteerOmpsStopPutBackIntoItsEditorIsGivenBackOnceAndNothingIsWritten() = runBlocking {
         val link = Link()
         link.answers.add(view(1, "", "native stop"))

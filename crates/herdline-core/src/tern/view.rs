@@ -337,15 +337,15 @@ pub fn build(input: &Input<'_>, revision: u64) -> View {
                     label,
                     cwd,
                     focused,
-                    kind: if panel { "mod" } else { "terminal" },
+                    kind: if panel || !block.live { "mod" } else { "terminal" },
                     chat: (!chat.contains(id)).then_some(CHAT_OFF),
                     chat_pending: false,
-                    unsupported: if panel {
+                    unsupported: if panel || !block.live {
                         Some("mod_panel")
                     } else {
                         exited.map(|_| "terminal_finished")
                     },
-                    interactive: exited.is_none() && !panel,
+                    interactive: exited.is_none() && !panel && block.live,
                     tern: Extra {
                         program,
                         exited,
@@ -374,7 +374,7 @@ pub fn build(input: &Input<'_>, revision: u64) -> View {
                     });
                 }
             }
-            let zoomed = focus.zoomed.contains_key(tab_id) && on_screen.is_some();
+            let zoomed = (tab.zoomed || focus.zoomed.contains_key(tab_id)) && on_screen.is_some();
             view.tabs.push(Tab {
                 id: tab_id.to_owned(),
                 workspace: space.to_owned(),

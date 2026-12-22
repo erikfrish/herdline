@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -648,12 +649,11 @@ private fun SpaceHeader(row: DrawerRow.Space, showHost: Boolean, actions: Drawer
         Text(
             elidePlace(space.label), style = MaterialTheme.typography.labelLarge, color = tint ?: MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1, overflow = TextOverflow.StartEllipsis,
-            modifier = Modifier.weight(1f, fill = false).clip(pill)
+            modifier = Modifier.weight(1f).wrapContentWidth(Alignment.Start).clip(pill)
                 .background(tint?.copy(alpha = 0.14f) ?: androidx.compose.ui.graphics.Color.Transparent)
                 .border(1.dp, tint?.copy(alpha = 0.55f) ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), pill)
                 .padding(horizontal = 8.dp, vertical = 4.dp),
         )
-        androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
         if (row.collapsed) CollapsedCounts(space)
         DisclosureArrow(!row.collapsed, 18.dp, MaterialTheme.colorScheme.onSurfaceVariant)
         if (space.status != PlaceStatus.Idle) StatusGlyph(space.status.toAgent(), 8.dp, slot = 20.dp, offline = host.offline)
