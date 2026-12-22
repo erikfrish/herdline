@@ -4,21 +4,19 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10320,
-    "versionName": "0.6.266",
-    "minSdk": 29,
-    "apkUrl": "https://github.com/erikfrish/herdline/releases/download/v0.6.266/herdline-0.6.266.apk",
-    "sha256": "99cce3f4fdfbbe8331988799edd439d6bc1eabe3c220c46b8e68c19f303d218a",
-    "sizeBytes": 59108124,
-    "publishedAt": "2026-12-22T00:20:32Z",
+    "versionName": "0.6.267",
+    "versionCode": 10321,
+    "apkUrl": "https://github.com/erikfrish/herdline/releases/download/v0.6.267/herdline-0.6.267.apk",
+    "sha256": "09997e1fa5fd70df6d0b0152c9f6becf9438f2d07591c013f95b204931e3d5e6",
+    "sizeBytes": 59190044,
+    "releaseUrl": "https://github.com/erikfrish/herdline/releases/tag/v0.6.267",
     "notes": {
-      "en": "XDG + legacy OMP session support, dedicated subagent view with sticky header & Back-to-close, workspace color picker for herdr-core and OpenCode.",
-      "zh": "\u652f\u6301 XDG \u548c\u65e7\u7248 OMP \u4f1a\u8bdd\u3001\u5e26\u56fa\u5b9a\u9876\u680f\u548c\u8fd4\u56de\u5173\u95ed\u7684\u72ec\u7acb\u5b50\u4ee3\u7406\u89c6\u56fe\u3001\u4ee5\u53ca herdr-core \u4e0e OpenCode \u7684\u5de5\u4f5c\u533a\u989c\u8272\u9009\u62e9\u5668\u3002"
+      "en": "Tern daemon Attention push, hibernated OMP wake-on-send, TSP dock queue/ask/rewind UI, and native_host receipt status.",
+      "zh": "支持 Tern 守护进程实时状态推送、休眠 OMP 代理自动唤醒发送、TSP 队列/回退界面以及 native_host 回执检查。"
     },
     "qa": {
       "state": "not_tested",
-      "reason": "Emulator-checked against a sandboxed herdr-core and a mock agent; no live-host QA"
-    },
-    "size": 59124508
+      "reason": "Rust & Kotlin unit tests and clippy green; no live-host QA"
+    }
   }
 }
