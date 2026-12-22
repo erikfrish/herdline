@@ -4,20 +4,19 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionName": "0.6.270",
-    "versionCode": 10324,
-    "tag": "v0.6.270",
-    "apkUrl": "https://github.com/erikfrish/herdline/releases/download/v0.6.270/app-release.apk",
-    "sha256": "9bf4d60efbebfd449f9a4c751ece758da903875b63d69483d96645b5c3cd7097",
-    "sizeBytes": 59227892,
-    "minSdk": 29,
-    "notes": {
-      "en": "60/120Hz syntax-safe streaming, instant Tern refresh, stacked Patch Review, Mermaid & LaTeX, Watch pill, and Material 3 UX polish.",
-      "zh": "60/120Hz 语法安全流式输出、Tern 即时刷新、堆叠补丁审查、Mermaid 与 LaTeX 渲染、浮动 Watch 胶囊及 Material 3 细节打磨。"
+    "versionName": "0.6.271",
+    "versionCode": 10325,
+    "releasedAt": "2026-12-22",
+    "apkUrl": "https://github.com/erikfrish/herdline/releases/download/v0.6.271/herdline-0.6.271.apk",
+    "apkSha256": "74497f8e35483c87cb6bb6810a56153389b08dacdeb7eb00e325164d9964cb02",
+    "apkSizeBytes": 59227892,
+    "releaseNotes": {
+      "en": "Prose code blocks wrap by default with a Wrap toggle, and Manage hosts wraps long host titles to two lines.",
+      "zh": "文本/Markdown 代码块默认自动换行并提供换行开关，主机管理中的长主机名支持两行显示。"
     },
     "qa": {
       "state": "not_tested",
-      "reason": "Full JVM unit suite (235 suites / 1476 tests) passed; no live-host QA"
+      "reason": "Phone-screenshot audited and unit-tested; no full live-host QA."
     }
   },
   "publishedAt": "2026-12-22T14:22:17Z"
