@@ -615,6 +615,8 @@ fun CodeBlock(code: String, colors: ChatColors, language: String = "", modifier:
     val top = remember { BringIntoViewRequester() }
     val syntax = rememberCodeStyle(colors)
     val styled = remember(shown, language, syntax) { highlight(shown, language, syntax.roles) }
+    val proseFence = remember(language) { language.lowercase() in setOf("text", "txt", "plain", "markdown", "md") }
+    var wrap by rememberSaveable(code, language) { mutableStateOf(proseFence) }
     // Opened full screen over the chat: closing it returns to the block, the list untouched.
     var wide by rememberSaveable(code) { mutableStateOf(false) }
     if (wide) CodeViewer(code, language, colors) { wide = false }
@@ -640,6 +642,20 @@ fun CodeBlock(code: String, colors: ChatColors, language: String = "", modifier:
                     Modifier
                         .heightIn(min = 48.dp)
                         .widthIn(min = 48.dp)
+                        .clickable(role = Role.Button) { wrap = !wrap }
+                        .padding(horizontal = 10.dp)
+                        .testTag("chat:code:wrap"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        stringResource(R.string.chat_viewer_wrap),
+                        style = ChatType.action.copy(color = if (wrap) colors.accentText else colors.muted),
+                    )
+                }
+                Box(
+                    Modifier
+                        .heightIn(min = 48.dp)
+                        .widthIn(min = 48.dp)
                         .clickable(role = Role.Button) {
                             context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("code", code))
                             tick()
@@ -659,10 +675,10 @@ fun CodeBlock(code: String, colors: ChatColors, language: String = "", modifier:
         Text(
             styled,
             style = ChatType.code.copy(color = colors.text),
-            softWrap = false,
+            softWrap = wrap,
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
+                .then(if (wrap) Modifier else Modifier.horizontalScroll(rememberScrollState()))
                 .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
         )
         if (total > CODE_COLLAPSE_OVER) {
