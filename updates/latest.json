@@ -4,20 +4,21 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "version": "0.6.268",
-    "versionCode": 10322,
-    "tag": "v0.6.268",
-    "apkUrl": "https://github.com/erikfrish/herdline/releases/download/v0.6.268/herdline-0.6.268.apk",
-    "sha256": "fbc7bfb22624b0ca5c28aad6628f686fc1538e570e9d25d4dcde7e6f2abc2571",
-    "sizeBytes": 59190044,
-    "publishedAt": "2026-12-22T08:35:37Z",
+    "versionName": "0.6.269",
+    "versionCode": 10323,
+    "tag": "v0.6.269",
+    "publishedAt": "2026-12-22T09:30:53Z",
+    "apkUrl": "https://github.com/erikfrish/herdline/releases/download/v0.6.269/herdline-0.6.269.apk",
+    "apkSha256": "37f466eddf57ddb5dea13b9e14e694c4feed9d2418d4dd84a8808d0c24bd532b",
+    "apkSize": 59190044,
+    "minAndroidApi": 29,
     "notes": {
-      "en": "Read all hibernated Tern OMP sessions via PaneInfo, hide the Chat/Terminal toggle on Tern native OMP panes, and fix image loading across XDG and legacy OMP blob stores.",
-      "zh": "通过 PaneInfo 读取所有休眠的 Tern OMP 会话，隐藏 Tern 原生 OMP 面板的聊天/终端切换按钮，并修复 XDG 与旧版 OMP 图片存储的读取问题。"
+      "en": "Chat: Load older messages now auto-loads after staying visible for 2s (manual tap still works immediately).",
+      "zh": "聊天：加载更早消息按钮在屏幕上停留 2 秒后自动加载（手动点击仍可立即触发）。"
     },
     "qa": {
       "state": "not_tested",
-      "reason": "Rust tern/transcript unit tests (329/329) + live host probes for hibernated IDLE pane and OMP blob store; no full device QA"
+      "reason": "Unit-tested (ui.chat.*); no live-host QA"
     }
   }
 }
