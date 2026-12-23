@@ -4,19 +4,14 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionName": "0.6.271",
-    "versionCode": 10325,
-    "releasedAt": "2026-12-22",
-    "apkUrl": "https://github.com/erikfrish/herdline/releases/download/v0.6.271/herdline-0.6.271.apk",
-    "apkSha256": "74497f8e35483c87cb6bb6810a56153389b08dacdeb7eb00e325164d9964cb02",
-    "apkSizeBytes": 59227892,
-    "releaseNotes": {
-      "en": "Prose code blocks wrap by default with a Wrap toggle, and Manage hosts wraps long host titles to two lines.",
-      "zh": "文本/Markdown 代码块默认自动换行并提供换行开关，主机管理中的长主机名支持两行显示。"
-    },
+    "versionName": "0.6.272",
+    "versionCode": 10326,
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.272/herdline-0.6.272.apk",
+    "sha256": "20bc16cbc948495950c51775275a13c7c777e4006fc6895da0988978fcf07a57",
+    "size": 59227892,
     "qa": {
       "state": "not_tested",
-      "reason": "Phone-screenshot audited and unit-tested; no full live-host QA."
+      "reason": "Unit-tested; visual Now Bar verification on device"
     }
   },
   "publishedAt": "2026-12-22T14:22:17Z"
