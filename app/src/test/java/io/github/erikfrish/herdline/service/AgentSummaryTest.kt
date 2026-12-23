@@ -94,13 +94,18 @@ class AgentSummaryTest {
             listOf(
                 ProgressSegment(25, LiveGlyph.NeedsInput.color),
                 ProgressSegment(50, LiveGlyph.Working.color),
-                ProgressSegment(25, LiveGlyph.Done.color),
+                ProgressSegment(25, 0xFF3E4650.toInt()),
             ),
             mixed,
         )
-        // Even 1 working agent among 200 idle keeps at least a 1-unit visible segment.
+        // Even 1 working agent among 200 idle keeps a clear minimum visible slice (14%).
         val tiny = summaryProgressSegments(AgentSummary(working = 1, waiting = 0, idle = 200, done = 0, unknown = 0, connected = 1, unavailable = 0))
-        assertEquals(2, tiny.size)
-        assertTrue(tiny.first().length >= 1)
+        assertEquals(
+            listOf(
+                ProgressSegment(14, LiveGlyph.Working.color),
+                ProgressSegment(86, 0xFF3E4650.toInt()),
+            ),
+            tiny,
+        )
     }
 }

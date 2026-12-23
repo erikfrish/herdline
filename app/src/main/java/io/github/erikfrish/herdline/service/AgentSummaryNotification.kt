@@ -5,10 +5,11 @@ import android.content.Context
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
+import androidx.core.graphics.drawable.IconCompat
 import io.github.erikfrish.herdline.R
 
 /** Counts only: the same face is safe on the lock screen. */
-internal class AgentSummaryNotification(context: Context, summary: AgentSummary) {
+internal class AgentSummaryNotification(private val context: Context, private val summary: AgentSummary) {
     private val glyph = when {
         !summary.available -> LiveGlyph.Disconnected
         summary.partial -> LiveGlyph.Partial
@@ -40,11 +41,10 @@ internal class AgentSummaryNotification(context: Context, summary: AgentSummary)
             LiveGlyph.Done -> "✓"
         }
         detail = buildList {
-            add(context.getString(R.string.app_name))
             if (summary.partial) add(count(R.plurals.live_summary_unavailable, summary.unavailable))
             if (!summary.available) {
                 if (!summary.partial) add(context.getString(R.string.live_summary_scope_offline))
-            } else if (glyph == LiveGlyph.NeedsInput || glyph == LiveGlyph.Partial) {
+            } else if (glyph == LiveGlyph.NeedsInput || glyph == LiveGlyph.Working || glyph == LiveGlyph.Partial) {
                 if (glyph == LiveGlyph.Partial && summary.waiting > 0) add(count(R.plurals.live_summary_waiting, summary.waiting))
                 if (summary.working > 0) add(context.getString(R.string.live_summary_active, summary.working))
                 if (summary.atRest > 0) add(context.getString(R.string.live_summary_rest, summary.atRest))
@@ -57,18 +57,23 @@ internal class AgentSummaryNotification(context: Context, summary: AgentSummary)
 
     private val segments: List<ProgressSegment> = summaryProgressSegments(summary)
     private val useProgressStyle: Boolean = summary.available && (summary.working > 0 || summary.waiting > 0)
-    private val indeterminateProgress: Boolean = summary.working > 0
 
     fun build(builder: NotificationCompat.Builder): Notification {
+        // One UI's ProgressStyle header places the chronometer directly after the title with zero gap.
+        val headline = if (useProgressStyle && summary.working > 0) "$title\u2002·\u2002" else title
         builder
             .setSmallIcon(glyph.icon)
-            .setContentTitle(title)
+            .setContentTitle(headline)
             .setContentText(detail)
             .setShortCriticalText(chip)
             .setTicker("$title, $detail")
             .setColor(glyph.color)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA && useProgressStyle) {
-            val style = PromotedProgress.build(segments, indeterminate = indeterminateProgress)
+            val activeProgress = segments
+                .filter { it.color == LiveGlyph.NeedsInput.color || it.color == LiveGlyph.Working.color }
+                .sumOf { it.length }
+            val splitPoint = if (summary.waiting > 0 && summary.working > 0) segments.firstOrNull()?.length else null
+            val style = PromotedProgress.build(context, segments, activeProgress, splitPoint, glyph.icon)
             builder.setStyle(style)
             // Keep EXTRA_BIG_TEXT populated for callers/tests inspecting the expanded copy.
             builder.extras.putCharSequence(Notification.EXTRA_BIG_TEXT, detail)
@@ -82,38 +87,58 @@ internal class AgentSummaryNotification(context: Context, summary: AgentSummary)
 /** One proportional color segment in the Android 16 Live Update progress bar. */
 internal data class ProgressSegment(val length: Int, val color: Int)
 
-/** Proportional segments for waiting, working, and resting agents, normalized to 100. */
+private const val BAR_TOTAL = 100
+private const val MIN_VISIBLE_SHARE = 14
+private const val REST_SEGMENT_COLOR = 0xFF3E4650.toInt()
+
+/** Proportional segments for waiting, working, and resting agents, normalized to 100 with a minimum visible slice. */
 internal fun summaryProgressSegments(summary: AgentSummary): List<ProgressSegment> {
     val total = summary.waiting + summary.working + summary.atRest
     if (total <= 0) return emptyList()
-    val out = ArrayList<ProgressSegment>(3)
-    fun push(count: Int, color: Int) {
-        if (count <= 0) return
-        val len = ((count.toLong() * 100L) / total.toLong()).toInt().coerceAtLeast(1)
-        out.add(ProgressSegment(len, color))
+    var waitingLen = if (summary.waiting > 0) {
+        ((summary.waiting.toLong() * BAR_TOTAL) / total).toInt().coerceAtLeast(MIN_VISIBLE_SHARE)
+    } else 0
+    var workingLen = if (summary.working > 0) {
+        ((summary.working.toLong() * BAR_TOTAL) / total).toInt().coerceAtLeast(MIN_VISIBLE_SHARE)
+    } else 0
+    val minRest = if (summary.atRest > 0) MIN_VISIBLE_SHARE else 0
+    val activeSum = waitingLen + workingLen
+    val maxActive = BAR_TOTAL - minRest
+    if (activeSum > maxActive && activeSum > 0) {
+        waitingLen = (waitingLen * maxActive) / activeSum
+        workingLen = maxActive - waitingLen
     }
-    push(summary.waiting, LiveGlyph.NeedsInput.color)
-    push(summary.working, LiveGlyph.Working.color)
-    push(summary.atRest, LiveGlyph.Done.color)
-    return out
+    val restLen = (BAR_TOTAL - waitingLen - workingLen).coerceAtLeast(0)
+    val restColor = if (waitingLen == 0 && workingLen == 0) LiveGlyph.Done.color else REST_SEGMENT_COLOR
+    return buildList(3) {
+        if (waitingLen > 0) add(ProgressSegment(waitingLen, LiveGlyph.NeedsInput.color))
+        if (workingLen > 0) add(ProgressSegment(workingLen, LiveGlyph.Working.color))
+        if (restLen > 0) add(ProgressSegment(restLen, restColor))
+    }
 }
 
 @RequiresApi(Build.VERSION_CODES.BAKLAVA)
 private object PromotedProgress {
-    fun build(segments: List<ProgressSegment>, indeterminate: Boolean): NotificationCompat.ProgressStyle {
+    fun build(
+        context: Context,
+        segments: List<ProgressSegment>,
+        activeProgress: Int,
+        splitPoint: Int?,
+        trackerIcon: Int,
+    ): NotificationCompat.ProgressStyle {
         val style = NotificationCompat.ProgressStyle()
-        if (segments.isEmpty()) {
-            style.setProgressIndeterminate(true)
-        } else {
-            for (seg in segments) {
-                style.addProgressSegment(NotificationCompat.ProgressStyle.Segment(seg.length).setColor(seg.color))
-            }
-            if (indeterminate) {
-                style.setProgressIndeterminate(true)
-            } else {
-                style.setProgress(segments.first().length)
-            }
+            .setProgressIndeterminate(false)
+            .setStyledByProgress(false)
+        for (seg in segments) {
+            style.addProgressSegment(NotificationCompat.ProgressStyle.Segment(seg.length).setColor(seg.color))
         }
+        if (splitPoint != null && splitPoint > 0) {
+            style.addProgressPoint(
+                NotificationCompat.ProgressStyle.Point(splitPoint).setColor(LiveGlyph.NeedsInput.color),
+            )
+        }
+        style.setProgress(activeProgress.coerceIn(0, BAR_TOTAL))
+        style.setProgressTrackerIcon(IconCompat.createWithResource(context, trackerIcon))
         return style
     }
 }
