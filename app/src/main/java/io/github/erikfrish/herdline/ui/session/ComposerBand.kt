@@ -25,6 +25,7 @@ import io.github.erikfrish.herdline.ui.components.Press
 import io.github.erikfrish.herdline.ui.components.pressScale
 import io.github.erikfrish.herdline.ui.components.rememberHaptics
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import android.content.ClipboardManager
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
@@ -538,11 +539,13 @@ internal fun ComposerBand(
             }
         }
     }
-    val collapsed = composerCollapsed(
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val hardKeyboard = configuration.hardKeyboardHidden == android.content.res.Configuration.HARDKEYBOARDHIDDEN_NO
+    val touch = androidx.compose.ui.platform.LocalInputModeManager.current.inputMode == androidx.compose.ui.input.InputMode.Touch
+    val collapsible = composerCollapsed(
         twoRow = fit.twoRow,
         hasTspBar = tspBar != null,
         namesPane = namesPane,
-        focused = focused && !imeClosing,
         text = value.text,
         hasAttachments = hasAttachments,
         hasNotice = noticeLine != null || inlineNotice != null || noticeActions.isNotEmpty(),
@@ -552,6 +555,21 @@ internal fun ComposerBand(
         menu = menu,
         cardOpen = cardOpen,
     )
+    // A touch focus can precede the keyboard by several hundred milliseconds. Start the
+    // reveal with its first movement, but don't wait indefinitely for a floating IME.
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    val imeShown = WindowInsets.isImeVisible
+    val awaitIme = motion && collapsible && focused && !imeClosing && touch && !hardKeyboard && !readOnly && keyboard != null
+    var waiting by remember(focused) { mutableStateOf(awaitIme && !imeShown && ime.getBottom(density) == 0) }
+    if (waiting) LaunchedEffect(awaitIme, imeShown, ime, density) {
+        if (awaitIme && !imeShown) {
+            kotlinx.coroutines.withTimeoutOrNull(650L) {
+                snapshotFlow { ime.getBottom(density) }.first { it > 0 }
+            }
+        }
+        waiting = false
+    }
+    val collapsed = collapsible && (!focused || imeClosing || (awaitIme && waiting && !imeShown))
     val hasToolbar = fit.twoRow || tspBar != null
     val target = if (collapsed) 0f else 1f
     val expansion = if (motion) animateFloatAsState(
@@ -705,10 +723,6 @@ internal fun ComposerBand(
         var fieldPx by remember { mutableIntStateOf(0) }
         // No keyboard to type with, no caret: an unspecified brush also stops its blink and every
         // frame it costs (a transparent one still blinks unseen).
-        val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-        val hardKeyboard = configuration.hardKeyboardHidden == android.content.res.Configuration.HARDKEYBOARDHIDDEN_NO
-        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-        val imeShown = WindowInsets.isImeVisible
         ImageKeyboard(pasteImages) {
         BasicTextField(
             value = value,

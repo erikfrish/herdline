@@ -251,6 +251,7 @@ sealed interface Prompt {
 @Composable
 fun SessionScreen(
     app: HerdlineApp,
+    chatMemories: ChatMemories,
     connection: Connection,
     focusPane: String?,
     /** The notification asked for Chat on [focusPane]; it opens there when the pane has Chat. */
@@ -488,7 +489,7 @@ fun SessionScreen(
     // ...and its own loaded transcript and sends on their way, for this host and daemon boot (C9: a new boot may
     // reuse pane ids). A reconnect to the same boot keeps them: the history stays, read on from where it was,
     // and a send still on its way keeps its bubble through the outage (B4).
-    val chatMemory = remember(node.id, node.session) { ChatMemories() }.at(view?.boot)
+    val chatMemory = chatMemories.at(view?.boot)
     val closed = readingClosed(reading, view)
     // The agent session the host confirmed in each pane read or shown here, with the run it was read in
     // (ModeChoice.session). Absent: none confirmed now, which keeps a pane's choice (staleChoices).

@@ -313,7 +313,28 @@ internal class ChatKept {
     var cachedLate by mutableStateOf(false)
     /** The daemon boot Chat reads under now, as the view says; plain, set by the composed Chat. */
     var boot: String? = null
-    var workingFooter by mutableStateOf<WorkingFooterState?>(null)
+    // Keep the presentation, never the disposed Chat's scope or Stop target.
+    private var workingFooter by mutableStateOf<WorkingFooterState?>(null)
+    private var attached by mutableStateOf(false)
+    private var running = false
+    private var liveStop: (() -> Unit)? = null
+    val dispatchStop: () -> Unit = { liveStop?.invoke() }
+
+    fun footer(connected: Boolean, status: AgentStatus?): WorkingFooterState? =
+        if (attached || (connected && turnRuns(status))) workingFooter else null
+
+    fun publishFooter(footer: WorkingFooterState?, working: Boolean, stop: () -> Unit) {
+        attached = true
+        running = working
+        liveStop = stop.takeIf { footer?.onStop != null }
+        workingFooter = footer
+    }
+
+    fun detachFooter() {
+        liveStop = null
+        attached = false
+        workingFooter = if (running) workingFooter?.copy(stopping = false, problem = null) else null
+    }
     /** The link as this pane's Chat saw it: a run on screen when it went says Reconnecting (B4). */
     var link by mutableStateOf(LinkWatch())
     /** The composer holds text, so its one button is Steer and Stop moves to the working line. */
@@ -971,7 +992,7 @@ private fun ChatContent(
     var doneAt by remember(pane) { mutableStateOf<Long?>(null) }
     val footerWorking = if (footerByEditor && !dense && (working || trailing || holdFailure || doneAt != null)) WorkingFooterState(
         // The trailing row offers no Stop: the turn already ended.
-        if (working && stopTarget != null && linkLive) footerStop else null,
+        if (working && stopTarget != null && linkLive) kept.dispatchStop else null,
         if (working) stopping else false, if (working) stopProblem else null,
         if (stopTarget == null) controlReason(identity?.agent, HarnessKey.Stop, R.string.control_stop_unavailable) else null,
         activity = runActivity,
@@ -980,9 +1001,9 @@ private fun ChatContent(
         waiting = working && status == AgentStatus.Blocked,
         ended = doneAt.takeUnless { working || trailing || holdFailure },
     ) else null
-    androidx.compose.runtime.SideEffect { kept.workingFooter = footerWorking }
+    androidx.compose.runtime.SideEffect { kept.publishFooter(footerWorking, working, footerStop) }
     androidx.compose.runtime.DisposableEffect(kept) {
-        onDispose { kept.workingFooter = null }
+        onDispose { kept.detachFooter() }
     }
     // The endpoint's live children, folded into the task calls that spawned them.
     var liveSubagents by remember(dialogTarget) { mutableStateOf<List<IngressSubagent>>(emptyList()) }

@@ -124,6 +124,7 @@ import io.github.erikfrish.herdline.data.Settings
 import io.github.erikfrish.herdline.ui.terminal.ExtraKeysRow
 import io.github.erikfrish.herdline.ui.terminal.extraKeysFrom
 import io.github.erikfrish.herdline.ui.session.extraKeyRowCount
+import io.github.erikfrish.herdline.ui.chat.ChatMemories
 import io.github.erikfrish.herdline.ui.chat.LocalCodeHighlight
 import io.github.erikfrish.herdline.ui.theme.LocalCompact
 import io.github.erikfrish.herdline.ui.theme.terminalScheme
@@ -437,6 +438,8 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
     var current by rememberSaveable { mutableStateOf<String?>(null) }
     val start = remember(nodes, last) { startRoute(nodes, last) }
     val here = current?.takeIf { id -> nodes.any { it.id == id } } ?: (start as? Start.Session)?.nodeId
+    // Keep the current session's pane presentations while a settings page replaces it.
+    val chatMemories = remember(here, here?.let { connections[it]?.node?.session }) { ChatMemories() }
 
     fun replace(next: List<String>) {
         formsLeaving(stack, next).forEach(saved::removeState)
@@ -604,8 +607,16 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
     }
     fun fromMenu(page: String) {
         focus.clearFocus(force = true)
-        closeDrawer()
-        push(page)
+        if (pinned) {
+            closeDrawer()
+            push(page)
+        } else {
+            opening = null
+            scope.launch {
+                drawer.close()
+                push(page)
+            }
+        }
     }
     val navigation = object : NodesNavigation {
         override fun open(node: Node) = selectHost(node)
@@ -688,6 +699,7 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
                         val requested = opened.value?.takeIf { it.node == nodeId }
                         SessionScreen(
                             app = app,
+                            chatMemories = chatMemories,
                             connection = connection,
                             focusPane = requested?.pane,
                             focusChat = requested?.chat == true,
@@ -772,10 +784,13 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
                 transitionSpec = {
                     when {
                         !pageMotion -> fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                        pops -> (fadeIn(tween(150)) + slideInHorizontally(tween(150)) { -travel }) togetherWith
-                            (fadeOut(tween(150)) + slideOutHorizontally(tween(150)) { travel })
-                        else -> (fadeIn(tween(200)) + slideInHorizontally(tween(200)) { travel }) togetherWith
-                            (fadeOut(tween(150)) + slideOutHorizontally(tween(150)) { -travel })
+                        else -> {
+                            val direction = if (pops) -travel else travel
+                            val enterMs = if (pops) 110 else 140
+                            (fadeIn(tween(enterMs, delayMillis = 80)) +
+                                slideInHorizontally(tween(enterMs, delayMillis = 80)) { direction }) togetherWith
+                                (fadeOut(tween(80)) + slideOutHorizontally(tween(80)) { -direction })
+                        }
                     }
                 },
                 modifier = Modifier.fillMaxSize().graphicsLayer {

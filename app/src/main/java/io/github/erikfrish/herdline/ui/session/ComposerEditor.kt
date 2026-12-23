@@ -1012,7 +1012,8 @@ internal fun Editor(
     val tspGhost = if (tspOn) tspComposer(tspView.dock).ghost?.takeIf { value.text.isEmpty() } else null
     val tspList = if (tspOn) tspCompletion(tspLayer(tspView.layer).completion)?.takeIf { it.items.isNotEmpty() } else null
     fun browse(older: Boolean) = controller.browseHistory(older) { sentPrompts(chatKept?.history?.entries) }
-    val onStopRun = chatKept?.workingFooter?.takeIf { !it.stopping }?.onStop
+    val workingFooter = chatKept?.footer(sessionReady && state is Connection.State.Connected, paneStatus)
+    val onStopRun = workingFooter?.takeIf { !it.stopping }?.onStop
     if (tspLive != null) {
         TspKeyStrip(
             visible = tspOn && reading && (tspGhost != null || tspList != null || imeVisible),
@@ -1140,15 +1141,15 @@ internal fun Editor(
         hasAttachments = files > 0,
         // While Chat's agent works, the empty slot is its Stop; typing turns it back into Send or Steer.
         // A Stop on its way keeps the slot, which turns its ring until the answer and then plays it.
-        onStop = outbox?.takeIf { reading }?.of(key.pane)?.workingFooter?.onStop,
-        stopping = outbox?.takeIf { reading }?.of(key.pane)?.workingFooter?.stopping == true,
-        stopProblem = outbox?.takeIf { reading }?.of(key.pane)?.workingFooter?.problem,
+        onStop = workingFooter?.onStop,
+        stopping = workingFooter?.stopping == true,
+        stopProblem = workingFooter?.problem,
         focusAsk = focusAsk,
         noticeLine = noticeLine(notice).takeIf { fit.twoRow },
         fieldHint = fieldHint(
             // Only a lost link says "offline": a session still entering (not ready) has no check either.
             offline = binding == Binding.Offline && state !is Connection.State.Connected,
-            working = face != SlotFace.Send || outbox?.takeIf { reading }?.of(key.pane)?.workingFooter?.takeIf { !it.stopping } != null,
+            working = face != SlotFace.Send || workingFooter?.stopping == false,
             queues = face == SlotFace.Queue,
         ),
         ghost = tspGhost,

@@ -533,11 +533,12 @@ internal fun ChatSessionFooter(connection: Connection, pane: String, memory: Cha
             val shell by connection.view.collectAsState()
             OmpFileOver(control, connection.hostFiles, shell?.panes?.firstOrNull { it.id == pane }?.cwd, tspColors)
         }
-        AnimatedContent(kept.workingFooter, transitionSpec = { fadeIn(tween(if (motion) 200 else 0)) togetherWith fadeOut(tween(if (motion) 150 else 0)) }, contentKey = { it != null }, label = "statusOrWorking") { working ->
+        val footer = kept.footer(state is Connection.State.Connected, shellView?.agentIn(pane)?.status)
+        AnimatedContent(footer, transitionSpec = { fadeIn(tween(if (motion) 200 else 0)) togetherWith fadeOut(tween(if (motion) 150 else 0)) }, contentKey = { it != null }, label = "statusOrWorking") { working ->
             if (working != null) WorkingStrip(working, cached, colors, kept.draftTyped)
         }
         // B4: the run's line while the link is down; it goes, with no fade, the moment the link is back.
-        if (kept.workingFooter == null) ReconnectingStripHost(kept.link.reconnecting, kept.link.running, colors)
+        if (footer == null) ReconnectingStripHost(kept.link.reconnecting, kept.link.running, colors)
     }
 }
 
