@@ -8,11 +8,10 @@ import androidx.core.app.NotificationCompat
 import androidx.core.graphics.drawable.IconCompat
 import io.github.erikfrish.herdline.R
 
-/** Counts only: the same face is safe on the lock screen. [beat] picks the frame of a moving card. */
+/** Counts only: the same face is safe on the lock screen. */
 internal class AgentSummaryNotification(
     private val context: Context,
     private val summary: AgentSummary,
-    private val beat: Int = 0,
 ) {
     private val glyph = liveGlyph(summary)
     val title: String
@@ -48,10 +47,9 @@ internal class AgentSummaryNotification(
 
     /** [clock]: the builder shows a running chronometer. */
     fun build(builder: NotificationCompat.Builder, clock: Boolean = false): Notification {
-        val ebb = beat % 2 != 0
-        val frame = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) nowBarFrame(summary, beat) else null
+        val frame = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) nowBarFrame(summary) else null
         builder
-            .setSmallIcon(if (ebb) glyph.ebbIcon else glyph.icon)
+            .setSmallIcon(glyph.icon)
             // One UI's ProgressStyle header puts the chronometer right after the title with no gap.
             .setContentTitle(if (clock && frame != null) "$title\u2002·\u2002" else title)
             .setContentText(detail)
@@ -64,7 +62,7 @@ internal class AgentSummaryNotification(
                 ),
             )
             .setTicker("$title, $detail")
-            .setColor(if (ebb) glyph.ebbColor else glyph.color)
+            .setColor(glyph.color)
         if (frame != null) {
             builder.setStyle(progressStyle(frame))
             // Keep EXTRA_BIG_TEXT populated for callers/tests inspecting the expanded copy.
@@ -79,7 +77,10 @@ internal class AgentSummaryNotification(
         val style = NotificationCompat.ProgressStyle()
             // Off: the system would fade everything past the tracker.
             .setStyledByProgress(false)
-            .setProgress(frame.progress)
+            .setProgressIndeterminate(frame.indeterminate)
+        if (!frame.indeterminate) {
+            style.setProgress(frame.progress)
+        }
         for (segment in frame.segments) {
             style.addProgressSegment(NotificationCompat.ProgressStyle.Segment(segment.length).setColor(segment.color))
         }
@@ -117,92 +118,54 @@ internal data class ProgressSegment(val length: Int, val color: Int)
 
 internal data class ProgressPoint(val position: Int, val color: Int)
 
-/** One still of the bar. [progress] is where the [tracker] stands. */
+/** The bar state rendered by Android 16's [NotificationCompat.ProgressStyle]. */
 internal data class NowBarFrame(
     val segments: List<ProgressSegment>,
     val points: List<ProgressPoint>,
     val progress: Int,
     @DrawableRes val tracker: Int?,
+    val indeterminate: Boolean = false,
 )
 
 internal const val BAR_TOTAL = 100
 
-/** The narrowest slice of a count: a thinner one cannot hold its gap and point. */
+/** Minimum visible slice so a small active fraction stays readable on the bar. */
 internal const val MIN_SLICE = 16
 
-/** Waiting never takes so much of the bar that the comet has no road. */
-internal const val MAX_WAITING_BESIDE_WORK = 40
-
-/** With the waiting slice, 9 segments at most: past 10 the system merges them all into one. */
-internal const val TRACK_CELLS = 8
-
 /**
- * The bar of [summary] at [beat], or null when there is nothing to draw.
+ * The bar for [summary], or null when nothing is connected.
  *
- * Working: a comet (copper tail, orange core, ember head) runs one cell a beat and wraps like the
- * connecting weave. Two or more workers send a second one half a track behind, its head a node.
- * Waiting: an amber slice at the start, its halves trading amber and gold. At rest: one sage line.
+ * Working: uses the OS's native 60/120 Hz indeterminate animation styled with exactly one
+ * Herdline-colored segment (AOSP Notification.ProgressStyle uses a single Segment's color to
+ * tint the indeterminate bar instead of falling back to system blue).
+ * Waiting only: determinate amber slice + diamond beacon. At rest: calm sage line.
  */
-internal fun nowBarFrame(summary: AgentSummary, beat: Int): NowBarFrame? {
+internal fun nowBarFrame(summary: AgentSummary): NowBarFrame? {
     val total = summary.waiting + summary.working + summary.atRest + summary.unknown
     if (!summary.available || total == 0) return null
-    if (!summary.active) {
-        // Unread statuses must not look like a calm fleet.
-        val calm = liveGlyph(summary) == LiveGlyph.Done
-        return NowBarFrame(listOf(ProgressSegment(BAR_TOTAL, if (calm) NowBarInk.Sage else NowBarInk.Track)), emptyList(), BAR_TOTAL, null)
+    if (summary.working > 0) {
+        val color = if (summary.waiting > 0) NowBarInk.Amber else NowBarInk.Core
+        return NowBarFrame(
+            segments = listOf(ProgressSegment(BAR_TOTAL, color)),
+            points = emptyList(),
+            progress = 0,
+            tracker = null,
+            indeterminate = true,
+        )
     }
-
-    val waiting = if (summary.waiting == 0) 0 else {
-        val most = when {
-            summary.working > 0 -> MAX_WAITING_BESIDE_WORK
-            summary.waiting < total -> BAR_TOTAL - MIN_SLICE
-            else -> BAR_TOTAL
+    if (summary.waiting > 0) {
+        val waiting = if (summary.waiting >= total) {
+            BAR_TOTAL
+        } else {
+            (summary.waiting.toLong() * BAR_TOTAL / total).toInt().coerceIn(MIN_SLICE, BAR_TOTAL - MIN_SLICE)
         }
-        (summary.waiting.toLong() * BAR_TOTAL / total).toInt().coerceIn(MIN_SLICE, most)
-    }
-    val lit = if (beat % 2 == 0) NowBarInk.Amber else NowBarInk.Gold
-    val dim = if (beat % 2 == 0) NowBarInk.Gold else NowBarInk.Amber
-
-    if (summary.working == 0) {
         val segments = buildList {
-            add(ProgressSegment(waiting / 2, lit))
-            add(ProgressSegment(waiting - waiting / 2, dim))
+            add(ProgressSegment(waiting, NowBarInk.Amber))
             if (waiting < BAR_TOTAL) add(ProgressSegment(BAR_TOTAL - waiting, NowBarInk.Track))
         }
         return NowBarFrame(segments, emptyList(), waiting, R.drawable.ic_nowbar_beacon)
     }
-
-    fun edge(cell: Int) = waiting + (BAR_TOTAL - waiting) * cell / TRACK_CELLS
-    // Beat 0 shows the comet whole, for a card that never moves.
-    val head = Math.floorMod(beat + 2, TRACK_CELLS)
-    val comets = if (summary.working > 1) 2 else 1
-    val spacing = TRACK_CELLS / comets
-    fun ink(cell: Int) = when (Math.floorMod(head - cell, spacing)) {
-        0 -> NowBarInk.Ember
-        1 -> NowBarInk.Core
-        2 -> NowBarInk.Tail
-        else -> NowBarInk.Track
-    }
-    val segments = buildList {
-        if (waiting > 0) add(ProgressSegment(waiting, lit))
-        var start = 0
-        for (cell in 1..TRACK_CELLS) {
-            if (cell < TRACK_CELLS && ink(cell) == ink(start)) continue
-            add(ProgressSegment(edge(cell) - edge(start), ink(start)))
-            start = cell
-        }
-    }
-    val points = buildList {
-        if (waiting > 0) add(ProgressPoint(waiting, dim))
-        if (comets == 2) {
-            val node = edge((head + spacing) % TRACK_CELLS + 1)
-            // The system drops a point on the bar's very end.
-            if (node < BAR_TOTAL) add(ProgressPoint(node, NowBarInk.Ember))
-        }
-    }
-    return NowBarFrame(segments, points, edge(head + 1), R.drawable.ic_nowbar_ember)
+    // Unread statuses must not look like a calm fleet.
+    val calm = liveGlyph(summary) == LiveGlyph.Done
+    return NowBarFrame(listOf(ProgressSegment(BAR_TOTAL, if (calm) NowBarInk.Sage else NowBarInk.Track)), emptyList(), BAR_TOTAL, null)
 }
-
-/** Whether the card may spend updates on motion: someone works or waits, and someone can see it. */
-internal fun nowBarMoves(summary: AgentSummary?, interactive: Boolean, powerSave: Boolean, animations: Boolean): Boolean =
-    summary != null && summary.available && summary.active && interactive && !powerSave && animations
