@@ -6,6 +6,7 @@ import androidx.core.app.NotificationCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.erikfrish.herdline.R
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Locale
@@ -24,6 +25,7 @@ class AgentSummaryNotificationTest {
     private fun checkCard(summary: AgentSummary, title: String, chip: String, icon: Int): String {
         val built = render(summary)
         val detail = built.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+        assertFalse("the header already names the app", detail.contains("Herdline") || title.contains("Herdline"))
         for (face in listOf(built, requireNotNull(built.publicVersion))) {
             assertEquals(title, face.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
             assertEquals(detail, face.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString())
@@ -38,19 +40,19 @@ class AgentSummaryNotificationTest {
 
     @Test fun waitingWinsAndDoneIsCountedOnlyOnce() {
         val summary = AgentSummary(3, 2, 3, 43, 0, 1, 0)
-        val detail = checkCard(summary, "2 agents need you", "2", R.drawable.ic_crook_waiting)
+        val detail = checkCard(summary, "2 agents need you", "2·3", R.drawable.ic_crook_waiting)
         assertTrue(detail.endsWith("3 working · 46 at rest"))
     }
 
     @Test fun chipIsBoundedButTitleIsExact() {
         val summary = AgentSummary(1, 0, 5, 43, 0, 1, 0)
-        assertTrue(checkCard(summary, "1 agent working", "1", R.drawable.ic_working).endsWith("49 agents connected"))
-        checkCard(summary.copy(working = 123), "123 agents working", "99+", R.drawable.ic_working)
+        assertEquals("48 at rest", checkCard(summary, "1 agent working", "1 run", R.drawable.ic_working))
+        checkCard(summary.copy(working = 123), "123 agents working", "99+ run", R.drawable.ic_working)
     }
 
     @Test fun missingDataNeverLooksQuiet() {
         val summary = AgentSummary(0, 0, 5, 43, 0, 1, 0)
-        checkCard(summary, "All quiet", "✓", R.drawable.ic_crook_quiet)
+        checkCard(summary, "All quiet", "48 ok", R.drawable.ic_crook_quiet)
         checkCard(summary.copy(unknown = 1), "Partial agent status", "?", R.drawable.ic_session_crook)
         val partial = checkCard(summary.copy(unavailable = 1, waiting = 1), "Partial agent status", "?", R.drawable.ic_session_crook)
         assertTrue(partial.contains("1 session unavailable · 1 agent needs you"))

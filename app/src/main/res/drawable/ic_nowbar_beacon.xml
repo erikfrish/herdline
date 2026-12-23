@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- An agent waits: the app's Needs input diamond as the live card's tracker, with the ember's carbon rim. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp" android:height="20dp"
+    android:viewportWidth="20" android:viewportHeight="20">
+    <path android:fillColor="#FF1B1D21" android:pathData="M10,0.5 L19.5,10 L10,19.5 L0.5,10 Z" />
+    <path android:fillColor="#FFE5A530" android:pathData="M10,3.3 L16.7,10 L10,16.7 L3.3,10 Z" />
+    <path android:fillColor="#FFFFF1D0" android:pathData="M10,7 L13,10 L10,13 L7,10 Z" />
+</vector>

@@ -94,6 +94,10 @@
     <string name="live_summary_rest">%1$d at rest</string>
     <string name="live_summary_active">%1$d working</string>
     <string name="live_summary_scope_offline">No current session data</string>
+    <!-- After a count in the status bar chip ("2 ask", "3 run", "70 ok"): 3 letters at most. -->
+    <string name="live_chip_ask">ask</string>
+    <string name="live_chip_run">run</string>
+    <string name="live_chip_ok">ok</string>
     <string name="live_promotion">Live Update status</string>
     <string name="live_promotion_settings">Open Android settings</string>
     <string name="live_promotion_settings_missing">This Android has no settings page for Herdline\'s notifications. Open Settings › Apps › Herdline › Notifications.</string>

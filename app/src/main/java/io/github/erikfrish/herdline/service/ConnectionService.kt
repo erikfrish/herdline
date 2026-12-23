@@ -1,6 +1,7 @@
 /* Part of Bellterm, Copyright (c) 2026 Terry Wang, Apache-2.0. Modified for Herdline, 2026: Herdline identity and app changes. */
 package io.github.erikfrish.herdline.service
 
+import android.animation.ValueAnimator
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -12,6 +13,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.LocaleList
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
@@ -60,6 +62,12 @@ class ConnectionService : Service() {
 
     /** One trailing current-state post, including after immediate dashboard transitions. */
     private val summaryUpdates = Channel<Unit>(Channel.CONFLATED)
+
+    /** The live card's frame; it advances only while [moving]. */
+    private var beat = 0
+
+    /** Whether the live card is animated now; [syncMotion] decides after every post of the card. */
+    private val moving = MutableStateFlow(false)
 
     /** What the foreground notification shows now, rebuilt only when it changes. */
     private var shown: Shown? = null
@@ -112,11 +120,53 @@ class ConnectionService : Service() {
     private fun relocalize() {
         if (!notes.canNotify()) return
         shown?.let {
-            NotificationPostTime.mark()
-            NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, build(it))
+            postCard(it)
             if (it.summary != null) summaryUpdates.trySend(Unit)
         }
         repostLost((application as HerdlineApp).settings.settings.value.lockDetail)
+    }
+
+    /** Callers check [AgentNotifications.canNotify] first. */
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun postCard(state: Shown) {
+        NotificationPostTime.mark()
+        NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, build(state))
+        syncMotion()
+    }
+
+    private fun syncMotion() {
+        val power = getSystemService(PowerManager::class.java)
+        moving.value = Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA && nowBarMoves(
+            shown?.summary,
+            interactive = power.isInteractive,
+            powerSave = power.isPowerSaveMode,
+            animations = ValueAnimator.areAnimatorsEnabled(),
+        )
+    }
+
+    /**
+     * Steps the live card while [moving]. No timer runs otherwise: the screen going on, or the next
+     * change of the counts, posts the card and so starts it again.
+     */
+    private suspend fun animateCard() {
+        moving.collectLatest { on ->
+            while (on) {
+                delay(CARD_BEAT_MS)
+                // Agent alerts share the package's rate budget and go first.
+                NotificationPostTime.awaitQuiet()
+                syncMotion()
+                val latest = shown
+                // A card the user swiped away stays away until its counts change.
+                val showing = getSystemService(NotificationManager::class.java).activeNotifications
+                    .any { it.id == NOTIFICATION_ID && it.tag == null }
+                if (!moving.value || latest == null || !showing || !notes.canNotify()) {
+                    moving.value = false
+                    break
+                }
+                beat = (beat + 1) % TRACK_CELLS
+                postCard(latest)
+            }
+        }
     }
 
     /** The process's agent notifications, owned by [HerdlineApp]. */
@@ -232,12 +282,10 @@ class ConnectionService : Service() {
                 NotificationPostTime.awaitQuiet()
                 while (summaryUpdates.tryReceive().isSuccess) { /* Keep only the latest snapshot. */ }
                 val latest = shown ?: continue
-                if (notes.canNotify()) {
-                    NotificationPostTime.mark()
-                    NotificationManagerCompat.from(this@ConnectionService).notify(NOTIFICATION_ID, build(latest))
-                }
+                if (notes.canNotify()) postCard(latest)
             }
         }
+        launch { animateCard() }
         val nodes = app.connections.flatMapLatest { connections ->
             if (connections.isEmpty()) {
                 flowOf(emptyList())
@@ -248,12 +296,10 @@ class ConnectionService : Service() {
         // The lock edge (screen off / on / unlock) re-posts the card so the
         // lock screen shows only the permitted content, however the system's
         // own redaction is set (lab.3 finding D10).
-        val service = this@ConnectionService
         LockGate.onLockChange = {
             shown?.let { latest ->
                 if (notes.canNotify()) {
-                    NotificationPostTime.mark()
-                    NotificationManagerCompat.from(service).notify(NOTIFICATION_ID, build(latest))
+                    postCard(latest)
                     if (latest.summary != null) summaryUpdates.trySend(Unit)
                 }
             }
@@ -263,7 +309,6 @@ class ConnectionService : Service() {
         combine(nodes, app.settings.settings) { list, settings -> list to settings }
             .collect { (list, settings) ->
                 val now = System.currentTimeMillis()
-                val context = this@ConnectionService
                 // A privacy-setting change re-posts the lost note: it is not re-posted
                 // on the lock edge, so a note posted under Names would keep the host
                 // under Hidden (P8). HerdlineApp re-posts the agent notes.
@@ -317,8 +362,7 @@ class ConnectionService : Service() {
                         next.summary.unavailable == previous.summary.unavailable && next.summary.available == previous.summary.available) {
                         summaryUpdates.trySend(Unit)
                     } else if (notes.canNotify()) {
-                        NotificationPostTime.mark()
-                        NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, build(next))
+                        postCard(next)
                         if (next.summary != null || previous?.summary != null) summaryUpdates.trySend(Unit)
                     }
                 }
@@ -400,7 +444,7 @@ class ConnectionService : Service() {
 
     /** Counts, never names, on both faces: the lock screen and the Now Bar show the same. */
     private fun buildSummary(summary: AgentSummary, local: Context): Notification {
-        val card = AgentSummaryNotification(local, summary)
+        val card = AgentSummaryNotification(local, summary, beat)
         val open = notes.openAgents()
         // Promoted the whole time it is current, idle included, so the Now Bar always holds it.
         val promote = summary.available
@@ -412,6 +456,7 @@ class ConnectionService : Service() {
         fun face() = NotificationCompat.Builder(this, if (promote) AgentNotifications.CHANNEL_LIVE else AgentNotifications.CHANNEL_QUIET)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            // No setSilent: it would file the card under the silent group. The channel has no sound.
             .setGroup(AgentNotifications.GROUP_LIVE)
             .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY)
             .setContentIntent(open)
@@ -419,8 +464,8 @@ class ConnectionService : Service() {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .apply { if (since != null) setWhen(since).setUsesChronometer(true).setShowWhen(true) else setShowWhen(false) }
             .setRequestPromotedOngoing(promote)
-        val public = card.build(face())
-        return card.build(face().setPublicVersion(public))
+        val public = card.build(face(), clock = since != null)
+        return card.build(face().setPublicVersion(public), clock = since != null)
     }
 
     override fun onDestroy() {
@@ -429,6 +474,7 @@ class ConnectionService : Service() {
         card?.cancel()
         card = null
         summaryUpdates.close()
+        moving.value = false
         shown = null
         preview.value = null
         LockGate.onLockChange = null
@@ -446,6 +492,8 @@ class ConnectionService : Service() {
     companion object {
         /** How long a finished agent's notification waits for its reply's first line. */
         private const val REPLY_WAIT_MS = 1500L
+        /** One step of the live card: above the 1 s quiet window every post waits for. */
+        private const val CARD_BEAT_MS = 1_500L
         internal const val NOTIFICATION_ID = 1
         private const val LOST_ID = 4
         private const val ACTION_DISCONNECT_ALL = "io.github.erikfrish.herdline.DISCONNECT_ALL"

@@ -85,27 +85,4 @@ class AgentSummaryTest {
         assertEquals(null, clock.since(asking, 700))
         assertEquals("working alone again starts anew", 800L, clock.since(one, 800))
     }
-
-    @Test
-    fun progressSegmentsScaleByWaitingWorkingAndAtRest() {
-        assertEquals(emptyList<ProgressSegment>(), summaryProgressSegments(AgentSummary(0, 0, 0, 0, 0, 1, 0)))
-        val mixed = summaryProgressSegments(AgentSummary(working = 2, waiting = 1, idle = 1, done = 0, unknown = 0, connected = 1, unavailable = 0))
-        assertEquals(
-            listOf(
-                ProgressSegment(25, LiveGlyph.NeedsInput.color),
-                ProgressSegment(50, LiveGlyph.Working.color),
-                ProgressSegment(25, 0xFF3E4650.toInt()),
-            ),
-            mixed,
-        )
-        // Even 1 working agent among 200 idle keeps a clear minimum visible slice (14%).
-        val tiny = summaryProgressSegments(AgentSummary(working = 1, waiting = 0, idle = 200, done = 0, unknown = 0, connected = 1, unavailable = 0))
-        assertEquals(
-            listOf(
-                ProgressSegment(14, LiveGlyph.Working.color),
-                ProgressSegment(86, 0xFF3E4650.toInt()),
-            ),
-            tiny,
-        )
-    }
 }

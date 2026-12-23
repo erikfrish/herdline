@@ -80,6 +80,9 @@
     <string name="live_summary_rest">%1$d 个代理休息中</string>
     <string name="live_summary_active">%1$d 工作中</string>
     <string name="live_summary_scope_offline">无当前会话数据</string>
+    <string name="live_chip_ask">等待</string>
+    <string name="live_chip_run">工作</string>
+    <string name="live_chip_ok">空闲</string>
     <string name="live_promotion">实时更新状态</string>
     <string name="live_promotion_settings">打开 Android 设置</string>
     <string name="live_promotion_settings_missing">此 Android 没有 Herdline 通知的设置页面。请打开“设置 › 应用 › Herdline › 通知”。</string>

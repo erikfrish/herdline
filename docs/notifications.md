@@ -117,8 +117,9 @@ content.
 
 The headline prioritizes requests for input over running work. When neither
 needs attention it reads “All quiet”. Finished agents count once, at rest.
-The compact chip asks Android for the priority count (99+ above 99), a check
-when quiet, or a question mark for incomplete data. Unavailable sessions
+The compact chip asks Android for a count and a word of at most 7 characters
+(99+ above 99): “3 run”, “2 ask”, “2·3” for asking and working together,
+“70 ok” when quiet, or a question mark for incomplete data. Unavailable sessions
 are called out before counts. With no available session the card is not
 promoted. Only live views contribute, once per daemon boot and pane.
 
@@ -132,7 +133,18 @@ immediately and also schedule one trailing CURRENT-state post after quiet.
 This includes leaving the dashboard: the trailing post uses the current
 Attached privacy projection, never a queued copy of the old counts.
 
-The summary uses standard expanded text. Samsung controls the capsule layout,
+On Android 16+ the expanded card carries a progress bar. While agents work, an
+orange comet crosses a carbon track, and a second one joins it from two workers
+up. Agents waiting for input hold an amber slice at the start that pulses. At
+rest the bar is one still sage line. The bar shows activity, not completion.
+
+The motion is one silent re-post about every 1.5 seconds, held back further by
+the same quiet window. It runs only while an agent works or waits, and stops
+when the screen is off, in power saving, with system animations removed, or
+once the card is swiped away. The collapsed card has no bar; there the small
+icon and accent alternate instead.
+
+Earlier versions use standard expanded text. Samsung controls the capsule layout,
 icon, colors and transitions and may substitute its own app icon or omit text.
 
 

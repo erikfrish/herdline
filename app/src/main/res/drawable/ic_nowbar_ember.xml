@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The working comet's head on the live card's bar: an ember with a carbon rim, no fine detail at 20dp. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp" android:height="20dp"
+    android:viewportWidth="20" android:viewportHeight="20">
+    <path android:fillColor="#FF1B1D21" android:pathData="M1,10a9,9 0,1 1,18 0a9,9 0,1 1,-18 0" />
+    <path android:fillColor="#FFE86B2B" android:pathData="M3,10a7,7 0,1 1,14 0a7,7 0,1 1,-14 0" />
+    <path android:fillColor="#FFFFE2CE" android:pathData="M7,10a3,3 0,1 1,6 0a3,3 0,1 1,-6 0" />
+</vector>
