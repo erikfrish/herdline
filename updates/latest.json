@@ -4,21 +4,19 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionName": "0.6.273",
-    "versionCode": 10327,
-    "tag": "v0.6.273",
-    "apkUrl": "https://github.com/erikfrish/herdline/releases/download/v0.6.273/app-release.apk",
-    "releaseUrl": "https://github.com/erikfrish/herdline/releases/tag/v0.6.273",
-    "sha256": "d7d721753dc48b49ed20b0658216f31134631e5440939c87311be3f1aec3f8de",
-    "size": 59231452,
-    "publishedAt": "2026-12-23T08:55:03Z",
+    "versionName": "0.6.274",
+    "versionCode": 10328,
+    "apkUrl": "https://github.com/erikfrish/herdline/releases/download/v0.6.274/app-release.apk",
+    "releaseUrl": "https://github.com/erikfrish/herdline/releases/tag/v0.6.274",
+    "sha256": "f34cb5b56cae9d7a68d707880df09f8cff245c6ca0378e1a03c1149c2093e9e4",
+    "sizeBytes": 59231452,
+    "summary": {
+      "en": "Smooth native Herdline-orange Now Bar without 1 FPS ticker.",
+      "zh": "原生流畅橙色 Now Bar 动画。"
+    },
     "qa": {
       "state": "not_tested",
-      "reason": "Unit-tested (59 service tests + androidTest compile); pending live Samsung One UI Now Bar check"
-    },
-    "notes": {
-      "en": "Animated Herdline Now Bar comet wave (dual comet for 2+ workers), pulsing amber waiting slice, custom ember/beacon trackers, and calm sage idle bar.",
-      "zh": "动态 Herdline Now Bar 彗星进度条（双彗星多任务）、脉冲琥珀等待段、自定义追踪图标与静息状态条。"
+      "reason": "Service unit tests and androidTest compile verified; live device video audit next."
     }
   },
   "publishedAt": "2026-12-22T14:22:17Z"
