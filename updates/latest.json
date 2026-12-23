@@ -4,19 +4,19 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionName": "0.6.274",
-    "versionCode": 10328,
-    "apkUrl": "https://github.com/erikfrish/herdline/releases/download/v0.6.274/app-release.apk",
-    "releaseUrl": "https://github.com/erikfrish/herdline/releases/tag/v0.6.274",
-    "sha256": "f34cb5b56cae9d7a68d707880df09f8cff245c6ca0378e1a03c1149c2093e9e4",
+    "versionName": "0.6.275",
+    "versionCode": 10329,
+    "apkUrl": "https://github.com/erikfrish/herdline/releases/download/v0.6.275/app-release.apk",
+    "releaseUrl": "https://github.com/erikfrish/herdline/releases/tag/v0.6.275",
+    "sha256": "30aaafc20604179f4e4395bfc4a605b76a70cce0db11ecd5cdb0877ea8961280",
     "sizeBytes": 59231452,
     "summary": {
-      "en": "Smooth native Herdline-orange Now Bar without 1 FPS ticker.",
-      "zh": "原生流畅橙色 Now Bar 动画。"
+      "en": "120 Hz animation polish: instant Working/Stop restore on Back, clean Settings transition, synced composer+IME open.",
+      "zh": "120 Hz 动画优化：返回会话无闪烁、设置过渡干净、输入框与键盘同步展开。"
     },
     "qa": {
       "state": "not_tested",
-      "reason": "Service unit tests and androidTest compile verified; live device video audit next."
+      "reason": "ui.session/ui.chat unit tests verified; live 120 Hz video verification next."
     }
   },
   "publishedAt": "2026-12-22T14:22:17Z"
