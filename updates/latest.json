@@ -4,14 +4,21 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionName": "0.6.272",
-    "versionCode": 10326,
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.272/herdline-0.6.272.apk",
-    "sha256": "20bc16cbc948495950c51775275a13c7c777e4006fc6895da0988978fcf07a57",
-    "size": 59227892,
+    "versionName": "0.6.273",
+    "versionCode": 10327,
+    "tag": "v0.6.273",
+    "apkUrl": "https://github.com/erikfrish/herdline/releases/download/v0.6.273/app-release.apk",
+    "releaseUrl": "https://github.com/erikfrish/herdline/releases/tag/v0.6.273",
+    "sha256": "d7d721753dc48b49ed20b0658216f31134631e5440939c87311be3f1aec3f8de",
+    "size": 59231452,
+    "publishedAt": "2026-12-23T08:55:03Z",
     "qa": {
       "state": "not_tested",
-      "reason": "Unit-tested; visual Now Bar verification on device"
+      "reason": "Unit-tested (59 service tests + androidTest compile); pending live Samsung One UI Now Bar check"
+    },
+    "notes": {
+      "en": "Animated Herdline Now Bar comet wave (dual comet for 2+ workers), pulsing amber waiting slice, custom ember/beacon trackers, and calm sage idle bar.",
+      "zh": "动态 Herdline Now Bar 彗星进度条（双彗星多任务）、脉冲琥珀等待段、自定义追踪图标与静息状态条。"
     }
   },
   "publishedAt": "2026-12-22T14:22:17Z"
