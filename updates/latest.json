@@ -4,19 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionName": "0.6.275",
-    "versionCode": 10329,
-    "apkUrl": "https://github.com/erikfrish/herdline/releases/download/v0.6.275/app-release.apk",
-    "releaseUrl": "https://github.com/erikfrish/herdline/releases/tag/v0.6.275",
-    "sha256": "30aaafc20604179f4e4395bfc4a605b76a70cce0db11ecd5cdb0877ea8961280",
+    "versionName": "0.6.276",
+    "versionCode": 10330,
+    "minSdk": 29,
+    "releasedAt": "2026-12-23T10:03:50Z",
+    "sha256": "518ed9ebf2d36251e526267bc8dc41633521e1bf3da7ee7c648fbd6636956fc9",
     "sizeBytes": 59231452,
-    "summary": {
-      "en": "120 Hz animation polish: instant Working/Stop restore on Back, clean Settings transition, synced composer+IME open.",
-      "zh": "120 Hz 动画优化：返回会话无闪烁、设置过渡干净、输入框与键盘同步展开。"
+    "apkUrl": "https://github.com/erikfrish/herdline/releases/download/v0.6.276/herdline-0.6.276.apk",
+    "notes": {
+      "en": "Stable Stop button during composer expand/collapse and instant chat bottom snap on IME dismissal.",
+      "zh": "展开或收起输入框时停止按钮不再淡入淡出，关闭键盘时聊天底部即时对齐。"
     },
     "qa": {
       "state": "not_tested",
-      "reason": "ui.session/ui.chat unit tests verified; live 120 Hz video verification next."
+      "reason": "Unit-tested; awaiting device check"
     }
   },
   "publishedAt": "2026-12-22T14:22:17Z"
