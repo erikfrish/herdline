@@ -1303,11 +1303,12 @@ private fun ChatContent(
             if (follow && !list.isScrollInProgress) list.scrollToEnd()
         }
         if (outbox.size > before) {
+            val glideFromHistory = motion && !follow
             origin = null
             follow = true
             // The bubble is laid out on the next frame; then the end includes it.
             androidx.compose.runtime.withFrameNanos { }
-            if (motion) list.glideTo((list.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
+            if (glideFromHistory) list.glideTo((list.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
             // A bubble taller than the list still ends at its own end.
             list.scrollToEnd()
         }
@@ -1351,7 +1352,10 @@ private fun ChatContent(
         }
         // One collector, so a settled drag is decided before any re-pin could undo it. A drag that has
         // not started scrolling yet counts as scrolling: nothing pins under the reader's finger.
+        var previousHeight = list.layoutInfo.viewportSize.height
         snapshotFlow { list.isScrollInProgress to list.layoutInfo }.collect { (scrolling, layout) ->
+            val grew = layout.viewportSize.height > previousHeight
+            previousHeight = layout.viewportSize.height
             if (scrolling && dragged) {
                 // Only the reader's first scroll hides IME; follow/restore never clear focus or the draft.
                 if (!draggedScroll) keyboard?.hide()
@@ -1365,10 +1369,10 @@ private fun ChatContent(
             }
             follow = step.follow
             if (step.pin) {
-                // While the viewport shrinks/grows frame-by-frame (keyboard animation), scrollBy keeps the
-                // bottom pinned without jumping the whole list item index first.
+                // Snap to the new end on IME dismissal. For small overflows during opening,
+                // move just the visible tail instead of repositioning the whole last item.
                 val past = layout.pastEnd()
-                if (past > 0 && layout.visibleItemsInfo.lastOrNull()?.index == layout.totalItemsCount - 1) {
+                if (!grew && past > 0 && layout.visibleItemsInfo.lastOrNull()?.index == layout.totalItemsCount - 1) {
                     list.scrollBy(past.toFloat())
                 } else {
                     pinToEnd()

@@ -233,7 +233,6 @@ internal fun shouldClearFocusOnImeClose(
     ((target == 0 || target >= peak) && peak - bottom > 1)
 
 private val BandOpenEasing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
-private val BandCloseEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
 // Measure controls at full size throughout. Only the space reserved for them changes;
 // the glyphs stay centred in that space rather than getting squeezed by Row.
@@ -452,9 +451,10 @@ internal fun ComposerBand(
         }
     }
     val canStop = onStop != null || stopping || stopHeld
-    val sendSlot: @Composable (Boolean, Boolean) -> Unit = { active, stopOnly ->
+    val showDraft = !stopHeld
+    val primary = primaryAction(face, canStop, showDraft && hasText, showDraft && hasAttachments)
+    val sendSlot: @Composable (Boolean) -> Unit = { active ->
       Row(verticalAlignment = Alignment.CenterVertically) {
-        val showDraft = !stopOnly && !stopHeld
         if (showDraft && onQueue != null && (hasText || hasAttachments)) {
             val queueLabel = stringResource(R.string.composer_queue)
             TextButton(
@@ -464,7 +464,7 @@ internal fun ComposerBand(
             ) { Text(queueLabel, maxLines = 1) }
         }
         AnimatedContent(
-            targetState = primaryAction(face, canStop, showDraft && hasText, showDraft && hasAttachments),
+            targetState = primary,
             transitionSpec = {
                 if (motion) (scaleIn(glide(), initialScale = 0.6f) + fadeIn(tween(120))) togetherWith (scaleOut(tween(100), targetScale = 0.6f) + fadeOut(tween(100)))
                 else fadeIn(tween(0)) togetherWith fadeOut(tween(0))
@@ -574,7 +574,7 @@ internal fun ComposerBand(
     val target = if (collapsed) 0f else 1f
     val expansion = if (motion) animateFloatAsState(
         target,
-        if (collapsed) tween(220, easing = BandCloseEasing) else tween(300, easing = BandOpenEasing),
+        if (collapsed) tween(110, easing = FastOutLinearInEasing) else tween(300, easing = BandOpenEasing),
         label = "composerExpansion",
     ).value else target
     val inline = 1f - expansion
@@ -888,42 +888,50 @@ internal fun ComposerBand(
         }
         if (!hasToolbar) {
             voiceSlot(true)
-            sendSlot(true, false)
+            sendSlot(true)
         } else if (inline > 0f) {
             Row(Modifier.actionReveal(inline, collapsed)) {
                 voiceSlot(collapsed)
-                if (canStop) sendSlot(collapsed, true)
+                if (primary == PrimaryAction.Stop) Box(Modifier.size(48.dp))
             }
         }
     }
-    Column(bandModifier) {
-        if (fit.twoRow) {
-            noticeLine?.let { ComposerNoticeLine(it, accent) }
-            attachments?.invoke(Modifier.padding(horizontal = 10.dp))
-        }
-        // Only the actions move: keep the field and its input connection at one site.
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = if (fit.twoRow) 10.dp * expansion else 0.dp).weight(1f, fill = false),
-            verticalAlignment = if (fit.twoRow) Alignment.CenterVertically else Alignment.Bottom,
-            content = fieldRow,
-        )
-        if (hasToolbar && (!collapsed || expansion > 0f)) {
-            Row(
-                Modifier.fillMaxWidth().actionReveal(expansion, !collapsed, vertical = true)
-                    .height(ComposerFit.ROW_TARGET.dp).padding(start = if (fit.twoRow) 0.dp else 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    if (fit.twoRow) plus(!collapsed)
-                    tspBar?.invoke(this)
-                }
-                voiceSlot(!collapsed)
-                // Fit the circular face into the revealing row without shifting its centre.
-                Box(Modifier.graphicsLayer {
-                    scaleX = expansion
-                    scaleY = expansion
-                }) { sendSlot(!collapsed, false) }
+    Box(bandModifier, propagateMinConstraints = true) {
+        Column {
+            if (fit.twoRow) {
+                noticeLine?.let { ComposerNoticeLine(it, accent) }
+                attachments?.invoke(Modifier.padding(horizontal = 10.dp))
             }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = if (fit.twoRow) 10.dp * expansion else 0.dp).weight(1f, fill = false),
+                verticalAlignment = if (fit.twoRow) Alignment.CenterVertically else Alignment.Bottom,
+                content = fieldRow,
+            )
+            if (hasToolbar && (!collapsed || expansion > 0f)) {
+                Row(
+                    Modifier.fillMaxWidth().actionReveal(expansion, !collapsed, vertical = true)
+                        .height(ComposerFit.ROW_TARGET.dp).padding(start = if (fit.twoRow) 0.dp else 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                        if (fit.twoRow) plus(!collapsed)
+                        tspBar?.invoke(this)
+                    }
+                    voiceSlot(!collapsed)
+                    if (primary == PrimaryAction.Stop) {
+                        Box(Modifier.size(48.dp))
+                    } else {
+                        Box(Modifier.graphicsLayer {
+                            scaleX = expansion
+                            scaleY = expansion
+                        }) { sendSlot(!collapsed) }
+                    }
+                }
+            }
+        }
+        // Both rows reserve space, but the same Stop stays outside their reveal layers.
+        if (hasToolbar && primary == PrimaryAction.Stop) {
+            Box(Modifier.matchParentSize(), contentAlignment = Alignment.BottomEnd) { sendSlot(true) }
         }
     }
 }
