@@ -4,21 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionName": "0.6.276",
-    "versionCode": 10330,
+    "versionCode": 10331,
+    "versionName": "0.6.277",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.277/herdline-0.6.277.apk",
+    "sha256": "2b06d70806d30e50e6eb6fb8865578e3d2b576ccab5281111ee59f8b33d4f04a",
+    "size": 59267368,
     "minSdk": 29,
-    "releasedAt": "2026-12-23T10:03:50Z",
-    "sha256": "518ed9ebf2d36251e526267bc8dc41633521e1bf3da7ee7c648fbd6636956fc9",
-    "sizeBytes": 59231452,
-    "apkUrl": "https://github.com/erikfrish/herdline/releases/download/v0.6.276/herdline-0.6.276.apk",
-    "notes": {
-      "en": "Stable Stop button during composer expand/collapse and instant chat bottom snap on IME dismissal.",
-      "zh": "展开或收起输入框时停止按钮不再淡入淡出，关闭键盘时聊天底部即时对齐。"
-    },
     "qa": {
       "state": "not_tested",
-      "reason": "Unit-tested; awaiting device check"
+      "reason": "Unit and emulator checked against an isolated Herdr, OMP and a mock model; an earlier build of this wave was checked on a phone, the final image sharing was not"
+    },
+    "accepted": false,
+    "notes": {
+      "en": "- Share images from other apps into an agent's draft or a new chat. Nothing is sent by itself, and images upload only to the agent you picked.\n- Long-press a word in a reply to select it; long-press beside the text for message actions.\n- Approvals: Deny and Approve sit in one row, and answering from Chat and context usage come back when OMP's hooks load late.\n- Context usage is a line on the collapsed composer and a chip on the expanded one, amber from 75% and red from 90%.\n- New tab is a + in the workspace header, and the host header stays on screen while you scroll.\n- The keyboard no longer covers the end of a reply while it opens, and it offers suggestions in agent terminals.\n- Drafts with images no longer stay locked after OMP recorded them. A large photo sent without text through the terminal still needs Unlock.",
+      "zh": "- 可从其他应用分享图片到代理的草稿或新聊天。不会自动发送,图片只上传给你选择的代理。\n- 长按回复中的单词可选中文字;长按文字旁边可打开消息操作。\n- 审批:拒绝和批准并排显示;OMP 的钩子加载较晚时,聊天内回答和上下文用量也会恢复。\n- 上下文用量在收起的输入框上显示为一条线,在展开的输入框中显示为标签;75% 起为琥珀色,90% 起为红色。\n- 新建标签页改为工作区标题中的 +,滚动时主机标题保持可见。\n- 键盘打开时不再遮住回复末尾,并在代理终端中提供输入建议。\n- OMP 记录带图片的消息后,草稿不再保持锁定。通过终端发送的无文字大图仍需点按\"解锁\"。"
     }
-  },
-  "publishedAt": "2026-12-22T14:22:17Z"
+  }
 }
