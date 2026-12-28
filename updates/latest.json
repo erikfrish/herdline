@@ -4,20 +4,20 @@
   "signerSha256": "016e2d4c697bf40ce13786792318d40866a3cf21de37168a6616dbbada22c794",
   "stable": null,
   "candidate": {
-    "versionCode": 10331,
-    "versionName": "0.6.277",
-    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.277/herdline-0.6.277.apk",
-    "sha256": "2b06d70806d30e50e6eb6fb8865578e3d2b576ccab5281111ee59f8b33d4f04a",
-    "size": 59267368,
+    "versionCode": 10332,
+    "versionName": "0.6.278",
+    "url": "https://github.com/erikfrish/herdline/releases/download/v0.6.278/herdline-0.6.278.apk",
+    "sha256": "198dd72da52ffab7bbda2efbae81eb96fdd3af89a3780ec0853ff3df47ac0505",
+    "size": 59387248,
     "minSdk": 29,
     "qa": {
       "state": "not_tested",
-      "reason": "Unit and emulator checked against an isolated Herdr, OMP and a mock model; an earlier build of this wave was checked on a phone, the final image sharing was not"
+      "reason": "Unit and emulator checked against an isolated Herdr, OMP and a mock model; QA builds of this wave were installed on a phone, this release build was not"
     },
     "accepted": false,
     "notes": {
-      "en": "- Share images from other apps into an agent's draft or a new chat. Nothing is sent by itself, and images upload only to the agent you picked.\n- Long-press a word in a reply to select it; long-press beside the text for message actions.\n- Approvals: Deny and Approve sit in one row, and answering from Chat and context usage come back when OMP's hooks load late.\n- Context usage is a line on the collapsed composer and a chip on the expanded one, amber from 75% and red from 90%.\n- New tab is a + in the workspace header, and the host header stays on screen while you scroll.\n- The keyboard no longer covers the end of a reply while it opens, and it offers suggestions in agent terminals.\n- Drafts with images no longer stay locked after OMP recorded them. A large photo sent without text through the terminal still needs Unlock.",
-      "zh": "- 可从其他应用分享图片到代理的草稿或新聊天。不会自动发送,图片只上传给你选择的代理。\n- 长按回复中的单词可选中文字;长按文字旁边可打开消息操作。\n- 审批:拒绝和批准并排显示;OMP 的钩子加载较晚时,聊天内回答和上下文用量也会恢复。\n- 上下文用量在收起的输入框上显示为一条线,在展开的输入框中显示为标签;75% 起为琥珀色,90% 起为红色。\n- 新建标签页改为工作区标题中的 +,滚动时主机标题保持可见。\n- 键盘打开时不再遮住回复末尾,并在代理终端中提供输入建议。\n- OMP 记录带图片的消息后,草稿不再保持锁定。通过终端发送的无文字大图仍需点按\"解锁\"。"
+      "en": "- Run shell blocks from Chat: the output appears under the block, in color. Commands that delete or overwrite ask first, and a window asks for a sudo password or a yes/no answer. The command ends if the connection does.\n- Sent messages appear at once, with a new send animation.\n- Chat moves less while a reply is written. Tool output now opens only when you tap it.\n- The pill for another chat stays hidden while that chat works. It appears when a chat you left finishes, fails or needs you.\n- Agent list: status comes before the place, so narrow screens no longer cut it off. Only split tabs show a pane map.\n- Text, icons and corners follow one size scale, with quieter cards and callouts and a new working indicator.\n- Known issue: if OMP runs without Herdline's extension, the chat can still jump once when a reply starts.",
+      "zh": "- 可在聊天中直接运行 shell 代码块:输出以彩色显示在代码块下方。删除或覆盖类命令会先确认;需要 sudo 密码或是/否回答时会弹出窗口。连接断开时命令随之结束。\n- 发送的消息立即显示,并有新的发送动画。\n- 回复生成时聊天的跳动更少。工具输出现在只在点按后展开。\n- 其他聊天的提示条在该聊天工作时保持隐藏;你离开的聊天完成、失败或需要你时才出现。\n- 代理列表:状态显示在位置之前,窄屏上不再被截断。只有拆分的标签页显示窗格图。\n- 文字、图标和圆角采用统一的尺寸,卡片和提示块更简洁,并有新的工作指示。\n- 已知问题:如果 OMP 未加载 Herdline 扩展,回复开始时聊天仍可能跳动一次。"
     }
   }
 }
