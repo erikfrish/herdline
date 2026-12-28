@@ -48,4 +48,9 @@ internal open class FakeNativeLink : NativeLink {
     override fun hexInstallModel(session: Long, model: String) = "{}"
     override fun hexInstall(session: Long) = "{}"
     override fun hexTranscribe(session: Long, wav: ByteArray) = "{}"
+    override fun runStart(session: Long, requestJson: String) = 1L
+    override fun runPoll(run: Long, since: Long, waitMs: Long) = """{"rev":1,"text":"","mid_line":false,"ended":true,"exit":0}"""
+    override fun runInput(run: Long, text: String) {}
+    override fun runStop(run: Long) {}
+    override fun runClose(run: Long) {}
 }

@@ -346,6 +346,9 @@ internal class ChatKept {
     var draftTyped by mutableStateOf(false)
     /** Chat sends the history doesn't show yet, oldest first. */
     val outbox = mutableStateListOf<Outgoing>()
+
+    /** Typed while the send before it still holds the draft; the composer puts it into the field after. */
+    var typedNext by mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(""))
     /** Live voice spoken turns for this pane, shown inline in the chat feed like OMP's TUI. */
     val liveLines = mutableStateListOf<LiveSpeech>()
 
@@ -362,7 +365,9 @@ internal class ChatKept {
         }
     }
     /** History rows of user messages that replaced a pale bubble: drawn in place, never faded in a second time. Plain, not state. */
-    val handedOff = HashSet<String>()
+    val handedOff = HashMap<String, Long>()
+    /** Rows whose Copy line is on screen: true once it was there, false while it waits for its turn to end. Plain, not state. */
+    val copyShown = HashMap<String, Boolean>()
     /** Timestamps of the messages Chat drew live: their history rows keep the live rows' keys (withLiveReplies). Plain, not state. */
     val liveShown = HashSet<Long>()
     /** The text of each live reply row being written (liveTexts), read by that row alone. */
@@ -995,7 +1000,10 @@ private fun ChatContent(
     // A failure held while OMP may retry keeps the run's row, as the retry's back-off is still the run.
     // The reply landed: the line says Done a moment, its clock frozen, then folds away (S1).
     var doneAt by remember(pane) { mutableStateOf<Long?>(null) }
-    val footerWorking = if (footerByEditor && !dense && (working || trailing || holdFailure || doneAt != null)) WorkingFooterState(
+    // The reply landing (S1): the run's row was on screen, and the run ended on a new reply.
+    var land by remember(pane) { mutableStateOf(ReplyLanding()) }
+    // A run just over keeps its line until landStep has closed it: a frame without it would drop the list and lift it back.
+    val footerWorking = if (footerByEditor && !dense && (working || trailing || holdFailure || doneAt != null || land.runFrom != null)) WorkingFooterState(
         // The trailing row offers no Stop: the turn already ended.
         if (working && stopTarget != null && linkLive) kept.dispatchStop else null,
         if (working) stopping else false, if (working) stopProblem else null,
@@ -1014,11 +1022,20 @@ private fun ChatContent(
     var liveSubagents by remember(dialogTarget) { mutableStateOf<List<IngressSubagent>>(emptyList()) }
     var liveJobs by remember(dialogTarget) { mutableStateOf<List<IngressJob>>(emptyList()) }
     val loaded = history != null
-    val items = remember(persistedItems, liveSubagents, holdFailure, liveHeld, loaded) {
+    val promptless = remember(persistedItems, liveHeld) { awaitsPrompt(persistedItems, liveHeld) }
+    var promptWaited by remember(pane) { mutableStateOf(false) }
+    LaunchedEffect(promptless) {
+        promptWaited = false
+        if (!promptless) return@LaunchedEffect
+        delay(PROMPT_WAIT_MS)
+        promptWaited = true
+    }
+    val drawLive = loaded && (!promptless || promptWaited)
+    val items = remember(persistedItems, liveSubagents, holdFailure, liveHeld, drawLive) {
         val persisted = withLiveSubagents(if (holdFailure) persistedItems.dropLast(1) else persistedItems, liveSubagents)
         // The reply being written goes after the history, once there is one to put it under.
-        if (loaded) liveHeld.forEach { held -> held.reply.ts?.let(kept.liveShown::add) }
-        withLiveReplies(persisted, if (loaded) liveHeld else emptyList(), kept.liveShown)
+        if (drawLive) liveHeld.forEach { held -> held.reply.ts?.let(kept.liveShown::add) }
+        withLiveReplies(persisted, if (drawLive) liveHeld else emptyList(), kept.liveShown)
     }
     var inspectedSubagentId by remember(identity) { mutableStateOf<String?>(null) }
     val openSubagent: (String) -> Unit = { inspectedSubagentId = it }
@@ -1205,8 +1222,6 @@ private fun ChatContent(
     val metricDetails = remember(lines, shown?.entries) { shown?.let { replyMetricLines(lines, it.entries, full = true) }.orEmpty() }
     // The newest finished reply carries the model and cost in its quiet line (no strip above the editor).
     val lastReply = remember(lines, replies) { lines.lastOrNull { it.key in replies }?.key }
-    // The reply landing (S1): the run's row was on screen, and the run ended on a new reply.
-    var land by remember(pane) { mutableStateOf(ReplyLanding()) }
     val runShown = working || trailing || holdFailure
     // A run the user or the agent stopped lands nothing: its partial reply is no "Done".
     val landReply = lastReply.takeUnless { runStopped(persistedItems, null) }
@@ -1216,12 +1231,13 @@ private fun ChatContent(
             land, runShown, landReply, android.os.SystemClock.uptimeMillis(),
             touching = finger[0], onScreen = onScreen && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
         )
+        // With the landing itself, so no frame between Working and Done shows neither.
+        if (step.state.landedAt != null && step.state.landedAt != land.landedAt) doneAt = System.currentTimeMillis()
         land = step.state
         if (step.cue) haptics.tick()
     }
     LaunchedEffect(land.landedAt) {
         if (land.landedAt == null) return@LaunchedEffect
-        doneAt = System.currentTimeMillis()
         delay(DONE_HOLD_MS)
         doneAt = null
     }
@@ -1302,7 +1318,7 @@ private fun ChatContent(
     val earlier = if (shown != null) landedEarlier(outbox, userItems) else emptyList()
     val unlanded = if (earlier.isEmpty()) outbox else outbox.filter { out -> earlier.none { it === out } }
     val landing = if (shown != null) landedSend(unlanded, newestUser, newestUserItem?.text, newestUserItem?.timestamp) else null
-    if (landing != null) newestUser?.let(kept.handedOff::add)
+    if (landing != null) newestUser?.let { kept.handedOff.putIfAbsent(it, android.os.SystemClock.uptimeMillis()) }
     val drawnOutbox = if (landing == null) unlanded else unlanded.filter { it !== landing }
     // The user's own send brings the end into view, as any chat does.
     var outboxSeen by remember(pane) { mutableStateOf(outbox.size) }
@@ -1313,6 +1329,8 @@ private fun ChatContent(
     val bubbleLeft = outbox.size < outboxCount[0]
     // The keyboard already moves the list frame by frame: a row gliding on its own would trail behind it and overshoot.
     val imeMoving = imeMoving()
+    // A new send's place opens frame by frame (sentIn), and the rows above ride on it: a glide of their own would trail.
+    val opening = drawnOutbox.lastOrNull()?.let { System.currentTimeMillis() - it.at < OUTGOING_RISE_MS } == true
     SideEffect { outboxCount[0] = outbox.size }
     LaunchedEffect(outbox.size) {
         val before = outboxSeen
@@ -1653,7 +1671,7 @@ private fun ChatContent(
                         CompositionLocalProvider(LocalChatImages provides images, LocalChatGallery provides gallery, LocalLiveText provides kept.liveText, LocalRevealSnap provides revealSnap, LocalActivityChildren provides activityChildren) {
                             // A new line fades in and the rest glide up to make room; nothing moves with motion off. The
                             // user's own message that replaced its pale bubble is already there: it does not fade in again.
-                            Column((if (motion) Modifier.animateItem(fadeInSpec = if (returning || line.key in kept.handedOff) null else tween(220, easing = EmphasizedDecelerate), placementSpec = if (returning || bubbleLeft || imeMoving) null else glide(), fadeOutSpec = null) else Modifier).padding(top = line.gap.dp()).freshInk(land.landedAt.takeIf { line.key == land.landed }, colors.accent)) {
+                            Column((if (motion) Modifier.animateItem(fadeInSpec = if (returning || line.key in kept.handedOff) null else tween(220, easing = EmphasizedDecelerate), placementSpec = if (returning || bubbleLeft || imeMoving || opening) null else glide(), fadeOutSpec = null) else Modifier).padding(top = line.gap.dp()).shedStatus(kept.handedOff[line.key])) {
                                 when (line) {
                                     is ChatLine.Single -> {
                                         if (line.labelled) AgentLabel(colors, tabTitle.takeIf { line.key == titled }, identity?.agent ?: view?.agentIn(pane)?.agent.orEmpty())
@@ -1689,9 +1707,17 @@ private fun ChatContent(
                                 }
                                 // A finished turn ends on Copy, its reply as written; the turn still being written or waiting on an answer has none yet,
                                 // and the short window over the keyboard ([dense]) keeps its rows for the reply itself.
-                                replies[line.key]?.takeIf { !dense && (line.key != lines.last().key || (status != AgentStatus.Working && status != AgentStatus.Blocked)) }?.let { reply ->
+                                // It comes as the working line over the composer goes, so the two trade places and the reply does not bounce.
+                                // Once there it stays: the next turn starts before its message is read, and the reply above is still a finished one.
+                                val copyReady = line.key != lines.last().key || kept.copyShown[line.key] == true ||
+                                    // The reply can come before the status says Working: one still being written is not finished either.
+                                    (status != AgentStatus.Working && status != AgentStatus.Blocked && footerWorking == null && !land.landing(landReply) &&
+                                        (line as? ChatLine.Single)?.item.let { (it as? ChatItem.Assistant)?.streaming != true })
+                                if (!copyReady && line.key in replies) kept.copyShown[line.key] = false
+                                replies[line.key]?.takeIf { !dense && copyReady }?.let { reply ->
                                     // The reply landing now eases its row in, so the end the list follows moves frame by frame, never 48 dp at once.
-                                    val fresh = motion && line.key == lastReply && land.landing(line.key)
+                                    val fresh = motion && line.key == lastReply && (land.landing(line.key) || kept.copyShown[line.key] == false)
+                                    SideEffect { kept.copyShown[line.key] = true }
                                     val entering = remember { androidx.compose.animation.core.MutableTransitionState(!fresh).apply { targetState = true } }
                                     androidx.compose.animation.AnimatedVisibility(
                                         entering,
@@ -1705,9 +1731,9 @@ private fun ChatContent(
                         }
                     }
                     items(drawnOutbox, key = { "out:" + it.id }) { out ->
-                        val shift = if (motion) Modifier.animateItem(fadeInSpec = tween(120, easing = EmphasizedDecelerate), placementSpec = if (bubbleLeft || imeMoving) null else glide(), fadeOutSpec = null) else Modifier
-                        // A new send rises from the composer into its place (S5); one already in the list when Chat opens stays put.
-                        val rise = Modifier.riseIn(32.dp, fresh = System.currentTimeMillis() - out.at < OUTGOING_RISE_MS, scaleFrom = 0.96f, origin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f))
+                        val shift = if (motion) Modifier.animateItem(fadeInSpec = tween(120, easing = EmphasizedDecelerate), placementSpec = if (bubbleLeft || imeMoving || opening) null else glide(), fadeOutSpec = null) else Modifier
+                        // A new send slides out of the composer and pushes the history up with it (S5); one already in the list when Chat opens stays put.
+                        val rise = Modifier.sentIn(fresh = System.currentTimeMillis() - out.at < OUTGOING_RISE_MS)
                         OutgoingBubble(out, colors, dense, shift.then(rise).padding(top = ChatSpace.turn))
                     }
                     items(kept.liveLines, key = { "live:${it.epoch}:${it.role}:${it.turn}" }) { speech ->
@@ -2018,7 +2044,7 @@ internal fun runClock(kept: Long?, keptTurn: String?, status: AgentStatus, sawId
     return runStart(kept?.takeIf { sameTurn || keptTurn == null }, status, sawIdle, items, now) to turn
 }
 
-/** One spoken turn of a phone Live session: the user's on the right, OMP's on the left with a tertiary rail; italic until it settles. */
+/** One spoken turn of a phone Live session: the user's on the right, OMP's on the left; italic until it settles. */
 @Composable
 private fun SpokenTurn(speech: LiveSpeech, modifier: Modifier = Modifier) {
     val scheme = androidx.compose.material3.MaterialTheme.colorScheme
@@ -2031,26 +2057,23 @@ private fun SpokenTurn(speech: LiveSpeech, modifier: Modifier = Modifier) {
             color = if (mine) scheme.primaryContainer else scheme.surfaceContainerLow,
             contentColor = ink,
         ) {
-            Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min)) {
-                if (!mine) Box(Modifier.width(2.dp).fillMaxHeight().background(scheme.tertiary))
-                Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        androidx.compose.material3.Icon(
-                            if (mine) io.github.erikfrish.herdline.ui.session.MicGlyph else io.github.erikfrish.herdline.ui.session.VoiceWaveGlyph,
-                            null,
-                            Modifier.size(16.dp),
-                            tint = if (mine) ink else scheme.tertiary,
-                        )
-                        Text(
-                            stringResource(if (mine) R.string.live_speaker_you else R.string.live_speaker_omp),
-                            style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
-                            color = ink,
-                        )
-                        if (!speech.final) Box(Modifier.size(6.dp).background(if (mine) ink else scheme.tertiary, androidx.compose.foundation.shape.CircleShape))
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(speech.text, style = ChatType.body.copy(fontStyle = if (speech.final) androidx.compose.ui.text.font.FontStyle.Normal else androidx.compose.ui.text.font.FontStyle.Italic), color = ink)
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    androidx.compose.material3.Icon(
+                        if (mine) io.github.erikfrish.herdline.ui.session.MicGlyph else io.github.erikfrish.herdline.ui.session.VoiceWaveGlyph,
+                        null,
+                        Modifier.size(16.dp),
+                        tint = if (mine) ink else scheme.tertiary,
+                    )
+                    Text(
+                        stringResource(if (mine) R.string.live_speaker_you else R.string.live_speaker_omp),
+                        style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+                        color = ink,
+                    )
+                    if (!speech.final) Box(Modifier.size(6.dp).background(if (mine) ink else scheme.tertiary, androidx.compose.foundation.shape.CircleShape))
                 }
+                Spacer(Modifier.height(4.dp))
+                Text(speech.text, style = ChatType.body.copy(fontStyle = if (speech.final) androidx.compose.ui.text.font.FontStyle.Normal else androidx.compose.ui.text.font.FontStyle.Italic), color = ink)
             }
         }
     }

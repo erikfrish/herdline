@@ -392,9 +392,9 @@ internal fun SubagentGlyph(child: Subagent, statusWord: String, colors: ChatColo
             } else {
                 CrookSpinner(Modifier.size(12.dp), colors.working)
             }
-            SubagentGraphic.Failed -> Icon(Icons.Default.Close, statusWord, Modifier.size(14.dp), tint = colors.err)
-            SubagentGraphic.Stopped -> Icon(Icons.Default.Close, statusWord, Modifier.size(14.dp), tint = colors.blocked)
-            SubagentGraphic.Done -> Icon(Icons.Default.Check, statusWord, Modifier.size(14.dp), tint = colors.done)
+            SubagentGraphic.Failed -> Icon(Icons.Default.Close, statusWord, Modifier.size(16.dp), tint = colors.err)
+            SubagentGraphic.Stopped -> Icon(Icons.Default.Close, statusWord, Modifier.size(16.dp), tint = colors.blocked)
+            SubagentGraphic.Done -> Icon(Icons.Default.Check, statusWord, Modifier.size(16.dp), tint = colors.done)
         }
     }
 }
@@ -430,7 +430,7 @@ private fun SubagentDisclosure(label: String, colors: ChatColors, onClick: () ->
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(14.dp), tint = colors.accentText)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp), tint = colors.accentText)
         Text(label, style = ChatType.action.copy(color = colors.accentText))
     }
 }

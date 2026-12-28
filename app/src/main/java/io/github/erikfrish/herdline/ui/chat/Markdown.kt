@@ -45,6 +45,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -516,8 +517,12 @@ fun Markdown(text: String, colors: ChatColors, modifier: Modifier = Modifier, co
             markdownBlocks(text).let { it to it.map { block -> inlineOf(block, code, link) } }
         }
     }
-    Selectable(selectable, selection, modifier) {
-        MarkdownBlocks(blocks, colors, color, dense, code, link, inline)
+    // A block still being written is not a command yet.
+    val run = LocalRunCommand.current.let { if (streaming) it?.shownOnly() else it }
+    androidx.compose.runtime.CompositionLocalProvider(LocalRunCommand provides run) {
+        Selectable(selectable, selection, modifier) {
+            MarkdownBlocks(blocks, colors, color, dense, code, link, inline)
+        }
     }
 }
 
@@ -574,7 +579,7 @@ private fun MarkdownBlocks(
                             when {
                                 // A checklist box, ticked when done: drawn, never the literal "[x]".
                                 block.task != null -> Box(
-                                    Modifier.size(15.dp).clip(RoundedCornerShape(4.dp))
+                                    Modifier.size(16.dp).clip(RoundedCornerShape(4.dp))
                                         .then(if (block.task) Modifier.background(colors.accentText) else Modifier.border(1.5.dp, colors.muted, RoundedCornerShape(4.dp))),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -613,7 +618,7 @@ private fun MarkdownBlocks(
 fun codeStartsCollapsed(code: String): Boolean = code.trimEnd('\n').lines().size > CODE_COLLAPSE_OVER
 
 /**
- * A code block: a bar with the language and Copy, then the code, which
+ * A code block: a bar with the language, Copy and, on a shell script, Run ([LocalRunCommand]), then the code, which
  * scrolls sideways and never wraps. Past [CODE_COLLAPSE_OVER] lines it starts
  * cut to [CODE_COLLAPSED_LINES] with "Show all N lines". The bar is 28 dp;
  * Copy's touch area is 48 dp square, laid over the bar and the code's first
@@ -626,6 +631,10 @@ fun CodeBlock(code: String, colors: ChatColors, language: String = "", modifier:
     var copied by remember { mutableStateOf(0) }
     LaunchedEffect(copied) { if (copied > 0) { kotlinx.coroutines.delay(1500); copied = 0 } }
     val total = remember(code) { code.trimEnd('\n').lines().size }
+    val command = remember(language, code) { shellCommand(language, code) }
+    val commands = LocalRunCommand.current?.takeIf { command != null }
+    val run = commands?.runs?.get(command)
+    val start = commands?.run?.takeIf { run == null || run.output.collectAsState().value.ended }
     var all by rememberSaveable(code) { mutableStateOf(!codeStartsCollapsed(code)) }
     val shown = remember(code, all) { if (all) code.trimEnd('\n') else capLines(code, CODE_COLLAPSED_LINES).first }
     val shape = MaterialTheme.shapes.medium
@@ -653,6 +662,10 @@ fun CodeBlock(code: String, colors: ChatColors, language: String = "", modifier:
             // The Copy target is the bar itself (48 dp), so it never covers the first line of code.
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(language, style = ChatType.codeBar.copy(color = colors.muted), maxLines = 1, modifier = Modifier.weight(1f))
+                if (start != null) Box(
+                    Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clickable(role = Role.Button) { tick(); start(language, code) }.padding(horizontal = 10.dp).testTag("chat:code:run"),
+                    contentAlignment = Alignment.Center,
+                ) { Text(stringResource(R.string.chat_run), style = ChatType.action.copy(color = colors.accentText)) }
                 if (total > CODE_COLLAPSE_OVER) Box(
                     Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clickable(role = Role.Button) { wide = true }.padding(horizontal = 10.dp).testTag("chat:code:open"),
                     contentAlignment = Alignment.Center,
@@ -685,7 +698,7 @@ fun CodeBlock(code: String, colors: ChatColors, language: String = "", modifier:
                     contentAlignment = Alignment.Center,
                 ) {
                     if (copied > 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(Icons.Default.Check, null, Modifier.size(14.dp), tint = colors.accentText)
+                        Icon(Icons.Default.Check, null, Modifier.size(16.dp), tint = colors.accentText)
                         Text(stringResource(R.string.chat_copied), style = ChatType.action.copy(color = colors.accentText))
                     } else Text(stringResource(R.string.chat_copy), style = ChatType.action.copy(color = colors.accentText))
                 }
@@ -716,6 +729,7 @@ fun CodeBlock(code: String, colors: ChatColors, language: String = "", modifier:
                     .padding(horizontal = 12.dp, vertical = 14.dp),
             )
         }
+        if (run != null) RunResult(run, commands, colors)
     }
 }
 

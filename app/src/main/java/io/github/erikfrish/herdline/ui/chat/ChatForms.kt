@@ -568,7 +568,7 @@ private fun ApprovalSettledLine(settled: DialogSettled.Approval, colors: ChatCol
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         val yes = settled.approved
-        Icon(if (yes) Icons.Filled.CheckCircle else Icons.Filled.Close, null, tint = if (yes) colors.done else colors.muted, modifier = Modifier.size(18.dp))
+        Icon(if (yes) Icons.Filled.CheckCircle else Icons.Filled.Close, null, tint = if (yes) colors.done else colors.muted, modifier = Modifier.size(20.dp))
         Text(
             listOf(stringResource(if (yes) R.string.approval_approved else R.string.approval_denied), settled.title).filter(String::isNotBlank).joinToString(" · "),
             style = ChatType.meta.copy(color = colors.muted),
@@ -1316,15 +1316,15 @@ private val DESTRUCTIVE = Regex(
 /** Whether [command] deletes or overwrites for good, so no answer to it is "recommended". */
 internal fun destructiveCommand(command: String): Boolean = DESTRUCTIVE.containsMatchIn(command)
 
-/** A command as code: monospace on a tinted block, never wrapped into the prose. A [destructive] one has an error-tinted accent on its start edge. */
+/** A command as code: monospace on a tinted block, never wrapped into the prose. A [destructive] one is tinted and outlined in the error colour. */
 @Composable
 internal fun CommandBlock(command: String, colors: ChatColors, modifier: Modifier = Modifier, destructive: Boolean = false) {
     val accent = colors.err
     Box(
         modifier.fillMaxWidth().clip(ChatShapes.field).background(colors.codeBg)
-            .let { if (destructive) it.background(accent.copy(alpha = 0.08f)).drawBehind { drawRect(accent, size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height)) } else it }
+            .let { if (destructive) it.background(accent.copy(alpha = 0.08f)).border(1.dp, accent.copy(alpha = 0.5f), ChatShapes.field) else it }
             .horizontalScroll(rememberScrollState())
-            .padding(start = if (destructive) 15.dp else 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp).testTag("chat:command"),
+            .padding(horizontal = 12.dp, vertical = 10.dp).testTag("chat:command"),
     ) {
         Text(command, style = ChatType.code.copy(color = colors.text), softWrap = false)
     }

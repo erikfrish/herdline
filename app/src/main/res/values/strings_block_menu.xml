@@ -2,4 +2,19 @@
 <resources>
     <string name="chat_table_actions">Table actions</string>
     <string name="chat_block_actions">Block actions</string>
+    <!-- On a shell code block: runs it and shows its output under it. -->
+    <string name="chat_run">Run</string>
+    <string name="run_confirm_title">Run this command?</string>
+    <string name="run_not_started">The command was not run: %1$s</string>
+    <string name="run_running">Running…</string>
+    <string name="run_done">Done</string>
+    <string name="run_exit">Failed with code %1$d</string>
+    <string name="run_cut">Stopped before it finished</string>
+    <string name="run_stop">Stop</string>
+    <string name="run_hide">Hide output</string>
+    <string name="run_reply">Reply</string>
+    <string name="run_password">Password</string>
+    <string name="run_answer">Answer the command</string>
+    <string name="run_password_note">Goes only to this command. Not saved.</string>
+    <string name="run_send">Send</string>
 </resources>

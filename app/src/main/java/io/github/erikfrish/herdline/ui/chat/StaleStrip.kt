@@ -84,7 +84,7 @@ internal fun StaleStrip(
                 liveRegion = LiveRegionMode.Polite
             }
             if (shape.lines == 1) {
-                Icon(Icons.Default.Info, null, Modifier.size(18.dp))
+                Icon(Icons.Default.Info, null, Modifier.size(20.dp))
                 Text(
                     stringResource(R.string.chat_strip_saved_short, savedAt, shortCause),
                     style = MaterialTheme.typography.labelLarge,

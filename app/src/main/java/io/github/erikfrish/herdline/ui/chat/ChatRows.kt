@@ -76,7 +76,6 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Badge
 import io.github.erikfrish.herdline.ui.components.CrookSpinner
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import io.github.erikfrish.herdline.data.CodeHighlight
 import androidx.compose.material3.ListItem
@@ -151,7 +150,6 @@ import io.github.erikfrish.herdline.ui.components.CopyIcon
 import io.github.erikfrish.herdline.ui.components.QuoteIcon
 import io.github.erikfrish.herdline.ui.components.StatusLabel
 import io.github.erikfrish.herdline.ui.components.rememberTick
-import io.github.erikfrish.herdline.ui.glass.GlassButton
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -181,10 +179,10 @@ internal fun ChatSkeleton(colors: ChatColors, motion: Boolean, modifier: Modifie
         modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp).testTag("chat:loading"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(Modifier.align(Alignment.End).size(width = 180.dp, height = 40.dp).clip(RoundedCornerShape(18.dp)).background(shade))
+        Box(Modifier.align(Alignment.End).size(width = 180.dp, height = 40.dp).clip(RoundedCornerShape(16.dp)).background(shade))
         Spacer(Modifier.size(8.dp))
         listOf(0.9f, 0.75f, 0.55f).forEach { width ->
-            Box(Modifier.fillMaxWidth(width).height(14.dp).clip(RoundedCornerShape(7.dp)).background(shade))
+            Box(Modifier.fillMaxWidth(width).height(14.dp).clip(RoundedCornerShape(8.dp)).background(shade))
         }
     }
 }
@@ -351,7 +349,7 @@ private fun QuietAction(icon: androidx.compose.ui.graphics.vector.ImageVector, l
                 }
             },
             label = "quietIcon",
-        ) { Icon(it, null, Modifier.size(15.dp), tint = colors.muted) }
+        ) { Icon(it, null, Modifier.size(16.dp), tint = colors.muted) }
     }
 }
 
@@ -548,7 +546,7 @@ private fun RollingCount(count: Int, content: @Composable (Int) -> Unit) {
 private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifier: Modifier = Modifier, alpha: () -> Float = { 1f }, tag: String = "chat:user", above: String? = null, below: (@Composable () -> Unit)? = null, images: List<TranscriptImage> = emptyList(), hold: Modifier = Modifier, selection: SelectionState? = null, down: Boolean = false) {
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
         // The small corner points at the end edge, where the turn sits; it mirrors in RTL.
-        val shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomEnd = 6.dp, bottomStart = 18.dp)
+        val shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomEnd = 4.dp, bottomStart = 16.dp)
         val bubbleWidth = minOf(maxWidth * 0.85f, BubbleMaxWidth)
         Column(horizontalAlignment = Alignment.End) {
             above?.let { Text(it, style = ChatType.meta.copy(color = colors.muted), modifier = Modifier.padding(bottom = 4.dp).testTag("chat:steer")) }
@@ -583,8 +581,8 @@ private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifie
 }
 
 /**
- * A send the history doesn't show yet, there the moment it left the editor: pale with a small progress
- * while it is on its way, firmer with a check once the agent took it (and, after a while, that it waits
+ * A send the history doesn't show yet, there the moment it left the editor: with a small progress
+ * while it is on its way, a check once the agent took it (and, after a while, that it waits
  * for the step under way), or solid with Retry and Edit when it was refused. Nothing here blocks the
  * composer; the phase changes in place, the alpha eased between them.
  */
@@ -594,9 +592,9 @@ internal fun OutgoingBubble(out: Outgoing, colors: ChatColors, dense: Boolean, m
     val motion = io.github.erikfrish.herdline.ui.components.motionAllowed()
     val alpha = animateFloatAsState(
         when (phase) {
-            OutgoingPhase.Sending -> 0.6f
-            OutgoingPhase.Sent, OutgoingPhase.Unconfirmed -> 0.8f
-            OutgoingPhase.Failed -> 1f
+            // As solid as it will stay in the history: a message sent looks sent.
+            OutgoingPhase.Sending, OutgoingPhase.Sent, OutgoingPhase.Queued, OutgoingPhase.Failed -> 1f
+            OutgoingPhase.Unconfirmed -> 0.8f
         },
         io.github.erikfrish.herdline.ui.components.motionSpec(motion, enter()),
         label = "outgoingAlpha",
@@ -607,8 +605,9 @@ internal fun OutgoingBubble(out: Outgoing, colors: ChatColors, dense: Boolean, m
 /** The one quiet line under a send on its way, by [phase]; it changes in place, never moving the bubble. */
 @Composable
 private fun OutgoingStatus(out: Outgoing, phase: OutgoingPhase, colors: ChatColors, motion: Boolean) {
-    val doubtful by produceState(System.currentTimeMillis() - out.at >= OUTGOING_DOUBT_MS, out) {
-        val left = OUTGOING_DOUBT_MS - (System.currentTimeMillis() - out.at)
+    val doubtful by produceState(System.currentTimeMillis() - out.takenAt >= OUTGOING_DOUBT_MS, out, out.takenAt) {
+        val left = OUTGOING_DOUBT_MS - (System.currentTimeMillis() - out.takenAt)
+        value = left <= 0
         if (left > 0) kotlinx.coroutines.delay(left)
         value = true
     }
@@ -643,6 +642,9 @@ private fun OutgoingStatus(out: Outgoing, phase: OutgoingPhase, colors: ChatColo
                     Icon(Icons.Default.Check, null, Modifier.size(12.dp), tint = colors.muted)
                     Text(stringResource(R.string.chat_outgoing_sent), style = meta)
                 }
+            }
+            OutgoingPhase.Queued -> Row(Modifier.padding(top = 4.dp).heightIn(min = 16.dp).testTag("chat:outgoing_queued"), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.chat_outgoing_unconfirmed), style = meta)
             }
             // No answer either way: said without a spinner; the composer's notice holds Check. It stays until
             // the history shows it or the user lets it go.
@@ -917,7 +919,7 @@ private fun ToolGlyph(state: ToolState, colors: ChatColors, waiting: Boolean = f
     Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
         // An ask that waits for the user is paused, not working: a still glyph, never a turning arc.
         if (waiting && state == ToolState.Running) {
-            Icon(Icons.Default.Lock, stringResource(R.string.chat_tool_waiting), Modifier.size(14.dp), tint = colors.blocked)
+            Icon(Icons.Default.Lock, stringResource(R.string.chat_tool_waiting), Modifier.size(16.dp), tint = colors.blocked)
             return@Box
         }
         when (state) {
@@ -928,10 +930,10 @@ private fun ToolGlyph(state: ToolState, colors: ChatColors, waiting: Boolean = f
                     io.github.erikfrish.herdline.ui.components.StatusGlyph(AgentStatus.Working, 8.dp, tint = colors.working)
                 }
             }
-            ToolState.Failed -> Icon(Icons.Default.Close, stringResource(R.string.chat_tool_failed), Modifier.size(14.dp), tint = colors.err)
-            ToolState.Partial -> Icon(Icons.Default.Warning, stringResource(R.string.chat_tool_partial), Modifier.size(14.dp), tint = colors.err)
-            ToolState.Denied -> Icon(Icons.Default.Lock, stringResource(R.string.chat_tool_denied), Modifier.size(14.dp), tint = colors.blocked)
-            ToolState.Done -> Icon(Icons.Default.Check, stringResource(R.string.chat_tool_done), Modifier.size(14.dp), tint = colors.done)
+            ToolState.Failed -> Icon(Icons.Default.Close, stringResource(R.string.chat_tool_failed), Modifier.size(16.dp), tint = colors.err)
+            ToolState.Partial -> Icon(Icons.Default.Warning, stringResource(R.string.chat_tool_partial), Modifier.size(16.dp), tint = colors.err)
+            ToolState.Denied -> Icon(Icons.Default.Lock, stringResource(R.string.chat_tool_denied), Modifier.size(16.dp), tint = colors.blocked)
+            ToolState.Done -> Icon(Icons.Default.Check, stringResource(R.string.chat_tool_done), Modifier.size(16.dp), tint = colors.done)
         }
     }
 }
@@ -968,8 +970,7 @@ private val ToolBodyIndent = 24.dp
  * a chevron; TalkBack reads the head as one node that expands and
  * collapses. Open, the last [TOOL_TAIL_LINES] lines of the result sit in
  * one frame under the name, with the arguments behind their own
- * disclosure. The glyph and the chip carry the state, never a border. A
- * failed tool starts open; a denied one, which did not run, does not.
+ * disclosure. The glyph and the chip carry the state, never a border.
  */
 @Composable
 private fun ToolRow(item: ChatItem.Tool, colors: ChatColors, expanded: MutableMap<String, Boolean>) {
@@ -982,9 +983,8 @@ private fun ToolRow(item: ChatItem.Tool, colors: ChatColors, expanded: MutableMa
     val live = run?.out?.takeIf { run.state == LiveToolRun.State.Running && it.isNotBlank() }
     val state = toolState(item.copy(result = result))
     val exit = remember(result) { result?.let(::exitCode)?.takeIf { it != 0 } }
-    // A call whose output streams opens to show it, and folds again when it ends well.
-    val noArgs = item.call?.args?.let(::isEmptyArgs) != false
-    val open = expanded[item.key] ?: (live != null && !noArgs)
+    // Only a tap opens it: opening for its output and folding at its end would move the whole chat twice per call.
+    val open = expanded[item.key] == true
     val toggle = { expanded[item.key] = !open }
     val summary = if (item.name == ASK_TOOL && state == ToolState.Running) stringResource(R.string.chat_waiting_answer) else item.summary()
     val spoken = listOfNotNull(
@@ -1122,11 +1122,11 @@ internal fun toolOutputLanguage(toolName: String, args: String?, text: String): 
 }
 
 @Composable
-private fun ToolOutput(text: String, colors: ChatColors, follow: Boolean = false, language: String = "") {
+internal fun ToolOutput(text: String, colors: ChatColors, follow: Boolean = false, language: String = "", styles: List<Triple<Int, Int, SpanStyle>> = emptyList(), framed: Boolean = true) {
     val links = remember(text) { outputLinks(text) }
     val syntax = rememberCodeStyle(colors)
     val linkStyle = TextLinkStyles(SpanStyle(color = colors.accentText, textDecoration = TextDecoration.Underline))
-    val shown = remember(text, links, linkStyle, language, syntax) {
+    val shown = remember(text, links, linkStyle, language, syntax, styles) {
         val tokens = if (language.isNotEmpty()) codeTokens(text, language) else emptyList()
         buildAnnotatedString {
             var at = 0
@@ -1136,6 +1136,7 @@ private fun ToolOutput(text: String, colors: ChatColors, follow: Boolean = false
                 at = link.last + 1
             }
             append(text, at, text.length)
+            for ((start, end, style) in styles) addStyle(style, start, end)
             for (token in tokens) {
                 if (token.start < 0 || token.end > text.length || token.end <= token.start) continue
                 if (links.any { token.start <= it.last && token.end > it.first }) continue
@@ -1189,7 +1190,7 @@ private fun ToolOutput(text: String, colors: ChatColors, follow: Boolean = false
     // Short outputs (e.g. single-line errors or paths) wrap naturally instead of clipping off the right edge.
     val wrap = remember(text) { !text.contains('\n') || text.count { it == '\n' } <= 2 }
     val tall = with(androidx.compose.ui.platform.LocalDensity.current) { (ChatType.toolOutput.lineHeight * TOOL_TAIL_LINES).toDp() } + ToolOutputPadV * 2
-    Box(Modifier.fillMaxWidth().then(if (follow) Modifier.heightIn(max = tall) else Modifier).clip(shape).background(colors.codeBg).border(1.dp, colors.border, shape)) {
+    Box(Modifier.fillMaxWidth().then(if (follow) Modifier.heightIn(max = tall) else Modifier).then(if (framed) Modifier.clip(shape).background(colors.codeBg).border(1.dp, colors.border, shape) else Modifier)) {
         Text(
             shown,
             style = ChatType.toolOutput.copy(color = colors.text),
@@ -1352,7 +1353,7 @@ private fun RunKindIcons(tools: List<ChatItem.Tool>, colors: ChatColors) {
     }
     if (icons.isEmpty()) return
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        icons.forEach { icon -> Icon(icon, null, Modifier.size(13.dp), tint = colors.dim) }
+        icons.forEach { icon -> Icon(icon, null, Modifier.size(12.dp), tint = colors.dim) }
     }
 }
 
@@ -1447,23 +1448,21 @@ private fun WorkedRun(group: ChatLine.ToolGroup, answer: ChatItem.Assistant, ope
     }
 }
 
-/** An end-of-list state row: a hairline or [fill] card with a 3 dp bar of [bar]. */
+/** An end-of-list state row: a card of [fill] in a hairline of [border]. */
 @Composable
-private fun StateRow(bar: Color, border: Color, fill: Color, tag: String, content: @Composable () -> Unit) {
+private fun StateRow(border: Color, fill: Color, tag: String, content: @Composable () -> Unit) {
     val shape = MaterialTheme.shapes.medium
-    Row(
+    Column(
         Modifier
             .fillMaxWidth()
-            .height(IntrinsicSize.Min)
             .heightIn(min = 40.dp)
             .clip(shape)
             .background(fill)
             .border(1.dp, border, shape)
-            .testTag(tag),
-    ) {
-        Box(Modifier.width(3.dp).fillMaxHeight().background(bar))
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
-    }
+            .testTag(tag)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) { content() }
 }
 
 /**
@@ -1527,7 +1526,7 @@ internal fun WorkingRow(
  */
 @Composable
 internal fun ChildrenRow(children: IngressChildren, colors: ChatColors) {
-    StateRow(colors.muted, colors.border, Color.Transparent, "chat:children") {
+    StateRow(colors.border, Color.Transparent, "chat:children") {
         val count = children.sessions.size
         Text(
             if (children.more) stringResource(R.string.chat_children_more, count) else stringResource(R.string.chat_children, count),
@@ -1547,7 +1546,7 @@ internal fun ChildrenRow(children: IngressChildren, colors: ChatColors) {
 /** More permissions or questions are open than Chat shows: answering these brings the next ones in. */
 @Composable
 internal fun DialogsMoreRow(colors: ChatColors) {
-    StateRow(colors.blocked, colors.border, Color.Transparent, "chat:dialogs:more") {
+    StateRow(colors.border, Color.Transparent, "chat:dialogs:more") {
         Text(stringResource(R.string.chat_dialogs_more), style = ChatType.meta.copy(color = colors.muted))
     }
 }
@@ -1623,18 +1622,17 @@ internal fun stopRefusalRes(reason: String): Int =
 /** A blocked agent without a usable structured dialog snapshot: keep the terminal route explicit. */
 @Composable
 internal fun NeedsInputRow(asking: TranscriptBlock.ToolCall?, colors: ChatColors, onTerminal: (() -> Unit)?, problem: String?, answerReason: String? = null) {
-    StateRow(colors.blocked, colors.blocked, colors.warnBg, "chat:blocked") {
-        Text(stringResource(R.string.chat_blocked_title), style = ChatType.button.copy(color = colors.blocked))
+    StateRow(colors.blocked, colors.warnBg, "chat:blocked") {
+        Text(stringResource(R.string.chat_waiting_answer), style = ChatType.button.copy(color = colors.blocked))
+        // One reason, the closest known; the button below says where to answer.
         Text(
-            if (asking != null) stringResource(R.string.chat_blocked_tool, asking.name) else stringResource(R.string.chat_blocked_other),
+            answerReason ?: if (asking != null) stringResource(R.string.chat_blocked_tool, asking.name) else stringResource(R.string.chat_blocked_other),
             style = ChatType.meta.copy(color = colors.text),
         )
         if (!problem.isNullOrBlank()) Text(problem, style = ChatType.meta.copy(color = colors.muted))
-        // No answer from Chat for this program: why, before the way that works (§3.5).
-        answerReason?.let { Text(it, style = ChatType.meta.copy(color = colors.muted)) }
-        if (onTerminal != null) {
-            FilledTonalButton(onClick = onTerminal, modifier = Modifier.heightIn(min = 48.dp).testTag("chat:answer_in_terminal")) {
-                Text(stringResource(R.string.chat_answer_in_terminal))
+        if (onTerminal != null) ChatActions {
+            ChatButton(onTerminal, colors, Modifier.testTag("chat:answer_in_terminal"), ChatButtonKind.Primary) {
+                ChatButtonText(stringResource(R.string.chat_answer_in_terminal))
             }
         }
     }
@@ -1642,7 +1640,7 @@ internal fun NeedsInputRow(asking: TranscriptBlock.ToolCall?, colors: ChatColors
 
 @Composable
 internal fun ErrorRow(tool: ChatItem.Tool, colors: ChatColors, onTerminal: (() -> Unit)?) {
-    StateRow(colors.err, colors.err, colors.errBg, "chat:error") {
+    StateRow(colors.err, colors.errBg, "chat:error") {
         Text(stringResource(R.string.chat_error_title), style = ChatType.button.copy(color = colors.err))
         val reason = tool.result?.text?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()
         Text(
@@ -1651,8 +1649,8 @@ internal fun ErrorRow(tool: ChatItem.Tool, colors: ChatColors, onTerminal: (() -
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        if (onTerminal != null) {
-            GlassButton(stringResource(R.string.chat_open_terminal), onClick = onTerminal, accent = colors.err)
+        if (onTerminal != null) ChatActions {
+            ChatButton(onTerminal, colors) { ChatButtonText(stringResource(R.string.chat_open_terminal)) }
         }
     }
 }

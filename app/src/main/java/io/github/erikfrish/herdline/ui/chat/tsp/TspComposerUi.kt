@@ -143,7 +143,7 @@ fun RowScope.BarParts(
                     // Read as one id, "provider/model": the provider gives way, ellipsized, before the model does.
                     if (prefix != null) TspText(prefix, c, Modifier.weight(1f, fill = false), TextStyle(fontSize = 13.sp), c.muted, maxLines = 1)
                     TspText(tail, c, Modifier.wrapContentWidth(), TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium), c.accent, maxLines = 1)
-                    if (onModel != null) Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp), tint = c.muted)
+                    if (onModel != null) Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(20.dp), tint = c.muted)
                     else Spacer(Modifier.width(8.dp))
                 }
             }
@@ -163,7 +163,7 @@ private fun TrailingFacts(rate: String?, cost: String?, c: TspColors, onCost: ((
             Text(rate.orEmpty(), color = c.muted, style = monoStyle(11.5.sp), maxLines = 1, softWrap = false)
             Text(
                 cost.orEmpty(),
-                Modifier.let { m -> if (onCost != null) m.minimumInteractiveComponentSize().clip(RoundedCornerShape(6.dp)).clickable(onClick = onCost) else m }
+                Modifier.let { m -> if (onCost != null) m.minimumInteractiveComponentSize().clip(RoundedCornerShape(8.dp)).clickable(onClick = onCost) else m }
                     .padding(horizontal = 6.dp, vertical = 6.dp).testTag("tsp:cost"),
                 color = c.muted, style = monoStyle(12.sp), maxLines = 1, softWrap = false,
             )
@@ -244,7 +244,7 @@ fun TspDockOver(view: TspView, live: TspLive, c: TspColors) {
                     Text(item.text, Modifier.weight(1f), color = c.text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (item.click != null) {
                         IconButton(onClick = { live.action(item.id, item.click) }, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Default.Close, stringResource(R.string.attachment_remove, item.text), Modifier.size(18.dp), tint = c.muted)
+                            Icon(Icons.Default.Close, stringResource(R.string.attachment_remove, item.text), Modifier.size(20.dp), tint = c.muted)
                         }
                     } else Spacer(Modifier.width(4.dp))
                 }

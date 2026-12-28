@@ -50,7 +50,7 @@ private fun JobPart(n: TspNode, c: TspColors, modifier: Modifier = Modifier) {
             val figure = n.role == "omp.job.tile.figure"
             val title = n.role == "omp.job.tile.title" || n.role == "omp.tray.name"
             val style = when {
-                figure -> TextStyle(fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                figure -> TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 title -> TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 else -> TextStyle(fontSize = 12.sp, lineHeight = 17.sp)
             }

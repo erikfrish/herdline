@@ -223,7 +223,13 @@ impl TestPane {
 
     pub(super) fn feed(&mut self, data: &[u8]) -> Result<(), String> {
         let mut attention = None;
-        frame(&mut self.0, data, &Theme::DARK, Instant::now(), &mut attention)
+        frame(
+            &mut self.0,
+            data,
+            &Theme::DARK,
+            Instant::now(),
+            &mut attention,
+        )
     }
 
     pub(super) fn scroll(&self) -> Option<&Scroll> {

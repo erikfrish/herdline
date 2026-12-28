@@ -21,11 +21,11 @@ class OptimisticSendTest {
     private val queued = SentRecord("fix the build", "ingress:r1", submit = true, SentState.Queued, at = 2)
     private val inFlight = Draft("", 0, 0, boot = "boot1", agent = "omp", sent = queued, updatedAt = 2)
 
-    @Test fun anAcceptedSendIsSentUnlessTheAgentsQueueShowsIt() {
+    @Test fun anAcceptedSendIsSentOrWaitsInTheAgentsQueue() {
         val accepted = IngressSend.Accepted("r1", "prompt", IngressState(idle = false, queued = emptyList()))
         assertEquals(BubbleStep.Sent, bubbleAfter(accepted, typed = false, editorFree = true, queuedHere = false))
-        // A queued follow-up is listed with Withdraw: its bubble goes rather than say it twice.
-        assertEquals(BubbleStep.Unsend, bubbleAfter(accepted, typed = false, editorFree = false, queuedHere = true))
+        // A queued follow-up keeps the bubble its tap made, which says it waits.
+        assertEquals(BubbleStep.Queued, bubbleAfter(accepted, typed = false, editorFree = false, queuedHere = true))
     }
 
     @Test fun aRefusalKeepsTheBubbleFailedForRetryWhateverTheEditorHolds() {
@@ -80,7 +80,7 @@ class OptimisticSendTest {
         val other = waiting.copy(id = "r2")
         val draft = Draft().withPending(waiting).withPending(other)
         // Taken by the agent, shown in its queue, or typed into the pane: no bubble comes back after a restart.
-        for (step in listOf(BubbleStep.Sent, BubbleStep.Unsend, BubbleStep.TypeIn)) {
+        for (step in listOf(BubbleStep.Sent, BubbleStep.Queued, BubbleStep.TypeIn)) {
             assertEquals(listOf(other), draft.pendingAfter("r1", step).pending)
         }
         // Refused: it comes back failed, with Retry; in doubt: it comes back not confirmed, never as sent.

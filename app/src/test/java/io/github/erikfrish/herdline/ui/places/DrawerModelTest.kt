@@ -166,7 +166,7 @@ class DrawerModelTest {
         val r = rows(m, here = Here("a", pane))
         val current = r.indexOfFirst { it is DrawerRow.Tab && it.current }
         val h = Here("a", pane)
-        assertEquals(current - 1, r.openIndex(null, h))
+        assertEquals((current - 2).coerceAtLeast(0), r.openIndex(null, h))
         // Nothing on screen: the top. A host asked for by the header: its group.
         assertEquals(0, rows(m).openIndex(null, null))
         assertEquals(r.hostIndex("a"), rows(m).openIndex("a", null))
@@ -174,7 +174,7 @@ class DrawerModelTest {
         val asking = model(lab to view("api" to tabs + T("ask", listOf(AgentStatus.Blocked))))
         val askPane = asking.hosts.single().spaces.single().tabs[20].panes.single().id
         val ar = rows(asking, here = Here("a", askPane))
-        assertEquals(ar.indexOfFirst { it is DrawerRow.Tab && it.current } - 1, ar.openIndex(null, Here("a", askPane)))
+        assertEquals((ar.indexOfFirst { it is DrawerRow.Tab && it.current } - 2).coerceAtLeast(0), ar.openIndex(null, Here("a", askPane)))
     }
 
     @Test
@@ -188,7 +188,7 @@ class DrawerModelTest {
             val at = r.hereIndex(h)
             val crossHost = layout == io.github.erikfrish.herdline.data.DrawerLayout.All || layout == io.github.erikfrish.herdline.data.DrawerLayout.Inbox
             assertTrue("$layout has the place", if (crossHost) at >= 0 else at > r.hostIndex("b"))
-            assertEquals((at - 1).coerceAtLeast(0), r.openIndex("a", h))
+            assertEquals((at - 2).coerceAtLeast(0), r.openIndex("a", h))
         }
     }
 

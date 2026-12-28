@@ -120,7 +120,8 @@ fn xdg_folders_set_to_their_defaults_still_bind() {
 
 #[test]
 fn xdg_default_session_folder_binds_alongside_legacy() {
-    let xdg_file = format!("{HOME}/.local/share/omp/sessions/-work/2026-12-21T16-34-40-736Z_{ID}.jsonl");
+    let xdg_file =
+        format!("{HOME}/.local/share/omp/sessions/-work/2026-12-21T16-34-40-736Z_{ID}.jsonl");
     let facts = with(
         with(
             facts(),

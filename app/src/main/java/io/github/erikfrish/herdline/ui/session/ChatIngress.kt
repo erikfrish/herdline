@@ -134,8 +134,8 @@ internal enum class BubbleStep {
     /** The agent took it: the bubble says Sent until the history shows it. */
     Sent,
 
-    /** It waits in the agent's queue, which shows it with Withdraw: no bubble says it twice. */
-    Unsend,
+    /** It waits in the agent's queue, which offers Withdraw: the bubble says it waits. */
+    Queued,
 
     /** Refused, nothing left: the bubble stays with Retry and Edit. */
     Failed,
@@ -155,7 +155,7 @@ internal enum class BubbleStep {
  * [editorFree] when the editor it left is still empty, [queuedHere] when the agent's queue lists it.
  */
 internal fun bubbleAfter(outcome: IngressSend, typed: Boolean, editorFree: Boolean, queuedHere: Boolean): BubbleStep = when {
-    outcome is IngressSend.Accepted -> if (queuedHere) BubbleStep.Unsend else BubbleStep.Sent
+    outcome is IngressSend.Accepted -> if (queuedHere) BubbleStep.Queued else BubbleStep.Sent
     typed -> if (editorFree) BubbleStep.TypeIn else BubbleStep.FailedNoRetry
     outcome is IngressSend.Refused -> BubbleStep.Failed
     else -> BubbleStep.Doubt

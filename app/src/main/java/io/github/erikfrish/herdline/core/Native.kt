@@ -260,6 +260,24 @@ object Native {
     /** Transcribes a 16 kHz mono 16-bit [wav] with the host's Hex; blocks. */
     external fun hexTranscribe(id: Long, wav: ByteArray): String
 
+    /**
+     * Runs `{"command", "cwd", "cols"}` on the host in a terminal of its own, outside every backend's tabs, and
+     * answers its run ID; it ends with the link. Blocks; throws when the host did not take it.
+     */
+    external fun runStart(id: Long, requestJson: String): Long
+
+    /** The run's output (`rev`, `text`, `mid_line`, `ended`, `exit`) once past [since], or after [waitMs]; blocks. */
+    external fun runPoll(run: Long, since: Long, waitMs: Long): String
+
+    /** Types [text] into the run's terminal; blocks, and throws once the command ended. */
+    external fun runInput(run: Long, text: String)
+
+    /** Ends the run's command; its output stays readable. */
+    external fun runStop(run: Long)
+
+    /** Ends the run and forgets it. */
+    external fun runClose(run: Long)
+
     external fun setTheme(id: Long, themeJson: String)
 
     external fun selectionText(id: Long, startColumn: Int, startRow: Int, endColumn: Int, endRow: Int): String

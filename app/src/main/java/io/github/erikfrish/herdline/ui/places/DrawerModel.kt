@@ -422,14 +422,15 @@ fun List<DrawerRow>.hereIndex(here: Here?): Int {
 }
 
 /**
- * The row the drawer opens at: one row above the place on screen, so "where am I" is in view with its context,
+ * The row the drawer opens at: two rows above the place on screen, so "where am I" is in view with its context,
  * whatever is asking above it. Without a place on screen, [nodeId]'s group when the header asked for that host;
  * else the top.
  */
 fun List<DrawerRow>.openIndex(nodeId: String?, here: Here?): Int {
     val at = hereIndex(here)
     return when {
-        at >= 0 -> (at - 1).coerceAtLeast(0)
+        // Two rows up: a pinned header covers the first.
+        at >= 0 -> (at - 2).coerceAtLeast(0)
         nodeId != null -> hostIndex(nodeId)
         else -> 0
     }

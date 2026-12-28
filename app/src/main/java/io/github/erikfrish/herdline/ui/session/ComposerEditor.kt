@@ -514,7 +514,24 @@ internal fun Editor(
     // A Chat send already out of the editor (its bubble holds it) leaves the field the user's: typing
     // goes on and the keyboard stays, and a Send meanwhile goes right after it (ComposerController.flight).
     val detached = controller.detached
-    val fieldHeld = busy && !detached
+    // A send typed into the pane keeps its text here until the history has it. Its bubble shows it meanwhile, so the
+    // field looks sent: empty, open, the keyboard up. Only when nothing confirms it for a while does the held text show.
+    val typedBubble = controller.typedBubble
+    var typedFresh by remember(typedBubble) { mutableStateOf(typedBubble != null) }
+    LaunchedEffect(typedBubble) {
+        delay(((typedBubble?.at ?: return@LaunchedEffect) + TYPED_QUIET_MS - System.currentTimeMillis()).coerceAtLeast(0))
+        typedFresh = false
+    }
+    val leaving = typedFresh && chatKept != null && (controller.waiting || draft.sent?.state == SentState.InPane) && draft.sent?.text == value.text
+    // What is typed meanwhile waits here and joins the field once it is the user's again.
+    LaunchedEffect(leaving, busy, chatKept, sessionReady) {
+        val next = chatKept?.typedNext?.takeIf { it.text.isNotEmpty() } ?: return@LaunchedEffect
+        if (leaving || busy || !sessionReady) return@LaunchedEffect
+        val text = io.github.erikfrish.herdline.data.withdrawnText(controller.value.text, next.text)
+        controller.edit(if (controller.value.text.isEmpty()) next else TextFieldValue(text, TextRange(text.length)))
+        chatKept.typedNext = TextFieldValue("")
+    }
+    val fieldHeld = busy && !detached && !leaving
     // The field locks while a delivery runs; unlocking a focused field shows the keyboard again.
     // A Send with the keyboard down drops focus first, so the keyboard stays down once it settles.
     val focusManager = LocalFocusManager.current
@@ -623,7 +640,9 @@ internal fun Editor(
             restart = controller.restart,
         ),
     )
-    val primary: Notice? = when (model) {
+    // While it leaves, its bubble says so and nothing else does.
+    val quiet = leaving && (model == ComposerNotice.Pending || model is ComposerNotice.SteerWorking || model == ComposerNotice.InPane)
+    val primary: Notice? = if (quiet) null else when (model) {
         null -> null
         // The session's offline strip already says the host is unreachable: one notice, not two.
         is ComposerNotice.Offline -> Notice(
@@ -830,7 +849,7 @@ internal fun Editor(
     val slotEnabled = if (face == SlotFace.Steer) steerEnabled else sendEnabled
     val slotGate = if (face == SlotFace.Steer) paneSteer else check?.send
     val notice = primary ?: when (val hold = silentSendHold(slotEnabled, holdsDraft, controller.sending, draft.unsettled, resizingReason(slotGate?.takeIf { !it.ok }?.reason)).takeUnless {
-        !silentHoldAllowed(model) || reading && !mismatched && panel is QueuePanel.Unsupported
+        leaving || !silentHoldAllowed(model) || reading && !mismatched && panel is QueuePanel.Unsupported
     }) {
         // Never a silent dead slot: while a reason settles, or the tap is
         // being checked, the slot says so in its own verb (lab.8 Chat
@@ -1093,12 +1112,16 @@ internal fun Editor(
         onStartLive = if (liveSupported) ({ startLive(null) }) else null,
         onDictate = if (sessionReady && hex != null) ({ hex.dictateInto(HEX_COMPOSER_TARGET) }) else null,
         onHexModels = if (sessionReady && hex != null) ({ hex.sheet = true }) else null,
-        transformation = pasteVisuals(inlineFiles, numbers, controller.blocks, accent),
+        transformation = if (leaving) androidx.compose.ui.text.input.VisualTransformation.None else pasteVisuals(inlineFiles, numbers, controller.blocks, accent),
         pasteImages = pasteImages,
         blocks = controller.blocks,
         onToggleBlock = controller::toggleBlock,
-        value = value,
-        onValueChange = controller::edit,
+        value = if (leaving) chatKept.typedNext else value,
+        onValueChange = if (leaving) ({ next ->
+            // The keyboard may still commit the last word of what was sent.
+            val since = System.currentTimeMillis() - (typedBubble?.at ?: 0)
+            if (chatKept.typedNext.text.isNotEmpty() || !lateCommit(value.text, next.text, since)) chatKept.typedNext = next
+        }) else controller::edit,
         accent = accent,
         title = draftTitle,
         destinationMismatch = mismatched,
@@ -1142,12 +1165,12 @@ internal fun Editor(
         },
         onFieldFocus = onFieldFocus,
         // In flight the draft is sending, not locked (QA HB2-w); held once it stays unconfirmed.
-        locked = draft.unsettled && !waiting,
+        locked = draft.unsettled && !waiting && !leaving,
         onUnlock = { unlockAsk = true },
-        inFlight = waiting && !detached,
+        inFlight = waiting && !detached && !leaving,
         namesPane = !reading,
-        attachments = if (embeddedFiles && draft.attachments.isNotEmpty()) chips else null,
-        hasAttachments = files > 0,
+        attachments = if (embeddedFiles && draft.attachments.isNotEmpty() && !leaving) chips else null,
+        hasAttachments = files > 0 && !leaving,
         // While Chat's agent works, the empty slot is its Stop; typing turns it back into Send or Steer.
         // A Stop on its way keeps the slot, which turns its ring until the answer and then plays it.
         onStop = workingFooter?.onStop,

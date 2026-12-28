@@ -548,7 +548,7 @@ internal fun PlaceButton(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false).testTag("session:title"),
                 )
-                if (chevron) Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (chevron) Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 PlaceLine(workspace, null, marked, desktopElsewhere, desktop, halo, Modifier.weight(1f, fill = false).testTag("session:context"))
@@ -691,7 +691,7 @@ private fun ModeSegment(label: String, selected: Boolean, enabled: Boolean, tag:
         contentAlignment = Alignment.Center,
     ) {
         // The filled pill says which mode is on; the label is what TalkBack reads, with the Tab's selected state.
-        Icon(glyph, label, Modifier.size(18.dp), tint = text)
+        Icon(glyph, label, Modifier.size(20.dp), tint = text)
     }
 }
 

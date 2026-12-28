@@ -334,8 +334,9 @@ pub fn build(input: &Input<'_>, revision: u64) -> View {
                 // herdr-core's mod panel, it hides the Chat/Terminal toggle.
                 let hibernated_panel = process.is_none()
                     && (hibernated_omp
-                        || pane_info
-                            .is_some_and(|info| info.hibernated && info.omp_session_file.is_some()));
+                        || pane_info.is_some_and(|info| {
+                            info.hibernated && info.omp_session_file.is_some()
+                        }));
                 let panel = exited.is_none() && (process.is_some_and(native) || hibernated_panel);
                 view.panes.push(Pane {
                     id: id.to_owned(),
@@ -344,7 +345,11 @@ pub fn build(input: &Input<'_>, revision: u64) -> View {
                     label,
                     cwd,
                     focused,
-                    kind: if panel || !block.live { "mod" } else { "terminal" },
+                    kind: if panel || !block.live {
+                        "mod"
+                    } else {
+                        "terminal"
+                    },
                     chat: (!chat.contains(id)).then_some(CHAT_OFF),
                     chat_pending: false,
                     unsupported: if panel || !block.live {

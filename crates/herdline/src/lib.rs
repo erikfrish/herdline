@@ -15,7 +15,7 @@
 use herdline_core::{
     Error, Result, attach, config, herdr_setup,
     input::Touch,
-    keys,
+    keys, run,
     session::{self, Session},
     ssh_config,
     theme::Theme,
@@ -1045,6 +1045,69 @@ pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_hexTranscri
         Ok(env.new_string(reply)?)
     })
     .resolve::<ThrowIo>()
+}
+
+/// Starts one command in a terminal of its own and answers its run ID. Blocks
+/// until the host took it.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_runStart<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+    request: JString<'local>,
+) -> jlong {
+    env.with_env(|env| -> Result<_> { session(id)?.run_start(&string(env, &request)?) })
+        .resolve::<ThrowIo>()
+}
+
+/// A run's output once it changed after `since`, or after `wait_ms`. Blocks.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_runPoll<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    run: jlong,
+    since: jlong,
+    wait_ms: jlong,
+) -> JString<'local> {
+    env.with_env(|env| -> Result<_> {
+        let since = u64::try_from(since).unwrap_or(0);
+        let wait = Duration::from_millis(u64::try_from(wait_ms).unwrap_or(0));
+        Ok(env.new_string(run::poll(run, since, wait)?)?)
+    })
+    .resolve::<ThrowIo>()
+}
+
+/// Types into a run's terminal: an answer or a password. Blocks while the
+/// host is slower than the phone.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_runInput<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    run: jlong,
+    text: JString<'local>,
+) {
+    env.with_env(|env| -> Result<_> { run::input(run, &Zeroizing::new(string(env, &text)?)) })
+        .resolve::<ThrowIo>()
+}
+
+/// Ends a run's command; its output stays readable.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_runStop<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    run: jlong,
+) {
+    run::stop(run);
+}
+
+/// Ends a run and forgets it.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_erikfrish_herdline_core_Native_runClose<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    run: jlong,
+) {
+    run::close(run);
 }
 
 /// `status`, `install` or `uninstall` of Herdline's Gemini launcher and

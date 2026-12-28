@@ -24,10 +24,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import io.github.erikfrish.herdline.ui.theme.NodeColors
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -428,7 +424,7 @@ private val LocalPick = compositionLocalOf<MutableState<Pair<String, String>?>> 
 
 /**
  * One drawer line: [leading] glyph, [title] over an optional [detail], and a ⋮ menu. A long press opens the same
- * menu. [selected] is the pane on screen (the secondary container, as M3 marks the current destination); [place]
+ * menu. [selected] is the pane on screen (a quiet fill and a heavier title); [place]
  * the (node, pane) a tap opens, which takes that look at once on the tap, the old row's fading as it comes.
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -461,7 +457,6 @@ private fun Line(
     var open by remember { mutableStateOf(false) }
     val pick = LocalPick.current
     val shown = pick.value?.let { it == place } ?: selected
-    val indicator = MaterialTheme.colorScheme.primary
     val fill by animateColorAsState(
         if (shown) quietSelectedFill() else quietSelectedFill().copy(alpha = 0f),
         motionSpec(motionAllowed(), glide()),
@@ -470,13 +465,6 @@ private fun Line(
     Row(
         modifier.fillMaxWidth().padding(start = indent).heightIn(min = minHeight).clip(MaterialTheme.shapes.large)
             .background(fill)
-            .drawBehind {
-                if (shown) {
-                    val width = 3.dp.toPx()
-                    val x = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) size.width - width else 0f
-                    drawRoundRect(indicator, Offset(x, size.height / 4), Size(width, size.height / 2), CornerRadius(width / 2))
-                }
-            }
             .combinedClickable(
                 hapticFeedbackEnabled = false,
                 onClick = {
@@ -561,10 +549,11 @@ private fun LeafRow(
     val pinned = key in pins[leaf.nodeId].orEmpty()
     // The question stands in for the where-line, but never for the host: the same tab on two hosts must tell apart.
     val detail = askedDetail(leaf.host.takeIf { showHost }, question) ?: listOfNotNull(
-        leaf.host.takeIf { showHost },
-        leaf.where.takeIf { it.isNotBlank() },
         leaf.pane.program ?: stringResource(R.string.switcher_shell),
         status.label()?.takeIf { status != PlaceStatus.Idle },
+        // The title already says the tab where they are the same.
+        (if (leaf.tab == leaf.title) leaf.space else leaf.where).takeIf { it.isNotBlank() },
+        leaf.host.takeIf { showHost },
     ).joinToString(" · ")
     Line(
         title = leaf.title,
@@ -604,11 +593,6 @@ private fun HostHeader(row: DrawerRow.Host, actions: DrawerActions, onView: () -
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(top = 8.dp, bottom = 2.dp).clip(MaterialTheme.shapes.large)
             .background(accent.copy(alpha = 0.10f))
-            .drawBehind {
-                val w = 3.dp.toPx()
-                val v = 8.dp.toPx()
-                drawRoundRect(accent, Offset(0f, v), Size(w, (size.height - v * 2).coerceAtLeast(4f)), CornerRadius(w / 2f, w / 2f))
-            }
             .clickable(onClickLabel = stringResource(if (row.collapsed) R.string.drawer_expand else R.string.drawer_collapse)) { toggle(host.nodeId) }
             .padding(start = 10.dp).semantics { heading(); stateDescription = expandedState }.testTag("drawer:host:${host.nodeId}"),
         verticalAlignment = Alignment.CenterVertically,
@@ -688,7 +672,9 @@ private fun SpaceHeader(row: DrawerRow.Space, showHost: Boolean, actions: Drawer
         WorkspaceBadge(label = space.label, icon = space.icon, tint = tint)
         Text(
             elidePlace(space.label), style = MaterialTheme.typography.labelLarge, color = tint ?: MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.StartEllipsis,
+            maxLines = 1,
+            // A path says most at its end, a name at its start.
+            overflow = if ('/' in space.label) TextOverflow.StartEllipsis else TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).wrapContentWidth(Alignment.Start).clip(pill)
                 .background(tint?.copy(alpha = 0.14f) ?: androidx.compose.ui.graphics.Color.Transparent)
                 .border(1.dp, tint?.copy(alpha = 0.55f) ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), pill)
@@ -748,8 +734,8 @@ private fun TabItem(row: DrawerRow.Tab, showHost: Boolean, pins: List<String>, a
     val agentTab = tab.programs.isNotEmpty()
     val baseDetail = tabDetail(tab)
     val prefix = rememberPrefix(row)
-    // Quiet row: the workspace, agent and status read as one neutral second line; colour is only the small dot.
-    val detail = listOfNotNull(host.label.takeIf { row.showHost }, prefix, baseDetail).joinToString(" · ").takeIf { it.isNotEmpty() }
+    // Quiet row: agent and status, then where it is, as one neutral line; what a narrow drawer cuts is the place, not the state.
+    val detail = listOfNotNull(baseDetail, prefix, host.label.takeIf { row.showHost }).joinToString(" · ").takeIf { it.isNotEmpty() }
     Line(
         title = tab.title,
         detail = detail,
@@ -870,6 +856,7 @@ private fun CollapsedCounts(space: PlaceSpace) {
     }
 }
 
-/** The neutral, low-contrast surface of the selected row, card or chip (no accent tint). */
+/** The neutral surface of the selected row, card or chip (no accent tint); denser on dark grounds, where a wash shows less. */
 @Composable
-internal fun quietSelectedFill(): androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+internal fun quietSelectedFill(): androidx.compose.ui.graphics.Color =
+    MaterialTheme.colorScheme.onSurface.copy(alpha = if (io.github.erikfrish.herdline.ui.theme.LocalThemeTokens.current.dark) 0.15f else 0.08f)

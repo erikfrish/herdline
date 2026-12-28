@@ -52,7 +52,7 @@
     <string name="control_stop_unavailable">无法在此停止 %1$s：%2$s 请使用终端。</string>
     <string name="control_steer_unavailable">无法在此引导或排队 %1$s：%2$s</string>
     <string name="control_attach_unavailable">无法在此附加到 %1$s：%2$s</string>
-    <string name="control_answer_unavailable">无法从聊天回答 %1$s：%2$s 请在终端中回答。</string>
+    <string name="control_answer_unavailable">无法从聊天回答 %1$s：%2$s</string>
     <string name="control_cant_check">暂时无法检查 %1$s：%2$s</string>
     <string name="harness_reason_no_live_attach">%1$s 目前没有公开的方式连接或控制正在运行的会话。</string>
     <string name="harness_reason_cloud_auth">没有固定的本地格式，且 %1$s 的云端会话需要 Herdline 没有的组织账号登录。</string>

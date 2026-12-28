@@ -98,6 +98,18 @@ internal fun withLiveReplies(items: List<ChatItem>, held: List<HeldReply>, shown
     return if (live.isEmpty()) keyed else keyed + live.flatMap { liveItems(it.reply) }
 }
 
+/**
+ * Whether a live reply must wait: the history [items] still ends on the turn before ([ChatItem.Assistant] is a turn's last
+ * row), so the message it answers is not read yet, and drawn now the reply would stand above it and then jump.
+ */
+internal fun awaitsPrompt(items: List<ChatItem>, held: List<HeldReply>): Boolean {
+    val last = items.lastOrNull() as? ChatItem.Assistant ?: return false
+    return held.any { one -> one.reply.ts != null && items.none { it.timestamp == one.reply.ts } && one.reply.ts != last.timestamp }
+}
+
+/** The longest a live reply waits for its prompt ([awaitsPrompt]): a turn may have none. */
+internal const val PROMPT_WAIT_MS = 1_200L
+
 /** A row an assistant message makes: its text, thinking, tool calls, images and stop. */
 private val ChatItem.ofReply: Boolean
     get() = this is ChatItem.Assistant || this is ChatItem.Thinking || this is ChatItem.Marker || this is ChatItem.Image ||

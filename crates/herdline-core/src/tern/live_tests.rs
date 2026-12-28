@@ -1683,8 +1683,14 @@ fn resume_replays_missed_deltas_without_snapshot_when_epoch_matches() {
     out.clear();
 
     // Daemon replays seq 6 and 7 before Synced(replayed=true, floor=7).
-    assert_eq!(machine.on(output(6, b"hi "), &mut out).unwrap(), Event::Bytes(b"hi "));
-    assert_eq!(machine.on(output(7, b"there"), &mut out).unwrap(), Event::Bytes(b"there"));
+    assert_eq!(
+        machine.on(output(6, b"hi "), &mut out).unwrap(),
+        Event::Bytes(b"hi ")
+    );
+    assert_eq!(
+        machine.on(output(7, b"there"), &mut out).unwrap(),
+        Event::Bytes(b"there")
+    );
     assert!(!machine.live());
     assert_eq!(
         machine
@@ -1703,9 +1709,19 @@ fn resume_replays_missed_deltas_without_snapshot_when_epoch_matches() {
         Event::Replayed
     );
     assert!(machine.live());
-    assert_eq!(machine.cursor(), Some(SyncCursor { token: TOKEN, seq: 7, shown: (80, 24) }));
+    assert_eq!(
+        machine.cursor(),
+        Some(SyncCursor {
+            token: TOKEN,
+            seq: 7,
+            shown: (80, 24)
+        })
+    );
     // Subsequent live output flows seamlessly.
-    assert_eq!(machine.on(output(8, b"!"), &mut out).unwrap(), Event::Bytes(b"!"));
+    assert_eq!(
+        machine.on(output(8, b"!"), &mut out).unwrap(),
+        Event::Bytes(b"!")
+    );
 }
 
 #[test]
@@ -1739,7 +1755,15 @@ fn resume_falls_back_to_snapshot_when_daemon_epoch_changes_or_evicts_replay() {
     machine.on(In::Token(TOKEN), &mut out).unwrap();
     let body = snapshot_body();
     assert!(matches!(
-        machine.on(In::Snapshot { pane: PANE, body: &body }, &mut out).unwrap(),
+        machine
+            .on(
+                In::Snapshot {
+                    pane: PANE,
+                    body: &body
+                },
+                &mut out
+            )
+            .unwrap(),
         Event::Reset(_)
     ));
     assert!(matches!(

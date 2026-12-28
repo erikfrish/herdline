@@ -126,4 +126,14 @@ class CodeSyntaxTest {
         assertEquals("`if\nfor`", code.substring(raw.start, raw.end))
         assertTrue(tokens.any { code.substring(it.start, it.end) == "return" && it.role == CodeRole.Keyword })
     }
+
+    @Test
+    fun shell_commands_options_and_variables_are_told_apart() {
+        val code = "sudo systemctl restart nginx --now && LOG=/tmp/a ./run.sh -v \"\$x\" | grep -c read \$HOME\nfor f in *.log; do cat \$f; done\necho a \\\n  time\nx=\$(date)\n"
+        val roles = codeTokens(code, "bash").groupBy({ it.role }, { code.substring(it.start, it.end) })
+        assertEquals(listOf("sudo", "systemctl", "./run.sh", "grep", "for", "in", "do", "cat", "done", "echo", "date"), roles[CodeRole.Keyword])
+        assertEquals(listOf("\$HOME", "\$f"), roles[CodeRole.Type])
+        assertTrue(roles.getValue(CodeRole.Operator).containsAll(listOf("--now", "-v", "-c")))
+        assertBytesSurvive(code, "bash")
+    }
 }

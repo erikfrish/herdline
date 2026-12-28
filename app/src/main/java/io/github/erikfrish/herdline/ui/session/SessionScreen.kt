@@ -942,21 +942,16 @@ fun SessionScreen(
     val haptics = rememberHaptics()
     val swipe = rememberTabSwipeState(haptics)
     val shownTab = tab?.id
-    var watchDismissedTabId by remember(node.id) { mutableStateOf<String?>(null) }
     var watchedTabId by rememberSaveable(node.id) { mutableStateOf<String?>(null) }
-    // Observe the tab actually displayed, including drawer, pane and swipe navigation. Keep the
-    // last working ID so completion in the same snapshot as the switch still shows Done.
+    // The tab on screen while it works: left, it is the one watched, even if it ends in the same snapshot.
     var workingTab by remember(node.id) { mutableStateOf<String?>(null) }
-    val workingHere = remember(view, shownTab) {
-        shownTab?.takeIf { id ->
-            tab?.status == AgentStatus.Working || view?.agents?.any { it.tab == id && it.status == AgentStatus.Working } == true
-        }
-    }
-    LaunchedEffect(shownTab, workingHere) {
+    LaunchedEffect(view, shownTab) {
+        val now = view ?: return@LaunchedEffect
         if (shownTab == null) return@LaunchedEffect
-        val previous = workingTab
-        if (previous != null && previous != shownTab && previous != watchDismissedTabId) watchedTabId = previous
-        workingTab = workingHere
+        val left = workingTab?.takeIf { it != shownTab }
+        // Opened again, it has nothing more to tell.
+        watchedTabId = (left ?: watchedTabId)?.takeIf { it != shownTab }
+        workingTab = shownTab.takeIf { it in workingTabs(now) }
     }
     fun choosePane(pane: String) = navigator.choosePane(pane, ready)
     // A dead tab or pane closed in one tap (I4): `sent` once the view no longer has it.
@@ -1046,6 +1041,12 @@ fun SessionScreen(
         val created = navigator.landCreated(view) ?: return@LaunchedEffect
         choosePane(created.pane)
         app.targets.visited(node.id, "t:${created.tab}")
+    }
+    val runCommands = rememberRunCommands(connection, chatPane, ready, scheme.ansi) { error ->
+        haptics.failed()
+        scope.launch {
+            snackbar.showSnackbar(context.getString(R.string.run_not_started, context.getString(hostErrorRes(error))), duration = SnackbarDuration.Long)
+        }
     }
     /** An explicit Chat or Terminal for [pane]: kept for the pane, and as the mode last tapped in this session. */
     fun showChat(on: Boolean, pane: String? = chatPane) {
@@ -1738,7 +1739,7 @@ fun SessionScreen(
                                       .onSizeChanged { if (chatSurface != null) chatPx[0] = it.height }
                                       .then(if (held != null) Modifier.background(chatBg) else Modifier),
                               ) {
-                                ChatView(
+                                androidx.compose.runtime.CompositionLocalProvider(io.github.erikfrish.herdline.ui.chat.LocalRunCommand provides runCommands) { ChatView(
                                     connection,
                                     shown,
                                     accent,
@@ -1770,7 +1771,7 @@ fun SessionScreen(
                                     onSearchClose = { dialogs.search = false },
                                     attachments = dialogs.attachments && chatMode,
                                     onAttachmentsClose = { dialogs.attachments = false },
-                                )
+                                ) }
                               }
                             }
                         }
@@ -1835,21 +1836,22 @@ fun SessionScreen(
                         val watched = remember(view, watchedTabId, shownTab, ready) {
                             if (ready) watchedTabState(view, watchedTabId, shownTab) else null
                         }
+                        val waitingNote = banners.queue.settle(viewedPane, blockedPanes, askingInChat).shown
+                        // The pill already says its tab is done: a banner for the same would only cover it.
+                        val told = waitingNote?.takeIf { n -> n.kind == NoteKind.Finished && watched != null && view?.panes?.any { it.id == n.pane && it.tab == watched.tabId } == true }
+                        LaunchedEffect(told?.id) { told?.let { banners.dismiss(it.id) } }
+                        val note = waitingNote.takeIf { told == null }
                         WatchPill(
                             watched = watched,
                             onOpen = {
                                 if (watched != null) {
                                     chooseTab(watched.tabId)
-                                    workingTab = null
-                                    watchedTabId = null
                                 }
                             },
-                            onDismiss = {
-                                watchDismissedTabId = watched?.tabId
-                                watchedTabId = null
-                            },
+                            onDismiss = { watchedTabId = null },
                             modifier = Modifier.align(Alignment.TopEnd).padding(
-                                top = with(LocalDensity.current) { outagePx.toDp() } + 8.dp,
+                                // Under a banner, never behind it.
+                                top = with(LocalDensity.current) { outagePx.toDp() } + if (note != null) 88.dp else 8.dp,
                                 end = 12.dp,
                             ),
                         )
@@ -1935,7 +1937,6 @@ fun SessionScreen(
                             }
                         }
                         // Over the terminal's top edge, under the tab row: an overlay that never resizes the grid (BN-1).
-                        val note = banners.queue.settle(viewedPane, blockedPanes, askingInChat).shown
                         val notePane = note?.pane?.takeIf { pane -> view?.panes?.any { it.id == pane } == true }
                         // First in source order, so a banner draws over the card.
                         val cardTab = tab?.let { view?.tabTitle(it.id) }.orEmpty()

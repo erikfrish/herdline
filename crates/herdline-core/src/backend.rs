@@ -284,6 +284,11 @@ pub(crate) trait Backend: ChatHost + std::fmt::Debug + Send + Sync {
         host_backends::probe(&self.watch_exec()?)
     }
 
+    /// See [`crate::run`]. Blocks until the host took the command.
+    fn run_start(&self, request: &str) -> Result<i64> {
+        crate::run::start(&self.watch_exec()?, request)
+    }
+
     /// See [`hex`]. Blocks on the host.
     fn hex_status(&self) -> Result<String> {
         hex::status(&self.watch_exec()?)

@@ -468,14 +468,14 @@ internal fun ComposerBand(
                         // clickable so the precheck notice explains the refusal
                         // (lab.3 D5).
                         .semantics { if (!sendEnabled) disabled() }
-                        // No tick on the tap: the answer plays Sent or Failed once it comes (ComposerInputs.cue).
+                        // The tap is felt at once; the answer plays Sent or Failed once it comes (ComposerInputs.cue).
                         .clickable(
                             enabled = sendEnabled,
                             onClickLabel = sendHint,
                             role = Role.Button,
                             interactionSource = sendPress,
                             indication = LocalIndication.current,
-                            onClick = onSend,
+                            onClick = { tick(); onSend() },
                         )
                         .testTag("composer:send"),
                     contentAlignment = Alignment.Center,
@@ -1219,7 +1219,7 @@ private fun StopButton(stopping: Boolean, closing: Boolean, shakes: Int, active:
                 Modifier
                     .graphicsLayer { translationX = shake.value.dp.toPx() }
                     .size(square)
-                    .background(MaterialTheme.colorScheme.onSurface, RoundedCornerShape(3.dp)),
+                    .background(MaterialTheme.colorScheme.onSurface, RoundedCornerShape(4.dp)),
             )
         }
     }

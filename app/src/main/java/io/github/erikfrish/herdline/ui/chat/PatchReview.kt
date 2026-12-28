@@ -183,7 +183,7 @@ internal fun WorkHeader(group: ChatLine.ToolGroup, colors: ChatColors, disclosur
                 .clearAndSetSemantics { contentDescription = description },
             contentAlignment = Alignment.Center,
         ) {
-            Row(Modifier.background(colors.codeBg, CircleShape).padding(horizontal = 8.dp, vertical = 3.dp),
+            Row(Modifier.background(colors.codeBg, CircleShape).padding(horizontal = 8.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("+${review.added}", style = ChatType.meta.copy(color = diffTextColor(colors.done, colors.codeBg)), maxLines = 1)
                 Text("−${review.removed}", style = ChatType.meta.copy(color = diffTextColor(colors.err, colors.codeBg)), maxLines = 1)
@@ -317,7 +317,7 @@ private fun PatchCounts(added: Int, removed: Int, colors: ChatColors, files: Str
             append(' ')
             withStyle(SpanStyle(color = diffTextColor(colors.err, colors.codeBg))) { append("−$removed") }
         },
-        Modifier.background(colors.codeBg, MaterialTheme.shapes.medium).padding(horizontal = 8.dp, vertical = 3.dp)
+        Modifier.background(colors.codeBg, MaterialTheme.shapes.medium).padding(horizontal = 8.dp, vertical = 4.dp)
             .clearAndSetSemantics { if (spoken != null) contentDescription = spoken },
         style = ChatType.meta, color = colors.text,
     )

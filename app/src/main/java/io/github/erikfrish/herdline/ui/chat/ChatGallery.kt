@@ -315,7 +315,7 @@ private fun AttachmentThumb(image: TranscriptImage, images: ChatImages?, colors:
     val load by produceState<ImageLoad>(ImageLoad.Loading, images, image.key) {
         value = images?.cached(image)?.let(ImageLoad::Shown) ?: images?.load(image, thumb = true) ?: ImageLoad.Failed(null)
     }
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(12.dp)
     val described = stringResource(R.string.chat_image_open)
     Box(
         Modifier

@@ -39,7 +39,6 @@ import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.core.ReasonCode
 import io.github.erikfrish.herdline.core.ShellView
 import io.github.erikfrish.herdline.core.tabTitle
-import io.github.erikfrish.herdline.ui.components.CrookSpinner
 import io.github.erikfrish.herdline.ui.components.StatusGlyph
 import io.github.erikfrish.herdline.ui.components.motionAllowed
 import io.github.erikfrish.herdline.ui.theme.color
@@ -56,6 +55,7 @@ data class WatchedTab(
     val failed: Boolean = false,
 )
 
+/** What the pill says of the tab left at work: nothing while it still works, only that it ended, failed or waits on the user. */
 fun watchedTabState(view: ShellView?, watchedTabId: String?, currentTabId: String?): WatchedTab? {
     if (view == null || watchedTabId == null || watchedTabId == currentTabId) return null
     val tab = view.tabs.firstOrNull { it.id == watchedTabId } ?: return null
@@ -63,15 +63,23 @@ fun watchedTabState(view: ShellView?, watchedTabId: String?, currentTabId: Strin
     val pane = view.panes.firstOrNull { it.tab == tab.id && it.id == agent?.pane }
         ?: view.panes.firstOrNull { it.tab == tab.id && it.focused }
         ?: view.panes.firstOrNull { it.tab == tab.id } ?: return null
+    val status = agent?.status ?: tab.status
+    val failed = pane.unsupported == ReasonCode.TERMINAL_LOST || (pane.tern?.exited ?: 0) != 0
+    if (!failed && status != AgentStatus.Blocked && tab.id in workingTabs(view)) return null
     return WatchedTab(
         tabId = tab.id,
         paneId = pane.id,
         title = view.tabTitle(tab.id),
-        status = agent?.status ?: tab.status,
+        status = status,
         agent = agent?.agent,
-        failed = pane.unsupported == ReasonCode.TERMINAL_LOST || (pane.tern?.exited ?: 0) != 0,
+        failed = failed,
     )
 }
+
+/** The tabs with an agent at work. */
+internal fun workingTabs(view: ShellView): Set<String> =
+    view.tabs.filter { it.status == AgentStatus.Working }.mapTo(LinkedHashSet()) { it.id } +
+        view.agents.filter { it.status == AgentStatus.Working }.map { it.tab }
 
 @Composable
 fun WatchPill(
@@ -106,7 +114,7 @@ fun WatchPill(
             onClick = onOpen,
             modifier = Modifier.heightIn(min = 48.dp).testTag("session:watch_pill")
                 .semantics { liveRegion = LiveRegionMode.Polite },
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(24.dp),
             color = background,
             contentColor = scheme.onSurface,
             shadowElevation = 3.dp,
@@ -118,9 +126,8 @@ fun WatchPill(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 when {
-                    item.failed -> Icon(Icons.Default.Warning, null, Modifier.size(18.dp), tint = accent)
-                    status == AgentStatus.Working -> CrookSpinner(Modifier.size(18.dp), accent)
-                    status != AgentStatus.Unknown -> StatusGlyph(status, 18.dp, Modifier.clearAndSetSemantics {}, tint = accent)
+                    item.failed -> Icon(Icons.Default.Warning, null, Modifier.size(20.dp), tint = accent)
+                    status != AgentStatus.Unknown -> StatusGlyph(status, 20.dp, Modifier.clearAndSetSemantics {}, tint = accent)
                 }
                 Column(Modifier.weight(1f, fill = false).widthIn(max = 156.dp).padding(vertical = 4.dp)) {
                     Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)

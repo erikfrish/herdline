@@ -215,7 +215,7 @@ private fun HexTargetRow(targets: List<HexTarget>, selectedId: String?, accent: 
                     Row(
                         Modifier
                             .height(36.dp)
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(16.dp))
                             .background(if (on) accent.copy(alpha = 0.18f) else scheme.surfaceContainerHighest)
                             .padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -259,7 +259,7 @@ private fun RoundIconButton(icon: androidx.compose.ui.graphics.vector.ImageVecto
             .testTag(tag),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, label, tint = ink, modifier = Modifier.size(22.dp))
+        Icon(icon, label, tint = ink, modifier = Modifier.size(24.dp))
     }
 }
 
@@ -411,7 +411,7 @@ private fun HexModelPill(model: HexModel, busy: Boolean, accent: Color) {
                 Text(stringResource(if (model.installed) R.string.hex_applying else R.string.hex_downloading), style = MaterialTheme.typography.labelLarge, color = ink)
             }
             model.selected -> {
-                Icon(Icons.Default.Check, null, tint = ink, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.Check, null, tint = ink, modifier = Modifier.size(20.dp))
                 Text(stringResource(R.string.hex_active), style = MaterialTheme.typography.labelLarge, color = ink)
             }
             model.installed -> Text(stringResource(R.string.hex_select), style = MaterialTheme.typography.labelLarge, color = ink)

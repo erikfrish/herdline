@@ -156,7 +156,7 @@ fun TspNodeView(n: TspNode, c: TspColors, live: TspLive, modifier: Modifier = Mo
         "rule" -> if (n.has("label")) {
             Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 HorizontalDivider(Modifier.weight(1f), color = c.outline)
-                TspText(n.text("label"), c, style = TextStyle(fontSize = 11.5.sp), color = c.dim)
+                TspText(n.text("label"), c, style = TextStyle(fontSize = 12.sp), color = c.dim)
                 HorizontalDivider(Modifier.weight(1f), color = c.outline)
             }
         } else HorizontalDivider(modifier.padding(vertical = 4.dp), color = c.outline)
@@ -165,7 +165,7 @@ fun TspNodeView(n: TspNode, c: TspColors, live: TspLive, modifier: Modifier = Mo
         "code", "ansi", "json", "math" -> {
             val text = (if (n.kind == "json") n.props.opt("value")?.toString() else n.str("text")).orEmpty().replace(ANSI, "").trimEnd('\n')
             if (text.isNotEmpty()) Text(
-                text, tap.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.chat.codeBg).horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
+                text, tap.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.chat.codeBg).horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
                 color = c.text, style = monoStyle(12.5.sp, 18.sp), softWrap = false,
             )
         }
@@ -205,7 +205,7 @@ fun TspNodeView(n: TspNode, c: TspColors, live: TspLive, modifier: Modifier = Mo
             }
         }
         "input", "editor" -> TspInput(n, c, live, modifier)
-        "toast" -> Column(modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.surface).padding(horizontal = 14.dp, vertical = 10.dp)) {
+        "toast" -> Column(modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.surface).padding(horizontal = 14.dp, vertical = 10.dp)) {
             Text(n.str("text").orEmpty(), color = c.text, fontSize = 13.sp)
             n.str("sub")?.let { Text(it, color = c.muted, fontSize = 12.sp) }
         }
@@ -243,8 +243,8 @@ private fun TspCard(n: TspNode, c: TspColors, live: TspLive, modifier: Modifier)
 @Composable
 internal fun TspBadgeChip(text: String, color: Color, modifier: Modifier) {
     Text(
-        text, modifier.border(1.dp, color, RoundedCornerShape(9.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
-        color = color, fontSize = 10.5.sp, lineHeight = 14.sp, maxLines = 1,
+        text, modifier.background(color.copy(alpha = 0.10f), RoundedCornerShape(8.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+        color = color, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1,
     )
 }
 
@@ -279,7 +279,7 @@ private fun TspMeterNode(n: TspNode, c: TspColors, modifier: Modifier) {
     val parts = n.arr("parts")
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         if (parts != null && parts.length() > 0) {
-            Row(Modifier.fillMaxWidth().height(if (n.str("size") == "lg") 8.dp else 4.dp).clip(RoundedCornerShape(3.dp)).background(c.hover)) {
+            Row(Modifier.fillMaxWidth().height(if (n.str("size") == "lg") 8.dp else 4.dp).clip(RoundedCornerShape(4.dp)).background(c.hover)) {
                 for (i in 0 until parts.length()) {
                     val p = parts.optJSONObject(i) ?: continue
                     val w = p.optDouble("value").toFloat().coerceIn(0f, 1f)
@@ -305,16 +305,16 @@ private fun TspKeyValues(n: TspNode, c: TspColors, modifier: Modifier) {
     if (n.str("layout") == "inline") {
         FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             for (it in items) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TspText(parseTspText(it.opt("k")), c, style = TextStyle(fontSize = 12.5.sp), color = c.muted)
-                TspText(parseTspText(it.opt("v")), c, style = TextStyle(fontSize = 12.5.sp))
+                TspText(parseTspText(it.opt("k")), c, style = TextStyle(fontSize = 13.sp), color = c.muted)
+                TspText(parseTspText(it.opt("v")), c, style = TextStyle(fontSize = 13.sp))
             }
         }
         return
     }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         for (it in items) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TspText(parseTspText(it.opt("k")), c, Modifier.width(112.dp), TextStyle(fontSize = 12.5.sp), c.muted)
-            TspText(parseTspText(it.opt("v")), c, Modifier.weight(1f), TextStyle(fontSize = 12.5.sp))
+            TspText(parseTspText(it.opt("k")), c, Modifier.width(112.dp), TextStyle(fontSize = 13.sp), c.muted)
+            TspText(parseTspText(it.opt("v")), c, Modifier.weight(1f), TextStyle(fontSize = 13.sp))
         }
     }
 }
@@ -323,16 +323,16 @@ private fun TspKeyValues(n: TspNode, c: TspColors, modifier: Modifier) {
 private fun TspTable(n: TspNode, c: TspColors, live: TspLive, modifier: Modifier) {
     val cols = n.arr("cols")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
     val rows = n.arr("rows")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
-    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).border(1.dp, c.outline, RoundedCornerShape(6.dp)).horizontalScroll(rememberScrollState())) {
+    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).border(1.dp, c.outline, RoundedCornerShape(8.dp)).horizontalScroll(rememberScrollState())) {
     Column(Modifier.widthIn(min = 360.dp).width(IntrinsicSize.Max)) {
         Row(Modifier.fillMaxWidth().background(c.hover)) {
-            for (col in cols) TspText(col.optString("head").ifEmpty { col.optString("id") }, c, Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 5.dp), TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold), c.muted)
+            for (col in cols) TspText(col.optString("head").ifEmpty { col.optString("id") }, c, Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 4.dp), TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), c.muted)
         }
         for (r in rows) {
             val row = if (n.bool("selectable")) Modifier.heightIn(min = 48.dp).clickable { live.send(TspEvents.select(n.id, r.optString("id"))) } else Modifier
             Row(Modifier.fillMaxWidth().then(row), verticalAlignment = Alignment.CenterVertically) {
                 val cells = r.optJSONObject("cells")
-                for (col in cols) TspText(parseTspText(cells?.opt(col.optString("id"))), c, Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 5.dp), TextStyle(fontSize = 13.sp), maxLines = 2)
+                for (col in cols) TspText(parseTspText(cells?.opt(col.optString("id"))), c, Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 4.dp), TextStyle(fontSize = 13.sp), maxLines = 2)
             }
         }
     }
@@ -372,7 +372,7 @@ private fun TspListItem(n: TspNode, list: TspNode, c: TspColors, live: TspLive) 
     ) {
         if (n.has("icon")) Text(tspGlyph(n.str("icon")), color = if (selected) c.text else c.muted, fontSize = 13.sp)
         TspText(n.text("label"), c, Modifier.weight(1f, fill = !n.has("detail")), TextStyle(fontSize = 13.sp), if (n.str("tone") == "error") c.chat.err else c.text, maxLines = 3)
-        if (n.has("detail")) TspText(n.text("detail"), c, Modifier.weight(1f), TextStyle(fontSize = 12.5.sp), c.muted, maxLines = 2)
+        if (n.has("detail")) TspText(n.text("detail"), c, Modifier.weight(1f), TextStyle(fontSize = 13.sp), c.muted, maxLines = 2)
         if (n.has("value")) TspText(n.text("value"), c, Modifier, TextStyle(fontSize = 12.sp), c.dim, maxLines = 1)
     }
 }

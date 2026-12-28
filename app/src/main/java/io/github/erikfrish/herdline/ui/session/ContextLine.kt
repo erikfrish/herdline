@@ -123,7 +123,7 @@ internal fun PlaceLine(
                 }
             }
             Box(Modifier.width(IconGap))
-            Icon(DesktopIcon, null, tint = muted, modifier = Modifier.size(14.dp).testTag("session:desktop_elsewhere"))
+            Icon(DesktopIcon, null, tint = muted, modifier = Modifier.size(16.dp).testTag("session:desktop_elsewhere"))
             Text(text.orEmpty(), style = style, color = muted, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         },
         modifier = modifier,

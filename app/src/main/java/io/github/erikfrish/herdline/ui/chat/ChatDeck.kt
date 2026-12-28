@@ -449,19 +449,19 @@ private fun ChatDeck(
     DeckProgress(verdicts, cards.size, colors)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ChatSpace.sm)) {
         ChatButton({ haptics.tick(); decide(Verdict.No) }, colors, Modifier.weight(1f).heightIn(min = 48.dp).testTag("deck:no"), ChatButtonKind.Secondary, canAct) {
-            Icon(Icons.Default.Close, null, Modifier.size(18.dp))
+            Icon(Icons.Default.Close, null, Modifier.size(20.dp))
             Spacer(Modifier.width(ChatSpace.sm))
             ChatButtonText(card.no)
         }
         ChatButton({ haptics.tick(); decide(Verdict.Yes) }, colors, Modifier.weight(1f).heightIn(min = 48.dp).testTag("deck:yes"), ChatButtonKind.Primary, canAct) {
-            Icon(Icons.Default.Check, null, Modifier.size(18.dp))
+            Icon(Icons.Default.Check, null, Modifier.size(20.dp))
             Spacer(Modifier.width(ChatSpace.sm))
             ChatButtonText(card.yes)
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         ChatButton(::undo, colors, Modifier.heightIn(min = 48.dp).testTag("deck:undo"), ChatButtonKind.Quiet, enabled = !flying && !sending && at > 0) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, null, Modifier.size(18.dp))
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, null, Modifier.size(20.dp))
             Spacer(Modifier.width(ChatSpace.sm))
             ChatButtonText(stringResource(R.string.deck_undo))
         }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -87,7 +88,7 @@ internal fun isLongOutput(text: String): Boolean {
  * in the same viewer as code and diffs, reached by an "Open" row under [content] or the block's long-press menu.
  */
 @Composable
-internal fun FullOutput(text: String, language: String, colors: ChatColors, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+internal fun FullOutput(text: String, language: String, colors: ChatColors, modifier: Modifier = Modifier, inset: androidx.compose.ui.unit.Dp = 0.dp, content: @Composable () -> Unit) {
     val long = remember(text) { isLongOutput(text) }
     var wide by androidx.compose.runtime.saveable.rememberSaveable(text) { mutableStateOf(false) }
     if (wide) {
@@ -96,7 +97,7 @@ internal fun FullOutput(text: String, language: String, colors: ChatColors, modi
     androidx.compose.foundation.layout.Column(modifier) {
         BlockMenu(text, if (long) ({ wide = true }) else null) { content() }
         if (long) androidx.compose.foundation.layout.Box(
-            Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clickable(role = Role.Button) { wide = true }.testTag("chat:output:open"),
+            Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clickable(role = Role.Button) { wide = true }.padding(horizontal = inset).testTag("chat:output:open"),
             contentAlignment = androidx.compose.ui.Alignment.CenterStart,
         ) { Text(stringResource(R.string.chat_viewer_open), style = ChatType.action.copy(color = colors.accentText)) }
     }

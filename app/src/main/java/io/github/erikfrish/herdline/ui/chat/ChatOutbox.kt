@@ -15,6 +15,9 @@ internal enum class OutgoingPhase {
     /** The agent took it; the history doesn't show it yet. */
     Sent,
 
+    /** The agent holds it in its queue until the step under way ends. */
+    Queued,
+
     /** No answer said whether it was taken: no spinner; the composer's Check asks OMP. */
     Unconfirmed,
 
@@ -35,6 +38,9 @@ internal class Outgoing(val id: Long, val text: String, val at: Long, val files:
     /** Chat has seen the history at least once since the send. */
     var anchored by mutableStateOf(false)
     var phase by mutableStateOf(OutgoingPhase.Sending)
+
+    /** When the agent took it up: since the tap, or since it left the agent's queue. */
+    var takenAt by mutableStateOf(at)
     /** A failed send going again as it was; null where it cannot from here. */
     var onRetry by mutableStateOf<(() -> Unit)?>(null)
     /** A failed send back into the editor, after anything typed since. */
@@ -81,8 +87,8 @@ internal fun landedSend(outbox: List<Outgoing>, newestUser: String?, newestText:
         return first.takeIf { newestText != null && it.text.trim() == newestText.trim() && (newestAt ?: Long.MAX_VALUE) >= it.at - OUTGOING_KEPT_MS }
     }
     if (first.baseline == newestUser) return null
-    // The new user message is the send with its text, wherever it waits; else the oldest.
-    return newestText?.trim()?.let { text -> waiting.firstOrNull { it.anchored && it.baseline != newestUser && it.text.trim() == text } } ?: first
+    // The new user message is the send with its text, wherever it waits; else the oldest, unless the agent still queues that one.
+    return newestText?.trim()?.let { text -> waiting.firstOrNull { it.anchored && it.baseline != newestUser && it.text.trim() == text } } ?: first.takeIf { it.phase != OutgoingPhase.Queued }
 }
 
 /**
@@ -101,7 +107,7 @@ internal fun settleOutbox(
     newestAt: Long? = null,
     users: List<ChatItem.User> = emptyList(),
 ) {
-    outbox.removeAll { it.phase == OutgoingPhase.Sent && now - it.at > OUTGOING_KEPT_MS }
+    outbox.removeAll { it.phase == OutgoingPhase.Sent && now - it.takenAt > OUTGOING_KEPT_MS }
     val earlier = landedEarlier(outbox, users)
     outbox.removeAll { out -> earlier.any { it === out } }
     val landed = landedSend(outbox, newestUser, newestText, newestAt)
@@ -186,7 +192,7 @@ internal fun takeOverBubbles(outbox: List<Outgoing>, mine: Set<String>, failed: 
                 out.phase = OutgoingPhase.Unconfirmed
                 unconfirmed(out)
             }
-            OutgoingPhase.Sent -> {}
+            OutgoingPhase.Sent, OutgoingPhase.Queued -> {}
         }
     }
 }

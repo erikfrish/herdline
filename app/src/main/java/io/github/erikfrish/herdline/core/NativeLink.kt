@@ -56,6 +56,11 @@ internal interface NativeLink {
     fun hexInstallModel(session: Long, model: String): String
     fun hexInstall(session: Long): String
     fun hexTranscribe(session: Long, wav: ByteArray): String
+    fun runStart(session: Long, requestJson: String): Long
+    fun runPoll(run: Long, since: Long, waitMs: Long): String
+    fun runInput(run: Long, text: String)
+    fun runStop(run: Long)
+    fun runClose(run: Long)
 
     object Real : NativeLink {
         override fun connect(configJson: String) = Native.connect(configJson)
@@ -116,5 +121,10 @@ internal interface NativeLink {
         override fun hexInstallModel(session: Long, model: String) = Native.hexInstallModel(session, model)
         override fun hexInstall(session: Long) = Native.hexInstall(session)
         override fun hexTranscribe(session: Long, wav: ByteArray) = Native.hexTranscribe(session, wav)
+        override fun runStart(session: Long, requestJson: String) = Native.runStart(session, requestJson)
+        override fun runPoll(run: Long, since: Long, waitMs: Long) = Native.runPoll(run, since, waitMs)
+        override fun runInput(run: Long, text: String) = Native.runInput(run, text)
+        override fun runStop(run: Long) = Native.runStop(run)
+        override fun runClose(run: Long) = Native.runClose(run)
     }
 }

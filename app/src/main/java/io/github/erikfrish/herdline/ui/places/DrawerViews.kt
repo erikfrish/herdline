@@ -73,6 +73,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import io.github.erikfrish.herdline.R
+import io.github.erikfrish.herdline.ui.theme.color
 import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.data.DrawerLayout
 import io.github.erikfrish.herdline.data.DrawerOrder
@@ -305,7 +306,7 @@ private fun PaneMap(tab: PlaceTab, hereId: String?, modifier: Modifier = Modifie
             ) {
                 when {
                     pane.status != PlaceStatus.Idle -> PlaceGlyph(pane.status, size = 8.dp, slot = 14.dp)
-                    !pane.isAgent -> Icon(TerminalIcon, null, Modifier.size(10.dp), tint = scheme.onSurfaceVariant)
+                    !pane.isAgent -> Icon(TerminalIcon, null, Modifier.size(12.dp), tint = scheme.onSurfaceVariant)
                 }
             }
         }
@@ -350,7 +351,7 @@ private fun TabCard(entry: TabEntry, here: Here?, workspace: Boolean, showHost: 
             .background(if (current) quietSelectedFill() else scheme.surfaceContainerHigh)
             .border(if (current) 2.dp else 1.dp, when {
                 current -> scheme.primary
-                tab.status == PlaceStatus.NeedsYou -> scheme.error.copy(alpha = 0.7f)
+                tab.status == PlaceStatus.NeedsYou -> AgentStatus.Blocked.color().copy(alpha = 0.7f)
                 else -> scheme.outlineVariant
             }, shape)
             .semantics { selected = current }
@@ -363,7 +364,8 @@ private fun TabCard(entry: TabEntry, here: Here?, workspace: Boolean, showHost: 
             .padding(start = 8.dp, top = 8.dp, bottom = 0.dp)
             .testTag("tab-row:${tab.id}"),
     ) {
-        PaneMap(tab, here?.paneId?.takeIf { here.nodeId == host.nodeId }, Modifier.fillMaxWidth().padding(end = 8.dp).height(44.dp))
+        // One pane has no map to show.
+        if (split) PaneMap(tab, here?.paneId?.takeIf { here.nodeId == host.nodeId }, Modifier.fillMaxWidth().padding(end = 8.dp).height(44.dp))
         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
                 if (workspace) {
@@ -434,7 +436,7 @@ private fun TabChip(entry: TabEntry, current: Boolean, showHost: Boolean, pinned
             .background(if (current) quietSelectedFill() else Color.Transparent)
             .border(if (current) 2.dp else 1.dp, when {
                 current -> scheme.primary
-                tab.status == PlaceStatus.NeedsYou -> scheme.error.copy(alpha = 0.7f)
+                tab.status == PlaceStatus.NeedsYou -> AgentStatus.Blocked.color().copy(alpha = 0.7f)
                 else -> scheme.outlineVariant
             }, shape)
             .semantics { selected = current }

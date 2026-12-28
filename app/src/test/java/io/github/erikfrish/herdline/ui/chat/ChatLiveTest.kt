@@ -249,4 +249,15 @@ class ChatLiveTest {
         )
         assertEquals(emptyList<LiveToolRun>(), LiveReply.parse(org.json.JSONObject("""{"rev": 1, "ts": 7, "blocks": []}""")).tools)
     }
+
+    @Test
+    fun a_live_reply_waits_only_while_its_prompt_is_unread() {
+        val before = listOf(user) + landed("e1", 5, "Earlier")
+        val live = listOf(HeldReply(reply(1, 7, "He"), null))
+        assertTrue(awaitsPrompt(before, live))
+        assertFalse(awaitsPrompt(before + ChatItem.User("u2:0", "go on", 6), live))
+        // Its own finished message landed, or nothing is being written.
+        assertFalse(awaitsPrompt(before + landed("e2", 7, "Hello"), live))
+        assertFalse(awaitsPrompt(before, emptyList()))
+    }
 }

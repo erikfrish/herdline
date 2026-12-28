@@ -23,9 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -37,6 +35,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
@@ -56,9 +55,6 @@ internal const val LAND_CUE_GAP_MS = 10_000L
 
 /** How long the strip says Done, with its check, before it folds away. */
 internal const val DONE_HOLD_MS = 600L
-
-/** How long the fresh-ink bar on a reply that just landed takes to fade out. */
-internal const val INK_FADE_MS = 1_200
 
 /**
  * The reply landing (S1), as Chat watched it: [runFrom] when a run was first seen on screen
@@ -97,7 +93,7 @@ internal fun landStep(state: ReplyLanding, running: Boolean, reply: String?, now
 internal enum class WorkFace { Working, Waiting, Done }
 
 /**
- * The working line's glyph: the beat's three dots while the agent works, one still amber Blocked
+ * The working line's glyph: the beat's dots while the agent works, one still amber Blocked
  * mark while it waits on the user (their turn: the motion stops), and a check that strokes in as
  * the reply lands, the dots gathering to the centre first.
  */
@@ -188,25 +184,31 @@ internal fun Modifier.riseIn(distance: Dp, fresh: Boolean = true, scaleFrom: Flo
 }
 
 /**
- * The fresh-ink bar of a reply that finished while on screen: 2 dp of [color] in the gutter at its
- * leading edge, top to bottom, fading 0.6 → 0 over [INK_FADE_MS] from [since] (a landing's time;
- * null draws none). Never with motion off.
+ * A message just sent: its place at the list's end opens from nothing, so a list held on its end slides up with it,
+ * and the bubble comes out from under the composer. Only on its first composition, and only while [fresh].
  */
-internal fun Modifier.freshInk(since: Long?, color: Color): Modifier = composed {
-    if (since == null || !motionAllowed()) return@composed this
-    // A row composed again (scrolled back into view) picks the fade up where it is, never restarts it.
-    val left = remember(since) { (INK_FADE_MS - (android.os.SystemClock.uptimeMillis() - since)).coerceIn(0L, INK_FADE_MS.toLong()).toInt() }
-    if (left == 0) return@composed this
-    val ink = remember(since) { Animatable(0.6f * left / INK_FADE_MS) }
-    LaunchedEffect(since) { ink.animateTo(0f, tween(left, easing = LinearEasing)) }
-    drawBehind {
-        val a = ink.value
-        if (a > 0f) {
-            val x = -10.dp.toPx()
-            drawLine(color.copy(alpha = color.alpha * a), Offset(x, 0f), Offset(x, size.height), 2.dp.toPx(), StrokeCap.Round)
-        }
+internal fun Modifier.sentIn(fresh: Boolean): Modifier = composed {
+    val motion = motionAllowed()
+    val open = remember { Animatable(if (motion && fresh) 0f else 1f) }
+    LaunchedEffect(Unit) { open.animateTo(1f, glide()) }
+    layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        layout(placeable.width, (placeable.height * open.value).toInt()) { placeable.place(0, 0) }
     }
 }
+
+/** The status line of a sent bubble, which the history's row for it, there [since], has no more: its height eases away. */
+internal fun Modifier.shedStatus(since: Long?): Modifier = composed {
+    if (since == null || !motionAllowed()) return@composed this
+    val left = remember { Animatable(if (android.os.SystemClock.uptimeMillis() - since < SHED_WITHIN_MS) 1f else 0f) }
+    LaunchedEffect(Unit) { left.animateTo(0f, glide()) }
+    layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        layout(placeable.width, placeable.height + (20.dp.toPx() * left.value).toInt().coerceAtLeast(0)) { placeable.place(0, 0) }
+    }
+}
+
+private const val SHED_WITHIN_MS = 500L
 
 /** A box for [WorkGlyph] where the line has room for one glyph: dots, mark or check stay centred in it. */
 @Composable

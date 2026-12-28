@@ -70,6 +70,6 @@ fun PickerPill(
             label, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.widthIn(max = 160.dp).clearAndSetSemantics { },
         )
-        Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp), tint = chevron)
+        Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(20.dp), tint = chevron)
     }
 }

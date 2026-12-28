@@ -140,6 +140,12 @@ harness support.
   path, not a new download from the host. Use **Load older messages** for more.
 - Hold a table cell to copy a value, row or table, or open the table full screen.
   Long code and diff blocks also have a full-screen view.
+- **Run** on an `sh`, `bash` or `zsh` block runs it in the agent's folder and shows
+  its output under the block, in the command's colours. Commands that delete or
+  overwrite ask first. When `sudo` asks for a password, or a command for a yes or
+  no, a window asks you; a password goes only to that command and is not saved.
+  **Reply** types a line into any other waiting command. The command ends if the
+  connection does.
 - Share text, a URL or up to 10 images to Herdline from Android, or select text
   in Chat or Terminal. Pick a running agent, or **New chat** to start one, and
   review the draft before sending. Images are offered only to agents that take

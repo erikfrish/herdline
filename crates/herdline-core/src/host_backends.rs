@@ -4,7 +4,11 @@
 //! other orchestrators (herdr-core, Herdr, Tern, OpenCode, T3 Code, Orca) in
 //! one checklist without extra SSH logins.
 
-use crate::{Result, ssh::Exec, util::{find_herdr, sh}};
+use crate::{
+    Result,
+    ssh::Exec,
+    util::{find_herdr, sh},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::time::Duration;
@@ -162,10 +166,26 @@ mod tests {
         assert_eq!(
             got,
             vec![
-                DiscoveredBackend { backend: "herdr_core".into(), installed: true, running: true },
-                DiscoveredBackend { backend: "tern".into(), installed: true, running: false },
-                DiscoveredBackend { backend: "opencode".into(), installed: true, running: true },
-                DiscoveredBackend { backend: "orca".into(), installed: true, running: true },
+                DiscoveredBackend {
+                    backend: "herdr_core".into(),
+                    installed: true,
+                    running: true
+                },
+                DiscoveredBackend {
+                    backend: "tern".into(),
+                    installed: true,
+                    running: false
+                },
+                DiscoveredBackend {
+                    backend: "opencode".into(),
+                    installed: true,
+                    running: true
+                },
+                DiscoveredBackend {
+                    backend: "orca".into(),
+                    installed: true,
+                    running: true
+                },
             ]
         );
     }
@@ -174,7 +194,10 @@ mod tests {
     fn probe_script_checks_all_six_backends() {
         let s = probe_script();
         for key in KNOWN {
-            assert!(s.contains(&format!("printf '{key} %d %d\\n'")), "missing {key}");
+            assert!(
+                s.contains(&format!("printf '{key} %d %d\\n'")),
+                "missing {key}"
+            );
         }
     }
 }

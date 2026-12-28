@@ -240,13 +240,13 @@ private fun ScopeSelector(picker: TspPicker, c: TspColors, onScope: (String) -> 
             val tick = io.github.erikfrish.herdline.ui.components.rememberTick()
             // A tick only when the scope changes (A3).
             val pick = { id: String -> if (id != (current?.id ?: "all")) tick(); open = false; onScope(id) }
-            DropdownMenuItem(text = { Text(androidx.compose.ui.res.stringResource(io.github.erikfrish.herdline.R.string.tsp_scope_all)) }, onClick = { pick("all") }, trailingIcon = { if (current == null) Icon(Icons.Default.Check, null, Modifier.size(18.dp)) })
+            DropdownMenuItem(text = { Text(androidx.compose.ui.res.stringResource(io.github.erikfrish.herdline.R.string.tsp_scope_all)) }, onClick = { pick("all") }, trailingIcon = { if (current == null) Icon(Icons.Default.Check, null, Modifier.size(20.dp)) })
             for (s in picker.scopes) DropdownMenuItem(
                 text = { Text(s.label + (s.count?.let { "  $it" } ?: "")) },
                 leadingIcon = s.mark?.let { m -> { MarkBadge(m, 20) } },
                 enabled = !s.disabled,
                 onClick = { pick(s.id) },
-                trailingIcon = { if (s.id == picker.scope) Icon(Icons.Default.Check, null, Modifier.size(18.dp)) },
+                trailingIcon = { if (s.id == picker.scope) Icon(Icons.Default.Check, null, Modifier.size(20.dp)) },
             )
         }
     }
@@ -318,7 +318,7 @@ private fun PickerRow(item: TspPickerItem, @Suppress("UNUSED_PARAMETER") columns
                         if (f.bar != null) TspBar(f.bar, c.accent, c, Modifier.width(40.dp).height(4.dp))
                         else if (!f.text.isNullOrEmpty()) Text(f.text, color = if (f.dim) c.dim else c.muted, style = monoStyle(12.sp).copy(fontFeatureSettings = "tnum"), maxLines = 1)
                     }
-                    for (chip in item.chips) TspBadgeChip(chip.text, if (chip.on) c.accent else c.dim, Modifier)
+                    for (chip in item.chips) TspBadgeChip(chip.text, if (chip.on) c.accent else c.muted, Modifier)
                     for (b in item.badges) TspBadgeChip(b.text, c.tone(b.tone) ?: c.muted, Modifier)
                 }
             }
@@ -342,7 +342,7 @@ fun TspOverlayDialog(node: TspNode, c: TspColors, live: TspLive) {
         ) {
             Column(Modifier.padding(horizontal = 20.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                    if (node.has("head")) TspText(node.text("head"), c, Modifier.weight(1f), style = TextStyle(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold), maxLines = 2)
+                    if (node.has("head")) TspText(node.text("head"), c, Modifier.weight(1f), style = TextStyle(fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold), maxLines = 2)
                     else Spacer(Modifier.weight(1f))
                     // The overlay always has a way out, even when omp drew no close button of its own.
                     if (tspDismissAction(node) == null) IconButton({ dismiss() }, Modifier.testTag("tsp:overlay:close")) {

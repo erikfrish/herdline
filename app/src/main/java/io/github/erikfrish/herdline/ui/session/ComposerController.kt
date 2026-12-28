@@ -105,7 +105,7 @@ internal class ComposerInputs(
     val onDeliveryStart: () -> Unit,
     val captureViewport: () -> Viewport?,
     val onRetarget: (String) -> Unit,
-    /** Plays the feel of a delivery's answer ([Haptic.Sent], [Haptic.Failed]); never on the tap itself. */
+    /** Plays the feel of a delivery's answer ([Haptic.Sent], [Haptic.Failed]); the tap has its own tick. */
     val cue: (Haptic) -> Unit = {},
 ) {
     companion object {
@@ -191,6 +191,15 @@ internal class ComposerController(
     var steer by mutableStateOf<SteerPhase>(SteerPhase.Idle)
         private set
     private var steerText by mutableStateOf("")
+    /**
+     * The bubble of the send typed into the pane, while Chat shows it. The editor keeps that text until the history
+     * has it, but shows none of it ([ComposerEditor]): the user sees it once, in the chat.
+     */
+    var typedBubble by mutableStateOf<Outgoing?>(null)
+        private set
+
+    /** The steer's bubble in Chat, until the history shows it; gone again if the pane did not take it. */
+    private var steerBubble: Outgoing? = null
     private var steerBefore by mutableStateOf<SentRecord?>(null)
     private var steerTarget by mutableStateOf<Connection.ComposerTarget?>(null)
 
@@ -577,6 +586,11 @@ internal class ComposerController(
         val step = was.on(event)
         if (step.phase == was && step.effect == SteerEffect.None) return
         steer = step.phase
+        if (step.phase is SteerPhase.Refused || step.phase is SteerPhase.Left || step.phase == SteerPhase.Uncertain) {
+            steerBubble?.let { inputs.outbox?.unsend(key.pane, it) }
+            steerBubble = null
+            typedBubble = null
+        }
         val now = System.currentTimeMillis()
         when (val phase = step.phase) {
             is SteerPhase.Pasting, is SteerPhase.Entered -> if (phase != was) {
@@ -677,7 +691,7 @@ internal class ComposerController(
      * Retry and Edit. Only doubt brings the text back into an empty editor, held there as before, so
      * Check and Unlock still speak for exactly the text that may have landed.
      */
-    private fun endpointSend(deliverAs: String, typeIn: () -> Unit, again: Outgoing? = null) {
+    private fun endpointSend(deliverAs: String, typeIn: (Outgoing?) -> Unit, again: Outgoing? = null) {
         // A closed controller's scope runs nothing: a bubble posted here would say "Sending…" for ever.
         if (closed) return
         val target = composerTarget() ?: return
@@ -698,9 +712,9 @@ internal class ComposerController(
         val replaced = if (again == null) outbox?.of(key.pane)?.outbox?.let { io.github.erikfrish.herdline.ui.chat.replacedBy(it, text) }.orEmpty() else emptyList()
         replaced.forEach { outbox?.unsend(key.pane, it) }
         val gone = replaced.mapNotNull { it.record }
-        // A steer or queue send lands in the queue strip under the chat, not as a chat bubble that then vanishes into the strip.
         val queues = deliverAs == "steer" || deliverAs == "queue"
-        val posted = if (queues) null else outbox?.post(key.pane, text, files, record = id)?.also { it.session = instance.path }
+        // Every send answers the tap with its bubble, one that will wait in the agent's queue too.
+        val posted = outbox?.post(key.pane, text, files, record = id)?.also { it.session = instance.path }
         val detach = (posted != null || (queues && now.reading)) && again == null
         // The bubble (or the queue strip) holds the send now: the editor empties at once and stays the user's.
         val left = if (detach) {
@@ -757,8 +771,8 @@ internal class ComposerController(
                             probeRead = ProbeRead(instance, IngressProbe.Live(current.state.copy(queued = cleaned), current.basic))
                         }
                     }
-                    // Typed meanwhile: the refused text and files join it, after it. Nothing is lost.
-                    if (detach && !restore(text, files)) takeBackInto(text, files)
+                    // With no bubble to keep them, the refused files go back, after anything typed meanwhile.
+                    if (posted == null && detach && !restore(text, files)) takeBackInto(text, files)
                 }
                 save(draft.copy(sent = sent, queued = if (outcome is IngressSend.Refused) draft.queued - id else draft.queued))
             }
@@ -770,18 +784,15 @@ internal class ComposerController(
             // pane as one with no endpoint is, even when the tap raced the first probe.
             val typed = outcome == IngressSend.Absent ||
                 outcome is IngressSend.Refused && outcome.reason == REASON_UNSUPPORTED && agentNamed(target.agent, setOf("omp"))
-            // Waiting in the agent's queue, it is shown there (with Withdraw); a pale bubble would say it twice.
+            // Waiting in the agent's queue, its bubble says so; the strip over the composer holds Withdraw.
             val queuedHere = (outcome as? IngressSend.Accepted)?.state?.queued?.any { it.requestId == id } == true
             val step = if (posted != null) bubbleAfter(outcome, typed, editorFree = !holdsDraft, queuedHere) else null
             if (posted != null) when (step) {
                 BubbleStep.Sent -> posted.phase = OutgoingPhase.Sent
-                BubbleStep.Unsend -> outbox?.unsend(key.pane, posted)
+                BubbleStep.Queued -> posted.phase = OutgoingPhase.Queued
                 BubbleStep.Failed -> failedBubble(posted, canRetry = true)
-                // The pane route posts its own bubble once the text is back in the editor.
-                BubbleStep.TypeIn -> {
-                    restore(text, files)
-                    outbox?.unsend(key.pane, posted)
-                }
+                // The pane route takes the bubble over, once the text is back in the editor.
+                BubbleStep.TypeIn -> restore(text, files)
                 BubbleStep.FailedNoRetry -> failedBubble(posted, canRetry = false)
                 // Back where Check and Unlock speak for it, held; the bubble waits for the history, not confirmed.
                 BubbleStep.Doubt -> {
@@ -796,7 +807,11 @@ internal class ComposerController(
             when {
                 // The fallback types the *current* editor. A refused queue entry may now be
                 // appended to newer input; that combined draft was never approved for delivery.
-                typed -> if (value.text == text && draft.attachments == files && step != BubbleStep.FailedNoRetry) typeIn()
+                typed -> if (step != BubbleStep.FailedNoRetry) {
+                    if (value.text == text && draft.attachments == files) typeIn(posted)
+                    // It did not go that way either: the text is in the editor, and no bubble says it left.
+                    if (posted != null && posted !== typedBubble) outbox?.unsend(key.pane, posted)
+                }
                 outcome is IngressSend.Refused -> ComposerRefusal.endpoint(outcome, via, connection)?.let { refusalNotice = it }
                 // A tap made while this one was on its way goes now, in the order it was made.
                 outcome is IngressSend.Accepted -> next?.invoke()
@@ -853,7 +868,7 @@ internal class ComposerController(
         retryHeld = null
         if (!endpointRoute(inputs.reading, draft.instance, submit = true, checkedPane = checkedPane)) return takeBack(out)
         inputs.outbox?.unsend(key.pane, out)
-        endpointSend(if (queueVerb) "queue" else "auto", { typeIn(submit = true) }, again = out)
+        endpointSend(if (queueVerb) "queue" else "auto", { typeIn(submit = true, bubble = it) }, again = out)
     }
 
     /**
@@ -1058,7 +1073,7 @@ internal class ComposerController(
      * A [command] is typed as one: the pane settles it on the receipt alone, as the command contract says;
      * it makes no message bubble and waits for no user entry in the history.
      */
-    private fun typeIn(submit: Boolean, command: Boolean = false) {
+    private fun typeIn(submit: Boolean, command: Boolean = false, bubble: Outgoing? = null) {
         // The buttons say the same; this holds against a tap that raced them.
         if (!mayStart()) return
         // Every file uploaded for exactly this target, or nothing goes.
@@ -1076,7 +1091,8 @@ internal class ComposerController(
         sending = true
         now.onDeliveryStart()
         val outbox = now.outbox
-        val posted = outbox?.takeIf { reading && submit && !command }?.post(key.pane, text)
+        val posted = outbox?.takeIf { reading && submit && !command }?.let { bubble ?: it.post(key.pane, text) }
+        typedBubble = posted
         val seen = now.captureViewport()
         // Recorded before the text may leave, and on disk before the call:
         // should the app stop before the answer, it reads back as unconfirmed.
@@ -1117,7 +1133,8 @@ internal class ComposerController(
                     }
                 }
                 is Connection.Delivery.Refused -> {
-                    posted?.let { outbox?.unsend(key.pane, it) }
+                    typedBubble = null
+                    posted?.let { outbox.unsend(key.pane, it) }
                     refuse(ComposerRefusal(outcome.reason))
                 }
                 // Never "not sent": the Uncertain notice offers Check and Unlock.
@@ -1154,7 +1171,7 @@ internal class ComposerController(
             commandSend(command)
         } else if (endpointRoute(inputs.reading, draft.instance, submit, checkedPane)) {
             // The verb the button showed: Queue while a queueing runtime works.
-            endpointSend(if (queueVerb) "queue" else "auto", { typeIn(submit) })
+            endpointSend(if (queueVerb) "queue" else "auto", { typeIn(submit, bubble = it) })
         } else {
             typeIn(submit)
         }
@@ -1180,7 +1197,7 @@ internal class ComposerController(
      * The pane's steer: the paste alone first, then one Enter once its
      * receipt is confirmed and the pane shows it.
      */
-    private fun pasteSteer() {
+    private fun pasteSteer(bubble: Outgoing? = null) {
         if (draft.attachments.isNotEmpty()) {
             refuse(ComposerRefusal("attachment_steer"))
             return
@@ -1194,6 +1211,8 @@ internal class ComposerController(
         steerBefore = draft.sent
         steerTarget = target
         steerFrom = null
+        steerBubble = inputs.outbox?.takeIf { inputs.reading }?.let { bubble ?: it.post(key.pane, text) }
+        typedBubble = steerBubble
         inputs.onDeliveryStart()
         val seen = inputs.captureViewport()
         steerOn(SteerEvent.Tap(steerEpoch))
@@ -1336,6 +1355,18 @@ internal class ComposerController(
      */
     fun onReading(reading: IngressStateHub.Reading, instance: io.github.erikfrish.herdline.core.TranscriptIdentity) {
         if (reading.seq > probeFloor && withdrawing == null) probeRead = reading.probe?.let { ProbeRead(instance, it, askedWorking = reading.askedWorking) }
+        leftQueue()
+    }
+
+    /** Bubbles the agent's queue lists no more: it took them up, and the history shows them next. */
+    private fun leftQueue() {
+        val listed = (probe as? IngressProbe.Live)?.state?.queued?.mapNotNullTo(HashSet()) { it.requestId } ?: return
+        inputs.outbox?.takeIf { inputs.reading }?.of(key.pane)?.outbox?.forEach {
+            if (it.phase == OutgoingPhase.Queued && it.record !in listed) {
+                it.takenAt = System.currentTimeMillis()
+                it.phase = OutgoingPhase.Sent
+            }
+        }
     }
 
     private fun bumpProbe() {

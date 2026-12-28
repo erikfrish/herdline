@@ -1,7 +1,9 @@
 package io.github.erikfrish.herdline.ui.chat
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -52,7 +54,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -280,38 +281,34 @@ private fun UsageMetricsCard(last: TranscriptUsage?, cost: String?) {
 }
 
 /**
- * Three dots breathing in a left-to-right wave while the agent works, on the shared beat
- * ([beatOffset]): every dot and glyph on screen shows the same phase. With motion off they stand
- * still at full strength, and the words beside them say the same.
+ * A row of dots with a swell running left to right while the agent works, on the shared beat
+ * ([beatOffset]): every loop on screen shows the same phase. Drawn only, no recomposition. With
+ * motion off they stand still at full strength, and the words beside them say the same.
  */
 @Composable
 internal fun WorkingDots(colors: ChatColors, modifier: Modifier = Modifier) {
-    val motion = motionAllowed()
-    Row(modifier.testTag("chat:working_dots"), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-        // The transition exists only while it may move: a running one asks for a frame every vsync, read or not.
-        val beat = if (motion) rememberInfiniteTransition(label = "workingDots") else null
-        repeat(3) { i ->
-            // The stagger is the start offset, paid once: a delay in the tween would be paid on every repeat.
-            val start = remember { beatOffset(BEAT_MS, lag = i * DOT_LAG_MS) }
-            val lift = beat?.animateFloat(
-                initialValue = 0.3f, targetValue = 1f,
-                animationSpec = infiniteRepeatable(tween(BEAT_MS / 2), RepeatMode.Reverse, initialStartOffset = start),
-                label = "dot$i",
-            )
-            Box(
-                Modifier.size(6.dp).graphicsLayer {
-                    val shown = lift?.value ?: 1f
-                    alpha = shown
-                    scaleX = 0.7f + 0.3f * shown
-                    scaleY = 0.7f + 0.3f * shown
-                }.background(colors.working, CircleShape),
-            )
+    // The transition exists only while it may move: a running one asks for a frame every vsync, read or not.
+    val start = remember { beatOffset(BEAT_MS) }
+    val beat = if (!motionAllowed()) null else rememberInfiniteTransition(label = "workingDots").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(BEAT_MS, easing = LinearEasing), initialStartOffset = start), label = "swell",
+    )
+    val color = colors.working
+    Canvas(modifier.size(width = 24.dp, height = 12.dp).testTag("chat:working_dots")) {
+        val pitch = size.width / WORKING_DOTS
+        repeat(WORKING_DOTS) { i ->
+            val swell = beat?.let { dotSwell(it.value, i) } ?: 1f
+            drawCircle(color, radius = (1f + swell).dp.toPx(), center = Offset(pitch * (i + 0.5f), center.y), alpha = 0.3f + 0.7f * swell)
         }
     }
 }
 
-/** How far each dot of the wave trails the one before it. */
-private const val DOT_LAG_MS = 150
+private const val WORKING_DOTS = 5
+
+/** How far dot [i] is up, 0..1, at [phase] of the beat: one crest crosses the row per beat, and the loop has no seam. */
+private fun dotSwell(phase: Float, i: Int): Float {
+    val up = (1f + kotlin.math.cos(2f * Math.PI.toFloat() * (phase - i.toFloat() / WORKING_DOTS))) / 2f
+    return up * up
+}
 
 /**
  * Chat's one line while the link is down (B4): what the agent does now is not known, so no dots and no
@@ -534,7 +531,11 @@ internal fun ChatSessionFooter(connection: Connection, pane: String, memory: Cha
             OmpFileOver(control, connection.hostFiles, shell?.panes?.firstOrNull { it.id == pane }?.cwd, tspColors)
         }
         val footer = kept.footer(state is Connection.State.Connected, shellView?.agentIn(pane)?.status)
-        AnimatedContent(footer, transitionSpec = { fadeIn(tween(if (motion) 200 else 0)) togetherWith fadeOut(tween(if (motion) 150 else 0)) }, contentKey = { it != null }, label = "statusOrWorking") { working ->
+        // Its height moves on the same spring as the Copy line that takes its place in the list (ChatView).
+        AnimatedContent(footer, transitionSpec = {
+            (fadeIn(tween(if (motion) 200 else 0)) togetherWith fadeOut(tween(if (motion) 150 else 0)))
+                .using(androidx.compose.animation.SizeTransform { _, _ -> if (motion) io.github.erikfrish.herdline.ui.components.glide() else androidx.compose.animation.core.snap() })
+        }, contentKey = { it != null }, label = "statusOrWorking") { working ->
             if (working != null) WorkingStrip(working, cached, colors, kept.draftTyped)
         }
         // B4: the run's line while the link is down; it goes, with no fade, the moment the link is back.

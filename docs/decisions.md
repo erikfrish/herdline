@@ -18,6 +18,15 @@ they start with `native/`.
 - Move context only by deliberate selection and one explicit destination.
   Append to a draft, never execute terminal input or silently send. Don't poll
   the clipboard. Keep pasted content intact regardless of its presentation.
+- Run on a shell block is the one place Chat executes something, and only on its
+  tap. Its output is part of Chat, under the block, not a tab or a sheet over it; only a question comes up as a window. The
+  command has a terminal of its own on the SSH link, so it can ask back (`sudo`),
+  but it ends with that link: work that must outlive the phone belongs in a tab.
+- Chat, composer and drawer sizes come from one short scale: text 11, 12, 13, 14,
+  15, 16, 18 sp; corners 2, 4, 8, 12, 16, 24 dp; icons 12, 16, 20, 24 dp. A new
+  size needs a reason, not a taste.
+- No coloured bar down a side of a row or card: a fill, an icon or the words already
+  say it. A quote keeps its neutral rule, which is what a quote looks like.
 - Favor selection menus and short, setting-aware feedback over permanent
   controls. No second navigation bar, per-token animation, tool vibrations,
   auto-expanding tool output, always-on token counter or additional brand marks.

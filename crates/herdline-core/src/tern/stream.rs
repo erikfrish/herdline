@@ -292,7 +292,11 @@ impl PaneStream {
                     self.phase = Phase::Refused;
                     return Ok(Event::Refused);
                 }
-                if self.phase == Phase::Snapshot && replayed && self.resuming && self.shown.is_some() {
+                if self.phase == Phase::Snapshot
+                    && replayed
+                    && self.resuming
+                    && self.shown.is_some()
+                {
                     self.awaiting = false;
                     self.resuming = false;
                     self.resume = None;
@@ -338,8 +342,8 @@ impl PaneStream {
                 if credit > 0 {
                     wire::ack(out, self.pane, credit);
                 }
-                let accepting = self.phase == Phase::Live
-                    || (self.phase == Phase::Snapshot && self.resuming);
+                let accepting =
+                    self.phase == Phase::Live || (self.phase == Phase::Snapshot && self.resuming);
                 if seq == 0 || !accepting || seq < self.next {
                     // The snapshot's credit marker, or output already applied.
                     Event::Nothing

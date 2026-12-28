@@ -1233,6 +1233,11 @@ impl Session {
         self.conn()?.probe_backends()
     }
 
+    /// Runs one command in a terminal of its own; see [`crate::run`].
+    pub fn run_start(&self, request: &str) -> Result<i64> {
+        self.conn()?.run_start(request)
+    }
+
     pub fn hex_status(&self) -> Result<String> {
         self.conn()?.hex_status()
     }

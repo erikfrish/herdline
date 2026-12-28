@@ -158,4 +158,15 @@ class ChatOutboxTest {
     @Test fun aQuoteMarksEveryLineAndLeavesRoomToReply() {
         assertEquals("> a\n> \n> b\n\n", quoted("a\n\nb\n"))
     }
+
+    @Test
+    fun aQueuedSendIsNotTakenForAnotherMessageAndNeverExpires() {
+        val waiting = Outgoing(1, "then run the tests", 0).also { it.phase = OutgoingPhase.Queued }
+        val outbox = mutableListOf(waiting)
+        settleOutbox(outbox, "u1", 1_000)
+        settleOutbox(outbox, "u2", OUTGOING_KEPT_MS * 2, "typed at the desktop")
+        assertEquals(listOf(waiting), outbox)
+        settleOutbox(outbox, "u3", OUTGOING_KEPT_MS * 2, "then run the tests")
+        assertEquals(emptyList<Outgoing>(), outbox)
+    }
 }

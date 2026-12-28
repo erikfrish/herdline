@@ -305,7 +305,7 @@ internal fun TodoCard(phases: List<TranscriptTodoPhase>, colors: ChatColors, mod
                         },
                     )
                     val rowMod = if (active) {
-                        Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp)).background(colors.working.copy(alpha = 0.10f)).padding(horizontal = 6.dp, vertical = 3.dp)
+                        Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).background(colors.working.copy(alpha = 0.10f)).padding(horizontal = 6.dp, vertical = 3.dp)
                     } else {
                         Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 1.dp)
                     }

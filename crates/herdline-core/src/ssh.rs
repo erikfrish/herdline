@@ -94,7 +94,18 @@ enum Forward {
     Socket(String),
     /// This command on an exec channel, its stdin and stdout the stream.
     Relay(String),
+    /// This command in a terminal of its own, the stream its screen and keys.
+    Terminal {
+        command: String,
+        cols: u16,
+        rows: u16,
+        exit: ExitSlot,
+    },
 }
+
+/// Where a [`Exec::terminal`] command's exit status is put before its stream
+/// ends; still `None` then when the host reported none.
+pub type ExitSlot = Arc<Mutex<Option<u32>>>;
 
 /// Whether `error` is the host refusing to open a forwarding channel, as
 /// `DisableForwarding` does.
@@ -208,6 +219,26 @@ impl Exec {
     /// at most one such channel per connection. Ends when either side closes.
     pub fn command_stream(&self, command: String) -> Result<UnixStream> {
         self.stream(Forward::Relay(command))
+    }
+
+    /// `command` in a terminal of `cols` by `rows` on its own channel, as a
+    /// blocking stream of its output and keys. Like [`Exec::command_stream`]
+    /// it takes no command slot. Closing the stream closes the terminal, which
+    /// hangs the command up.
+    pub fn terminal(
+        &self,
+        command: String,
+        cols: u16,
+        rows: u16,
+    ) -> Result<(UnixStream, ExitSlot)> {
+        let exit = ExitSlot::default();
+        let stream = self.stream(Forward::Terminal {
+            command,
+            cols,
+            rows,
+            exit: exit.clone(),
+        })?;
+        Ok((stream, exit))
     }
 
     /// A connection from the last host to the Unix socket at `path`, as a
@@ -395,6 +426,35 @@ fn local_stream(how: Forward, socket: UnixStream, env: &[(String, String)]) -> R
             thread::spawn(move || {
                 let _ = child.wait();
             });
+        }
+        // Pipes in place of the terminal, in a session of its own as on a host: an
+        // interactive shell would otherwise take over the terminal the tests run in.
+        Forward::Terminal { command, exit, .. } => {
+            let mut child = std::process::Command::new("setsid")
+                .args(["-w", "/bin/sh", "-c"])
+                .arg(command)
+                .env_clear()
+                .envs(env.iter().cloned())
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null())
+                .spawn()?;
+            let mut output = child.stdout.take().ok_or(Error::SshClosed)?;
+            // Boxed, so `copy` does not splice: that holds the pipe locked, and the shell cannot exit.
+            let mut keys: Box<dyn std::io::Write + Send> =
+                Box::new(child.stdin.take().ok_or(Error::SshClosed)?);
+            let mut typed = socket;
+            let mut screen = to_socket;
+            thread::spawn(move || {
+                let _ = std::io::copy(&mut output, &mut screen);
+                let status = child.wait().ok().and_then(|status| status.code());
+                *crate::util::lock(&exit) = status.and_then(|code| u32::try_from(code).ok());
+                let _ = screen.shutdown(std::net::Shutdown::Both);
+            });
+            thread::spawn(move || {
+                let _ = std::io::copy(&mut typed, &mut keys);
+            });
+            return Ok(done);
         }
     }
     from_socket = socket;
@@ -748,6 +808,7 @@ async fn forward(
     socket: UnixStream,
     reply: tokio::sync::oneshot::Sender<Result<Output>>,
 ) {
+    let mut exit_slot = None;
     let opened = tokio::time::timeout(SETUP_TIMEOUT, async {
         Ok::<_, Error>(match how {
             Forward::Direct(port) => {
@@ -759,6 +820,28 @@ async fn forward(
             Forward::Relay(command) => {
                 let channel = session.channel_open_session().await?;
                 channel.exec(true, command).await?;
+                channel
+            }
+            Forward::Terminal {
+                command,
+                cols,
+                rows,
+                exit,
+            } => {
+                let channel = session.channel_open_session().await?;
+                channel
+                    .request_pty(
+                        false,
+                        "xterm-256color",
+                        u32::from(cols),
+                        u32::from(rows),
+                        0,
+                        0,
+                        &[],
+                    )
+                    .await?;
+                channel.exec(true, command).await?;
+                exit_slot = Some(exit);
                 channel
             }
         })
@@ -778,16 +861,53 @@ async fn forward(
     let pumped = async {
         socket.set_nonblocking(true)?;
         let mut socket = tokio::net::UnixStream::from_std(socket)?;
-        let mut channel = channel.into_stream();
         let _ = reply.send(Ok(Output {
             exit_status: None,
             tail: Vec::new(),
         }));
-        tokio::io::copy_bidirectional(&mut channel, &mut socket).await
+        if let Some(exit) = exit_slot {
+            return pump_terminal(channel, socket, &exit).await;
+        }
+        let mut channel = channel.into_stream();
+        tokio::io::copy_bidirectional(&mut channel, &mut socket)
+            .await
+            .map(drop)
     };
     if let Err(error) = pumped.await {
         tracing::info!(kind = ?error.kind(), "ssh tunnel ended");
     }
+}
+
+/// Pumps a [`Forward::Terminal`] until the host closes its channel or the
+/// phone its socket, putting the exit status in `exit` before the socket ends.
+async fn pump_terminal(
+    channel: russh::Channel<client::Msg>,
+    socket: tokio::net::UnixStream,
+    exit: &ExitSlot,
+) -> std::io::Result<()> {
+    let (mut read, write) = channel.split();
+    let (mut from_local, mut to_local) = socket.into_split();
+    let mut to_remote = write.make_writer();
+    let output = async {
+        while let Some(message) = read.wait().await {
+            match message {
+                ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
+                    tokio::io::AsyncWriteExt::write_all(&mut to_local, &data).await?;
+                }
+                ChannelMsg::ExitStatus { exit_status } => {
+                    *crate::util::lock(exit) = Some(exit_status);
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    };
+    let ended = tokio::select! {
+        output = output => return output,
+        ended = tokio::io::copy(&mut from_local, &mut to_remote) => ended,
+    };
+    stop(&write).await;
+    ended.map(drop)
 }
 
 async fn exec(

@@ -132,7 +132,7 @@ fun ChatPill(label: String, on: Boolean, colors: ChatColors, modifier: Modifier 
         label,
         modifier.minimumInteractiveComponentSize().clip(CircleShape).background(if (on) colors.hover else Color.Transparent)
             .border(1.dp, if (on) colors.accentText else colors.outline, CircleShape)
-            .selectable(selected = on, role = androidx.compose.ui.semantics.Role.Tab, onClick = onClick).padding(horizontal = 12.dp, vertical = 5.dp),
+            .selectable(selected = on, role = androidx.compose.ui.semantics.Role.Tab, onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
         color = if (on) colors.text else colors.muted, style = ChatType.label.copy(fontWeight = null), maxLines = 1,
     )
 }
@@ -169,7 +169,7 @@ private fun StepTab(label: String, on: Boolean, colors: ChatColors, onClick: () 
     Text(
         label,
         Modifier.bringIntoViewRequester(view).minimumInteractiveComponentSize().clip(CircleShape).background(if (on) colors.hover else Color.Transparent)
-            .selectable(selected = on, role = androidx.compose.ui.semantics.Role.Tab, onClick = onClick).padding(horizontal = 12.dp, vertical = 5.dp),
+            .selectable(selected = on, role = androidx.compose.ui.semantics.Role.Tab, onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
         color = if (on) colors.text else colors.muted, style = ChatType.label.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal), maxLines = 1,
     )
 }

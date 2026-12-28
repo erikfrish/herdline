@@ -541,12 +541,18 @@ impl Backend for Core {
             return Err(Error::BadReply);
         }
         let (exec, ep) = self.shared.endpoint()?;
-        let revert_id = client::request(&exec, &ep, "GET", &format!("/api/session/{}", req.pane), None)
-            .ok()
-            .filter(|r| (200..300).contains(&r.status))
-            .and_then(|r| r.json().ok())
-            .and_then(|v| v["data"]["revert"]["messageID"].as_str().map(str::to_owned))
-            .filter(|s| !s.is_empty());
+        let revert_id = client::request(
+            &exec,
+            &ep,
+            "GET",
+            &format!("/api/session/{}", req.pane),
+            None,
+        )
+        .ok()
+        .filter(|r| (200..300).contains(&r.status))
+        .and_then(|r| r.json().ok())
+        .and_then(|v| v["data"]["revert"]["messageID"].as_str().map(str::to_owned))
+        .filter(|s| !s.is_empty());
         let res = client::request(
             &exec,
             &ep,
@@ -1211,7 +1217,11 @@ fn tab_request(
         }
         "tab.fork" => {
             let sid = tab()?;
-            let res = call("POST", &format!("/api/session/{sid}/fork"), Some(&json!({})))?;
+            let res = call(
+                "POST",
+                &format!("/api/session/{sid}/fork"),
+                Some(&json!({})),
+            )?;
             let created = res.json().map_err(fail)?;
             let id = created
                 .pointer("/data/id")

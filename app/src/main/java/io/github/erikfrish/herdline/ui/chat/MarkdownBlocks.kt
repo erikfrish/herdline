@@ -286,7 +286,7 @@ private fun Stepper(items: List<MdStep>, colors: ChatColors, render: Body) {
             val state = stringResource(label)
             Box(Modifier.size(26.dp).border(1.5.dp, color, CircleShape).semantics { stateDescription = state }, contentAlignment = Alignment.Center) {
                 if (step.status == StepStatus.Pending) Text("${index + 1}", style = MaterialTheme.typography.labelSmall, color = colors.muted)
-                else Icon(if (step.status == StepStatus.Done) Icons.Default.Check else Icons.Default.Close, null, Modifier.size(18.dp), tint = color)
+                else Icon(if (step.status == StepStatus.Done) Icons.Default.Check else Icons.Default.Close, null, Modifier.size(20.dp), tint = color)
             }
             Column(Modifier.weight(1f).padding(start = 10.dp, bottom = if (last) 0.dp else 14.dp)) { render(step.body) }
         }
@@ -314,7 +314,7 @@ private fun TreeRows(nodes: List<MdNode>, colors: ChatColors, depth: Int) {
         var expanded by rememberSaveable(node.name) { mutableStateOf(true) }
         val label: @Composable () -> Unit = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(tspIcon(if (node.directory) "folder" else "file"), null, Modifier.size(18.dp), tint = colors.accentText)
+                Icon(tspIcon(if (node.directory) "folder" else "file"), null, Modifier.size(20.dp), tint = colors.accentText)
                 Column {
                     Text(node.name, color = colors.text, style = ChatType.body, fontFamily = FontFamily.Monospace)
                     node.comment?.let { Text(it, color = colors.muted, style = MaterialTheme.typography.bodySmall) }
@@ -359,11 +359,10 @@ private fun Callout(block: MdBlock.Callout, colors: ChatColors, render: Body) {
         "important" -> Triple(colors.accentText, Icons.Default.Star, R.string.md_important)
         "warning" -> Triple(colors.blocked, Icons.Default.Warning, R.string.md_warning)
         "caution" -> Triple(colors.err, Icons.Default.Warning, R.string.md_caution)
-        else -> Triple(colors.working, Icons.Default.Info, R.string.md_note)
+        // Neutral: [ChatColors.working] may be the theme's accent, too close to a warning's amber.
+        else -> Triple(colors.muted, Icons.Default.Info, R.string.md_note)
     }
-    Column(Modifier.fillMaxWidth().clip(panelShape).background(colors.surf).background(accent.copy(alpha = 0.06f)).drawBehind {
-        drawLine(accent, Offset(1.5.dp.toPx(), 0f), Offset(1.5.dp.toPx(), size.height), 3.dp.toPx())
-    }.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().clip(panelShape).background(colors.surf).background(accent.copy(alpha = 0.08f)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(icon, if (block.title.isBlank()) null else stringResource(title), Modifier.size(20.dp), tint = accent)
             Text(block.title.ifBlank { stringResource(title) }, color = colors.text, fontWeight = FontWeight.Bold)

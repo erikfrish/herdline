@@ -32,13 +32,13 @@ class WatchPillTest {
     )
 
     @Test fun hidesWhenViewingWatchedTab() {
-        assertNull(watchedTabState(view(AgentStatus.Working), "a", "a"))
+        assertNull(watchedTabState(view(AgentStatus.Done), "a", "a"))
     }
 
     @Test fun hidesWhenTabVanishes() {
-        assertNull(watchedTabState(view(AgentStatus.Working), "missing", "b"))
+        assertNull(watchedTabState(view(AgentStatus.Done), "missing", "b"))
         assertNull(watchedTabState(null, "a", "b"))
-        assertNull(watchedTabState(view(AgentStatus.Working), null, "b"))
+        assertNull(watchedTabState(view(AgentStatus.Done), null, "b"))
     }
 
     @Test fun splitTabReportsThePaneThatNeedsAttention() {
@@ -57,8 +57,9 @@ class WatchPillTest {
         assertEquals(true, watchedTabState(lost, "a", "b")?.failed)
     }
 
-    @Test fun followsLiveStatusWhileViewingAnotherTab() {
-        listOf(AgentStatus.Working, AgentStatus.Blocked, AgentStatus.Done, AgentStatus.Idle).forEach { status ->
+    @Test fun silentWhileTheOtherTabWorksThenSaysHowItEnded() {
+        assertNull(watchedTabState(view(AgentStatus.Working), "a", "b"))
+        listOf(AgentStatus.Blocked, AgentStatus.Done, AgentStatus.Idle).forEach { status ->
             val watched = watchedTabState(view(status), "a", "b")
             assertEquals("a", watched?.tabId)
             assertEquals("p1", watched?.paneId)

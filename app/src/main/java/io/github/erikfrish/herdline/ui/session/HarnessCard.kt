@@ -267,7 +267,7 @@ private fun CardRow(icon: ImageVector, line1: String, line2: String?) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Shape and words carry the difference, never colour: every icon is muted.
-        Icon(icon, null, Modifier.size(18.dp), tint = muted)
+        Icon(icon, null, Modifier.size(20.dp), tint = muted)
         Column {
             Text(line1, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
             line2?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = muted) }

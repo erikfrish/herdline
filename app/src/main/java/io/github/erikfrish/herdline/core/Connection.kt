@@ -561,6 +561,7 @@ class Connection internal constructor(
             closed = true
             id.also { id = 0 }
         }
+        runs.clear()
         if (session != 0L) link.disconnect(session)
         settleUncertain()
         panes.close()
@@ -706,6 +707,9 @@ class Connection internal constructor(
         if (session == 0L) return@withContext Result.failure(notConnected())
         hostCall { MediaAnswer.parse(link.transcript(session, request.toString())) }
     }
+
+    /** The commands Chat's Run started on this link and has not put away. */
+    val runs = ShellRuns(this)
 
     /** The files of a host folder for `@` completion, kept 30 s per folder. */
     val hostFiles = HostFiles(read = { cwd ->

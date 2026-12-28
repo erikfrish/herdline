@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import io.github.erikfrish.herdline.data.CodeHighlight
@@ -110,7 +111,8 @@ internal fun codeStyle(colors: ChatColors, dark: Boolean, highlight: CodeHighlig
                 CodeHighlight.Classic -> roleBase(role, dark, colors)
                 CodeHighlight.Prism -> prismRoleBase(role, dark, colors)
             }
-            SpanStyle(color = lift(base))
+            // One accent for everything may sit close to the text's own ink: weight tells the keywords apart.
+            SpanStyle(color = lift(base), fontWeight = FontWeight.SemiBold.takeIf { highlight == CodeHighlight.Accent && role == CodeRole.Keyword })
         },
         heading = if (prism) lift(if (dark) Color(0xFFFFB86C) else Color(0xFFB45309)) else null,
         bullet = if (prism) lift(if (dark) Color(0xFFFF79C6) else Color(0xFFBE185D)) else null,
@@ -119,8 +121,10 @@ internal fun codeStyle(colors: ChatColors, dark: Boolean, highlight: CodeHighlig
 
 /** Accent-only syntax palette: no rainbow — keywords/types/numbers use the accent, comments stay dim, diffs keep semantic green/red. */
 private fun accentRoleBase(role: CodeRole, colors: ChatColors): Color = when (role) {
-    CodeRole.Keyword, CodeRole.Type, CodeRole.Number -> colors.accentText
-    CodeRole.String, CodeRole.Operator -> colors.text
+    // The accent itself, lifted only as far as it must be: [ChatColors.accentText] is nearly the text's own ink on light grounds.
+    CodeRole.Keyword, CodeRole.Type, CodeRole.Number -> colors.accent
+    CodeRole.String -> colors.text
+    CodeRole.Operator -> colors.muted
     CodeRole.Comment -> colors.dim
     CodeRole.DiffAdd -> colors.done
     CodeRole.DiffDel -> colors.err
@@ -194,11 +198,15 @@ internal fun syntaxKind(language: String): SyntaxKind? = when (language.trim().l
 
 // Grammar support, flat sets: a word not in one of them is simply a word.
 
-private val SHELL_KEYWORDS = setOf(
-    "if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac", "function",
-    "in", "select", "time", "coproc", "local", "export", "declare", "typeset", "readonly", "alias", "unset",
-    "return", "exit", "source", "eval", "exec", "set", "shift", "trap", "wait", "echo", "printf", "read", "cd",
+/** Shell words another command follows. */
+private val SHELL_BEFORE_COMMAND = setOf(
+    "if", "then", "else", "elif", "while", "until", "do", "time", "coproc",
+    "sudo", "doas", "env", "exec", "command", "builtin", "nohup", "xargs", "eval",
 )
+
+/** After one of these a new shell command begins. */
+private const val SHELL_BREAKS = ";|&(){}`!"
+private const val SHELL_WORD_ENDS = ";|&()<>`\"'$="
 private val JSON_KEYWORDS = setOf("true", "false", "null")
 private val PYTHON_KEYWORDS = setOf(
     "def", "class", "return", "pass", "lambda", "import", "from", "as", "if", "elif", "else", "for", "while",
@@ -311,6 +319,9 @@ private fun scan(code: String, kind: SyntaxKind, out: MutableList<CodeToken>) {
     /** Only whitespace since the line's start (or since a YAML list marker): a key may begin. */
     var keyOk = true
     var heredoc: String? = null
+    /** Shell: the next word names a command; [assigning]: inside `NAME=value`, which leaves that open. */
+    var command = true
+    var assigning = false
 
     fun emit(from: Int, to: Int, role: CodeRole) {
         if (to > from) out += CodeToken(from, to, role)
@@ -412,8 +423,12 @@ private fun scan(code: String, kind: SyntaxKind, out: MutableList<CodeToken>) {
             continue
         }
         when {
-            c == '\n' -> { keyOk = true; i++ }
-            c == ' ' || c == '\t' || c == '\r' -> i++
+            c == '\n' -> {
+                if (code.getOrNull(i - 1) != '\\') command = true
+                assigning = false
+                keyOk = true; i++
+            }
+            c == ' ' || c == '\t' || c == '\r' -> { assigning = false; i++ }
             else -> {
                 if (lineComment != null && code.startsWith(lineComment, i) &&
                     (!markedComments || keyOk || code.getOrNull(i - 1) == ' ' || code.getOrNull(i - 1) == '\t')
@@ -466,6 +481,7 @@ private fun scan(code: String, kind: SyntaxKind, out: MutableList<CodeToken>) {
                     if (end > i) {
                         val key = (kind == SyntaxKind.JSON || markedComments) && isKeyString(end)
                         emit(i, end, if (key) CodeRole.Keyword else CodeRole.String)
+                        if (!assigning) command = false
                         keyOk = false; i = end; continue
                     }
                     keyOk = false; i++; continue
@@ -475,13 +491,45 @@ private fun scan(code: String, kind: SyntaxKind, out: MutableList<CodeToken>) {
                     if (word.isNotEmpty()) heredoc = word
                     keyOk = false; i = end; continue
                 }
+                if (kind == SyntaxKind.SHELL && !assigning) {
+                    val starts = i == 0 || code[i - 1].isWhitespace() || code[i - 1] in SHELL_BREAKS
+                    if (starts && c == '-' && code.getOrNull(i + 1)?.let { it.isLetterOrDigit() || it == '-' } == true) {
+                        var j = i
+                        while (j < n && (isWord(code[j]) || code[j] == '-')) j++
+                        emit(i, j, CodeRole.Operator)
+                        command = false; keyOk = false; i = j; continue
+                    }
+                    if (starts && (isWord(c) || c == '.' || c == '/' || c == '~')) {
+                        var j = i
+                        while (j < n && !code[j].isWhitespace() && code[j] !in SHELL_WORD_ENDS) j++
+                        val word = code.substring(i, j)
+                        if (command && code.getOrNull(j) == '=' && word.all(::isWord)) {
+                            assigning = true; keyOk = false; i = j + 1; continue
+                        }
+                        if (command) {
+                            emit(i, j, CodeRole.Keyword)
+                            command = word in SHELL_BEFORE_COMMAND
+                            keyOk = false; i = j; continue
+                        }
+                        if (word == "in") {
+                            emit(i, j, CodeRole.Keyword)
+                            keyOk = false; i = j; continue
+                        }
+                    }
+                }
+                if (kind == SyntaxKind.SHELL && c in SHELL_BREAKS) {
+                    command = true
+                    assigning = false
+                }
                 if (c.isDigit() || (c == '.' && code.getOrNull(i + 1)?.isDigit() == true)) {
                     val end = numberEnd(i)
                     emit(i, end, CodeRole.Number)
                     keyOk = false; i = end; continue
                 }
                 if (kind == SyntaxKind.SHELL && c == '$') {
-                    // A shell expansion names a value; it is not language.
+                    if (code.getOrNull(i + 1) == '(') { keyOk = false; i++; continue }
+                    // A lone `$` is a prompt: the command follows it.
+                    if (code.getOrNull(i + 1)?.isWhitespace() != true && !assigning) command = false
                     var j = i + 1
                     if (code.getOrNull(j) == '{') {
                         while (j < n && code[j] != '}' && code[j] != '\n') j++
@@ -489,6 +537,7 @@ private fun scan(code: String, kind: SyntaxKind, out: MutableList<CodeToken>) {
                     } else {
                         while (j < n && isWord(code[j])) j++
                     }
+                    if (j > i + 1) emit(i, j, CodeRole.Type)
                     keyOk = false; i = j; continue
                 }
                 if (c.isLetter() || c == '_') {
@@ -496,7 +545,7 @@ private fun scan(code: String, kind: SyntaxKind, out: MutableList<CodeToken>) {
                     while (j < n && isWord(code[j])) j++
                     val word = code.substring(i, j)
                     val role = when {
-                        kind == SyntaxKind.SHELL -> if (word in SHELL_KEYWORDS) CodeRole.Keyword else null
+                        kind == SyntaxKind.SHELL -> null
                         kind == SyntaxKind.JSON -> if (word in JSON_KEYWORDS) CodeRole.Keyword else null
                         kind == SyntaxKind.PYTHON -> when {
                             word in PYTHON_KEYWORDS -> CodeRole.Keyword

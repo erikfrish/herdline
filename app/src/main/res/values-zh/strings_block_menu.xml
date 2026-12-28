@@ -2,4 +2,19 @@
 <resources>
     <string name="chat_table_actions">表格操作</string>
     <string name="chat_block_actions">内容块操作</string>
+    <!-- On a shell code block: runs it and shows its output under it. -->
+    <string name="chat_run">运行</string>
+    <string name="run_confirm_title">运行此命令？</string>
+    <string name="run_not_started">命令未运行：%1$s</string>
+    <string name="run_running">正在运行…</string>
+    <string name="run_done">已完成</string>
+    <string name="run_exit">失败，代码 %1$d</string>
+    <string name="run_cut">命令在完成前已停止</string>
+    <string name="run_stop">停止</string>
+    <string name="run_hide">隐藏输出</string>
+    <string name="run_reply">回复</string>
+    <string name="run_password">密码</string>
+    <string name="run_answer">回复命令</string>
+    <string name="run_password_note">仅发送给此命令，不会保存。</string>
+    <string name="run_send">发送</string>
 </resources>

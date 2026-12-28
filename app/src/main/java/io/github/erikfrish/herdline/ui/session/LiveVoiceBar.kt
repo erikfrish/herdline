@@ -150,7 +150,7 @@ internal fun LiveVoiceBar(
     val failed = phase == LivePhase.Error
     var picking by remember { mutableStateOf(false) }
     val hostMuted = ui.phase == "muted"
-    Surface(modifier.fillMaxWidth().testTag("live:bar"), shape = RoundedCornerShape(28.dp), color = scheme.surfaceContainerHigh, contentColor = scheme.onSurface) {
+    Surface(modifier.fillMaxWidth().testTag("live:bar"), shape = RoundedCornerShape(24.dp), color = scheme.surfaceContainerHigh, contentColor = scheme.onSurface) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PhaseDot(phase, accent)
@@ -188,7 +188,7 @@ internal fun LiveVoiceBar(
                             .testTag("live:route"),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(routeGlyph(active?.kind), null, tint = scheme.onSecondaryContainer, modifier = Modifier.size(22.dp))
+                        Icon(routeGlyph(active?.kind), null, tint = scheme.onSecondaryContainer, modifier = Modifier.size(24.dp))
                     }
                     val muted = ui.muted || hostMuted
                     val muteSource = remember { MutableInteractionSource() }
@@ -310,7 +310,7 @@ internal fun LiveVoiceBar(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     ) {
-                        Icon(if (muted && !pttActive) MicOffGlyph else MicGlyph, null, tint = muteFg, modifier = Modifier.size(22.dp))
+                        Icon(if (muted && !pttActive) MicOffGlyph else MicGlyph, null, tint = muteFg, modifier = Modifier.size(24.dp))
                         Text(
                             label,
                             style = MaterialTheme.typography.labelLarge,

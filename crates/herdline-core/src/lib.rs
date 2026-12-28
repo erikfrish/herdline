@@ -31,6 +31,7 @@ pub mod opencode;
 pub mod orca;
 pub(crate) mod render;
 mod reply;
+pub mod run;
 mod screen;
 pub(crate) mod scroll;
 pub mod server_start;

@@ -728,7 +728,7 @@ internal fun retryRoute(binding: Binding, bound: io.github.erikfrish.herdline.co
  * history shows it or the user takes it back.
  */
 internal fun io.github.erikfrish.herdline.data.Draft.pendingAfter(id: String, step: BubbleStep): io.github.erikfrish.herdline.data.Draft = when (step) {
-    BubbleStep.Sent, BubbleStep.Unsend, BubbleStep.TypeIn -> withoutPending(listOf(id))
+    BubbleStep.Sent, BubbleStep.Queued, BubbleStep.TypeIn -> withoutPending(listOf(id))
     BubbleStep.Failed, BubbleStep.FailedNoRetry -> pendingAt(id, io.github.erikfrish.herdline.data.PendingState.Failed)
     BubbleStep.Doubt -> pendingAt(id, io.github.erikfrish.herdline.data.PendingState.Unconfirmed)
 }
@@ -818,6 +818,9 @@ private const val HANDED_NOTICE_MS = 60_000L
 internal const val PRECHECK_SETTLE_MS = 700L
 internal const val INSTANCE_POLL_MS = 5_000L
 internal const val INSTANCE_SETTLE_MS = 1_500L
+
+/** How long a send typed into the pane looks sent before its unconfirmed text shows in the field, held. */
+internal const val TYPED_QUIET_MS = 8_000L
 /** How long an endpoint send may go unanswered before it is uncertain (Check asks OMP); never longer. */
 internal const val SEND_DEADLINE_MS = 15_000L
 /** How long an InPane send (P1) is watched for its turn in the history, from the receipt. */

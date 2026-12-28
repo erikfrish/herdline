@@ -58,7 +58,7 @@
     <string name="control_stop_unavailable">Can\'t stop %1$s from here: %2$s Use Terminal.</string>
     <string name="control_steer_unavailable">Can\'t steer or queue %1$s from here: %2$s</string>
     <string name="control_attach_unavailable">Can\'t attach to %1$s from here: %2$s</string>
-    <string name="control_answer_unavailable">Can\'t answer %1$s from Chat: %2$s Answer in Terminal.</string>
+    <string name="control_answer_unavailable">Can\'t answer %1$s from Chat: %2$s</string>
     <string name="control_cant_check">Can\'t check %1$s now: %2$s</string>
     <string name="harness_reason_no_live_attach">%1$s offers no public way to attach to or control a running session yet.</string>
     <string name="harness_reason_cloud_auth">No pinned local format, and %1$s\'s cloud sessions need an organisation sign-in Herdline doesn\'t have.</string>

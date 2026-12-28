@@ -242,7 +242,7 @@ internal fun rememberDiffLines(text: String, colors: ChatColors): DiffLines {
 }
 
 /** The diff's monospace face, shared by the block and its full-screen viewer. */
-internal val DIFF_STYLE = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.5.sp, lineHeight = 18.sp)
+internal val DIFF_STYLE = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 18.sp)
 
 @Composable
 internal fun DiffLine(gutter: AnnotatedString, body: AnnotatedString, wash: Color, ground: Color, across: ScrollState?, wrap: Boolean) {
@@ -285,7 +285,7 @@ internal fun DiffBlock(text: String, colors: ChatColors, modifier: Modifier = Mo
         else Box(modifier.fillMaxWidth()) { body() }
     }
     menu {
-    BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(colors.codeBg)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.codeBg)) {
         Column {
             if (openable && lines.size > CODE_COLLAPSE_OVER) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("diff", style = ChatType.codeBar.copy(color = colors.muted), maxLines = 1, modifier = Modifier.weight(1f))
