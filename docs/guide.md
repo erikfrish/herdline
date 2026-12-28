@@ -140,9 +140,10 @@ harness support.
   path, not a new download from the host. Use **Load older messages** for more.
 - Hold a table cell to copy a value, row or table, or open the table full screen.
   Long code and diff blocks also have a full-screen view.
-- Share text or a URL to Herdline from Android, or select text in Chat or
-  Terminal and choose an agent. Pick one destination and review the draft
-  before sending. In Terminal, **Share** opens Android's system chooser.
+- Share text, a URL or up to 10 images to Herdline from Android, or select text
+  in Chat or Terminal. Pick a running agent, or **New chat** to start one, and
+  review the draft before sending. Images are offered only to agents that take
+  files. In Terminal, **Share** opens Android's system chooser.
   The table menu transfers the table as Markdown. In a full-screen code, diff
   or table viewer, hold **Copy** to choose an agent for the whole block;
   tapping still copies as before.

@@ -202,7 +202,7 @@ class HandedReceiptTest {
     fun anImageSendReadBackFromDiskCanConfirmWithoutUnlockOrResend() = runBlocking {
         val instance = TranscriptIdentity("p1", "term1", 42, "/h/.omp/agent/sessions/x/a.jsonl")
         val original = SentRecord("already sent", "r-image", true, SentState.InPane, answeredAt,
-            historyFrom = 0, submittedText = "already sent", submittedImages = 1)
+            historyFrom = 0, submittedText = "already sent", submittedImages = 1, submittedHashes = listOf("b".repeat(64)))
         val restored = Draft.fromJson(Draft(text = original.text, sent = original).toJson()).sent!!
         assertEquals(original, restored)
         val turn = TranscriptEntry("u-image", null, 100, 200, TranscriptKind.Message, "user", listOf(

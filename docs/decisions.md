@@ -507,8 +507,9 @@ Switcher:
 - **Same agent, read-only.** Chat is a second view of the OMP agent already
   in the pane. It reads that agent's session file and nothing else: no ACP,
   no import or resume, no second OMP. Prompts go through the composer to the
-  same pane, under the same Insert/Send rules. Dialogs are answered in the
-  terminal, from a card that opens it.
+  same pane, under the same Insert/Send rules. Dialogs are answered in Chat
+  where the agent's endpoint carries them, else in the terminal, from a card
+  that opens it.
 - **Fresh OMP sessions.** OMP allocates a session path before writing its
   first assistant turn. An exact Herdr-reported OMP path below an authorized
   existing session directory, with a foreground OMP PID, reads as zero bytes
@@ -581,8 +582,10 @@ Switcher:
 - **A waiting question.** While the agent is blocked, chat names what waits
   only when the newest tool is the one call without a result; with two or
   more unanswered calls it names nothing. When that call is a complete `ask`
-  with one question, the question and its choice labels show as text. Chat
-  never answers: its only action is Answer in Terminal, and nothing is sent.
+  with one question, the question and its choice labels show as text. Where
+  the agent's endpoint carries its dialogs, Chat shows them as cards and
+  submits only the user's own choice. Without that, its only action is Answer
+  in Terminal, and nothing is sent.
 - **Tool runs fold.** Three or more steps in a row (tools and the Thinking
   between them, at least one tool) fold into one 48 dp two-line row. The row
   shows the tool count and names with a failed and a denied badge, then the

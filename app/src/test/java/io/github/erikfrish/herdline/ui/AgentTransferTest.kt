@@ -2,9 +2,11 @@ package io.github.erikfrish.herdline.ui
 
 import io.github.erikfrish.herdline.core.TranscriptIdentity
 import io.github.erikfrish.herdline.data.Draft
+import io.github.erikfrish.herdline.data.MAX_ATTACHMENTS
 import io.github.erikfrish.herdline.data.SentRecord
 import io.github.erikfrish.herdline.data.SentState
 import io.github.erikfrish.herdline.ui.session.sharedOnto
+import io.github.erikfrish.herdline.ui.session.takesImagesFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -41,6 +43,36 @@ class AgentTransferTest {
     }
 
     @Test
+    fun sharedImagesAloneBindTheDraftToThePickedAgentAndSurviveARestart() {
+        val image = io.github.erikfrish.herdline.data.DraftAttachment(
+            "i1", "content://own/shared/x/a.png", io.github.erikfrish.herdline.core.AttachmentKind.IMAGE, "a.png", 10, awaitsUpload = true,
+        )
+        val next = sharedOnto(null, "", "b2", "omp", alice, 5, listOf(image), inline = true)!!
+        val restored = Draft.fromJson(next.toJson())
+        assertEquals(next, restored)
+        assertTrue(restored.attachments.single().awaitsUpload)
+        val same = io.github.erikfrish.herdline.data.InstanceRead.Read(alice)
+        val replaced = io.github.erikfrish.herdline.data.InstanceRead.Read(alice.copy(pid = 4200))
+        assertEquals(io.github.erikfrish.herdline.data.Binding.Bound, restored.binding("b2", "omp", same))
+        // Another agent in that pane gets nothing until the user confirms it.
+        assertEquals(io.github.erikfrish.herdline.data.Binding.AgentRestarted, restored.binding("b2", "omp", replaced))
+        assertNull(restored.followed("b2", "omp", replaced))
+        // After text already there, an image sits at its end.
+        assertEquals(4, sharedOnto(Draft(text = "look", boot = "b2", agent = "omp", instance = alice), "", "b2", "omp", alice, 5, listOf(image), inline = true)!!.attachments.single().at)
+    }
+
+    @Test
+    fun sharedImagesJoinOnlyADraftOfTheAgentTheyWerePickedFor() {
+        val written = Draft(text = "look", boot = "b", agent = "omp", instance = alice)
+        val replaced = alice.copy(pid = 4200)
+        assertTrue(written.takesImagesFor(alice))
+        assertEquals(false, written.takesImagesFor(replaced))
+        assertEquals("a draft of no known agent", false, written.copy(instance = null, awaitsSession = true).takesImagesFor(alice))
+        assertTrue("an empty draft binds to the pick", Draft(instance = replaced).takesImagesFor(alice))
+        assertTrue((null as Draft?).takesImagesFor(alice))
+    }
+
+    @Test
     fun aHeldDraftTakesNothing() {
         val held = Draft(text = "sent", sent = SentRecord("sent", "r", true, SentState.Uncertain, 1))
         assertNull(sharedOnto(held, "x", "b", "omp", null, 1))
@@ -62,6 +94,55 @@ class AgentTransferTest {
         assertEquals(PendingShare("two"), afterDelivered(PendingShare("one\n\ntwo"), done))
         val code = "    return result\n"
         assertEquals(PendingShare(code, true), afterDelivered(mergedShare(done, code, true), done))
+    }
+
+    @Test
+    fun imagesAndTextSharedInTurnStayTogetherAndLeaveTogether() {
+        val image = mergedShare(null, "", external = true, images = listOf("a"))!!
+        val both = mergedShare(image, "look", external = true, images = listOf("b"))!!
+        assertEquals(PendingShare("look", true, listOf("a", "b")), both)
+        // Only the newer share is still pending once the first went into a draft.
+        assertEquals(PendingShare("look", true, listOf("b")), afterDelivered(both, image))
+        val captioned = PendingShare("look", true, listOf("a"))
+        assertEquals(PendingShare("", true, listOf("b")), afterDelivered(captioned.copy(images = listOf("a", "b")), captioned))
+        // Past a draft's file limit the first share stays as it was.
+        assertNull(mergedShare(image, "", external = true, images = List(MAX_ATTACHMENTS) { "i$it" }))
+    }
+
+    @Test
+    fun aRestoredShareLosesOnlyThePartADraftTook() {
+        val first = PendingShare("look", true, listOf("a"))
+        val both = mergedShare(first, "and this", external = true, images = listOf("b"))!!
+        val tookFirst = { images: List<String> -> images == listOf("a") }
+        assertEquals(PendingShare("and this", true, listOf("b")), restoredShare(both, 4, 1, tookFirst))
+        // A newer share of text alone stays too.
+        assertEquals(PendingShare("and this", true), restoredShare(mergedShare(first, "and this", external = true)!!, 4, 1, tookFirst))
+        assertNull(restoredShare(first, 4, 1, tookFirst))
+        assertEquals("the delivery did not get there", both, restoredShare(both, 4, 1) { false })
+        assertEquals("nothing was under way", both, restoredShare(both, 0, 0) { true })
+    }
+
+    @Test
+    fun aNewChatForAShareStartsOnlyAProgramThatCanTakeIt() {
+        val listed = listOf("claude", "herdline-omp", "gemini")
+        assertEquals("claude", shareProgram("claude", listed, images = false))
+        // Claude takes no files, a Shell no chat: both fall back to omp.
+        assertEquals("herdline-omp", shareProgram("claude", listed, images = true))
+        assertEquals("herdline-omp", shareProgram("", listed, images = false))
+        assertNull(shareProgram(null, listOf("claude"), images = true))
+    }
+
+    @Test
+    fun imageSharesAreReadOnlyFromOtherAppsProviders() {
+        assertTrue(isImageShare("android.intent.action.SEND", "image/png"))
+        assertTrue(isImageShare("android.intent.action.SEND_MULTIPLE", "image/*"))
+        assertEquals(false, isImageShare("android.intent.action.VIEW", "image/png"))
+        assertEquals(false, isImageShare("android.intent.action.SEND", "text/plain"))
+        val own = "io.github.erikfrish.herdline.updates"
+        assertTrue(mayReadShared("content", "media", own))
+        assertEquals(false, mayReadShared("file", null, own))
+        assertEquals(false, mayReadShared("content", own, own))
+        assertEquals(false, mayReadShared("content", "0@$own", own))
     }
 
     @Test

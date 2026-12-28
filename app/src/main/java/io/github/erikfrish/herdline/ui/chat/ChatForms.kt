@@ -520,34 +520,37 @@ private fun ApprovalCard(
                 val once = stringResource(if (prompt.onceBesideGrants) R.string.approval_once_beside_grants else R.string.approval_once)
                 val session = stringResource(R.string.approval_session)
                 val deny = stringResource(R.string.approval_deny)
-                ChatActions {
-                    // Deny first, the plain approval last, the remembered ones between, in OMP's order.
-                    prompt.choices.sortedBy { if (it == ApprovalChoice.Deny) 0 else if (it == ApprovalChoice.Once) 2 else 1 }.forEach { choice ->
-                        val (label, tag) = when (choice) {
-                            ApprovalChoice.Once -> once to "once"
-                            ApprovalChoice.Session -> session to "session"
-                            is ApprovalChoice.Grant -> (if (choice.always) choice.grant.alwaysLabel else choice.grant.label) to (if (choice.always) "always:" else "grant:") + choice.grant.scope
-                            ApprovalChoice.Deny -> deny to "deny"
-                        }
-                        ChatButton(
-                            onClick = {
-                                // One answer per card: a second tap before the screen moves on goes nowhere.
-                                if (chosen == null) {
-                                    chosen = choice
-                                    onSubmit(approvalAnswer(choice), if (choice.approves) approved else denied)
-                                }
-                            },
-                            colors = colors,
-                            modifier = Modifier.testTag("chat:approval:$tag"),
-                            kind = when {
-                                choice.approves && destructive -> ChatButtonKind.Danger
-                                choice == ApprovalChoice.Once -> ChatButtonKind.Primary
-                                else -> ChatButtonKind.Secondary
-                            },
-                            enabled = enabled,
-                        ) { ChatButtonText(label) }
+                val answer: @Composable (ApprovalChoice, Modifier) -> Unit = { choice, place ->
+                    val (label, tag) = when (choice) {
+                        ApprovalChoice.Once -> once to "once"
+                        ApprovalChoice.Session -> session to "session"
+                        is ApprovalChoice.Grant -> (if (choice.always) choice.grant.alwaysLabel else choice.grant.label) to (if (choice.always) "always:" else "grant:") + choice.grant.scope
+                        ApprovalChoice.Deny -> deny to "deny"
                     }
+                    ChatButton(
+                        onClick = {
+                            // One answer per card: a second tap before the screen moves on goes nowhere.
+                            if (chosen == null) {
+                                chosen = choice
+                                onSubmit(approvalAnswer(choice), if (choice.approves) approved else denied)
+                            }
+                        },
+                        colors = colors,
+                        modifier = place.testTag("chat:approval:$tag"),
+                        kind = when {
+                            choice.approves && destructive -> ChatButtonKind.Danger
+                            choice == ApprovalChoice.Once -> ChatButtonKind.Primary
+                            else -> ChatButtonKind.Secondary
+                        },
+                        enabled = enabled,
+                    ) { ChatButtonText(label) }
                 }
+                // Deny and the plain approval share one row; the ones that outlive this call stand apart below, in OMP's order.
+                val (plain, remembered) = prompt.choices.partition { it == ApprovalChoice.Deny || it == ApprovalChoice.Once }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ChatSpace.sm)) {
+                    plain.sortedBy { it == ApprovalChoice.Once }.forEach { answer(it, Modifier.weight(1f)) }
+                }
+                remembered.forEach { answer(it, Modifier.fillMaxWidth()) }
                 if (!submitting && blocked != null) Blocked(blocked, colors)
             }
         }

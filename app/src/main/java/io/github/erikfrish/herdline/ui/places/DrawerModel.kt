@@ -73,8 +73,8 @@ sealed interface DrawerRow {
         override val key get() = "c:" + entries.first().key
     }
 
-    /** Rails: one workspace's tabs as chips in a row that scrolls sideways, ending in a New tab chip when [newTab]. */
-    data class Rail(val host: PlaceHost, val space: PlaceSpace, val entries: List<TabEntry>, val newTab: Boolean) : DrawerRow {
+    /** Rails: one workspace's tabs as chips in a row that scrolls sideways. */
+    data class Rail(val host: PlaceHost, val space: PlaceSpace, val entries: List<TabEntry>) : DrawerRow {
         override val key get() = "r:" + host.nodeId + ":" + space.id
     }
 
@@ -317,14 +317,12 @@ fun drawerRows(
                     if (spaceClosed) continue
                     val entries = tabs.map { TabEntry(host, space, it) }.ordered()
                     when (view.layout) {
-                        DrawerLayout.Rails -> add(DrawerRow.Rail(host, space, entries, newTab = !view.narrowing && host.ops.can("tab.create")))
+                        DrawerLayout.Rails -> add(DrawerRow.Rail(host, space, entries))
                         DrawerLayout.Cards -> {
                             cards(entries, false)
-                            if (!view.narrowing && host.ops.can("tab.create")) add(DrawerRow.NewTab(host, space))
                         }
                         else -> {
                             entries.forEach { tabRow(host, space, it.tab, false) }
-                            if (!view.narrowing && host.ops.can("tab.create")) add(DrawerRow.NewTab(host, space))
                         }
                     }
                 }

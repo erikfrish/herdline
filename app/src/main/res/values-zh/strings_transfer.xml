@@ -2,12 +2,20 @@
 <resources>
     <string name="transfer_to_agent">发送给代理</string>
     <string name="transfer_title">添加到代理的草稿</string>
-    <string name="transfer_hint">不会发送任何内容。文字会添加到你所选代理草稿的末尾。</string>
+    <string name="transfer_hint">不会发送任何内容。内容会添加到你所选对话的草稿中。</string>
+    <string name="transfer_new_chat">新建对话</string>
+    <string name="transfer_new_chat_late">新对话尚未就绪。它出现后请在下方选择。未添加任何内容。</string>
+    <string name="transfer_images_left_out">部分图片无法添加：无法读取、过大或超过 10 张。</string>
+    <plurals name="transfer_images">
+        <item quantity="other">%1$d 张图片</item>
+    </plurals>
     <string name="transfer_no_hosts">尚未保存主机。请先在 Herdline 中添加，再分享。</string>
     <string name="transfer_no_agents">已连接的主机上没有运行中的代理。请连接其他主机，或关闭此窗口。</string>
     <string name="transfer_added">已添加到 %1$s 的草稿。</string>
     <string name="transfer_open">打开</string>
     <string name="transfer_held">该代理的上一条消息尚未确认，草稿被保留。未添加任何内容。</string>
     <string name="transfer_unavailable">无法连接该代理。未添加任何内容。</string>
-    <string name="transfer_too_long">文字过长，无法添加到草稿。</string>
+    <string name="transfer_agent_changed">该对话中的代理已更换。未添加任何内容。如要使用新代理，请重新选择。</string>
+    <string name="transfer_other_draft">该对话中有为另一个代理写的草稿。请先发送或清空它。未添加任何内容。</string>
+    <string name="transfer_too_long">内容过多，无法添加到一份草稿。</string>
 </resources>

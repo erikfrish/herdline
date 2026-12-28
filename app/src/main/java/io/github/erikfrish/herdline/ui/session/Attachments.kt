@@ -204,6 +204,27 @@ internal fun pickedAttachment(resolver: ContentResolver, uri: Uri): DraftAttachm
     )
 }
 
+/**
+ * Whether OMP keeps a pasted image's bytes as they are, so its record names our own SHA-256. OMP 19.8.14 re-encodes
+ * any other (`image-resize.ts`: a quarter of 500 KiB, sides of 200 to 1568 px), and WebP where the model takes none.
+ */
+internal fun ompKeepsImage(size: Long, width: Int, height: Int, mime: String?): Boolean =
+    size <= 128_000 && width in 200..1568 && height in 200..1568 && mime in setOf("image/png", "image/jpeg", "image/gif")
+
+/** The SHA-256 OMP's record will name for [a], or null when that can't be told. Reads the file: call off the main thread. */
+internal fun recordedHash(resolver: ContentResolver, a: DraftAttachment): String? {
+    val staged = a.staged ?: return null
+    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    try {
+        resolver.openInputStream(Uri.parse(a.uri))?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+    } catch (e: java.io.IOException) {
+        return null
+    } catch (e: SecurityException) {
+        return null
+    }
+    return staged.sha256.takeIf { ompKeepsImage(staged.size, bounds.outWidth, bounds.outHeight, bounds.outMimeType) }
+}
+
 /** The edge of a chip's thumbnail, in dp: a two-line, 48 dp chip, never a large preview. */
 private const val THUMB_DP = 36
 
@@ -238,6 +259,7 @@ internal enum class ChipProblem { None, Failed, NotUploaded, OtherTarget }
 internal fun chipProblem(a: DraftAttachment, uploading: Boolean, target: Connection.ComposerTarget?): ChipProblem = when {
     uploading -> ChipProblem.None
     a.failure != null -> ChipProblem.Failed
+    a.awaitsUpload -> ChipProblem.None
     a.staged == null -> ChipProblem.NotUploaded
     target == null || a.staged.target != target -> ChipProblem.OtherTarget
     else -> ChipProblem.None
@@ -328,6 +350,7 @@ internal fun AttachmentChips(
                         uploading -> fraction?.let { stringResource(R.string.attachment_uploading, (it * 100).toInt()) }
                             ?: stringResource(R.string.attachment_uploading_unknown)
                         a.failure != null -> stringResource(stagingReasonRes(a.failure))
+                        a.awaitsUpload -> stringResource(R.string.attachment_waiting)
                         a.staged == null -> stringResource(R.string.attachment_not_uploaded)
                         a.staged.target != target -> stringResource(R.string.attachment_other_target)
                         else -> attachmentMeta(a)

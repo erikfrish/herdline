@@ -448,6 +448,13 @@ internal fun Editor(
         if (consent.granted(node)) action() else consentAsk = node to action
     }
 
+    // Images shared into this draft from another app upload as a pick does, once its own agent can take files.
+    val awaitingUpload = draft.attachments.filter { it.awaitsUpload }.map { it.id }
+    LaunchedEffect(awaitingUpload, attachBlocked, connection) {
+        if (awaitingUpload.isEmpty() || attachBlocked != null && attachBlocked != AttachBlock.Full) return@LaunchedEffect
+        withConsent { awaitingUpload.forEach(controller::upload) }
+    }
+
     val pickImages = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_ATTACHMENTS)) { controller.attach(it) }
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { controller.attach(it) }
 
@@ -640,7 +647,10 @@ internal fun Editor(
             stringResource(R.string.ingress_uncertain),
             unlock,
         )
-        ComposerNotice.InPane -> Notice(
+        // Never confirmed by itself, so the way out stands beside the sentence, not in the + menu.
+        ComposerNotice.InPane -> if (unprovableImages(draft.sent, draft.agent)) {
+            Notice(stringResource(R.string.composer_images_unproven), unlock, checkAction, warning = inPaneWatched)
+        } else Notice(
             stringResource(inPaneNotice(draft.sent)),
             checkAction,
             unlock,
@@ -1098,7 +1108,6 @@ internal fun Editor(
         sendHint = slotHint,
         agentStatus = check?.status,
         contextFraction = contextHairlineFraction((barControl ?: control)?.context?.collectAsState()?.value),
-        working = check?.status == AgentStatus.Working || tspView.status == "working",
         readOnly = fieldHeld || !sessionReady,
         fieldCanFocus = sessionReady,
         menu = menu,
@@ -1151,6 +1160,7 @@ internal fun Editor(
             offline = binding == Binding.Offline && state !is Connection.State.Connected,
             working = face != SlotFace.Send || workingFooter?.stopping == false,
             queues = face == SlotFace.Queue,
+            asking = check?.status == AgentStatus.Blocked,
         ),
         ghost = tspGhost,
         cardOpen = reading && control?.dialogs?.collectAsState()?.value?.isNotEmpty() == true,
@@ -1198,7 +1208,11 @@ internal fun Editor(
                 // The host may have changed under the dialog: then the action asks again.
                 withConsent(action)
             },
-            onDismiss = { consentAsk = null },
+            onDismiss = {
+                consentAsk = null
+                // Refused for this host: images shared to it stay on the phone and are not asked about again.
+                controller.holdSharedFiles()
+            },
             destructive = false,
         )
     }

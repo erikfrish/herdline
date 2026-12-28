@@ -401,15 +401,30 @@ internal class ComposerController(
     }
 
     /**
-     * Shared [text] added after the draft as if typed, the cursor kept where it was unless it stood at the end.
-     * False when the draft is held by a delivery or the session is not ready: nothing changes then.
+     * Shared [text] and [files] added after the draft as if typed and picked, the cursor kept where it was unless it
+     * stood at the end. False when the draft is held by a delivery or the session is not ready: nothing changes then.
+     * With [files] an empty draft binds to [target], the agent the user picked, not to what the pane reads as now.
      */
-    fun receive(text: String): Boolean {
-        val joined = appendText(value.text, text)
-        val atEnd = value.selection.start == value.text.length && value.selection.end == value.text.length
-        val selection = if (atEnd) TextRange(joined.length) else value.selection
-        edit(TextFieldValue(joined, selection))
-        return value.text == joined
+    fun receive(text: String, files: List<DraftAttachment> = emptyList(), target: Connection.ComposerTarget? = null): Boolean {
+        if (files.isNotEmpty() && (!inputs.sessionReady || draftBusy)) return false
+        val first = draft.blank
+        if (text.isNotEmpty()) {
+            val joined = appendText(value.text, text)
+            val atEnd = value.selection.start == value.text.length && value.selection.end == value.text.length
+            val selection = if (atEnd) TextRange(joined.length) else value.selection
+            edit(TextFieldValue(joined, selection))
+            if (value.text != joined) return false
+        }
+        if (files.isEmpty()) return true
+        val from = if (first && target != null) draft.rebound(target.boot, target.agent, target.instance) else draft
+        save(from.copy(attachments = from.attachments + files.sharedAt(value.text.length, inlineImages)))
+        flush()
+        return true
+    }
+
+    /** The user declined the upload: shared files stay in the draft, not uploaded, until a tap or Remove. */
+    fun holdSharedFiles() {
+        if (draft.attachments.any { it.awaitsUpload }) save(draft.copy(attachments = draft.attachments.map { it.copy(awaitsUpload = false) }))
     }
 
     /** Reuse: the sent text back into the field. */
@@ -541,7 +556,7 @@ internal class ComposerController(
                 )
                 val matched = next.copy(
                     sent = next.sent?.copy(
-                        submittedText = p.submittedText, submittedImages = p.submittedImages,
+                        submittedText = p.submittedText, submittedImages = p.submittedImages, submittedHashes = p.submittedHashes,
                         state = if (p.command) SentState.Confirmed else next.sent.state,
                     ),
                 )
@@ -1076,6 +1091,10 @@ internal class ComposerController(
                 via.transcript(transcriptRequest(key.pane, instance, TranscriptRead.Tail))
                     .getOrNull().let { historyEnd(it, instance) }
             }
+            val images = staged.filter { it.kind == AttachmentKind.IMAGE }.sortedBy { it.at ?: 0 }
+            val hashes = if (!watched || images.isEmpty() || !target.agent.equals("omp", ignoreCase = true)) emptyList() else withContext(Dispatchers.IO) {
+                images.map { image -> ahead.attachments.firstOrNull { it.staged?.path == image.path }?.let { recordedHash(context.contentResolver, it) } }
+            }
             val outcome = afterWriteAhead({ withContext(Dispatchers.IO) { store.writeAhead(key, ahead) } }, Connection.Delivery.Refused(WRITE_AHEAD_FAILED)) {
                 via.deliver(target, text, submit, seen, staged, chat = reading)
             }
@@ -1088,7 +1107,7 @@ internal class ComposerController(
                 is Connection.Delivery.Queued -> {
                     now.cue(Haptic.Sent)
                     val p = Pending(outcome.receipt, text, submit, via, draft.attachments.map { it.id }.toSet(), watched, historyFrom, to,
-                        submittedText = ptySubmittedBody(text, staged), submittedImages = staged.count { it.kind == AttachmentKind.IMAGE }, command = command)
+                        submittedText = ptySubmittedBody(text, staged), submittedImages = images.size, command = command, submittedHashes = hashes)
                     val answered = early.remove(outcome.receipt)
                     when {
                         answered != null -> settle(p, answered)
@@ -1419,7 +1438,7 @@ internal class ComposerController(
         if (id in uploads || binding != Binding.Bound || !attachOffered(busyNow, target, 0, 1) || !consent.granted(connection.node)) return
         val stager = stager
         a.staged?.let { old -> scope.launch { stager.discard(old) } }
-        withAttachment(id) { it.copy(staged = null, failure = null) }
+        withAttachment(id) { it.copy(staged = null, failure = null, awaitsUpload = false) }
         progress[id] = null
         uploads[id] = scope.launch {
             val result = try {

@@ -36,6 +36,8 @@ class ComposerSlotsTest {
         assertEquals(FieldHint.Offline, fieldHint(offline = true, working = false, queues = false))
         // A draft typed offline is kept, not queued, whatever the agent was doing.
         assertEquals(FieldHint.Offline, fieldHint(offline = true, working = true, queues = true))
+        assertEquals(FieldHint.Answer, fieldHint(offline = false, working = true, queues = false, asking = true))
+        assertEquals(FieldHint.Offline, fieldHint(offline = true, working = true, queues = false, asking = true))
     }
 
     @Test

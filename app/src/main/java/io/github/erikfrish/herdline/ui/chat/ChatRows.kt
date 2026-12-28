@@ -31,7 +31,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.text.contextmenu.builder.item
+import androidx.compose.foundation.text.contextmenu.modifier.appendTextContextMenuComponents
+import androidx.compose.foundation.text.selection.SelectionState
+import androidx.compose.foundation.text.selection.rememberSelectionState
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
@@ -352,6 +355,45 @@ private fun QuietAction(icon: androidx.compose.ui.graphics.vector.ImageVector, l
     }
 }
 
+/**
+ * A message's one long-press arbiter. Compose's selection gesture does not consume the down, so a parent
+ * `detectTapGestures` would fire beside it. The text is a child: it gets the down first (Main pass is bottom-up), its
+ * long-press wait starts first and so ends first, and it writes [selection] in that same call. [onHold] therefore runs
+ * as the hold completes, finger still down, only when nothing got selected; the rest of the press is then taken from
+ * the children, so no selection can follow. A gesture whose down a child took ([OwnsPress]) is not this one's at all.
+ */
+private fun Modifier.messageHold(selection: SelectionState, onPress: (Boolean) -> Unit, onHold: () -> Unit): Modifier = pointerInput(selection) {
+    awaitEachGesture {
+        val first = awaitFirstDown(requireUnconsumed = false)
+        if (first.isConsumed) return@awaitEachGesture
+        onPress(true)
+        try {
+            // Ends early on a lift, a second finger, a drag (a scroll) or a move a child consumed.
+            val ended = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == first.id } ?: break
+                    if (event.changes.size > 1 || !change.pressed || change.isConsumed ||
+                        (change.position - first.position).getDistance() > viewConfiguration.touchSlop
+                    ) break
+                }
+                true
+            }
+            if (ended == null && selection.selectedTexts.none { it.isNotEmpty() }) {
+                onHold()
+                do {
+                    val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    event.changes.forEach { it.consume() }
+                } while (event.changes.any { it.pressed })
+            }
+        } finally {
+            onPress(false)
+        }
+    }
+}
+
+private data object MessageActionsKey
+
 @Composable
 private fun HoldableMessage(
     text: String,
@@ -363,33 +405,25 @@ private fun HoldableMessage(
     model: (() -> String?)? = null,
     metrics: String? = null,
     details: String? = null,
-    content: @Composable (Modifier, Boolean, Boolean) -> Unit,
+    content: @Composable (Modifier, Boolean, SelectionState) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
-    var selecting by remember { mutableStateOf(false) }
     var down by remember { mutableStateOf(false) }
+    val selection = rememberSelectionState()
     val haptics = io.github.erikfrish.herdline.ui.components.rememberHaptics()
     val label = stringResource(R.string.chat_message_actions)
-    val hold = if (selecting || (text.isBlank() && onRewind == null)) Modifier else Modifier
-        .pointerInput(Unit) {
-            detectTapGestures(
-                onPress = { down = true; try { tryAwaitRelease() } finally { down = false } },
-                onLongPress = { haptics.hold(); open = true },
-            )
+    // A long press on a word selects it; beside the text (padding, blank area) it opens the card, and so do the
+    // selection menu's "Message actions" and the accessibility long-click, so Edit and Rewind stay reachable.
+    val hold = if (text.isBlank() && onRewind == null) Modifier else Modifier
+        .appendTextContextMenuComponents {
+            item(MessageActionsKey, label) { close(); selection.clear(); open = true }
         }
+        .messageHold(selection, onPress = { down = it }, onHold = { haptics.hold(); open = true })
         .semantics { onLongClick(label) { open = true; true } }
-    content(hold, selecting, down)
-    if (selecting) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.chat_select_hint), style = ChatType.meta.copy(color = colors.muted), modifier = Modifier.weight(1f, fill = false).testTag("chat:select_hint"))
-            TextButton(onClick = { selecting = false }, modifier = Modifier.testTag("chat:select_user")) {
-                Text(stringResource(R.string.chat_select_done))
-            }
-        }
-    }
+    content(hold, down, selection)
     if (open) MessageHoldCard(
         text, user, agent, model?.invoke(), metrics, details, onPrefill, onRewind,
-        onSelect = { selecting = true }, onDismiss = { open = false },
+        onDismiss = { open = false },
     )
 }
 
@@ -511,15 +545,15 @@ private fun RollingCount(count: Int, content: @Composable (Int) -> Unit) {
  * in, [below] where a send still on its way stands.
  */
 @Composable
-private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifier: Modifier = Modifier, alpha: () -> Float = { 1f }, tag: String = "chat:user", above: String? = null, below: (@Composable () -> Unit)? = null, images: List<TranscriptImage> = emptyList(), hold: Modifier = Modifier, selectable: Boolean = true, down: Boolean = false) {
+private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifier: Modifier = Modifier, alpha: () -> Float = { 1f }, tag: String = "chat:user", above: String? = null, below: (@Composable () -> Unit)? = null, images: List<TranscriptImage> = emptyList(), hold: Modifier = Modifier, selection: SelectionState? = null, down: Boolean = false) {
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
         // The small corner points at the end edge, where the turn sits; it mirrors in RTL.
         val shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomEnd = 6.dp, bottomStart = 18.dp)
         val bubbleWidth = minOf(maxWidth * 0.85f, BubbleMaxWidth)
         Column(horizontalAlignment = Alignment.End) {
             above?.let { Text(it, style = ChatType.meta.copy(color = colors.muted), modifier = Modifier.padding(bottom = 4.dp).testTag("chat:steer")) }
-            // One gesture, one menu, over the text and its attachments alike: the bubble's own actions answer a long
-            // press, and its text is selectable only after "Select text", so the system toolbar never opens over them.
+            // One hold, one outcome, over the text and its attachments alike: a long press on a word selects it
+            // (see [messageHold]); on the padding or an attachment it opens the message's actions.
             Column(
                 horizontalAlignment = Alignment.End,
                 modifier = hold,
@@ -535,7 +569,7 @@ private fun UserBubble(text: String, colors: ChatColors, dense: Boolean, modifie
                     .padding(horizontal = 16.dp, vertical = 10.dp)
                     .testTag(tag),
             ) {
-                Markdown(text, colors, dense = dense, selectable = selectable)
+                Markdown(text, colors, dense = dense, selection = selection ?: rememberSelectionState())
             }
             if (images.isNotEmpty()) {
                 Row(Modifier.padding(top = 6.dp).widthIn(max = bubbleWidth).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -672,8 +706,8 @@ internal fun ChatRow(
     when (item) {
         // The row ends on the prose edge, so a bubble never sits far right of the reply.
         is ChatItem.User -> Column(horizontalAlignment = Alignment.End) {
-            HoldableMessage(item.text, colors, user = true, onPrefill = onPrefill, onRewind = onRewind) { hold, selecting, down ->
-                UserBubble(item.text, colors, dense, images = item.images, hold = hold, selectable = selecting, down = down)
+            HoldableMessage(item.text, colors, user = true, onPrefill = onPrefill, onRewind = onRewind) { hold, down, selection ->
+                UserBubble(item.text, colors, dense, images = item.images, hold = hold, selection = selection, down = down)
             }
         }
         is ChatItem.Assistant -> Column(Modifier.fillMaxWidth()) {
@@ -681,8 +715,8 @@ internal fun ChatRow(
             // shows it as it is revealed, and the Markdown heals its open end; the same blocks once finished.
             val text = if (item.streaming) LocalLiveText.current[item.key] ?: item.text else item.text
             val shown = revealed(text, item.streaming)
-            HoldableMessage(shown, colors, user = false, onPrefill = onPrefill, agent = agent, model = model, metrics = metrics, details = details) { hold, selecting, _ ->
-                Markdown(shown, colors, modifier = Modifier.fillMaxWidth().testTag("chat:assistant").then(hold), dense = dense, selectable = selecting, streaming = item.streaming)
+            HoldableMessage(shown, colors, user = false, onPrefill = onPrefill, agent = agent, model = model, metrics = metrics, details = details) { hold, _, selection ->
+                Markdown(shown, colors, modifier = Modifier.fillMaxWidth().testTag("chat:assistant").then(hold), dense = dense, selection = selection, streaming = item.streaming)
             }
             if (item.truncated) Text(stringResource(R.string.chat_truncated), style = ChatType.meta.copy(color = colors.dim), modifier = Modifier.padding(top = 4.dp))
         }

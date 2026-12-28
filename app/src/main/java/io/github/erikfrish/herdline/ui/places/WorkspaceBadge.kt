@@ -21,10 +21,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 
 private val BadgeShape = RoundedCornerShape(6.dp)
@@ -87,13 +87,17 @@ internal fun WorkspaceBadge(label: String, icon: String?, tint: Color?, modifier
                     modifier = Modifier.size(16.dp),
                 )
             }
-            null -> Text(
-                text = workspaceInitial(label),
-                color = fg,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-            )
+            // Sized in dp like its tile: a letter that grew with the font scale would be cut by it.
+            null -> with(LocalDensity.current) {
+                Text(
+                    text = workspaceInitial(label),
+                    color = fg,
+                    fontSize = 11.dp.toSp(),
+                    lineHeight = 16.dp.toSp(),
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }

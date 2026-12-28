@@ -28,6 +28,8 @@ data class DraftAttachment(
      * puts it there; null: before the text. Moves with the text as it is edited.
      */
     val at: Int? = null,
+    /** Shared from another app and not uploaded yet: it goes up by itself once, when the draft's own agent can take files. */
+    val awaitsUpload: Boolean = false,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
@@ -38,6 +40,7 @@ data class DraftAttachment(
         .put("staged", staged?.let(::stagedJson) ?: JSONObject.NULL)
         .put("failure", failure ?: JSONObject.NULL)
         .apply { if (at != null) put("at", at) }
+        .apply { if (awaitsUpload) put("awaitsUpload", true) }
 
     companion object {
         /** Null for a record this build can't read, which then drops out of the draft. */
@@ -51,6 +54,7 @@ data class DraftAttachment(
                 staged = o.optJSONObject("staged")?.let(::parseStaged),
                 failure = if (o.isNull("failure")) null else o.optString("failure").ifEmpty { null },
                 at = if (o.has("at") && !o.isNull("at")) o.optInt("at").takeIf { it >= 0 } else null,
+                awaitsUpload = o.optBoolean("awaitsUpload"),
             )
         } catch (e: JSONException) {
             null
@@ -69,7 +73,7 @@ fun List<DraftAttachment>.shifted(offset: Int): List<DraftAttachment> =
 fun List<DraftAttachment>.unplaced(): List<DraftAttachment> = map { if (it.at != null) it.copy(at = null) else it }
 
 /** These attachments with their host copies set aside: they are uploaded again for a new target. */
-internal fun List<DraftAttachment>.unstaged(): List<DraftAttachment> = map { it.copy(staged = null, failure = null) }
+internal fun List<DraftAttachment>.unstaged(): List<DraftAttachment> = map { it.copy(staged = null, failure = null, awaitsUpload = false) }
 
 /**
  * What a draft's attachments allow, for its target as it is now. Only

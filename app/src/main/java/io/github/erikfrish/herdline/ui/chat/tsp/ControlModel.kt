@@ -248,13 +248,19 @@ fun skillMentionEdit(text: String, word: MentionWord, cursor: Int, skillName: St
 /** The text the field takes for a tapped slash item: its id is `/name`. */
 fun slashInsert(itemId: String): String = "$itemId "
 
+/** The share of the context window from which every meter (composer line, chip, usage sheet) warns. */
+internal const val CONTEXT_WARN = 0.75f
+
+/** The share from which every meter reads as nearly full. */
+internal const val CONTEXT_FULL = 0.90f
+
 /** The context meter from OMP's own numbers; null with none. */
 fun contextMeter(c: OmpContext?): TspMeter? {
     val percent = c?.percent ?: c?.let { t -> if (t.tokens != null && t.contextWindow != null && t.contextWindow > 0) t.tokens * 100.0 / t.contextWindow else null } ?: return null
     val value = (percent / 100.0).coerceIn(0.0, 1.0).toFloat()
     val tone = when {
-        value >= 0.9f -> TspTone.Error
-        value >= 0.5f -> TspTone.Warning
+        value >= CONTEXT_FULL -> TspTone.Error
+        value >= CONTEXT_WARN -> TspTone.Warning
         else -> null
     }
     return TspMeter("context", value, "${Math.round(percent)}%", c?.contextWindow?.let { factNumber(it.toDouble()) }.orEmpty(), tone, null)

@@ -30,15 +30,16 @@ internal fun voiceButtonShown(hasDictate: Boolean, hasLive: Boolean, locked: Boo
     (hasDictate || hasLive) && !locked && !inFlight
 
 /** What the empty field says about the state it is in. */
-internal enum class FieldHint { Message, WorkingSteer, WorkingQueue, Offline }
+internal enum class FieldHint { Message, WorkingSteer, WorkingQueue, Answer, Offline }
 
 /**
  * The placeholder's state: offline outranks working, since a draft typed offline is kept, not queued.
  * While the agent works, the words follow what the slot's tap really does: [queues] only where the verb is
- * Queue; otherwise typing steers the running turn.
+ * Queue; otherwise typing steers the running turn. An agent [asking] waits for its answer, so nothing is steered.
  */
-internal fun fieldHint(offline: Boolean, working: Boolean, queues: Boolean): FieldHint = when {
+internal fun fieldHint(offline: Boolean, working: Boolean, queues: Boolean, asking: Boolean = false): FieldHint = when {
     offline -> FieldHint.Offline
+    asking -> FieldHint.Answer
     working && queues -> FieldHint.WorkingQueue
     working -> FieldHint.WorkingSteer
     else -> FieldHint.Message

@@ -1,0 +1,7 @@
+- Share images from other apps into an agent's draft or a new chat. Nothing is sent by itself, and images upload only to the agent you picked.
+- Long-press a word in a reply to select it; long-press beside the text for message actions.
+- Approvals: Deny and Approve sit in one row, and answering from Chat and context usage come back when OMP's hooks load late.
+- Context usage is a line on the collapsed composer and a chip on the expanded one, amber from 75% and red from 90%.
+- New tab is a + in the workspace header, and the host header stays on screen while you scroll.
+- The keyboard no longer covers the end of a reply while it opens, and it offers suggestions in agent terminals.
+- Drafts with images no longer stay locked after OMP recorded them. A large photo sent without text through the terminal still needs Unlock.

@@ -62,7 +62,6 @@ internal enum class HoldAction(val label: Int, val tag: String) {
     Quote(R.string.hold_quote, "chat:hold_quote"),
     Edit(R.string.hold_edit, "chat:hold_edit"),
     Rewind(R.string.hold_rewind, "chat:rewind_user"),
-    Select(R.string.chat_select_text, "chat:select_user"),
 }
 
 internal fun buildHoldActions(user: Boolean, hasText: Boolean, canPrefill: Boolean, canRewind: Boolean) = buildList {
@@ -71,7 +70,6 @@ internal fun buildHoldActions(user: Boolean, hasText: Boolean, canPrefill: Boole
         if (canPrefill) add(if (user) HoldAction.Edit else HoldAction.Quote)
     }
     if (user && canRewind) add(HoldAction.Rewind)
-    if (hasText) add(HoldAction.Select)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -85,7 +83,6 @@ internal fun MessageHoldCard(
     details: String?,
     onPrefill: ((String) -> Unit)?,
     onRewind: (() -> Unit)?,
-    onSelect: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val preview = remember(text) { holdCardPreview(text) }
@@ -149,7 +146,6 @@ internal fun MessageHoldCard(
                                     HoldAction.Quote -> onPrefill?.invoke(quoted(text))
                                     HoldAction.Edit -> onPrefill?.invoke(text)
                                     HoldAction.Rewind -> onRewind?.invoke()
-                                    HoldAction.Select -> onSelect()
                                 }
                             },
                         ) { Text(stringResource(action.label)) }

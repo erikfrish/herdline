@@ -109,6 +109,7 @@ import io.github.erikfrish.herdline.ui.components.TerminalIcon
 import io.github.erikfrish.herdline.ui.components.statusSpoken
 import io.github.erikfrish.herdline.ui.glass.GlassMenu
 import io.github.erikfrish.herdline.ui.glass.GlassMenuItem
+import io.github.erikfrish.herdline.ui.glass.menuColor
 import io.github.erikfrish.herdline.ui.session.Prompt
 import io.github.erikfrish.herdline.ui.session.SearchField
 import io.github.erikfrish.herdline.ui.session.elidePlace
@@ -227,10 +228,19 @@ fun DrawerContent(
         Box(Modifier.weight(1f).fillMaxWidth()) {
         CompositionLocalProvider(LocalPick provides pick) {
         LazyColumn(Modifier.fillMaxSize().testTag("drawer:list"), state = state, contentPadding = PaddingValues(bottom = 68.dp)) {
-            items(rows, key = { it.key }, contentType = { it::class }) { row ->
+            // One level pins: the host where there are several, else the workspace, whose + stays in reach of a long list.
+            fun pins(row: DrawerRow) = if (showHost) row is DrawerRow.Host else row is DrawerRow.Space
+            val line: @Composable androidx.compose.foundation.lazy.LazyItemScope.(DrawerRow) -> Unit = { row ->
                 // A fold or a question coming or going moves the rows, never snaps them (C1); nothing fades out over its replacement.
                 val glides = if (motion) Modifier.animateItem(fadeInSpec = enter(), placementSpec = glide(), fadeOutSpec = null) else Modifier
-                Box(if (row is DrawerRow.Cards) glides else glides.padding(horizontal = 8.dp)) {
+                Box(
+                    when {
+                        row is DrawerRow.Cards -> glides
+                        // Pinned while its tabs scroll under it, so it covers them.
+                        pins(row) -> glides.background(menuColor()).padding(horizontal = 8.dp)
+                        else -> glides.padding(horizontal = 8.dp)
+                    },
+                ) {
                     when (row) {
                         is DrawerRow.NeedsHeader -> SectionLabel(stringResource(R.string.drawer_needs_you), row.count, AgentStatus.Blocked)
                         is DrawerRow.Needs -> LeafRow(row.leaf, here, showHost, questions[row.leaf.eventKey], null, actions, pins, "needs", ringOn = openSeq)
@@ -299,6 +309,11 @@ fun DrawerContent(
                         }
                     }
                 }
+            }
+            // One list item per row either way, so the row indices scrolled to stay the list's own.
+            rows.forEach { row ->
+                if (pins(row)) stickyHeader(key = row.key, contentType = row::class) { line(row) }
+                else item(key = row.key, contentType = row::class) { line(row) }
             }
         }
         }
@@ -681,20 +696,44 @@ private fun SpaceHeader(row: DrawerRow.Space, showHost: Boolean, actions: Drawer
         )
         if (row.collapsed) CollapsedCounts(space)
         DisclosureArrow(!row.collapsed, 18.dp, MaterialTheme.colorScheme.onSurfaceVariant)
-        PlaceGlyph(space.status, host.offline, 8.dp, 20.dp)
+        // Open, every tab below says its own status; folded, the header says it for them.
+        if (row.collapsed || host.offline) PlaceGlyph(space.status, host.offline, 8.dp, 20.dp)
+        if (host.ops.can("tab.create")) NewTabButton(host, space, actions)
         Box {
             IconButton(onClick = { open = true }, modifier = Modifier.size(48.dp).testTag("workspace:${space.id}:menu")) {
                 Icon(Icons.Default.MoreVert, stringResource(R.string.workspace_actions, space.label), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
             }
             GlassMenu(expanded = open, onDismissRequest = { open = false }, offset = DpOffset(0.dp, 0.dp)) {
                 val ops = host.ops
-                if (ops.can("tab.create")) GlassMenuItem(stringResource(R.string.new_tab), Icons.Default.Add, onClick = { open = false; actions.prompt(host.nodeId, Prompt.NewTab(space.id)) })
                 if (ops.can("workspace.rename")) GlassMenuItem(stringResource(R.string.rename_workspace), Icons.Default.Edit, onClick = { open = false; actions.prompt(host.nodeId, Prompt.RenameWorkspace(space.id, space.label)) })
                 if (ops.can("workspace.color")) GlassMenuItem(stringResource(R.string.workspace_color), Icons.Default.Edit, onClick = { open = false; actions.prompt(host.nodeId, Prompt.ColorWorkspace(space.id, space.label, space.color)) })
                 if (canShortcut) GlassMenuItem(stringResource(R.string.shortcut_add), Icons.Default.Add, onClick = { open = false; actions.shortcut(host.node, space) })
                 if (ops.can("workspace.close")) GlassMenuItem(stringResource(R.string.close_workspace), Icons.Default.Close, onClick = { open = false; actions.prompt(host.nodeId, Prompt.CloseWorkspace(space.id, space.label)) }, destructive = true)
             }
         }
+    }
+}
+
+/** A workspace header's +: New tab there; a long press makes it at once with the program last used on this host. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun NewTabButton(host: PlaceHost, space: PlaceSpace, actions: DrawerActions) {
+    val programs = host.ops.can("agent.start")
+    val haptics = rememberHaptics()
+    val quick = if (programs) stringResource(R.string.new_tab_quick, io.github.erikfrish.herdline.ui.session.quickTabProgram(host.nodeId)) else null
+    Box(
+        Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
+            .combinedClickable(
+                role = Role.Button,
+                hapticFeedbackEnabled = false,
+                onLongClickLabel = quick,
+                onLongClick = if (programs) { { haptics.hold(); actions.prompt(host.nodeId, Prompt.NewTab(space.id, quick = true)) } } else null,
+                onClick = { actions.prompt(host.nodeId, Prompt.NewTab(space.id)) },
+            )
+            .testTag("drawer:new-tab:${space.id}"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Default.Add, stringResource(R.string.new_tab) + ", " + space.label, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
     }
 }
 

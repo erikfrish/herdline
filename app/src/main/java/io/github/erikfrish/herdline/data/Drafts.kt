@@ -58,6 +58,8 @@ data class SentRecord(
     /** PTY body after file mentions, and image markers OMP inserts on submission. */
     val submittedText: String? = null,
     val submittedImages: Int? = null,
+    /** Each sent image's SHA-256 in order, null for one OMP may re-encode: its record then names other bytes. */
+    val submittedHashes: List<String?> = emptyList(),
 )
 
 /**
@@ -375,6 +377,7 @@ data class Draft(
                     .put("to", it.to ?: JSONObject.NULL)
                     .put("submittedText", it.submittedText ?: JSONObject.NULL)
                     .put("submittedImages", it.submittedImages ?: JSONObject.NULL)
+                    .put("submittedHashes", JSONArray(it.submittedHashes.map { hash -> hash ?: JSONObject.NULL }))
             } ?: JSONObject.NULL,
         )
         .put("instance", instance?.toJson() ?: JSONObject.NULL)
@@ -418,6 +421,9 @@ data class Draft(
                     steer = it.optBoolean("steer"),
                     submittedText = if (it.isNull("submittedText")) null else it.optString("submittedText"),
                     submittedImages = if (it.isNull("submittedImages")) null else it.getInt("submittedImages").takeIf { count -> count >= 0 && count <= MAX_ATTACHMENTS },
+                    submittedHashes = it.optJSONArray("submittedHashes")?.let { array ->
+                        (0 until array.length()).map { i -> if (array.isNull(i)) null else array.getString(i) }
+                    }.orEmpty(),
                 )
             }
             return Draft(
@@ -670,6 +676,9 @@ class DraftStore internal constructor(private val prefs: SharedPreferences) {
             }
         }
     }
+
+    /** Whether any stored draft, or a send it still keeps, names one of [ids], each a kept file's own directory. */
+    fun mentions(vararg ids: String): Boolean = prefs.all.values.any { stored -> stored is String && ids.any { it in stored } }
 
     /** Destinations on [nodeId] holding unsent text or files, for showing where drafts wait. */
     fun withText(nodeId: String): List<DraftKey> = keysOn(nodeId).filter { get(it)?.blank == false }

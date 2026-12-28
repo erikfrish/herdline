@@ -7,6 +7,7 @@ import io.github.erikfrish.herdline.core.AskRefusal
 import io.github.erikfrish.herdline.core.OmpAsk
 import io.github.erikfrish.herdline.core.OmpReply
 import io.github.erikfrish.herdline.core.OmpControl
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -203,6 +204,46 @@ class OmpAskTest {
         assertEquals("cancel" to mapOf<String, Any>("dialog" to "d1"), sent.last())
         with.reset()
         assertFalse(with.canCancelAsk.value)
+    }
+
+    @Test
+    fun asksRefusedBeforeTheEndpointWasUpAreReadAgainAfterARecheck() = runBlocking {
+        var up = false
+        val control = OmpControl(send = { op, _ ->
+            when {
+                !up -> """{"ok":false,"reason":"unsupported"}"""
+                op == "dialogs" -> """{"ok":true,"dialogs":[]}"""
+                else -> """{"ok":true,"caps":[]}"""
+            }
+        })
+        control.refreshDialogs()
+        assertEquals(false, control.asksSupported.value)
+        up = true
+        control.refreshDialogs()
+        assertEquals("a known refusal is not asked in a loop", false, control.asksSupported.value)
+        control.recheckAsks()
+        control.refreshDialogs()
+        assertEquals(true, control.asksSupported.value)
+    }
+
+    @Test
+    fun aRefusalStillOnItsWayDuringTheRecheckDoesNotStick() = runBlocking {
+        val late = kotlinx.coroutines.CompletableDeferred<String>()
+        var reads = 0
+        val control = OmpControl(send = { op, _ ->
+            when {
+                op != "dialogs" -> """{"ok":true,"caps":[]}"""
+                reads++ == 0 -> late.await()
+                else -> """{"ok":true,"dialogs":[]}"""
+            }
+        })
+        val first = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { control.refreshDialogs() }
+        val recheck = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { control.recheckAsks() }
+        late.complete("""{"ok":false,"reason":"unsupported"}""")
+        first.join()
+        recheck.join()
+        control.refreshDialogs()
+        assertEquals(true, control.asksSupported.value)
     }
 
     private val approval: AskDialog = ((OmpAsk.dialogs("""{"ok":true,"dialogs":[{"id":"a1","questions":[

@@ -141,9 +141,9 @@ class DrawerViewTest {
         drawerRows(m, emptyList(), null, DrawerFolds(), "", v, ranks)
 
     @Test
-    fun listLayoutIsTodaysTreeAndOmitsNewTabRowsWhileNarrowing() {
+    fun listLayoutIsTheTreeWithoutARowForNewTab() {
         val r = rows(DrawerView())
-        assertEquals(listOf("NeedsHeader", "Needs", "Space", "Tab", "Tab", "Tab", "NewTab", "Space", "Tab", "Tab", "Tab", "NewTab", "NewWorkspace"), r.map { it::class.simpleName })
+        assertEquals(listOf("NeedsHeader", "Needs", "Space", "Tab", "Tab", "Tab", "Space", "Tab", "Tab", "Tab", "NewWorkspace"), r.map { it::class.simpleName })
         val narrow = rows(DrawerView(show = DrawerShow.NeedsYou))
         assertEquals(listOf("NeedsHeader", "Needs", "Space", "Tab", "NewWorkspace"), narrow.map { it::class.simpleName })
     }
@@ -180,8 +180,6 @@ class DrawerViewTest {
         assertTrue(cards.filterIsInstance<DrawerRow.Cards>().none { it.workspace })
         val rails = rows(DrawerView(layout = DrawerLayout.Rails)).filterIsInstance<DrawerRow.Rail>()
         assertEquals(listOf(3, 3), rails.map { it.entries.size })
-        assertTrue(rails.all { it.newTab })
-        assertTrue(rows(DrawerView(layout = DrawerLayout.Rails, hideShells = true)).filterIsInstance<DrawerRow.Rail>().none { it.newTab })
         val flatCards = rows(DrawerView(layout = DrawerLayout.Cards, order = DrawerOrder.LastActivity)).filterIsInstance<DrawerRow.Cards>()
         assertTrue(flatCards.all { it.workspace })
     }

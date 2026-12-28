@@ -5,6 +5,7 @@ import io.github.erikfrish.herdline.core.AgentStatus
 import io.github.erikfrish.herdline.core.IngressSubagent
 import io.github.erikfrish.herdline.core.OmpContext
 import io.github.erikfrish.herdline.core.MarkerKind
+import io.github.erikfrish.herdline.core.ImageSource
 import io.github.erikfrish.herdline.core.TranscriptBlock
 import io.github.erikfrish.herdline.core.TranscriptEntry
 import io.github.erikfrish.herdline.core.TranscriptIdentity
@@ -83,23 +84,35 @@ internal fun sameSession(a: TranscriptIdentity, b: TranscriptIdentity): Boolean 
  * with the complete recorded text, never trim or loosely match the record.
  * Other programs keep their exact-text contract. A receipt alone, a reset,
  * a truncated block or an earlier identical message proves nothing.
+ * [hashes] names each sent image whose bytes OMP keeps; a turn recording
+ * other bytes in its place is someone else's. A turn of images alone, with
+ * no markers and no such proof, could be anyone's: it confirms nothing.
  */
-internal fun ptyTurnLanded(page: TranscriptPage, instance: TranscriptIdentity, before: Long, text: String, images: Int = 0): Boolean {
+internal fun ptyTurnLanded(
+    page: TranscriptPage, instance: TranscriptIdentity, before: Long, text: String, images: Int = 0, hashes: List<String?> = emptyList(),
+): Boolean {
     if (page.reset || page.identity != instance || images < 0 || (text.isEmpty() && images == 0)) return false
     val expected = if (instance.agent == "omp") ompSubmittedText(text) else text
     if (expected.isEmpty() && images == 0) return false
     return page.entries.any { entry ->
         entry.offset >= before && entry.kind == TranscriptKind.Message && entry.role == "user" &&
             entry.blocks.filterIsInstance<TranscriptBlock.Text>().singleOrNull()?.let { block ->
-                if (block.truncated || entry.blocks.filterIsInstance<TranscriptBlock.Image>().size != images) false
+                val recorded = entry.blocks.filterIsInstance<TranscriptBlock.Image>()
+                if (block.truncated || recorded.size != images) false
+                else if (recorded.zip(hashes).any { (image, hash) -> hash != null && image.source !is ImageSource.Inline && image.source != ImageSource.Blob(hash) }) false
                 else if (images == 0 || instance.agent != "omp") block.text == expected
-                else ompImageSubmissionMatches(block.text, expected, images)
+                else ompImageSubmissionMatches(block.text, expected, images, marked = true) ||
+                    (block.text.isNotBlank() || recorded.map { it.source } == hashes.map { hash -> hash?.let(ImageSource::Blob) }) &&
+                    ompImageSubmissionMatches(block.text, expected, images, marked = false)
             } == true
     }
 }
 
-/** Only chip dimensions and the separator OMP may add after each chip can differ. */
-private fun ompImageSubmissionMatches(recorded: String, expected: String, images: Int): Boolean {
+/**
+ * Only chip dimensions and the separator OMP may add after each chip can differ. [marked]: the record names every
+ * chip in its text, as older OMP does; OMP 19.8.14 names none and leaves only the separator where each one stood.
+ */
+private fun ompImageSubmissionMatches(recorded: String, expected: String, images: Int, marked: Boolean): Boolean {
     val positioned = "[Image #1]" in expected
     var from = 0
     var at = 0
@@ -111,9 +124,11 @@ private fun ompImageSubmissionMatches(recorded: String, expected: String, images
             at += next - from
             from = next + label.length
         }
-        val marker = OMP_IMAGE_MARKER.matchAt(recorded, at) ?: return false
-        if (marker.groupValues[1].toIntOrNull() != index + 1) return false
-        at = marker.range.last + 1
+        if (marked) {
+            val marker = OMP_IMAGE_MARKER.matchAt(recorded, at) ?: return false
+            if (marker.groupValues[1].toIntOrNull() != index + 1) return false
+            at = marker.range.last + 1
+        }
         if (recorded.getOrNull(at) == ' ' && expected.getOrNull(from) != ' ') at++
     }
     return recorded.length - at == expected.length - from && recorded.regionMatches(at, expected, from, expected.length - from)

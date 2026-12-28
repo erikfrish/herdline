@@ -391,7 +391,6 @@ fun SessionScreen(
     LaunchedEffect(typefaces, terminal) { typefaces?.let { terminal?.setTypefaces(it) } }
     LaunchedEffect(settings.fontSize, terminal) { terminal?.fontSizeSp = settings.fontSize }
     KeepScreenOn(settings.keepScreenOn)
-    LaunchedEffect(settings.terminalSuggestions, terminal) { terminal?.keyboardSuggestions = settings.terminalSuggestions }
     // While the composer's field has the keyboard, the daemon's pane keeps its size so Send stays allowed;
     LaunchedEffect(composerField, imeVisible, terminal) { terminal?.holdGrid = composerField && imeVisible }
     // An unconfirmed delivery's pane is never resized while the agent takes it (S-4a).
@@ -756,6 +755,9 @@ fun SessionScreen(
         ?: displayView?.tab.takeUnless { chatMode }
     val workspace = tab?.workspace?.let { id -> displayView?.workspaces?.firstOrNull { it.id == id } } ?: displayView?.workspace
     val currentProgram = focusedPane?.let { view?.agentIn(it) }?.agent
+    // An agent reads prose, so its pane always gets the keyboard's words; a shell only when the setting asks.
+    val proseKeyboard = settings.terminalSuggestions || currentProgram != null
+    LaunchedEffect(proseKeyboard, terminal) { terminal?.keyboardSuggestions = proseKeyboard }
     LaunchedEffect(focusedPane, tab?.id, currentProgram) {
         banners.keepHarnessCard(focusedPane, currentProgram)
     }

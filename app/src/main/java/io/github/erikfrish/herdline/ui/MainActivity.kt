@@ -80,7 +80,11 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import io.github.erikfrish.herdline.HerdlineApp
 import io.github.erikfrish.herdline.data.DraftStore
 import io.github.erikfrish.herdline.ui.session.ShareOutcome
-import io.github.erikfrish.herdline.ui.session.shareToDraft
+import io.github.erikfrish.herdline.ui.session.chatReadable
+import io.github.erikfrish.herdline.ui.session.shareToAgent
+import io.github.erikfrish.herdline.ui.session.startFailureText
+import io.github.erikfrish.herdline.ui.session.startSharedChat
+import androidx.lifecycle.lifecycleScope
 import androidx.compose.material3.SnackbarResult
 import io.github.erikfrish.herdline.R
 import io.github.erikfrish.herdline.core.Connection
@@ -166,9 +170,14 @@ import io.github.erikfrish.herdline.ui.session.Prompt
 class MainActivity : ComponentActivity() {
     private val opened = mutableStateOf<OpenTarget?>(null)
     private val drawerRequested = mutableStateOf(false)
-    // Text another app shared in, waiting for the user to pick the agent that gets it. It is kept across a
-    // recreation (below) and is dropped only by a pick or by the user closing the picker.
+    // Text and images another app shared in, waiting for the user to pick the agent that gets them. They are kept
+    // across a recreation (below) and are dropped only by a pick or by the user closing the picker.
     private val shared = mutableStateOf<PendingShare?>(null)
+    // What of [shared] is on its way into a draft now: always its beginning, since newer shares are appended.
+    private val delivering = mutableStateOf<PendingShare?>(null)
+
+    // Image shares not copied yet, oldest first, copied one at a time; a recreation meanwhile starts them over.
+    private val incoming = ArrayDeque<Intent>()
     // Bumped when a notification opens a place: Root lets go of the focused field, so no keyboard is left up.
     private val imeDismissals = mutableIntStateOf(0)
 
@@ -181,14 +190,24 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             handleShare(intent)
         } else {
-            savedInstanceState.getString(STATE_SHARE)?.let { shared.value = PendingShare(it, savedInstanceState.getBoolean(STATE_SHARE_EXTERNAL)) }
+            savedInstanceState.getString(STATE_SHARE)?.let {
+                val images = savedInstanceState.getStringArrayList(STATE_SHARE_IMAGES).orEmpty()
+                // The state may be older than the delivery under way: what a draft took meanwhile is not offered again.
+                shared.value = restoredShare(
+                    PendingShare(it, savedInstanceState.getBoolean(STATE_SHARE_EXTERNAL), images),
+                    savedInstanceState.getInt(STATE_SHARE_SENDING_CHARS), savedInstanceState.getInt(STATE_SHARE_SENDING_IMAGES),
+                ) { sending -> alreadyShared(DraftStore.get(applicationContext), sending) }
+            }
+            androidx.core.os.BundleCompat.getParcelableArrayList(savedInstanceState, STATE_SHARE_INCOMING, Intent::class.java)?.forEach(::handleShare)
         }
+        // Images reach [shared] only once copied, but their launch is a share's from the start.
+        val shareLaunch = shared.value != null || incoming.isNotEmpty()
         handle(intent)
         val app = application as HerdlineApp
         // A cold start brings the host it will show up now, before the first frame, so the link opens
         // while the screen composes instead of after it (Root's launch effect then finds it attached).
         // A share arrived cold shows the picker with a Connect for each host; nothing connects before the user says so.
-        if (savedInstanceState == null && shared.value == null) preconnect(app)
+        if (savedInstanceState == null && !shareLaunch) preconnect(app)
         setContent {
             val settings by app.settings.settings.collectAsState()
             // Recents follows the selected icon: this re-runs on every variant
@@ -222,7 +241,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalDensity provides Density(base.density * settings.uiScale, base.fontScale), LocalCodeHighlight provides settings.codeHighlight) {
                     // Test tags double as resource ids, so UiAutomator end-to-end tests can find them.
                     Box(Modifier.semantics { testTagsAsResourceId = true }) {
-                        Root(app, dark, opened, drawerRequested, imeDismissals, shared)
+                        Root(app, dark, opened, drawerRequested, imeDismissals, shared, delivering, shareLaunch)
                     }
                 }
             }
@@ -252,22 +271,70 @@ class MainActivity : ComponentActivity() {
         shared.value?.let {
             outState.putString(STATE_SHARE, it.text)
             outState.putBoolean(STATE_SHARE_EXTERNAL, it.external)
+            outState.putStringArrayList(STATE_SHARE_IMAGES, ArrayList(it.images))
+            delivering.value?.let { sending ->
+                outState.putInt(STATE_SHARE_SENDING_CHARS, sending.text.length)
+                outState.putInt(STATE_SHARE_SENDING_IMAGES, sending.images.size)
+            }
         }
+        if (incoming.isNotEmpty()) outState.putParcelableArrayList(STATE_SHARE_INCOMING, ArrayList(incoming))
     }
 
     /**
-     * Takes the plain text another app shares ([Intent.EXTRA_TEXT]) as a pending share: nothing is written, sent or
-     * connected until the user picks one agent. Anything else, and an empty share, is ignored; a share too long to
-     * hold is refused aloud.
+     * Takes the plain text ([Intent.EXTRA_TEXT]) or the images another app shares as a pending share: nothing reaches
+     * a draft, is sent or connected until the user picks a destination. Anything else, and an empty share, is ignored;
+     * a share too big to hold and images that can't be read are said aloud.
      */
     private fun handleShare(intent: Intent?) {
         intent ?: return
-        if (!isTextShare(intent.action, intent.type)) return
-        val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
-        if (text.isBlank()) return
-        val merged = mergedShare(shared.value, text, external = true)
-        if (merged == null) android.widget.Toast.makeText(this, R.string.transfer_too_long, android.widget.Toast.LENGTH_LONG).show() else shared.value = merged
+        if (isTextShare(intent.action, intent.type)) {
+            val text = sharedText(intent)
+            if (text.isNotBlank()) addShare(text, emptyList())
+        } else if (isImageShare(intent.action, intent.type)) {
+            val uris = sharedImageUris(intent)
+            if (uris.isEmpty()) return
+            // Only what a share needs is queued, within limits: the queue is saved with the activity's state.
+            // One past each limit is kept, so what was left out is still said.
+            val text = sharedText(intent).take(SHARE_MAX_CHARS + 1)
+            if (incoming.size >= MAX_INCOMING || incoming.sumOf { sharedText(it).length } + text.length > SHARE_MAX_CHARS + 1) {
+                shareToast(R.string.transfer_too_long)
+                return
+            }
+            incoming.addLast(
+                Intent(Intent.ACTION_SEND_MULTIPLE).setType("image/*").putExtra(Intent.EXTRA_TEXT, text)
+                    .putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris.take(io.github.erikfrish.herdline.data.MAX_ATTACHMENTS + 1))),
+            )
+            if (incoming.size == 1) copyIncoming()
+        }
     }
+
+    private fun sharedText(intent: Intent) = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
+
+    private fun copyIncoming() {
+        lifecycleScope.launch {
+            while (true) {
+                val next = incoming.firstOrNull() ?: break
+                val uris = sharedImageUris(next)
+                val images = keepSharedImages(applicationContext, uris, shared.value?.images.orEmpty())
+                incoming.removeFirst()
+                if (images.size < uris.size) shareToast(R.string.transfer_images_left_out)
+                val text = sharedText(next)
+                if (images.isNotEmpty() || text.isNotBlank()) addShare(text.takeIf { it.isNotBlank() }.orEmpty(), images)
+            }
+        }
+    }
+
+    private fun addShare(text: String, images: List<String>) {
+        val merged = mergedShare(shared.value, text, external = true, images = images)
+        if (merged != null) {
+            shared.value = merged
+            return
+        }
+        shareToast(R.string.transfer_too_long)
+        if (images.isNotEmpty()) lifecycleScope.launch { dropSharedImages(applicationContext, images) }
+    }
+
+    private fun shareToast(message: Int) = android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show()
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -284,7 +351,7 @@ class MainActivity : ComponentActivity() {
     private fun handle(intent: Intent?): Boolean {
         intent ?: return false
         // A share names no place: its extras are another app's and never open a host or pane.
-        if (intent.action == Intent.ACTION_SEND) return false
+        if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE) return false
         when (val target = launchTarget(
             intent.getStringExtra(EXTRA_NODE), intent.getStringExtra(EXTRA_PANE),
             intent.getBooleanExtra(EXTRA_CHAT, false), intent.getBooleanExtra(EXTRA_AGENTS, false),
@@ -331,6 +398,13 @@ class MainActivity : ComponentActivity() {
         private const val EXTRA_AGENTS = "agents"
         private const val STATE_SHARE = "share"
         private const val STATE_SHARE_EXTERNAL = "share_external"
+        private const val STATE_SHARE_IMAGES = "share_images"
+        private const val STATE_SHARE_SENDING_CHARS = "share_sending_chars"
+        private const val STATE_SHARE_SENDING_IMAGES = "share_sending_images"
+        private const val STATE_SHARE_INCOMING = "share_incoming"
+
+        /** The most image shares waiting to be copied at once. */
+        private const val MAX_INCOMING = 10
 
         /** Opens [pane] of [nodeId] (the session alone when [pane] is null) and, for a pane, Chat if it has Chat. */
         fun intent(context: Context, nodeId: String, pane: String?) = Intent(context, MainActivity::class.java)
@@ -345,6 +419,9 @@ class MainActivity : ComponentActivity() {
             .putExtra(EXTRA_AGENTS, true)
     }
 }
+
+/** How long a new chat for a share is given to become readable before the picker says so. */
+private const val NEW_CHAT_READY_MS = 30_000L
 
 /** A session to open: [pane] focused in it, and Chat on that pane when [chat] and the pane has Chat. */
 internal data class OpenTarget(val node: String, val pane: String?, val chat: Boolean = false, val shortcut: ShortcutLink? = null)
@@ -391,7 +468,10 @@ private const val OPEN_HOLD_MS = 3_000L
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarget?>, drawerRequested: MutableState<Boolean>, imeDismissals: IntState, shared: MutableState<PendingShare?>) {
+private fun Root(
+    app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarget?>, drawerRequested: MutableState<Boolean>, imeDismissals: IntState,
+    shared: MutableState<PendingShare?>, delivering: MutableState<PendingShare?>, shareLaunch: Boolean,
+) {
     var stack by rememberSaveable(
         stateSaver = Saver(save = { routes -> routes.joinToString(" ") }, restore = { saved -> saved.split(" ") }),
     ) { mutableStateOf(listOf(MAIN)) }
@@ -401,7 +481,7 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
     val nodes by app.nodes.nodes.collectAsState()
     val last by app.targets.last.collectAsState()
     // A launch that came with a share connects nothing by itself: the picker has a Connect for each host.
-    val holdLaunch = remember { shared.value != null }
+    val holdLaunch = remember { shareLaunch }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val fullWindow = rememberWindowClass()
     val scope = rememberCoroutineScope()
@@ -818,13 +898,24 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
         val drafts = remember { DraftStore.get(app) }
         var sharing by remember { mutableStateOf(false) }
         var shareNote by remember { mutableStateOf<String?>(null) }
+        var starting by remember { mutableStateOf(false) }
+        // Images join the draft in the pane's own composer, so a share with them opens its Chat.
+        fun openShared(nodeId: String, pane: String) {
+            shared.value = afterDelivered(shared.value, pending)
+            replace(listOf(MAIN))
+            closeDrawer()
+            opened.value = OpenTarget(nodeId, pane, chat = true)
+        }
         // Keep the text, but let the session ask its authentication questions first.
         var connecting by rememberSaveable { mutableStateOf<String?>(null) }
         val state = connecting?.takeIf { it == here && onMain }?.let { connections[it]?.state?.collectAsState()?.value }
         if (askPasswords != null || state is Connection.State.AuthPrompt || state is Connection.State.UntrustedHostKey) return@let
         val exclude = if (pending.external) null else here?.let { id -> last?.takeIf { it.nodeId == id }?.pane?.let { Here(id, it) } }
         AgentPicker(
-            hosts = shareHosts(nodes, places.value, exclude), text = pending.text, busy = sharing,
+            hosts = shareHosts(nodes, places.value, exclude, images = pending.images.isNotEmpty()) { leaf ->
+                app.connection(leaf.nodeId)?.view?.value?.agentIn(leaf.pane.id)?.agent?.let { io.github.erikfrish.herdline.core.Harness.of(it).files } == true
+            },
+            text = pending.text, images = pending.images.size, busy = sharing, starting = starting,
             note = shareNote ?: when (state) {
                 is Connection.State.Failed, is Connection.State.Disconnected, is Connection.State.AuthRejected ->
                     app.getString(R.string.could_not_connect)
@@ -833,13 +924,15 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
             onPick = pick@{ leaf ->
                 if (sharing) return@pick
                 sharing = true
+                delivering.value = pending
                 scope.launch {
                     shareNote = null
                     val connection = app.connection(leaf.nodeId)
-                    val outcome = if (connection == null) ShareOutcome.Unavailable else shareToDraft(drafts, connection, leaf, pending.text)
+                    val outcome = if (connection == null) ShareOutcome.Unavailable else shareToAgent(app, drafts, connection, leaf, pending.text, pending.images)
                     sharing = false
+                    delivering.value = null
                     when (outcome) {
-                        ShareOutcome.Added -> {
+                        ShareOutcome.Added -> if (pending.images.isNotEmpty()) openShared(leaf.nodeId, leaf.pane.id) else {
                             shared.value = afterDelivered(shared.value, pending)
                             val shown = snackbar.showSnackbar(
                                 app.getString(R.string.transfer_added, leaf.title), app.getString(R.string.transfer_open), duration = SnackbarDuration.Long,
@@ -847,7 +940,55 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
                             if (shown == SnackbarResult.ActionPerformed) openPane(leaf.nodeId, leaf.pane.id)
                         }
                         ShareOutcome.Held -> shareNote = app.getString(R.string.transfer_held)
+                        ShareOutcome.TooMany -> shareNote = app.getString(R.string.transfer_too_long)
+                        ShareOutcome.Changed -> shareNote = app.getString(R.string.transfer_agent_changed)
+                        ShareOutcome.OtherDraft -> shareNote = app.getString(R.string.transfer_other_draft)
                         ShareOutcome.Unavailable -> shareNote = app.getString(R.string.transfer_unavailable)
+                    }
+                }
+            },
+            onNewChat = newChat@{ host ->
+                val space = host.newChat ?: return@newChat
+                val connection = app.connection(host.node.id)
+                if (sharing || connection == null) return@newChat
+                sharing = true
+                delivering.value = pending
+                starting = true
+                shareNote = null
+                scope.launch {
+                    try {
+                        val created = startSharedChat(app, connection, space.id, host.programs, pending.images.isNotEmpty()).getOrElse {
+                            shareNote = startFailureText(app, it)
+                            return@launch
+                        }
+                        // The draft binds to the running agent, so it is written once Chat can read the new pane.
+                        val outcome = kotlinx.coroutines.withTimeoutOrNull(NEW_CHAT_READY_MS) {
+                            var done = ShareOutcome.Unavailable
+                            var started: io.github.erikfrish.herdline.core.TranscriptIdentity? = null
+                            while (done == ShareOutcome.Unavailable) {
+                                val leaf = places.value.leaves.firstOrNull {
+                                    it.nodeId == host.node.id && it.boot == created.boot && it.tabId == created.tab && it.pane.id == created.pane && it.isAgent
+                                }
+                                if (leaf != null && chatReadable(connection.view.value, created.pane)) {
+                                    done = shareToAgent(app, drafts, connection, leaf, pending.text, pending.images, expected = started) { started = it }
+                                }
+                                if (done == ShareOutcome.Unavailable) delay(250)
+                            }
+                            done
+                        }
+                        // Not ready in time: the share stays here, and the new agent is in the list to pick.
+                        when (outcome) {
+                            ShareOutcome.Added -> openShared(host.node.id, created.pane)
+                            ShareOutcome.Held -> shareNote = app.getString(R.string.transfer_held)
+                            ShareOutcome.TooMany -> shareNote = app.getString(R.string.transfer_too_long)
+                            ShareOutcome.Changed -> shareNote = app.getString(R.string.transfer_agent_changed)
+                            ShareOutcome.OtherDraft -> shareNote = app.getString(R.string.transfer_other_draft)
+                            else -> shareNote = app.getString(R.string.transfer_new_chat_late)
+                        }
+                    } finally {
+                        sharing = false
+                        delivering.value = null
+                        starting = false
                     }
                 }
             },
@@ -860,7 +1001,12 @@ private fun Root(app: HerdlineApp, dark: Boolean, opened: MutableState<OpenTarge
                     connect(node)
                 }
             },
-            onDismiss = { if (!sharing) shared.value = null },
+            onDismiss = {
+                if (!sharing) {
+                    shared.value = null
+                    if (pending.images.isNotEmpty()) scope.launch { dropSharedImages(app, pending.images) }
+                }
+            },
         )
     }
 

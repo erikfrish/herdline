@@ -1138,8 +1138,9 @@ class TerminalView(context: Context) : View(context) {
         line.reset()
         outAttrs.inputType = InputType.TYPE_CLASS_TEXT or
             if (keyboardSuggestions) 0 else InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        // A terminal takes passwords and tokens too: the keyboard is asked to learn nothing typed here.
         outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI or
-            EditorInfo.IME_ACTION_NONE
+            EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_ACTION_NONE
         outAttrs.initialSelStart = 0
         outAttrs.initialSelEnd = 0
         return TerminalInputConnection(this, line, ::syncLine) { event -> handleKey(event.keyCode, event) }

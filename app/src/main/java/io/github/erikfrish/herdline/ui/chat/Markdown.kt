@@ -34,6 +34,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.SelectionState
+import androidx.compose.foundation.text.selection.rememberSelectionState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
@@ -405,10 +410,22 @@ private fun InlineText(
 /** The gap between two paragraphs or other unlike blocks of a reply. */
 private val PARAGRAPH_GAP = 12.dp
 
-/** [content] as selectable text, or plain while the surface answers a long press itself. */
+/** [content] as selectable text, its selection held by [state], or plain when [on] is false. */
 @Composable
-private fun Selectable(on: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
-    if (on) SelectionContainer(modifier, content) else Box(modifier) { content() }
+private fun Selectable(on: Boolean, state: SelectionState, modifier: Modifier, content: @Composable () -> Unit) {
+    if (on) SelectionContainer(state, modifier, content) else Box(modifier) { content() }
+}
+
+/**
+ * A block that answers a hold itself (code, a diagram, a table): out of the text selection, and its down is
+ * consumed after its own handlers have seen it, so the message's hold ([messageHold] in ChatRows) never counts the gesture
+ * as its own. Its own long press (or none) decides what a hold does there.
+ */
+@Composable
+private fun OwnsPress(content: @Composable () -> Unit) {
+    androidx.compose.foundation.text.selection.DisableSelection {
+        Box(Modifier.pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false).consume() } }) { content() }
+    }
 }
 
 /** A block's inline marks, for the kinds that have them. */
@@ -479,13 +496,13 @@ internal class MdFreeze {
 /**
  * A reply's Markdown. [dense] sets the prose on 22 sp lines instead of 24,
  * for the short window over the keyboard (see [ChatType.prose]). A message bubble that has actions of
- * its own passes [selectable] false until the user asks to select. [streaming]: the text only grows,
+ * its own passes [selectable] false to take no part in selection. [selection] is the container's state, for a caller that clears it. [streaming]: the text only grows,
  * a reply being written; the blocks before its last blank line are parsed once and kept
  * ([MdFreeze]), only the open tail is parsed again. Both read the same blocks, so the finished
  * reply draws exactly what the live one did.
  */
 @Composable
-fun Markdown(text: String, colors: ChatColors, modifier: Modifier = Modifier, color: Color = colors.text, dense: Boolean = false, selectable: Boolean = true, streaming: Boolean = false) {
+fun Markdown(text: String, colors: ChatColors, modifier: Modifier = Modifier, color: Color = colors.text, dense: Boolean = false, selectable: Boolean = true, selection: SelectionState = rememberSelectionState(), streaming: Boolean = false) {
     val codeStyle = rememberCodeStyle(colors)
     val code = remember(codeStyle) { SpanStyle(fontFamily = FontFamily.Monospace, fontSize = ChatType.inlineCode, color = codeStyle.inline.color) }
     val link = remember(colors) { TextLinkStyles(SpanStyle(color = colors.accentText, fontWeight = FontWeight.Medium, textDecoration = TextDecoration.Underline)) }
@@ -499,7 +516,7 @@ fun Markdown(text: String, colors: ChatColors, modifier: Modifier = Modifier, co
             markdownBlocks(text).let { it to it.map { block -> inlineOf(block, code, link) } }
         }
     }
-    Selectable(selectable, modifier) {
+    Selectable(selectable, selection, modifier) {
         MarkdownBlocks(blocks, colors, color, dense, code, link, inline)
     }
 }
@@ -576,12 +593,13 @@ private fun MarkdownBlocks(
                         Spacer(Modifier.width(11.dp))
                         InlineText(inline[index]!!, ChatType.quote.copy(color = colors.muted), colors)
                     }
-                    is MdBlock.Code ->
+                    is MdBlock.Code -> OwnsPress {
                         if (block.language.equals("svg", ignoreCase = true) && block.code.contains("<svg", ignoreCase = true)) SvgCodeBlock(block.code, colors, gap)
                         else if (block.language.equals("mermaid", ignoreCase = true)) MermaidCodeBlock(block.code, colors, gap)
                         else CodeBlock(block.code, colors, block.language, gap)
-                    is MdBlock.Math -> MathBlock(block.tex, colors, gap)
-                    is MdBlock.Table -> androidx.compose.foundation.text.selection.DisableSelection { Table(block, colors, code, link, gap) }
+                    }
+                    is MdBlock.Math -> OwnsPress { MathBlock(block.tex, colors, gap) }
+                    is MdBlock.Table -> OwnsPress { Table(block, colors, code, link, gap) }
                     MdBlock.Rule -> Box(prose.padding(vertical = 12.dp).fillMaxWidth().height(1.dp).background(colors.border))
                     is MdBlock.Directive -> DirectiveBlock(block, colors, gap) { children ->
                         MarkdownBlocks(children, colors, colors.text, dense, code, link)
@@ -629,8 +647,9 @@ fun CodeBlock(code: String, colors: ChatColors, language: String = "", modifier:
             .border(1.dp, colors.border, shape)
             .testTag("chat:code"),
     ) {
-        // Only the header owns the block menu: native selection still works inside the code.
+        // The header and the code share the block menu; the text is out of selection ([OwnsPress]).
         BlockMenu(code, if (total > CODE_COLLAPSE_OVER) ({ wide = true }) else null) {
+          Column {
             // The Copy target is the bar itself (48 dp), so it never covers the first line of code.
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(language, style = ChatType.codeBar.copy(color = colors.muted), maxLines = 1, modifier = Modifier.weight(1f))
@@ -671,16 +690,17 @@ fun CodeBlock(code: String, colors: ChatColors, language: String = "", modifier:
                     } else Text(stringResource(R.string.chat_copy), style = ChatType.action.copy(color = colors.accentText))
                 }
             }
+            Text(
+                styled,
+                style = ChatType.code.copy(color = colors.text),
+                softWrap = wrap,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (wrap) Modifier else Modifier.horizontalScroll(rememberScrollState()))
+                    .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+            )
+          }
         }
-        Text(
-            styled,
-            style = ChatType.code.copy(color = colors.text),
-            softWrap = wrap,
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(if (wrap) Modifier else Modifier.horizontalScroll(rememberScrollState()))
-                .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
-        )
         if (total > CODE_COLLAPSE_OVER) {
             Text(
                 if (all) stringResource(R.string.chat_show_less) else pluralStringResource(R.plurals.chat_show_all_lines, total, total),

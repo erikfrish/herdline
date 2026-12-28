@@ -56,6 +56,7 @@ internal data class Pending(
     val submittedText: String? = null, val submittedImages: Int? = null,
     /** A slash command typed into the pane: settled on the receipt, so its record is Sent, not Handed. */
     val command: Boolean = false,
+    val submittedHashes: List<String?> = emptyList(),
 )
 
 /**
@@ -154,7 +155,7 @@ internal suspend fun awaitPtyTurn(
         val page = read(cursor)
         if (page != null) {
             if (page.reset || page.identity != instance || page.end < page.start) return false
-            if (ptyTurnLanded(page, instance, from, sent.submittedText ?: sent.text, sent.submittedImages ?: 0)) return true
+            if (ptyTurnLanded(page, instance, from, sent.submittedText ?: sent.text, sent.submittedImages ?: 0, sent.submittedHashes)) return true
             cursor = maxOf(cursor, page.end)
         }
         sleep(PTY_TURN_POLL_MS)

@@ -16,15 +16,15 @@ class MessageHoldCardTest {
 
     @Test fun assistantCanQuoteButNeverEditOrRewind() {
         assertEquals(
-            listOf(HoldAction.Copy, HoldAction.Quote, HoldAction.Select),
+            listOf(HoldAction.Copy, HoldAction.Quote),
             buildHoldActions(user = false, hasText = true, canPrefill = true, canRewind = true),
         )
     }
 
-    @Test fun unavailableComposerStillAllowsCopyAndSelectionForBothRoles() {
+    @Test fun unavailableComposerStillAllowsCopyForBothRoles() {
         for (user in listOf(true, false)) {
             assertEquals(
-                listOf(HoldAction.Copy, HoldAction.Select),
+                listOf(HoldAction.Copy),
                 buildHoldActions(user, hasText = true, canPrefill = false, canRewind = false),
             )
         }
@@ -32,7 +32,7 @@ class MessageHoldCardTest {
 
     @Test fun editablePromptDoesNotNeedRewindSupport() {
         assertEquals(
-            listOf(HoldAction.Copy, HoldAction.Edit, HoldAction.Select),
+            listOf(HoldAction.Copy, HoldAction.Edit),
             buildHoldActions(user = true, hasText = true, canPrefill = true, canRewind = false),
         )
     }

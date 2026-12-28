@@ -1,11 +1,9 @@
 package io.github.erikfrish.herdline.ui.places
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -400,7 +398,7 @@ private fun TabCard(entry: TabEntry, here: Here?, workspace: Boolean, showHost: 
     }
 }
 
-/** One workspace's tabs as chips in a single row that scrolls sideways, ending in a New tab chip. */
+/** One workspace's tabs as chips in a single row that scrolls sideways. */
 @Composable
 fun RailLine(row: DrawerRow.Rail, here: Here?, showHost: Boolean, pins: Map<String, List<String>>, actions: DrawerActions, openSeq: Int = 0) {
     val state = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -417,19 +415,6 @@ fun RailLine(row: DrawerRow.Rail, here: Here?, showHost: Boolean, pins: Map<Stri
     ) {
         items(row.entries, key = { it.key }) { entry ->
             TabChip(entry, here.holds(entry.host, entry.tab), showHost, entry.tab.key in pins[entry.host.nodeId].orEmpty(), actions)
-        }
-        if (row.newTab) item(key = "new") {
-            Row(
-                Modifier.heightIn(min = 56.dp).clip(MaterialTheme.shapes.large)
-                    .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), MaterialTheme.shapes.large)
-                    .clickable(role = Role.Button) { actions.prompt(row.host.nodeId, Prompt.NewTab(row.space.id)) }
-                    .padding(horizontal = 14.dp).testTag("drawer:new-tab:${row.space.id}"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(Icons.Default.Add, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                Text(stringResource(R.string.new_tab), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1)
-            }
         }
     }
 }

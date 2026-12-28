@@ -2,12 +2,21 @@
 <resources>
     <string name="transfer_to_agent">Send to agent</string>
     <string name="transfer_title">Add to an agent’s draft</string>
-    <string name="transfer_hint">Nothing is sent. The text goes after the draft of the agent you pick.</string>
+    <string name="transfer_hint">Nothing is sent. This is added to the draft of the chat you pick.</string>
+    <string name="transfer_new_chat">New chat</string>
+    <string name="transfer_new_chat_late">The new chat isn’t ready yet. Pick it below once it appears. Nothing was added.</string>
+    <string name="transfer_images_left_out">Some images couldn’t be added: unreadable, too large, or more than 10.</string>
+    <plurals name="transfer_images">
+        <item quantity="one">%1$d image</item>
+        <item quantity="other">%1$d images</item>
+    </plurals>
     <string name="transfer_no_hosts">No hosts are saved. Add one in Herdline, then share again.</string>
     <string name="transfer_no_agents">No agent is running on the connected hosts. Connect another host, or close this.</string>
     <string name="transfer_added">Added to the draft of %1$s.</string>
     <string name="transfer_open">Open</string>
     <string name="transfer_held">That agent’s last message is unconfirmed, so its draft is held. Nothing was added.</string>
     <string name="transfer_unavailable">That agent could not be reached. Nothing was added.</string>
-    <string name="transfer_too_long">That text is too long to add to a draft.</string>
+    <string name="transfer_agent_changed">Another agent took that chat meanwhile. Nothing was added. Pick it again to use the new one.</string>
+    <string name="transfer_other_draft">That chat holds a draft written for another agent. Send or clear it first. Nothing was added.</string>
+    <string name="transfer_too_long">That is too much to add to one draft.</string>
 </resources>

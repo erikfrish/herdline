@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The FileProvider exposes only the verified update download, read-only to Android's installer. -->
+<!-- The verified update download, read-only to Android's installer, and kept copies of shared images, which only
+     the app itself reads: no URI of theirs is ever granted to another app. -->
 <paths>
     <cache-path name="updates" path="updates/" />
+    <files-path name="shared" path="shared/" />
 </paths>

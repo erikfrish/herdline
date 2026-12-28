@@ -97,7 +97,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -156,6 +155,8 @@ import io.github.erikfrish.herdline.ui.components.motionAllowed
 import io.github.erikfrish.herdline.ui.components.motionSpec
 import io.github.erikfrish.herdline.ui.components.rememberTick
 import io.github.erikfrish.herdline.ui.glass.GlassMenu
+import io.github.erikfrish.herdline.ui.chat.tsp.CONTEXT_FULL
+import io.github.erikfrish.herdline.ui.chat.tsp.CONTEXT_WARN
 import io.github.erikfrish.herdline.ui.places.hostLabels
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -173,51 +174,30 @@ internal fun contextHairlineFraction(context: OmpContext?): Float? {
 internal enum class HairlineTone { Accent, Warning, Error }
 
 internal fun contextHairlineTone(fraction: Float): HairlineTone = when {
-    fraction >= 0.88f -> HairlineTone.Error
-    fraction >= 0.70f -> HairlineTone.Warning
+    fraction >= CONTEXT_FULL -> HairlineTone.Error
+    fraction >= CONTEXT_WARN -> HairlineTone.Warning
     else -> HairlineTone.Accent
 }
 
+/** Context use along the top edge, at [shown] opacity: only the compact row draws it, where the meter chip is hidden. */
 @Composable
-private fun Modifier.composerHairline(contextFraction: Float?, working: Boolean, accent: Color, motion: Boolean): Modifier {
-    val fraction = contextFraction?.coerceIn(0f, 1f)
-    if (fraction == null && !working) return this
+private fun Modifier.composerHairline(contextFraction: Float?, shown: Float, accent: Color, motion: Boolean): Modifier {
+    val fraction = contextFraction ?: return this
     val colors = chatColors(accent)
     val track = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
-    val fill = when (contextHairlineTone(fraction ?: 0f)) {
+    val fill = when (contextHairlineTone(fraction)) {
         HairlineTone.Accent -> accent
         HairlineTone.Warning -> colors.blocked
         HairlineTone.Error -> colors.err
     }
-    val progress = fraction?.let { animateFloatAsState(it, motionSpec(motion, glide()), label = "context usage") }
-    val sweep = if (working && motion) {
-        rememberInfiniteTransition(label = "working").animateFloat(
-            initialValue = -0.28f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(1600, easing = LinearEasing)),
-            label = "comet",
-        )
-    } else null
-    val comet = if (sweep != null) remember(colors.working) {
-        val clear = colors.working.copy(alpha = 0f)
-        Brush.horizontalGradient(listOf(clear, colors.working.copy(alpha = 0.8f), clear))
-    } else null
+    val progress = animateFloatAsState(fraction, motionSpec(motion, glide()), label = "context usage")
     return drawWithContent {
         drawContent()
         // The outer clip and border remain intact; animate only the drawing, not the field.
-        translate(top = 1.dp.toPx()) {
+        if (shown > 0f) translate(top = 1.dp.toPx()) {
             val edge = Size(size.width, 2.dp.toPx())
-            if (progress != null) {
-                drawRect(track, size = edge)
-                drawRect(fill, size = edge.copy(width = edge.width * progress.value.coerceIn(0f, 1f)), alpha = 0.68f)
-            }
-            if (sweep != null && comet != null) {
-                translate(left = sweep.value * edge.width) {
-                    drawRect(comet, size = edge.copy(width = edge.width * 0.28f))
-                }
-            } else if (working) {
-                drawRect(colors.working, size = edge, alpha = 0.32f)
-            }
+            drawRect(track, size = edge, alpha = shown)
+            drawRect(fill, size = edge.copy(width = edge.width * progress.value.coerceIn(0f, 1f)), alpha = 0.68f * shown)
         }
     }
 }
@@ -366,7 +346,6 @@ internal fun ComposerBand(
     blocks: List<PasteBlock> = emptyList(),
     onToggleBlock: ((Int) -> Unit)? = null,
     contextFraction: Float? = null,
-    working: Boolean = false,
 ) {
     val requester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -591,7 +570,7 @@ internal fun ComposerBand(
             },
         )
         .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f), shape)
-        .composerHairline(contextFraction, working, accent, motion)
+        .composerHairline(contextFraction, inline, accent, motion)
         .heightIn(min = 48.dp + (fit.bandMin - 48).dp * expansion, max = if (hasToolbar) androidx.compose.ui.unit.Dp.Infinity else fit.bandMax.dp)
         .padding(start = 4.dp, end = 4.dp, top = fit.bandTop.dp, bottom = fit.band.dp)
     val plus: @Composable (Boolean) -> Unit = { active ->
@@ -840,6 +819,7 @@ internal fun ComposerBand(
                                         FieldHint.Offline -> stringResource(R.string.composer_hint_offline)
                                         FieldHint.WorkingQueue -> stringResource(R.string.composer_hint_working)
                                         FieldHint.WorkingSteer -> stringResource(R.string.composer_hint_steer)
+                                        FieldHint.Answer -> stringResource(R.string.composer_hint_answer)
                                         FieldHint.Message -> ghost ?: if (rowBlank) hint else stringResource(R.string.composer_message_empty)
                                     },
                                     style = MaterialTheme.typography.bodyLarge,

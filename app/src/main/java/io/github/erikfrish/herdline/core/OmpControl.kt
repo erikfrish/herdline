@@ -210,6 +210,14 @@ class OmpControl(
         _dialogs.value = emptyList()
     }
 
+    /**
+     * Lets the asks be read again after an "unsupported" that may only have meant the endpoint was not up yet. Waits
+     * out a read under way, whose late refusal would otherwise stick.
+     */
+    suspend fun recheckAsks() = lock.withLock {
+        if (_asks.value == false) _asks.value = null
+    }
+
     /** Reads the waiting dialogs; a control line without the ask ops says so once and stops being asked. */
     suspend fun refreshDialogs() {
         lock.withLock {

@@ -47,6 +47,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -114,6 +118,7 @@ import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -1104,6 +1109,18 @@ private fun ChatContent(
             }
         }
     }
+    // An OMP seen before it published its endpoint reads as unsupported, and the controls stop asking. Once the
+    // endpoint answers they are read once more; keyed to that alone, so a real "unsupported" is not asked in a loop.
+    val endpointLive = ompProbe is IngressProbe.Live
+    LaunchedEffect(control, dialogTarget, endpointLive) {
+        if (!endpointLive) return@LaunchedEffect
+        // The asks keep their own "unsupported", which can outlive a model read that worked.
+        control.recheckAsks()
+        if (control.supported.first { it != null } == false) {
+            control.reset()
+            control.refresh(commands = true)
+        }
+    }
     fun settle(dialog: ChatDialog, outcome: DialogSettled) {
         settledDialogs[dialog.id] = dialog to outcome
         dialogs = dialogs.filterNot { it.id == dialog.id }
@@ -1294,6 +1311,8 @@ private fun ChatContent(
     // and a following list is held on its very end (below).
     val outboxCount = remember(pane) { intArrayOf(outbox.size) }
     val bubbleLeft = outbox.size < outboxCount[0]
+    // The keyboard already moves the list frame by frame: a row gliding on its own would trail behind it and overshoot.
+    val imeMoving = imeMoving()
     SideEffect { outboxCount[0] = outbox.size }
     LaunchedEffect(outbox.size) {
         val before = outboxSeen
@@ -1582,9 +1601,19 @@ private fun ChatContent(
                     }
                 }
                 ChatPhase.Loading -> ChatSkeleton(colors, motion, Modifier.align(Alignment.BottomCenter))
-                ChatPhase.List -> run { LazyColumn(
+                ChatPhase.List -> run {
+                    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+                    val focusInList = remember { booleanArrayOf(false) }
+                    LazyColumn(
                     state = list,
-                    modifier = Modifier.fillMaxSize().testTag("chat:list").pointerInput(Unit) {
+                    // A selection lives while its message has focus. A tap nothing else took drops it, wherever in the
+                    // list it lands; focus outside the list (the composer) stays, and the keyboard with it.
+                    modifier = Modifier.keepsEnd(list) { follow }.fillMaxSize().testTag("chat:list").onFocusChanged { focusInList[0] = it.hasFocus }.pointerInput(focus) {
+                        awaitEachGesture {
+                            awaitFirstDown()
+                            if (waitForUpOrCancellation() != null && focusInList[0]) focus.clearFocus()
+                        }
+                    }.pointerInput(Unit) {
                         // A finger on the list shows a reply's pending text at once (revealed), until it lifts.
                         awaitPointerEventScope {
                             while (true) {
@@ -1614,17 +1643,17 @@ private fun ChatContent(
                 ) {
                     // Older history loads only from the top of the list, never from a control over the newest messages.
                     if (shown?.hasOlder == true) {
-                        item(key = "older") { Box(if (motion) Modifier.animateItem(placementSpec = glide(), fadeInSpec = null, fadeOutSpec = null) else Modifier) { LoadOlder(loadingOlder, colors) { loadOlder() } } }
+                        item(key = "older") { Box(if (motion) Modifier.animateItem(placementSpec = if (imeMoving) null else glide(), fadeInSpec = null, fadeOutSpec = null) else Modifier) { LoadOlder(loadingOlder, colors) { loadOlder() } } }
                     }
                     // The pane's agent moved to another session: only that session is below (R1, C-2).
                     if (shown?.newSession == true) {
-                        item(key = "new_session") { Box(if (motion) Modifier.animateItem(placementSpec = glide(), fadeInSpec = null, fadeOutSpec = null) else Modifier) { NewSessionDivider(colors) } }
+                        item(key = "new_session") { Box(if (motion) Modifier.animateItem(placementSpec = if (imeMoving) null else glide(), fadeInSpec = null, fadeOutSpec = null) else Modifier) { NewSessionDivider(colors) } }
                     }
                     items(lines, key = { it.key }) { line ->
                         CompositionLocalProvider(LocalChatImages provides images, LocalChatGallery provides gallery, LocalLiveText provides kept.liveText, LocalRevealSnap provides revealSnap, LocalActivityChildren provides activityChildren) {
                             // A new line fades in and the rest glide up to make room; nothing moves with motion off. The
                             // user's own message that replaced its pale bubble is already there: it does not fade in again.
-                            Column((if (motion) Modifier.animateItem(fadeInSpec = if (returning || line.key in kept.handedOff) null else tween(220, easing = EmphasizedDecelerate), placementSpec = if (returning || bubbleLeft) null else glide(), fadeOutSpec = null) else Modifier).padding(top = line.gap.dp()).freshInk(land.landedAt.takeIf { line.key == land.landed }, colors.accent)) {
+                            Column((if (motion) Modifier.animateItem(fadeInSpec = if (returning || line.key in kept.handedOff) null else tween(220, easing = EmphasizedDecelerate), placementSpec = if (returning || bubbleLeft || imeMoving) null else glide(), fadeOutSpec = null) else Modifier).padding(top = line.gap.dp()).freshInk(land.landedAt.takeIf { line.key == land.landed }, colors.accent)) {
                                 when (line) {
                                     is ChatLine.Single -> {
                                         if (line.labelled) AgentLabel(colors, tabTitle.takeIf { line.key == titled }, identity?.agent ?: view?.agentIn(pane)?.agent.orEmpty())
@@ -1676,7 +1705,7 @@ private fun ChatContent(
                         }
                     }
                     items(drawnOutbox, key = { "out:" + it.id }) { out ->
-                        val shift = if (motion) Modifier.animateItem(fadeInSpec = tween(120, easing = EmphasizedDecelerate), placementSpec = if (bubbleLeft) null else glide(), fadeOutSpec = null) else Modifier
+                        val shift = if (motion) Modifier.animateItem(fadeInSpec = tween(120, easing = EmphasizedDecelerate), placementSpec = if (bubbleLeft || imeMoving) null else glide(), fadeOutSpec = null) else Modifier
                         // A new send rises from the composer into its place (S5); one already in the list when Chat opens stays put.
                         val rise = Modifier.riseIn(32.dp, fresh = System.currentTimeMillis() - out.at < OUTGOING_RISE_MS, scaleFrom = 0.96f, origin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f))
                         OutgoingBubble(out, colors, dense, shift.then(rise).padding(top = ChatSpace.turn))
@@ -1743,14 +1772,17 @@ private fun ChatContent(
                                 noControl -> stringResource(R.string.omp_no_control)
                                 else -> controlReason(identity?.agent, HarnessKey.Questions, R.string.control_answer_unavailable)
                             }
-                            LiveGap { NeedsInputRow(asking, colors, onTerminal, dialogProblem.takeUnless { noControl || readOnlyProbe }?.let { stringResource(hostErrorRes(it)) }, answerReason) }
+                            // An OMP without the dialog hooks: the row already says to answer in the terminal, and the
+                            // code's own words are about Send, which works there.
+                            val noDialogHooks = (dialogProblem as? HostError.Refused)?.code == io.github.erikfrish.herdline.core.REASON_UNSUPPORTED
+                            LiveGap { NeedsInputRow(asking, colors, onTerminal, dialogProblem.takeUnless { noControl || readOnlyProbe || noDialogHooks }?.let { stringResource(hostErrorRes(it)) }, answerReason) }
                         }
                         // B4: while the link is down Chat says so in this one calm line, until it is back.
                         reconnecting != null && !footerByEditor -> item(key = "reconnecting") {
                             LiveGap { ReconnectingStrip(reconnecting, kept.link.running, colors) }
                         }
                         working && !footerByEditor -> item(key = "working") {
-                            Box((if (motion) Modifier.animateItem(fadeInSpec = tween(200, easing = EmphasizedDecelerate), placementSpec = glide(), fadeOutSpec = tween(150)) else Modifier).padding(top = ChatSpace.tool)) {
+                            Box((if (motion) Modifier.animateItem(fadeInSpec = tween(200, easing = EmphasizedDecelerate), placementSpec = if (imeMoving) null else glide(), fadeOutSpec = tween(150)) else Modifier).padding(top = ChatSpace.tool)) {
                                 WorkingRow(
                                     runActivity, colors,
                                     onStop = if (stopTarget != null && linkLive) ({ stop() }) else null,

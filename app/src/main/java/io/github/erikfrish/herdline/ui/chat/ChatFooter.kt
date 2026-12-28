@@ -194,8 +194,8 @@ private fun UsageContextCard(facts: UsageFacts) {
     val colors = chatColors(MaterialTheme.colorScheme.primary)
     val fill = when {
         percent == null -> colors.accent
-        percent >= 90 -> colors.err
-        percent >= 75 -> colors.blocked
+        percent >= io.github.erikfrish.herdline.ui.chat.tsp.CONTEXT_FULL * 100 -> colors.err
+        percent >= io.github.erikfrish.herdline.ui.chat.tsp.CONTEXT_WARN * 100 -> colors.blocked
         else -> colors.accent
     }
     val subtitle = when {

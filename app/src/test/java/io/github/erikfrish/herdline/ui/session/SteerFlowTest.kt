@@ -272,6 +272,11 @@ class SteerFlowTest {
         val typed = SentRecord("fix it", "R", true, SentState.InPane, 1, historyFrom = 4096)
         val back = Draft.fromJson(JSONObject(Draft(sent = typed).toJson().toString())).sent!!
         assertEquals(R.string.composer_in_pane, inPaneNotice(back))
+        val photo = SentRecord("", "R", true, SentState.InPane, 1, historyFrom = 4096, submittedText = "[Image #1]", submittedImages = 1, submittedHashes = listOf(null))
+        assertEquals(true, unprovableImages(photo, "omp"))
+        assertEquals("a known hash proves it", false, unprovableImages(photo.copy(submittedHashes = listOf("a".repeat(64))), "omp"))
+        assertEquals("a caption tells it apart", false, unprovableImages(photo.copy(submittedText = "look[Image #1]"), "omp"))
+        assertEquals("text alone", false, unprovableImages(typed, "omp"))
         // Stored before the steer mark existed: read as typed.
         val old = JSONObject(Draft(sent = typed).toJson().toString()).apply { getJSONObject("sent").remove("steer") }
         assertEquals(R.string.composer_in_pane, inPaneNotice(Draft.fromJson(old).sent!!))

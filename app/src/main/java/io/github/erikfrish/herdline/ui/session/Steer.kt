@@ -124,6 +124,19 @@ internal fun inPaneNotice(sent: SentRecord?): Int =
     if (sent?.steer == true) R.string.composer_steer_entered else R.string.composer_in_pane
 
 /**
+ * Whether [sent] is images alone that [agent]'s history can't prove ours: OMP records no text for them, and re-encoded
+ * bytes at least one of them no longer matches. It may be in the chat already, so the notice must not deny that.
+ */
+internal fun unprovableImages(sent: SentRecord?, agent: String?): Boolean {
+    val images = sent?.submittedImages ?: 0
+    if (sent == null || images == 0 || !agent.equals("omp", ignoreCase = true)) return false
+    if (sent.submittedHashes.size == images && null !in sent.submittedHashes) return false
+    return (sent.submittedText ?: sent.text).replace(IMAGE_LABEL, "").isBlank()
+}
+
+private val IMAGE_LABEL = Regex("\\[Image #[0-9]+\\]")
+
+/**
  * Until when the P1 watch looks for a send in the history. OMP can keep
  * even the first user message in memory until the assistant replies, so
  * any working turn keeps the deadline [window] ahead of [now]. Once idle,

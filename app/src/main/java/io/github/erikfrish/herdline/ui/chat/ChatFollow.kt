@@ -1,8 +1,14 @@
 package io.github.erikfrish.herdline.ui.chat
 
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.ui.layout.layout
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.imeAnimationSource
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.dp
 
 /**
@@ -44,6 +50,38 @@ internal fun LazyListLayoutInfo.atEnd(band: Int): Boolean {
 internal fun LazyListLayoutInfo.pastEnd(): Int {
     val last = visibleItemsInfo.lastOrNull() ?: return 0
     return (last.offset + last.size - (viewportEndOffset - afterContentPadding)).coerceAtLeast(0)
+}
+
+/** True while the keyboard slides: its insets still differ between where the slide began and where it ends. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@androidx.compose.runtime.Composable
+internal fun imeMoving(): Boolean {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val from = WindowInsets.imeAnimationSource
+    val to = WindowInsets.imeAnimationTarget
+    val moving = remember(density, from, to) { derivedStateOf { from.getBottom(density) != to.getBottom(density) } }
+    return moving.value
+}
+
+/**
+ * Keeps a [following] list on its end in the very layout that makes it shorter (the keyboard opening, the composer
+ * growing). A pin after that layout comes a frame late, and for that frame the composer covers the last row.
+ * A request past the end is clamped by the list itself.
+ */
+@androidx.compose.runtime.Composable
+internal fun androidx.compose.ui.Modifier.keepsEnd(list: LazyListState, following: () -> Boolean): androidx.compose.ui.Modifier {
+    val height = androidx.compose.runtime.remember(list) { intArrayOf(0) }
+    return layout { measurable, constraints ->
+        val lost = height[0] - constraints.maxHeight
+        height[0] = constraints.maxHeight
+        if (lost > 0) androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+            if (following() && !list.isScrollInProgress && list.layoutInfo.atEnd(0)) {
+                list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset + lost)
+            }
+        }
+        val placeable = measurable.measure(constraints)
+        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
 }
 
 /** To the very end of the list, also when its last item is taller than the list ([atEnd] at 0 px after it). */

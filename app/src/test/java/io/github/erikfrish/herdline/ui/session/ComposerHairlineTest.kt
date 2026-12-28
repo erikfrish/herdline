@@ -28,10 +28,10 @@ class ComposerHairlineTest {
     }
 
     @Test
-    fun warningStartsAtSeventyPercentAndErrorAtEightyEight() {
-        assertEquals(HairlineTone.Accent, contextHairlineTone(0.699f))
-        assertEquals(HairlineTone.Warning, contextHairlineTone(0.70f))
-        assertEquals(HairlineTone.Warning, contextHairlineTone(0.879f))
-        assertEquals(HairlineTone.Error, contextHairlineTone(0.88f))
+    fun warningStartsAtSeventyFivePercentAndErrorAtNinety() {
+        assertEquals(HairlineTone.Accent, contextHairlineTone(0.749f))
+        assertEquals(HairlineTone.Warning, contextHairlineTone(0.75f))
+        assertEquals(HairlineTone.Warning, contextHairlineTone(0.899f))
+        assertEquals(HairlineTone.Error, contextHairlineTone(0.90f))
     }
 }

@@ -360,6 +360,40 @@ class ChatModelTest {
         assertEquals(middle, (chatItems(inline.entries).single() as ChatItem.User).text)
     }
 
+    @Test
+    fun anImageTurnRecordedWithoutMarkersConfirmsOnlyTheSameTextAndImageCount() {
+        fun turn(recorded: String, images: Int) = page(
+            text("u9", null, 100, "user", recorded).copy(
+                blocks = listOf(TranscriptBlock.Text(recorded, false)) + (1..images).map { TranscriptBlock.Image(it, ImageSource.Blob("a".repeat(64))) },
+            ),
+            start = 100, end = 200,
+        )
+        // As OMP 19.8.14 wrote each of these to its session file.
+        val cases = listOf(
+            Triple("Look-at-this[Image #1]", "Look-at-this ", 1),
+            Triple("[Image #1]alpha", " alpha", 1),
+            Triple("before[Image #1]after", "before after", 1),
+            Triple("one[Image #1]two[Image #2]three", "one two three", 2),
+        )
+        for ((sent, recorded, images) in cases) {
+            assertTrue(sent, ptyTurnLanded(turn(recorded, images), agent, 100, sent, images))
+            assertFalse("older turn: $sent", ptyTurnLanded(turn(recorded, images), agent, 101, sent, images))
+            assertFalse("image count: $sent", ptyTurnLanded(turn(recorded, images + 1), agent, 100, sent, images))
+            assertFalse("other text: $sent", ptyTurnLanded(turn(recorded + "x", images), agent, 100, sent, images))
+        }
+        assertFalse("markers are all there or none", ptyTurnLanded(turn("one[Image #1] two three", 2), agent, 100, "one[Image #1]two[Image #2]three", 2))
+        // The recorded images are "aaa…": another client's image with the same text and count is not this send.
+        val same = "a".repeat(64)
+        val other = "b".repeat(64)
+        assertTrue(ptyTurnLanded(turn(" ", 1), agent, 100, "[Image #1]", 1, listOf(same)))
+        assertFalse("another image", ptyTurnLanded(turn(" ", 1), agent, 100, "[Image #1]", 1, listOf(other)))
+        assertFalse("another second image", ptyTurnLanded(turn("one two three", 2), agent, 100, "one[Image #1]two[Image #2]three", 2, listOf(null, other)))
+        assertTrue("OMP re-encoded it, the caption still tells", ptyTurnLanded(turn("look ", 1), agent, 100, "look[Image #1]", 1, listOf(null)))
+        assertFalse("an image alone that OMP re-encoded proves nothing", ptyTurnLanded(turn(" ", 1), agent, 100, "[Image #1]", 1, listOf(null)))
+        assertFalse("nor does one from a record without hashes", ptyTurnLanded(turn(" ", 1), agent, 100, "[Image #1]", 1))
+        assertFalse("nor do two with one known", ptyTurnLanded(turn("  ", 2), agent, 100, "[Image #1][Image #2]", 2, listOf(same, null)))
+    }
+
     private fun tool(n: Int) = ChatItem.Tool("t$n", null, null)
 
     @Test

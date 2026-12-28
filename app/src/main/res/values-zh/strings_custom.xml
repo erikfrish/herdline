@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="terminal_suggestions_help">关闭时，终端只向键盘请求普通按键。开启时，键盘会提供词语和更正；选中的更正会替换窗格中对应的词。</string>
+    <string name="terminal_suggestions_help">编程代理始终可使用键盘的词语建议和更正。开启后，shell 和其他程序中也会提供。</string>
     <string name="settings_back_returns">返回键回到 %1$s</string>
     <string name="section_layout">会话与手势</string>
     <string name="section_security">安全与主机</string>
@@ -45,7 +45,7 @@
     <string name="tab_swipe_since">%1$s · %2$s</string>
     <string name="tab_swipe_announce">%1$s，%2$s</string>
 
-    <string name="terminal_suggestions">终端中的键盘建议</string>
+    <string name="terminal_suggestions">shell 中的键盘建议</string>
     <string name="section_extra_keys">额外按键</string>
     <string name="show_extra_keys">显示额外按键行</string>
     <string name="extra_keys_help">已启用的按键按此顺序显示，每行八个、每页两行；左右滑动按键或点击圆点翻到下一页。箭头把按键前移一位。保持所有按键的默认顺序即可保留默认布局：Esc、Tab、Ctrl、Alt、⇧、方向键、回车和键盘键位于第一页。</string>

@@ -55,7 +55,7 @@ class DrawerModelTest {
     fun oneHostHasNoHostHeaderAndEndsWithNewWorkspace() {
         val r = rows(one)
         assertTrue(r.none { it is DrawerRow.Host })
-        assertEquals(listOf("Space", "Tab", "Tab", "NewTab", "NewWorkspace"), r.map { it::class.simpleName })
+        assertEquals(listOf("Space", "Tab", "Tab", "NewWorkspace"), r.map { it::class.simpleName })
     }
 
     @Test
